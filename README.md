@@ -1,0 +1,70 @@
+# PiBuddy
+
+极简版 "OhMyBuddy":Pi 编码助手的安卓客户端。
+
+```
+pibuddy/
+├── server/   Node 服务端(基于 Pi SDK @earendil-works/pi-coding-agent)
+└── app/      Flutter 安卓客户端
+```
+
+手机装 APK ↔ (局域网 HTTP/SSE) ↔ PiBuddy 服务端 ↔ Pi SDK(复用 `~/.pi/agent` 的模型配置、凭据、会话文件)
+
+## 服务端
+
+```bash
+cd server
+npm install        # 首次
+./start.sh         # 监听 0.0.0.0:8788,token 固定在 start.sh 里
+```
+
+环境变量:`PIBUDDY_PORT`(默认 8788)、`PIBUDDY_TOKEN`、`PIBUDDY_HOME`(新会话默认工作目录)。
+会话持久化在 `~/.pi/agent/sessions/`,与 pi CLI 完全互通。
+
+### API(均需 `Authorization: Bearer <token>`)
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 健康检查 |
+| GET | `/api/fs?path=...` | 列目录子文件夹(设置页选 cwd 用),返回 `{path,parent,dirs[],error}` |
+| POST | `/api/upload?name=x.png` | 上传图片到服务器临时目录(≤15M, 48h 自动清理)，返回 `{path}`；消息里以路径发给 AI，read 工具可直接看图 |
+| GET | `/api/file?path=/tmp/pibuddy/x.jpg` | 回显已上传的图片(仅限上传目录,带 token)，App 聊天气泡用它显示图 |
+| GET | `/dl/<文件名>` | 下载 APK 等(`server/dl/` 目录,免 token) |
+| GET/POST | `/api/sessions/:id/thinking` | 查看/设置思考等级（POST `{level}`，会自动钐制到模型支持范围） |
+| GET | `/api/sessions?cwd=...` | 列出工作目录的历史会话 |
+| POST | `/api/sessions` `{cwd, path?}` | 新建会话;带 `path` 则恢复历史会话 |
+| GET | `/api/sessions/:id/messages` | 消息快照 |
+| GET | `/api/sessions/:id/events` | SSE 流(delta/thinking/tool/assistant/done/error) |
+| POST | `/api/sessions/:id/message` `{text}` | 发消息(流式经 SSE 返回) |
+| POST | `/api/sessions/:id/abort` | 中止当前运行 |
+| DELETE | `/api/sessions/:id` | 从内存卸载(文件保留) |
+
+## 客户端(APK)
+
+`app/build/app/outputs/flutter-apk/app-release.apk`
+
+首次打开 → 设置:服务器地址 `http://<电脑IP>:8788`、令牌、工作目录(服务器上的路径)→ 测试连接 → 保存。
+
+功能:新会话(懒创建,首条消息才建会话,不再产生空会话) / 历史会话恢复与删除(删会话文件,列表显示时间+条数)、流式回复(含思考/工具状态)、模型切换(输入栏常驻胶囊显示当前模型)、思考等级切换、中止运行、断线重连(指数退避+服务重启后按文件恢复会话)、标题栏状态灯(灰=无会话/绿=在线/青=生成中/红=断线)、错误日志(设置页查看)、消息气泡链接跳转、代码块一键复制、长按消息复制/编辑重发、消息时间戳、上下文占用指示(输入栏右侧 used/window + 迷你进度条,点击弹 Token 用量面板:本轮明细+累计统计)、思考等级常驻胶囊(思:高,仅多档模型显示)、拍照/相册上传图片(上传后路径拼进输入框随消息发送,点图全屏查看,捏合缩放)、输入草稿按会话持久化(切会话/重启不丢)、后台任务完成通知(Android,app 切后台时回复完成/出错弹系统通知)、设置页服务器目录浏览器(cwd 可视化选择,不再手敲路径)。Android 启动图标为品牌 π 图标。canvaskit 已本地化(web/canvaskit),网页不依赖 gstatic CDN。视觉规范集中在 `app/lib/tokens.dart`(渐变/强调色/圆角等 design token),改主题先改它。
+
+## WSL2 局域网暴露(本机已配置)
+
+WSL2 mirrored 模式,服务监听 `0.0.0.0` 后还需**双层防火墙**(管理员 PowerShell,已加过规则 `WSL-PiBuddy-8788` + `PiBuddy-8788`):
+
+```powershell
+New-NetFirewallHyperVRule -Name 'WSL-PiBuddy-8788' -Direction Inbound `
+  -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8788 -Action Allow
+New-NetFirewallRule -Name 'PiBuddy-8788' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8788 -Profile Any
+```
+
+⚠️ mirrored 模式**不要**用 `netsh portproxy`(会反噬成 WSL 幽灵占用)。手机验证:同一 WiFi 用 `http://192.168.1.100:8788`,ZeroTier 设备用 `http://192.168.193.99:8788`。Windows 宿主机自测只能用 `http://127.0.0.1:8788`。
+
+## 安全提示
+
+HTTP 明文 + Bearer token,仅限家庭局域网/ZeroTier 内使用;token 泄露等于放开电脑上的编码 agent,不要暴露公网。
+
+## 已知取舍(极简版)
+
+- 单 workspace(客户端设置里改 cwd),多目录并行管理未做
+- 工具调用只显示标题状态行,点开可看结果文本,不展示参数结构化视图;工具结果里的图片不回显到手机
+- 无文件上传(图片已支持:拍照/相册 → 服务器临时目录 → 路径随消息发给 AI)

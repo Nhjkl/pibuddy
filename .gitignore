@@ -1,0 +1,4 @@
+app/build/
+server/dl/
+*.apk
+server/node_modules/

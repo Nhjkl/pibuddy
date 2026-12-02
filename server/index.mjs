@@ -1,0 +1,440 @@
+#!/usr/bin/env node
+/**
+ * PiBuddy server — minimal OhMyBuddy-style backend on the Pi SDK.
+ *
+ * Env:
+ *   PIBUDDY_HOST   listen host   (default 0.0.0.0)
+ *   PIBUDDY_PORT   listen port   (default 8788)
+ *   PIBUDDY_TOKEN  auth token    (auto-generated + printed if missing)
+ *   PIBUDDY_HOME   default workspace cwd for new sessions (default $HOME)
+ *
+ * API (all /api/* need `Authorization: Bearer <token>`):
+ *   GET    /api/health
+ *   GET    /api/sessions?cwd=/path            list persisted sessions
+ *   POST   /api/sessions {cwd, path?}         create new (or open existing) session
+ *   GET    /api/sessions/:id/messages         transcript snapshot
+ *   GET    /api/sessions/:id/events           SSE stream
+ *   POST   /api/sessions/:id/message {text}   send prompt (async, stream via SSE)
+ *   POST   /api/sessions/:id/abort
+ *   DELETE /api/sessions/:id?file=1&cwd=...   unload from memory; file=1 also deletes the .jsonl
+ */
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomBytes } from "node:crypto";
+import { createAgentSession, SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
+
+const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
+const PORT = Number(process.env.PIBUDDY_PORT || 8788);
+const TOKEN = process.env.PIBUDDY_TOKEN || randomBytes(16).toString("hex");
+const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
+
+// id -> { s: AgentSession, clients: Set<ServerResponse>, cwd }
+const live = new Map();
+
+let modelRuntime = null; // loaded at listen() below
+
+// ---------- helpers ----------
+function send(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, {
+    "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": "*",
+  });
+  res.end(body);
+}
+
+function authorized(req, url) {
+  // EventSource (H5 client) cannot set headers — accept ?token= as well
+  return req.headers.authorization === `Bearer ${TOKEN}` || url.searchParams.get("token") === TOKEN;
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let data = "";
+    req.on("data", (c) => (data += c));
+    req.on("end", () => {
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function readRaw(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new Error("payload too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function extractText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((c) => c.type === "text")
+    .map((c) => c.text)
+    .join("");
+}
+
+// Human-friendly one-line label for a tool call card
+function toolTitle(tc) {
+  const a = tc?.arguments || {};
+  const first = (s) => String(s ?? "").split("\n")[0].slice(0, 80);
+  if (a.command) return first(a.command);
+  if (a.path || a.file_path) return `${tc.name}: ${a.path || a.file_path}`;
+  if (a.pattern) return `${tc.name}: ${a.pattern}`;
+  if (a.query) return `${tc.name}: ${a.query}`;
+  return tc.name || "tool";
+}
+
+function toolCallInfo(tc) {
+  let preview = "";
+  try {
+    preview = JSON.stringify(tc.arguments ?? {});
+  } catch {}
+  if (preview.length > 200) preview = preview.slice(0, 200) + "…";
+  return { id: tc.id, name: tc.name, preview };
+}
+
+function simplifyMessage(msg) {
+  if (msg.role === "user") return { role: "user", text: extractText(msg.content), ts: msg.timestamp };
+  if (msg.role === "assistant") {
+    const blocks = Array.isArray(msg.content) ? msg.content : [];
+    const toolCalls = blocks.filter((c) => c.type === "toolCall").map(toolCallInfo);
+    const thinking = blocks.filter((c) => c.type === "thinking").map((c) => c.thinking).join("");
+    const out = {
+      role: "assistant",
+      text: extractText(msg.content),
+      toolCalls,
+      ts: msg.timestamp,
+    };
+    if (thinking) out.thinking = thinking;
+    if (msg.usage) out.usage = { input: msg.usage.input, cacheRead: msg.usage.cacheRead, cacheWrite: msg.usage.cacheWrite, output: msg.usage.output };
+    if (msg.stopReason && msg.stopReason !== "stop" && msg.stopReason !== "toolUse") out.stopReason = msg.stopReason;
+    if (msg.errorMessage) out.errorMessage = msg.errorMessage;
+    return out;
+  }
+  if (msg.role === "toolResult") {
+    let text = extractText(msg.content);
+    if (text.length > 1500) text = text.slice(0, 1500) + "…";
+    return { role: "toolResult", toolCallId: msg.toolCallId, toolName: msg.toolName, text, isError: !!msg.isError, ts: msg.timestamp };
+  }
+  return null; // system / bashExecution / custom — skipped in minimal client
+}
+
+function sseSend(entry, obj) {
+  const line = `data: ${JSON.stringify(obj)}\n\n`;
+  for (const res of entry.clients) res.write(line);
+}
+
+let modelList = null; // memoized authed chat models [{id,name,provider,cw}] (cw=contextWindow)
+
+async function chatModels() {
+  if (!modelRuntime) return [];
+  if (!modelList) {
+    const avail = await modelRuntime.getAvailableOfType("chat").catch(() => []);
+    modelList = avail.map((m) => ({
+      id: (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id,
+      name: m.name,
+      provider: typeof m.provider === "string" ? m.provider : m.provider?.id ?? "",
+      cw: m.contextWindow,
+    }));
+  }
+  return modelList;
+}
+
+function broadcast(id, obj) {
+  const entry = live.get(id);
+  if (entry) sseSend(entry, obj);
+}
+
+// ---------- session lifecycle ----------
+async function openSession({ cwd, path }) {
+  // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
+  if (path) {
+    for (const [id, e] of live) {
+      if (e.s.sessionFile === path) return { id, cwd: e.cwd, sessionFile: path };
+    }
+  }
+  const workdir = cwd || DEFAULT_CWD;
+  const opts = { cwd: workdir, modelRuntime: modelRuntime || undefined };
+  if (path) opts.sessionManager = SessionManager.open(path);
+  else opts.sessionManager = SessionManager.create(workdir);
+
+  const { session } = await createAgentSession(opts);
+  const id = session.sessionId;
+  const entry = { s: session, clients: new Set(), cwd: workdir };
+  live.set(id, entry);
+
+  session.subscribe((event) => {
+    if (event.type === "message_update") {
+      const e = event.assistantMessageEvent;
+      if (e?.type === "text_delta") broadcast(id, { t: "delta", text: e.delta });
+      else if (e?.type === "thinking_delta" && e.delta) broadcast(id, { t: "thinking", text: e.delta });
+      else if (e?.type === "toolcall_end") {
+        const tc = e.toolCall || {};
+        broadcast(id, { t: "tool_begin", id: tc.id, title: toolTitle(tc) });
+      }
+    } else if (event.type === "message_end") {
+      const m = event.message ? simplifyMessage(event.message) : null;
+      if (m?.role === "assistant")
+        broadcast(id, {
+          t: "assistant",
+          message: m,
+          usage: m.usage ? { input: m.usage.input, cacheRead: m.usage.cacheRead, cacheWrite: m.usage.cacheWrite, output: m.usage.output } : undefined,
+        });
+      else if (m?.role === "toolResult") broadcast(id, { t: "toolResult", message: m });
+    } else if (event.type === "thinking_level_changed") {
+      broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
+    } else if (event.type === "agent_settled") {
+      broadcast(id, { t: "done" });
+    }
+  });
+
+  return { id, cwd: workdir, sessionFile: session.sessionFile };
+}
+
+async function runPrompt(id, text) {
+  const entry = live.get(id);
+  if (!entry) throw new Error("session not loaded");
+  entry.running = true;
+  try {
+    // if still streaming, queue after the current run
+    await entry.s.prompt(text, { streamingBehavior: "follow" });
+  } catch (err) {
+    broadcast(id, { t: "error", message: String(err?.message || err) });
+  } finally {
+    entry.running = false;
+  }
+  // "done" is emitted by agent_settled
+}
+
+// ---------- HTTP ----------
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const parts = url.pathname.split("/").filter(Boolean); // ["api","sessions",id,...]
+
+  // CORS preflight
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
+      "access-control-allow-headers": "authorization,content-type",
+    });
+    return res.end();
+  }
+
+  if (url.pathname === "/api/health") return send(res, 200, { ok: true });
+
+  // APK 下载:免 token(手机浏览器直接下),目录白名单防路径穿越
+  if (url.pathname.startsWith("/dl/")) {
+    const name = url.pathname.slice(4);
+    const file = path.join(import.meta.dirname, "dl", path.basename(name));
+    if (!/^[-.A-Za-z0-9]+$/.test(name) || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
+    res.writeHead(200, { "content-type": name.endsWith(".apk") ? "application/vnd.android.package-archive" : "application/octet-stream", "content-length": fs.statSync(file).size });
+    return fs.createReadStream(file).pipe(res);
+  }
+
+  if (!authorized(req, url)) return send(res, 401, { error: "unauthorized" });
+
+  if (url.pathname === "/api/models" && req.method === "GET") {
+    return send(res, 200, { models: await chatModels() });
+  }
+
+  // 目录浏览(设置页选 cwd 用):只返回子目录列表
+  if (url.pathname === "/api/fs" && req.method === "GET") {
+    const root = path.resolve(url.searchParams.get("path") || "/");
+    const out = { path: root, parent: path.dirname(root) !== root ? path.dirname(root) : null, dirs: [], error: null };
+    try {
+      const names = await fs.promises.readdir(root, { withFileTypes: true });
+      out.dirs = names.filter((n) => n.isDirectory()).map((n) => n.name).sort((a, b) => a.localeCompare(b));
+    } catch (e) {
+      out.error = String(e.code || e.message); // ENOENT / EACCES / ENOTDIR
+    }
+    return send(res, 200, out);
+  }
+
+  // 图片上传:存临时目录返回绝对路径,消息里以路径引用(AI 用 read 工具看图)
+  if (url.pathname === "/api/upload" && req.method === "POST") {
+    const rawName = (url.searchParams.get("name") || "").replace(/[^-.A-Za-z0-9]/g, "");
+    const ext = rawName.match(/\.(jpe?g|png|gif|webp|bmp)$/i)?.[0]?.toLowerCase() || ".jpg";
+    const dir = path.join(os.tmpdir(), "pibuddy");
+    await fs.promises.mkdir(dir, { recursive: true });
+    // 顺手清理 48h 前的旧图,防临时目录无限膨胀
+    for (const f of await fs.promises.readdir(dir)) {
+      const p = path.join(dir, f);
+      const st = await fs.promises.stat(p).catch(() => null);
+      if (st?.isFile() && Date.now() - st.mtimeMs > 48 * 3600e3) await fs.promises.rm(p, { force: true });
+    }
+    const buf = await readRaw(req, 15 * 1024 * 1024);
+    const file = path.join(dir, `${Date.now().toString(36)}${randomBytes(3).toString("hex")}${ext}`);
+    await fs.promises.writeFile(file, buf);
+    return send(res, 200, { path: file, size: buf.length });
+  }
+
+  // 回显已上传的图片(仅限上传目录内,防任意文件读取)
+  if (url.pathname === "/api/file" && req.method === "GET") {
+    const dir = path.join(os.tmpdir(), "pibuddy");
+    const file = path.resolve(dir, path.basename(url.searchParams.get("path") || ""));
+    const mime = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" }[path.extname(file).toLowerCase()];
+    if (!mime || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
+    res.writeHead(200, { "content-type": mime, "content-length": fs.statSync(file).size });
+    return fs.createReadStream(file).pipe(res);
+  }
+
+  try {
+    // /api/sessions
+    if (parts[0] === "sessions" || parts[0] === "api" && parts[1] === "sessions") {
+      const idx = parts[0] === "api" ? 2 : 1;
+      const id = parts[idx];
+
+      if (!id && req.method === "GET") {
+        const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
+        const list = await SessionManager.list(cwd);
+        return send(res, 200, {
+          sessions: list
+            .sort((a, b) => b.modified - a.modified)
+            .slice(0, 50)
+            .map((s) => ({
+              id: s.id,
+              name: s.name || s.firstMessage.slice(0, 60),
+              path: s.path,
+              cwd: s.cwd,
+              modified: s.modified,
+              messageCount: s.messageCount,
+            })),
+        });
+      }
+
+      if (!id && req.method === "POST") {
+        const body = await readBody(req);
+        const info = await openSession({ cwd: body.cwd, path: body.path });
+        return send(res, 200, info);
+      }
+
+      if (id) {
+        const entry = live.get(id);
+        const sub = parts[idx + 1];
+
+        if (sub === "events" && req.method === "GET") {
+          if (!entry) return send(res, 404, { error: "session not loaded" });
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "cache-control": "no-cache",
+            connection: "keep-alive",
+            "access-control-allow-origin": "*",
+          });
+          res.write(`data: ${JSON.stringify({ t: "hello", id, busy: !!entry.running })}\n\n`);
+          entry.clients.add(res);
+          const hb = setInterval(() => res.write(": hb\n\n"), 15000);
+          req.on("close", () => {
+            clearInterval(hb);
+            entry.clients.delete(res);
+          });
+          return;
+        }
+
+        if (!sub && req.method === "DELETE") {
+          const delFile = url.searchParams.get("file") === "1";
+          if (entry) {
+            await entry.s.dispose();
+            live.delete(id);
+          } else if (!delFile) {
+            return send(res, 404, { error: "session not loaded" });
+          }
+          if (delFile) {
+            // 只删 SessionManager 登记过的文件，避免任意路径删除
+            const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
+            const hit = (await SessionManager.list(cwd)).find((s) => s.id === id);
+            if (!hit) return send(res, 404, { error: "session file not found" });
+            await fs.promises.rm(hit.path, { force: true });
+          }
+          return send(res, 200, { ok: true });
+        }
+
+        if (!entry) return send(res, 404, { error: "session not loaded (POST /api/sessions {path}) to load" });
+
+        if (sub === "messages" && req.method === "GET") {
+          return send(res, 200, { messages: entry.s.messages.map(simplifyMessage).filter(Boolean) });
+        }
+
+        if (sub === "message" && req.method === "POST") {
+          const body = await readBody(req);
+          if (!body.text?.trim()) return send(res, 400, { error: "text required" });
+          runPrompt(id, body.text); // async; results arrive via SSE
+          return send(res, 200, { ok: true });
+        }
+
+        if (sub === "model" && req.method === "GET") {
+          const m = entry.s.model;
+          return send(res, 200, { id: m ? (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id : null });
+        }
+
+        if (sub === "model" && req.method === "POST") {
+          const body = await readBody(req);
+          const m = (await chatModels()).find((x) => x.id === body.id);
+          if (!m) return send(res, 400, { error: "unknown model" });
+          const full = modelRuntime.getAllModels().find((x) => (typeof x.provider === "string" ? x.provider : x.provider?.id ?? "") + "/" + x.id === body.id);
+          await entry.s.setModel(full);
+          broadcast(id, { t: "model", id: m.id, name: m.name });
+          return send(res, 200, { id: m.id });
+        }
+
+        if (sub === "thinking" && req.method === "GET") {
+          return send(res, 200, { level: entry.s.thinkingLevel, levels: entry.s.getAvailableThinkingLevels() });
+        }
+
+        if (sub === "thinking" && req.method === "POST") {
+          const body = await readBody(req);
+          const levels = entry.s.getAvailableThinkingLevels();
+          if (!levels.includes(body.level)) return send(res, 400, { error: "invalid thinking level", levels });
+          entry.s.setThinkingLevel(body.level);
+          return send(res, 200, { level: entry.s.thinkingLevel, levels });
+        }
+
+        if (sub === "abort" && req.method === "POST") {
+          await entry.s.abort();
+          return send(res, 200, { ok: true });
+        }
+      }
+    }
+
+    send(res, 404, { error: "not found" });
+  } catch (err) {
+    send(res, 500, { error: String(err?.message || err) });
+  }
+});
+
+modelRuntime = await ModelRuntime.create().catch((e) => {
+  console.error("model runtime failed:", e?.message);
+  return null;
+});
+server.listen(PORT, HOST, () => {
+  console.log(`PiBuddy server listening on http://${HOST}:${PORT}`);
+  console.log(`Token: ${TOKEN}`);
+  if (!process.env.PIBUDDY_TOKEN) {
+    console.log("(auto-generated; set PIBUDDY_TOKEN env to fix it across restarts)");
+  }
+});
+
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, async () => {
+    for (const [, e] of live) e.s.dispose();
+    process.exit(0);
+  });
+}

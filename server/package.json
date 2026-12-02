@@ -1,0 +1,12 @@
+{
+  "name": "pibuddy-server",
+  "version": "0.1.0",
+  "description": "Minimal Pi agent server for the PiBuddy Android client",
+  "type": "module",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.7.0"
+  }
+}
