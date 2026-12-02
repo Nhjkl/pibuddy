@@ -1,0 +1,683 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show TextEditingController;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+import 'error_log.dart';
+import 'models.dart';
+import 'notify.dart';
+
+/// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
+/// UI 层(chat_screen 等)通过 ListenableBuilder 监听 rebuild。
+class ChatController extends ChangeNotifier {
+  static const demo = bool.fromEnvironment('DEMO');
+  static const demoPanel = bool.fromEnvironment('DEMO_PANEL');
+
+  Settings settings = Settings();
+  Api? api;
+  String? sessionId;
+  String sessionName = '新会话';
+  final List<ChatItem> items = [];
+  final List<PendingImage> pendingImages = []; // 待发送图片缩略图区
+  final input = TextEditingController();
+  bool busy = false; // a run is streaming
+  String status = ''; // "思考中…" / "工具: xxx"
+  List<Map<String, String>> models = []; // {id, name, provider}
+  final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
+  String? curModel; // active session's model
+  String? pendingModel; // model chosen before a session exists
+  List<String> thinkLevels = []; // available thinking levels for current model
+  String? curThink; // active session's thinking level
+  String? pendingThink; // thinking chosen before a session exists
+  bool panelOpen = false;
+  bool connected = false; // SSE 流是否存活
+  bool seenOpen = false; // 本次订阅是否已收到 _open(区分首连/重连)
+  bool needsSetup = false; // 缺服务器配置,UI 应弹出设置页
+  StreamSubscription? sseSub;
+  void Function()? cancelSse;
+  Timer? rTimer; // 重连退避定时器
+  int rTries = 0;
+  bool _disposed = false;
+
+  ChatController() {
+    input.addListener(_onDraftChanged);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    rTimer?.cancel();
+    _draftTimer?.cancel();
+    sseSub?.cancel();
+    cancelSse?.call();
+    input.dispose();
+    super.dispose();
+  }
+
+  /// 供 UI 在直接改字段(如 items 里的展开态)后触发刷新
+  void refresh() => notifyListeners();
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  // ---- startup ----
+
+  Future<void> load() async {
+    if (demo) return _fillDemo(); // screenshot-only build: --dart-define=DEMO=true
+    final p = await SharedPreferences.getInstance();
+    settings
+      ..serverUrl = p.getString('serverUrl') ?? (kIsWeb ? Settings.localUrl : Settings.vpnUrl)
+      ..token = p.getString('token') ?? Settings.defToken
+      ..cwd = p.getString('cwd') ?? Settings.defCwd;
+    if (_disposed) return;
+    if (settings.serverUrl.isEmpty || settings.token.isEmpty) {
+      needsSetup = true;
+      _notify();
+    } else {
+      applySettings();
+    }
+  }
+
+  /// 设置页保存后调用:重建 Api 并拉取模型列表
+  Future<void> applySettings() async {
+    api = Api(settings);
+    _notify();
+    await loadModels();
+    await Notifier.init();
+    await restoreDraft(); // 启动时找回上次未发出的草稿(draft.new)
+  }
+
+  Future<void> loadModels() async {
+    if (api == null) return;
+    try {
+      final r = await api!.get('/api/models');
+      if (_disposed) return;
+      models = (r['models'] as List).map((m) => {'id': m['id'] as String, 'name': (m['name'] ?? '') as String, 'provider': (m['provider'] ?? '') as String}).toList();
+      for (final m in r['models'] as List) {
+        final cw = m['cw'];
+        if (cw is num) modelCw[m['id'] as String] = cw.toInt();
+      }
+      _notify();
+    } catch (_) {}
+  }
+
+  void _fillDemo() {
+    sessionName = '修复登录页样式';
+    curModel = 'bigmodel/glm-5.3';
+    models = [
+      {'id': 'kimi/k3.1-pro', 'name': 'Kimi K3.1 Pro (Plus·256K)', 'provider': 'kimi'},
+      {'id': 'kimi/kimi-for-coding', 'name': 'Kimi for Coding (Plus·1M)', 'provider': 'kimi'},
+      {'id': 'kimi/k3', 'name': 'Kimi K3 (Plus·256K)', 'provider': 'kimi'},
+      {'id': 'kimi/k3-256k', 'name': 'Kimi K3 256K (Plus)', 'provider': 'kimi'},
+      {'id': 'bigmodel/glm-5.3', 'name': 'GLM 5.3', 'provider': 'bigmodel'},
+      {'id': 'bigmodel/glm-5.3-flash', 'name': 'GLM-5.3-Flash', 'provider': 'bigmodel'},
+    ];
+    final t1 = AssistantMsg()
+      ..streaming = false
+      ..thinking = '用户想要一个干净的登录页。先看一下现有的 login.dart 结构，检查表单校验和布局问题……'
+      ..text = '我来看一下登录页的代码。';
+    t1.tools..add(ToolItem(id: 'a', title: 'read lib/pages/login.dart')..running = false..result = 'class LoginPage extends StatelessWidget {\n  // 表单: 用户名 + 密码 + 登录按钮\n}')..add(ToolItem(id: 'b', title: 'rg "LoginPage" lib/')..running = false..result = 'lib/main.dart:23:  home: LoginPage(),\nlib/pages/login.dart:1: class LoginPage');
+    final t2 = AssistantMsg()
+      ..streaming = false
+      ..text = '''找到了。登录页在 `lib/pages/login.dart`,主要问题是:**表单没有校验反馈**,而且密码输入框没有切换明文的功能。
+
+我建议这样改:
+
+1. 给 `TextFormField` 加 `validator`,空值时提示“请输入用户名”
+2. 密码框尾部加一个可见性切换图标
+3. 登录按钮加 `loading` 状态,防止重复提交
+
+```dart
+TextFormField(
+  obscureText: _hidePassword,
+  decoration: InputDecoration(
+    suffixIcon: IconButton(
+      icon: Icon(_hidePassword ? Icons.visibility_off : Icons.visibility),
+      onPressed: () => setState(() => _hidePassword = !_hidePassword),
+    ),
+  ),
+)
+```
+
+需要我直接改吗?''';
+    items..add(UserMsg('帮我看看登录页为什么点登录没反应'))..add(t1)..add(t2);
+    final t3 = AssistantMsg()..text = '好,顺手把注册页的同样问题也一起修了。'..streaming = false;
+    items..add(UserMsg('可以,顺便把注册页也看看'))..add(t3);
+    if (demoPanel) panelOpen = true;
+  }
+
+  // ---- transcript building ----
+
+  AssistantMsg streamMsg() {
+    if (items.isEmpty || items.last is! AssistantMsg || !(items.last as AssistantMsg).streaming) {
+      items.add(AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch));
+    }
+    return items.last as AssistantMsg;
+  }
+
+  ToolItem? findTool(String id) {
+    for (final it in items.reversed) {
+      if (it is AssistantMsg) {
+        for (final t in it.tools.reversed) {
+          if (t.id == id) return t;
+        }
+      }
+    }
+    return null;
+  }
+
+  void loadHistory(List<dynamic> messages) {
+    for (final raw in messages) {
+      final m = raw as Map<String, dynamic>;
+      final role = m['role'] as String;
+      if (role == 'user') {
+        items.add(UserMsg((m['text'] ?? '') as String, ts: m['ts'] as int?));
+      } else if (role == 'assistant') {
+        final a = AssistantMsg(ts: m['ts'] as int?)
+          ..text = (m['text'] ?? '') as String
+          ..thinking = (m['thinking'] ?? '') as String
+          ..usage = m['usage'] as Map<String, dynamic>?
+          ..streaming = false;
+        final sr = (m['stopReason'] ?? '') as String;
+        if (sr == 'aborted') a.stopNote = '已中止';
+        if (sr == 'length') a.stopNote = '达到长度上限';
+        if ((m['errorMessage'] ?? '') != '') a.stopNote = (m['errorMessage'] as String);
+        for (final tc in ((m['toolCalls'] ?? []) as List)) {
+          final c = tc as Map<String, dynamic>;
+          a.tools.add(ToolItem(id: c['id'] as String, name: c['name'] as String, preview: (c['preview'] ?? '') as String));
+        }
+        if (a.text.isNotEmpty || a.thinking.isNotEmpty || a.stopNote.isNotEmpty || a.tools.isNotEmpty) items.add(a);
+      } else if (role == 'toolResult') {
+        var tool = findTool(m['toolCallId'] as String);
+        if (tool == null) {
+          tool = ToolItem(id: m['toolCallId'] as String, name: (m['toolName'] ?? '') as String);
+          final AssistantMsg host;
+          if (items.isNotEmpty && items.last is AssistantMsg) {
+            host = items.last as AssistantMsg;
+          } else {
+            host = AssistantMsg()..streaming = false;
+            items.add(host);
+          }
+          host.tools.add(tool);
+        }
+        tool
+          ..result = (m['text'] ?? '') as String
+          ..isError = m['isError'] == true
+          ..running = false;
+      }
+    }
+  }
+
+  // ---- 输入草稿:按会话持久化,切会话/重启不丢 ----
+  Timer? _draftTimer;
+  void _onDraftChanged() {
+    _draftTimer?.cancel();
+    final key = 'draft.${sessionId ?? 'new'}'; // 捕获当下的 key,避免延迟写入串会话
+    final txt = input.text;
+    _draftTimer = Timer(const Duration(milliseconds: 600), () async {
+      (await SharedPreferences.getInstance()).setString(key, txt);
+    });
+  }
+
+  Future<void> restoreDraft() async {
+    final p = await SharedPreferences.getInstance();
+    if (_disposed) return;
+    final d = p.getString('draft.${sessionId ?? 'new'}') ?? '';
+    if (input.text != d) input.text = d;
+  }
+
+  // ---- session lifecycle ----
+
+  Future<void> newSession() async {
+    if (api == null) return;
+    // 不预创建服务端会话:回到空态即可,首条消息发送时才懒创建,避免空会话污染历史列表
+    rTimer?.cancel();
+    rTimer = null;
+    sseSub?.cancel();
+    cancelSse?.call();
+    sessionId = null;
+    sessionName = '新会话';
+    items.clear();
+    pendingImages.clear();
+    status = '';
+    busy = false;
+    connected = false;
+    seenOpen = false;
+    _notify();
+    await restoreDraft(); // 新会话草稿键为 draft.new
+  }
+
+  Future<void> useSession(String id, String name) async {
+    rTimer?.cancel();
+    rTimer = null;
+    rTries = 0;
+    sseSub?.cancel();
+    cancelSse?.call();
+    sessionId = id;
+    sessionName = name;
+    items.clear();
+    status = '';
+    busy = false;
+    connected = false;
+    seenOpen = false;
+    _notify();
+    try {
+      final r = await api!.get('/api/sessions/$id/messages');
+      loadHistory(r['messages'] as List);
+      _notify();
+    } catch (_) {}
+    _subscribeSse();
+    await restoreDraft();
+    try {
+      final r = await api!.get('/api/sessions/$id/model');
+      if (!_disposed && r['id'] != null) {
+        curModel = r['id'] as String;
+        _notify();
+      }
+    } catch (_) {}
+    try {
+      final r = await api!.get('/api/sessions/$id/thinking');
+      if (!_disposed) {
+        curThink = (r['level'] ?? '') as String;
+        thinkLevels = ((r['levels'] ?? []) as List).cast<String>();
+        _notify();
+      }
+    } catch (_) {}
+  }
+
+  void _subscribeSse() {
+    final e = api!.events(sessionId!);
+    cancelSse = e.cancel;
+    sseSub = e.events.listen(onEvent, onError: _onSseDown, onDone: () => _onSseDown(StateError('连接关闭')));
+  }
+
+  void _onSseDown(Object err) {
+    if (sessionId == null || _disposed) return;
+    if (!connected && rTimer != null) return; // 已在重连排队
+    ErrorLog.add('SSE 断开: $err');
+    connected = false;
+    _notify();
+    final d = [2, 3, 5, 8, 13, 21, 30][rTries < 6 ? rTries : 6];
+    rTimer = Timer(Duration(seconds: d), () async {
+      rTimer = null;
+      // 连不上但服务端可达:多为服务重启丢了内存会话 → 按文件找回
+      if (rTries >= 2 && await _tryRevive()) return;
+      rTries++;
+      reconnect();
+    });
+  }
+
+  Future<bool> _tryRevive() async {
+    try {
+      final r = await api!.get('/api/sessions', {'cwd': settings.cwd});
+      Map<String, dynamic>? hit;
+      for (final s in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
+        if (s['id'] == sessionId) {
+          hit = s;
+          break;
+        }
+      }
+      if (hit == null) {
+        error('服务端已重启且找不到当前会话，请开新会话');
+        if (_disposed) return true;
+        sessionId = null;
+        sessionName = '新会话';
+        connected = false;
+        busy = false;
+        items.clear();
+        _notify();
+        return true;
+      }
+      final nr = await api!.post('/api/sessions', {'cwd': settings.cwd, 'path': hit['path']});
+      ErrorLog.add('服务端重启，已按文件恢复会话');
+      await useSession(nr['id'] as String, sessionName);
+      return true;
+    } catch (_) {
+      return false; // 服务端仍不可达，继续退避重连
+    }
+  }
+
+  void reconnect() {
+    if (sessionId == null || connected || _disposed) return;
+    sseSub?.cancel();
+    cancelSse?.call();
+    _subscribeSse();
+  }
+
+  /// 切回前台时若已断线,立即重连不等退避
+  void reconnectNow() {
+    if (!connected && sessionId != null) {
+      rTimer?.cancel();
+      rTimer = null;
+      reconnect();
+    }
+  }
+
+  /// 重连成功后拉快照对齐:错过的事件(增量/工具/完成)以服务端消息为准
+  Future<void> _reconcile() async {
+    try {
+      final r = await api!.get('/api/sessions/$sessionId/messages');
+      if (_disposed) return;
+      items.clear();
+      loadHistory(r['messages'] as List);
+      _notify();
+    } catch (_) {}
+  }
+
+  void onEvent(Map<String, dynamic> ev) {
+    final t = ev['t'] as String;
+    if (t == '_open') {
+      final wasDown = !connected && seenOpen;
+      connected = true;
+      rTries = 0;
+      rTimer?.cancel();
+      rTimer = null;
+      if (wasDown) status = '';
+      _notify();
+      if (wasDown) {
+        ErrorLog.add('已重连');
+        _reconcile();
+      }
+      seenOpen = true;
+      return;
+    }
+    if (t == 'hello') {
+      // 重连时服务端告知任务仍在跑 → 按钮切为可终止态
+      if (ev['busy'] == true) {
+        busy = true;
+        _notify();
+      }
+    } else if (t == 'model') {
+      curModel = ev['id'] as String;
+      _notify();
+    } else if (t == 'thinking') {
+      // 服务端用同一事件名发 {level,levels} 与 {text} 两种载荷,按字段区分
+      if (ev.containsKey('level')) {
+        curThink = (ev['level'] ?? '') as String;
+        final lv = (ev['levels'] ?? []) as List;
+        if (lv.isNotEmpty) thinkLevels = lv.cast<String>();
+        _notify();
+      } else {
+        streamMsg().thinking += ev['text'] as String;
+        status = '思考中…';
+        _notify();
+      }
+    } else if (t == 'delta') {
+      streamMsg().text += ev['text'] as String;
+      status = '';
+      _notify();
+    } else if (t == 'tool_begin') {
+      streamMsg().tools.add(ToolItem(id: ev['id'] as String, title: (ev['title'] ?? '') as String));
+      status = '工具: ${ev['title']}';
+      _notify();
+    } else if (t == 'tool_end') {
+      findTool(ev['id'] as String)?.running = false;
+      status = '';
+      _notify();
+    } else if (t == 'assistant') {
+      final m = ev['message'] as Map<String, dynamic>;
+      final text = (m['text'] ?? '') as String;
+      final thinking = (m['thinking'] ?? '') as String;
+      AssistantMsg? cur;
+      if (items.isNotEmpty && items.last is AssistantMsg && (items.last as AssistantMsg).streaming) {
+        cur = items.last as AssistantMsg;
+      }
+      AssistantMsg a;
+      if (cur != null) {
+        a = cur;
+      } else {
+        a = AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch);
+        items.add(a);
+      }
+      a
+        ..text = text
+        ..thinking = thinking
+        ..usage = (ev['usage'] ?? m['usage']) as Map<String, dynamic>?
+        ..streaming = false;
+      final sr = (m['stopReason'] ?? '') as String;
+      if (sr == 'aborted') a.stopNote = '已中止';
+      if (sr == 'length') a.stopNote = '达到长度上限';
+      if ((m['errorMessage'] ?? '') != '') a.stopNote = (m['errorMessage'] as String);
+      // tool calls from the final message (dedupe vs toolcall_end events)
+      for (final tc in ((m['toolCalls'] ?? []) as List)) {
+        final c = tc as Map<String, dynamic>;
+        if (findTool(c['id'] as String) == null) {
+          a.tools.add(ToolItem(id: c['id'] as String, name: c['name'] as String, preview: (c['preview'] ?? '') as String));
+        }
+      }
+      // drop only if the turn carries nothing at all (no dot)
+      if (a.text.isEmpty && a.thinking.isEmpty && a.stopNote.isEmpty && a.tools.isEmpty) items.remove(a);
+      _notify();
+    } else if (t == 'toolResult') {
+      final m = ev['message'] as Map<String, dynamic>;
+      var tool = findTool(m['toolCallId'] as String);
+      if (tool == null) {
+        tool = ToolItem(id: m['toolCallId'] as String, name: (m['toolName'] ?? '') as String);
+        final AssistantMsg host;
+        if (items.isNotEmpty && items.last is AssistantMsg) {
+          host = items.last as AssistantMsg;
+        } else {
+          host = AssistantMsg()..streaming = false;
+          items.add(host);
+        }
+        host.tools.add(tool);
+      }
+      tool
+        ..result = (m['text'] ?? '') as String
+        ..isError = m['isError'] == true
+        ..running = false;
+      _notify();
+    } else if (t == 'done') {
+      busy = false;
+      status = '';
+      for (final it in items) {
+        if (it is AssistantMsg) {
+          for (final t2 in it.tools) {
+            t2.running = false;
+          }
+          if (it.streaming) {
+            it.streaming = false;
+            if (it.text.isEmpty && it.thinking.isEmpty && it.tools.isEmpty) it.stopNote = '已中止';
+          }
+        }
+      }
+      // drop assistant turns that carry nothing at all (no dot)
+      items.removeWhere((it) => it is AssistantMsg && it.text.isEmpty && it.thinking.isEmpty && it.stopNote.isEmpty && it.tools.isEmpty);
+      _notify();
+      Notifier.notifyIfHidden('${sessionName == '新会话' ? '任务' : sessionName} · 回复完成');
+    } else if (t == 'error') {
+      busy = false;
+      status = '';
+      items.add(ErrorMsg('${ev['message']}'));
+      _notify();
+      Notifier.notifyIfHidden('${sessionName} · 出错');
+    }
+  }
+
+  void error(String text) {
+    ErrorLog.add(text);
+    busy = false;
+    status = '';
+    items.add(ErrorMsg(text));
+    _notify();
+  }
+
+  // ---- sending ----
+
+  /// 返回 false 表示缺服务器配置,UI 应回退到设置页
+  Future<bool> send() async {
+    final text = input.text.trim();
+    final imgs = List<PendingImage>.of(pendingImages);
+    if ((text.isEmpty && imgs.isEmpty) || busy) return true;
+    if (api == null) return false;
+    final full = imgs.isEmpty ? text : '$text${text.isEmpty ? '' : '\n'}${imgs.map((p) => p.serverPath).join('\n')}';
+    // SSE 已断时先试探重连(HTTP 可能仍通,POST 会成功,流靠重连补回)
+    if (sessionId != null && !connected) {
+      rTimer?.cancel();
+      rTimer = null;
+      reconnect();
+    }
+    input.clear();
+    // 发出即清草稿
+    unawaited(SharedPreferences.getInstance().then((p) => p.remove('draft.${sessionId ?? 'new'}')));
+    pendingImages.clear();
+    items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch));
+    busy = true;
+    status = '思考中…';
+    _notify();
+    try {
+      if (sessionId == null) {
+        final r = await api!.post('/api/sessions', {'cwd': settings.cwd});
+        await useSession(r['id'] as String, text.length > 20 ? '${text.substring(0, 20)}…' : text);
+        if (pendingModel != null) {
+          final pm = pendingModel;
+          pendingModel = null;
+          try {
+            await api!.post('/api/sessions/$sessionId/model', {'id': pm});
+            if (!_disposed) {
+              curModel = pm;
+              _notify();
+            }
+          } catch (_) {}
+        }
+        if (pendingThink != null) {
+          final pt = pendingThink;
+          pendingThink = null;
+          try {
+            await api!.post('/api/sessions/$sessionId/thinking', {'level': pt});
+          } catch (_) {}
+        }
+        // re-add user msg since useSession cleared msgs (history is empty on server too)
+        items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch));
+        _notify();
+      }
+      await api!.post('/api/sessions/$sessionId/message', {'text': full});
+    } catch (e) {
+      error('$e');
+    }
+    return true;
+  }
+
+  Future<void> stop() async {
+    try {
+      await api!.post('/api/sessions/$sessionId/abort');
+    } catch (_) {}
+  }
+
+  // ---- model / thinking ----
+
+  Future<void> pickModel(String id) async {
+    if (sessionId == null) {
+      pendingModel = id;
+      _notify();
+      return;
+    }
+    try {
+      await api!.post('/api/sessions/$sessionId/model', {'id': id});
+      if (!_disposed) {
+        curModel = id;
+        _notify();
+      }
+      final r = await api!.get('/api/sessions/$sessionId/thinking'); // levels differ per model
+      if (!_disposed) {
+        curThink = (r['level'] ?? '') as String;
+        thinkLevels = ((r['levels'] ?? []) as List).cast<String>();
+        _notify();
+      }
+    } catch (e) {
+      error('切换失败: $e');
+    }
+  }
+
+  Future<void> pickThink(String level) async {
+    if (sessionId == null) {
+      pendingThink = level;
+      _notify();
+      return;
+    }
+    try {
+      final r = await api!.post('/api/sessions/$sessionId/thinking', {'level': level});
+      if (!_disposed) {
+        curThink = (r['level'] ?? level) as String; // server may clamp
+        _notify();
+      }
+    } catch (e) {
+      error('切换失败: $e');
+    }
+  }
+
+  // ---- usage helpers ----
+
+  Map<String, dynamic>? lastUsage() {
+    for (final it in items.reversed) {
+      if (it is AssistantMsg && it.usage != null && !it.streaming) return it.usage!;
+    }
+    return null;
+  }
+
+  /// 最近一轮 usage(下一轮输入≈input+cacheRead+cacheWrite+output)
+  int? ctxUsed() {
+    for (final it in items.reversed) {
+      if (it is AssistantMsg && it.usage != null && !it.streaming) {
+        final u = it.usage!;
+        return ((u['input'] ?? 0) as num).toInt() + ((u['cacheRead'] ?? 0) as num).toInt() + ((u['cacheWrite'] ?? 0) as num).toInt() + ((u['output'] ?? 0) as num).toInt();
+      }
+    }
+    return null;
+  }
+
+  /// 累计:所有已完成轮次的 (轮数, 输入合计, 输出合计)
+  (int, int, int) usageTotals() {
+    int turns = 0, tin = 0, tout = 0;
+    for (final it in items) {
+      if (it is AssistantMsg && it.usage != null && !it.streaming) {
+        turns++;
+        final u = it.usage!;
+        tin += ((u['input'] ?? 0) as num).toInt() + ((u['cacheRead'] ?? 0) as num).toInt() + ((u['cacheWrite'] ?? 0) as num).toInt();
+        tout += ((u['output'] ?? 0) as num).toInt();
+      }
+    }
+    return (turns, tin, tout);
+  }
+
+  // ---- UI 状态切换(items 内展开态等) ----
+
+  void togglePanel() {
+    panelOpen = !panelOpen;
+    if (panelOpen && models.isEmpty) loadModels();
+    _notify();
+  }
+
+  void toggleRun(UserMsg m) {
+    m.runOpen = !m.runOpen;
+    _notify();
+  }
+
+  void toggleMeta(AssistantMsg m) {
+    m.metaOpen = !m.metaOpen;
+    _notify();
+  }
+
+  void toggleTool(ToolItem t) {
+    t.open = !t.open;
+    _notify();
+  }
+
+  void removePendingImage(int i) {
+    pendingImages.removeAt(i);
+    _notify();
+  }
+
+  /// 历史列表里删掉了当前会话 → 回到空态
+  void clearAfterDelete() {
+    sessionId = null;
+    sessionName = '新会话';
+    connected = false;
+    busy = false;
+    items.clear();
+    _notify();
+  }
+}

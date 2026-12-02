@@ -1,0 +1,27 @@
+// ---------------- 纯格式化工具 ----------------
+
+String relTime(String iso) {
+  final d = DateTime.tryParse(iso);
+  if (d == null) return iso;
+  final diff = DateTime.now().difference(d);
+  if (diff.inMinutes < 1) return '刚刚';
+  if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
+  if (diff.inDays < 1) return '${diff.inHours} 小时前';
+  if (diff.inDays < 30) return '${diff.inDays} 天前';
+  return '${d.month}/${d.day}';
+}
+
+String fmtTs(int? ts) {
+  if (ts == null) return '';
+  final d = DateTime.fromMillisecondsSinceEpoch(ts);
+  final two = (int v) => v.toString().padLeft(2, '0');
+  final now = DateTime.now();
+  final sameDay = d.year == now.year && d.month == now.month && d.day == now.day;
+  return sameDay ? '${two(d.hour)}:${two(d.minute)}' : '${d.month}/${d.day} ${two(d.hour)}:${two(d.minute)}';
+}
+
+String fmtTok(int n) => n < 1000 ? '$n' : n < 1000000 ? '${(n / 1000).toStringAsFixed(n < 10000 ? 1 : 0)}k' : '${(n / 1000000).toStringAsFixed(1)}M';
+
+String fmtNum(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
+
+const thinkZh = {'off': '关', 'minimal': '极低', 'low': '低', 'medium': '中', 'high': '高', 'xhigh': '超高', 'max': '最高'};

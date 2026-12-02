@@ -1,0 +1,207 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../chat_controller.dart';
+import '../error_log.dart';
+import '../tokens.dart';
+import 'bubbles.dart';
+import 'input_bar.dart';
+import 'sessions_sheet.dart';
+import 'settings_screen.dart';
+
+/// 主聊天页:拥有 ChatController(业务)与 ScrollController(视图),
+/// 生命周期事件转发给 controller。
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key});
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
+  late final ChatController c;
+  final scroll = ScrollController();
+  bool stick = true; // auto-scroll pinned to bottom
+
+  @override
+  void initState() {
+    super.initState();
+    scroll.addListener(() {
+      if (!scroll.hasClients) return;
+      final pinned = scroll.position.maxScrollExtent - scroll.position.pixels < 60;
+      if (pinned != stick) setState(() => stick = pinned);
+    });
+    if (!ChatController.demo) ErrorLog.init();
+    c = ChatController();
+    c.addListener(_onData);
+    WidgetsBinding.instance.addObserver(this);
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    await c.load();
+    if (mounted && c.needsSetup) _openSettings();
+  }
+
+  void _onData() {
+    if (!mounted) return;
+    setState(() {});
+    _scrollDown();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    // 切回前台时若已断线,立即重连不等退避
+    if (s == AppLifecycleState.resumed) c.reconnectNow();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    c.removeListener(_onData);
+    c.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsScreen(settings: c.settings)));
+    final p = await SharedPreferences.getInstance();
+    await p.setString('serverUrl', c.settings.serverUrl);
+    await p.setString('token', c.settings.token);
+    await p.setString('cwd', c.settings.cwd);
+    await c.applySettings();
+  }
+
+  Future<void> _doSend() async {
+    if (await c.send() == false) _openSettings(); // 缺服务器配置
+  }
+
+  void _scrollDown() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!scroll.hasClients || !stick) return;
+      scroll.animateTo(scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      decoration: const BoxDecoration(gradient: T.bgGradient),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: c.busy ? cs.primary : (c.sessionId != null ? (!c.connected ? cs.error : T.success) : T.offline),
+                  boxShadow: [
+                    BoxShadow(
+                        color: (c.busy ? cs.primary : c.sessionId != null ? (!c.connected ? cs.error : T.success) : T.offline)
+                            .withValues(alpha: c.busy ? 0.6 : 0.5),
+                        blurRadius: 6)
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
+              Expanded(
+                child: ShaderMask(
+                  blendMode: BlendMode.srcIn,
+                  shaderCallback: (r) => T.brandGradient.createShader(r),
+                  child: Text(c.sessionName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                ),
+              ),
+            ]),
+            if (!c.connected && c.sessionId != null)
+              Text('连接断开·重连中…', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.error))
+            else if (c.status.isNotEmpty)
+              Text(c.status, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+          ]),
+          actions: [
+            IconButton(icon: const Icon(Icons.add_comment_outlined), tooltip: '新会话', onPressed: c.newSession),
+            IconButton(icon: const Icon(Icons.history), tooltip: '历史会话', onPressed: () => showSessionsSheet(context, c)),
+            IconButton(icon: const Icon(Icons.settings_outlined), tooltip: '设置', onPressed: _openSettings),
+          ],
+        ),
+        body: Column(children: [
+          Expanded(
+            child: Stack(children: [
+              if (c.items.isEmpty) _emptyState() else TranscriptView(c),
+              if (!stick)
+                Positioned(
+                  right: 14,
+                  bottom: 12,
+                  child: FloatingActionButton.small(
+                    backgroundColor: cs.surfaceContainerHigh,
+                    foregroundColor: cs.onSurface,
+                    onPressed: () => scroll.animateTo(scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
+                    child: const Icon(Icons.arrow_downward, size: 18),
+                  ),
+                ),
+            ]),
+          ),
+          ModelPanel(c),
+          InputBar(c),
+        ]),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 76,
+            height: 76,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: T.logoGradient,
+              boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.3), blurRadius: 28, spreadRadius: 2)],
+            ),
+            child: const Center(child: Text('π', style: TextStyle(fontSize: 40, color: T.textOnGradient, fontWeight: FontWeight.w700))),
+          ),
+          const SizedBox(height: 18),
+          Text('PiBuddy', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 2, color: cs.onSurface)),
+          const SizedBox(height: 6),
+          Text('你的 AI 编程助手 · 连接 Pi 后端', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          const SizedBox(height: 26),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final p in const ['列出当前目录的文件', '用一句话介绍你自己', '帮我看看这个项目是做什么的'])
+                InkWell(
+                  borderRadius: BorderRadius.circular(T.rPanel),
+                  onTap: () {
+                    c.input.text = p;
+                    _doSend();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(T.rPanel),
+                      border: Border.all(color: cs.outlineVariant, width: 0.5),
+                    ),
+                    child: Text(p, style: TextStyle(fontSize: 12.5, color: cs.onSurface, fontWeight: FontWeight.w500)),
+                  ),
+                ),
+            ],
+          ),
+        ]),
+      ),
+    );
+  }
+}
