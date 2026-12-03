@@ -923,12 +923,22 @@ class TranscriptView extends StatelessWidget {
             ),
           ),
           if (m.textOpen)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: _MemoMarkdown(
-                data: m.text,
-                sheet: _tlSheet(context, cs),
-                onTapLink: (href) => openLink(context, href),
+            // 与思考行同款气泡:淡色底+圆角包裹,超高内滚
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 2),
+              padding: const EdgeInsets.all(10),
+              constraints: const BoxConstraints(maxHeight: 260),
+              decoration: BoxDecoration(
+                color: cs.tertiary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(T.rInner),
+              ),
+              child: SingleChildScrollView(
+                child: _MemoMarkdown(
+                  data: m.text,
+                  sheet: _tlSheet(context, cs),
+                  onTapLink: (href) => openLink(context, href),
+                ),
               ),
             ),
         ],
