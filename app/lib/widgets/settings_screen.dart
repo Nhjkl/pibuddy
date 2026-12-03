@@ -28,17 +28,18 @@ Widget _section(BuildContext context, String t) => Padding(
 );
 
 /// 分组卡片:淡底无边框,组内靠留白与单条分隔线分层
-Widget _card(Widget child) => Container(
+Widget _card(BuildContext context, Widget child) => Container(
   margin: const EdgeInsets.only(bottom: 14),
   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
   decoration: BoxDecoration(
-    color: T.fillSubtle,
+    color: context.palette.fillSubtle,
     borderRadius: BorderRadius.circular(T.rPanel),
   ),
   child: child,
 );
 
-Widget _hairline() => const Divider(height: 1, color: T.hairline);
+Widget _hairline(BuildContext context) =>
+    Divider(height: 1, color: context.palette.hairline);
 
 /// 图标 + 标题 + 副标题 + 箭头的入口行
 Widget _entryRow(
@@ -129,6 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<ServerProfile> _servers = [];
   String _activeId = '';
   bool _loaded = false;
+  late ThemeMode _mode = appThemeMode.value;
   // 版本查询 future 提到 initState:build 里每次重建都新建 future 会重复请求+闪烁
   late final Future<List<dynamic>> _verFuture = !kIsWeb
       ? Future.wait([
@@ -158,6 +160,131 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   ServerProfile? get _active =>
       _servers.where((s) => s.id == _activeId).firstOrNull;
+
+  /// 切换外观:即时生效(MaterialApp 监听 appThemeMode),并持久化
+  Future<void> _setMode(ThemeMode m) async {
+    setState(() => _mode = m);
+    appThemeMode.value = m;
+    final p = await SharedPreferences.getInstance();
+    await p.setString('themeMode', themeModeKey(m));
+  }
+
+  /// 外观行:三段式分段控件(跟随系统 / 浅色 / 深色),选中段滑块式高亮
+  Widget _themeRow(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    const opts = <(ThemeMode, IconData, String, String)>[
+      (ThemeMode.system, Icons.brightness_auto_outlined, '跟随系统', '随系统深浅自动切换'),
+      (ThemeMode.light, Icons.light_mode_outlined, '浅色', '晨雾 · 冷白底'),
+      (ThemeMode.dark, Icons.dark_mode_outlined, '深色', '深空 · 海军蓝底'),
+    ];
+    final cur = opts.firstWhere((o) => o.$1 == _mode);
+    final thumb = cs.brightness == Brightness.dark
+        ? cs.surfaceContainerHigh
+        : cs.surfaceContainerLowest;
+    const seg = BorderRadius.all(Radius.circular(T.rChip - 3));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 12, 6, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(T.rInner),
+                ),
+                child: Icon(cur.$2, size: 18, color: cs.primary),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '外观',
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      cur.$4,
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        height: 1.3,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Material(
+            color: p.stroke,
+            borderRadius: const BorderRadius.all(Radius.circular(T.rChip)),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: Row(
+                children: [
+                  for (final (m, icon, label, _) in opts)
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: seg,
+                        onTap: () => _setMode(m),
+                        child: AnimatedContainer(
+                          duration: T.durFast,
+                          curve: T.curve,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _mode == m ? thumb : Colors.transparent,
+                            borderRadius: seg,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                icon,
+                                size: 16,
+                                color: _mode == m
+                                    ? cs.primary
+                                    : cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: T.fsMicro,
+                                  height: 1.2,
+                                  fontWeight: _mode == m
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: _mode == m
+                                      ? cs.primary
+                                      : cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// 保存:持久化服务器列表与启用项,并把运行时 Settings 指向启用服务器
   Future<void> _save() async {
@@ -202,7 +329,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: cs.error,
-              foregroundColor: const Color(0xFF2A0A0A),
+              foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('删除'),
@@ -323,7 +450,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: Container(
-        decoration: const BoxDecoration(gradient: T.bgGradient),
+        decoration: BoxDecoration(gradient: context.palette.bgGradient),
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -333,6 +460,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _loaded ? '服务器 · ${_servers.length} 台,启用 1 台' : '服务器',
               ),
               _card(
+                context,
                 _loaded
                     ? RadioGroup<String>(
                         groupValue: _activeId,
@@ -343,7 +471,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           children: [
                             for (final s in _servers) ...[
                               _serverTile(s),
-                              _hairline(),
+                              _hairline(context),
                             ],
                             _entryRow(
                               context,
@@ -378,6 +506,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _section(context, '能力与诊断'),
               _card(
+                context,
                 Column(
                   children: [
                     _entryRow(
@@ -391,7 +520,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         MaterialPageRoute(builder: (_) => const LogScreen()),
                       ),
                     ),
-                    _hairline(),
+                    _hairline(context),
                     _entryRow(
                       context,
                       Icons.extension_outlined,
@@ -400,7 +529,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       '模型可调用的外部工具服务器',
                       () => _openMcp(context),
                     ),
-                    _hairline(),
+                    _hairline(context),
                     _entryRow(
                       context,
                       Icons.auto_awesome_outlined,
@@ -422,9 +551,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 18),
+              _section(context, '外观'),
+              _card(context, _themeRow(context)),
+              const SizedBox(height: 4),
               // 版本与更新(Android):server /api/version 扫 dl 目录自动推导
               if (!kIsWeb)
                 _card(
+                  context,
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: FutureBuilder(
@@ -628,7 +761,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
           Icon(
             ok ? Icons.check_circle_rounded : Icons.error_outline,
             size: 14,
-            color: ok ? T.success : T.danger,
+            color: ok ? context.palette.success : context.palette.danger,
           ),
         const SizedBox(width: 6),
         Flexible(
@@ -640,10 +773,10 @@ class _ServerEditPageState extends State<ServerEditPage> {
               fontSize: T.fsLabel,
               height: 1.3,
               color: ok
-                  ? T.success
+                  ? context.palette.success
                   : testing
                   ? cs.onSurfaceVariant
-                  : T.danger,
+                  : context.palette.danger,
             ),
           ),
         ),
@@ -679,13 +812,14 @@ class _ServerEditPageState extends State<ServerEditPage> {
         ],
       ),
       body: Container(
-        decoration: const BoxDecoration(gradient: T.bgGradient),
+        decoration: BoxDecoration(gradient: context.palette.bgGradient),
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
               _section(context, '基本信息'),
               _card(
+                context,
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Column(
@@ -753,6 +887,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
               ),
               _section(context, '工作目录'),
               _card(
+                context,
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: TextField(
@@ -848,11 +983,11 @@ class _AssetListPage extends StatelessWidget {
           return ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: items.length,
-            separatorBuilder: (_, __) => const Divider(
+            separatorBuilder: (_, __) => Divider(
               height: 1,
               indent: 60,
               endIndent: 16,
-              color: T.hairline,
+              color: context.palette.hairline,
             ),
             itemBuilder: (_, i) {
               final (name, desc) = items[i];
@@ -1012,11 +1147,12 @@ class _CwdPickerState extends State<CwdPicker> {
           ),
           Expanded(
             child: err != null
-                ? _placeholder(Icons.error_outline, '无法读取:$err')
+                ? _placeholder(context, Icons.error_outline, '无法读取:$err')
                 : dirs == null
                 ? const Center(child: CircularProgressIndicator())
                 : dirs!.isEmpty
                 ? _placeholder(
+                    context,
                     Icons.folder_off_outlined,
                     '此目录下没有子目录\n可直接使用当前目录',
                   )
@@ -1067,43 +1203,44 @@ class _CwdPickerState extends State<CwdPicker> {
     );
   }
 
-  Widget _placeholder(IconData icon, String text) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: T.fillSubtle,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              size: 28,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+  Widget _placeholder(BuildContext context, IconData icon, String text) =>
+      Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: context.palette.fillSubtle,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  icon,
+                  size: 28,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: T.fsBody,
+                  height: 1.45,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (cur != '/')
+                OutlinedButton(
+                  onPressed: () => _load('/'),
+                  child: const Text('回根目录'),
+                ),
+            ],
           ),
-          const SizedBox(height: 14),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: T.fsBody,
-              height: 1.45,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (cur != '/')
-            OutlinedButton(
-              onPressed: () => _load('/'),
-              child: const Text('回根目录'),
-            ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 }

@@ -116,27 +116,46 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       // 大步(切会话/整屏新增)仍平滑滚
       if (delta < 120) {
         scroll.jumpTo(max);
+        _settleBottom();
       } else {
-        scroll.animateTo(
-          max,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
+        scroll
+            .animateTo(
+              max,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+            )
+            .whenComplete(() => _settleBottom());
       }
     });
   }
 
-  Color get _dotColor => c.busy
-      ? T.accent
-      : c.sessionId != null
-      ? (!c.connected ? T.danger : T.success)
-      : T.offline;
+  /// 懒加载列表的 maxScrollExtent 是估算值,滚到底后可能又长出一截(新 build 的条目),
+  /// 所以落底后再检查一次,仍有余量就直接贴平;最多追 6 帧,避免与用户手动滚动打架。
+  void _settleBottom([int tries = 0]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scroll.hasClients || !stick || tries >= 6) return;
+      final max = scroll.position.maxScrollExtent;
+      if (max - scroll.offset <= 0.5) return;
+      scroll.jumpTo(max);
+      _settleBottom(tries + 1);
+    });
+  }
+
+  Color _dotColor(BuildContext ctx) {
+    final p = ctx.palette;
+    return c.busy
+        ? p.accent
+        : c.sessionId != null
+        ? (!c.connected ? p.danger : p.success)
+        : p.offline;
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     return Container(
-      decoration: const BoxDecoration(gradient: T.bgGradient),
+      decoration: BoxDecoration(gradient: p.bgGradient),
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
@@ -146,13 +165,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _StatusDot(color: _dotColor, pulse: c.busy),
+                  _StatusDot(color: _dotColor(context), pulse: c.busy),
                   const SizedBox(width: 10),
                   // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
                   Expanded(
                     child: ShaderMask(
                       blendMode: BlendMode.srcIn,
-                      shaderCallback: (r) => T.brandGradient.createShader(r),
+                      shaderCallback: (r) => p.brandGradient.createShader(r),
                       child: Text(
                         c.sessionName,
                         maxLines: 1,
@@ -173,10 +192,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   '连接断开·重连中…',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: T.fsMicro,
                     fontWeight: FontWeight.w500,
-                    color: T.danger,
+                    color: cs.error,
                     height: 1.3,
                   ),
                 )
@@ -188,10 +207,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: T.fsMicro,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFFA5B1CC),
+                    color: cs.onSurfaceVariant,
                     height: 1.3,
                   ),
                 ),
@@ -434,11 +453,14 @@ class _EmptyStateState extends State<_EmptyState>
                     Container(
                       width: 200,
                       height: 200,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
-                          colors: [Color(0x3A22D3EE), Color(0x0022D3EE)],
-                          stops: [0.25, 1],
+                          colors: [
+                            cs.primary.withValues(alpha: 0.23),
+                            cs.primary.withValues(alpha: 0),
+                          ],
+                          stops: const [0.25, 1],
                         ),
                       ),
                     ),
@@ -513,7 +535,7 @@ class _EmptyStateState extends State<_EmptyState>
                 children: [
                   for (final p in _prompts)
                     Material(
-                      color: T.fillSubtle,
+                      color: context.palette.fillSubtle,
                       borderRadius: BorderRadius.circular(T.rChip),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(T.rChip),

@@ -170,7 +170,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: T.codeBg,
+        color: context.palette.codeBg,
         borderRadius: BorderRadius.circular(T.rCode),
       ),
       constraints: BoxConstraints(
@@ -221,7 +221,9 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                           : Icons.content_copy_rounded,
                       key: ValueKey(_copied),
                       size: 14,
-                      color: _copied ? T.success : cs.onSurfaceVariant,
+                      color: _copied
+                          ? context.palette.success
+                          : cs.onSurfaceVariant,
                     ),
                   ),
                   onPressed: _copy,
@@ -275,10 +277,11 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
         child: SelectableText(widget.code, style: mono),
       );
     }
+    final codeBg = context.palette.codeBg;
     return Scaffold(
-      backgroundColor: T.codeBg,
+      backgroundColor: codeBg,
       appBar: AppBar(
-        backgroundColor: T.codeBg,
+        backgroundColor: codeBg,
         title: Text(widget.title),
         actions: [
           IconButton(
@@ -293,7 +296,7 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
             tooltip: '复制全部',
             icon: Icon(
               _copied ? Icons.check_rounded : Icons.content_copy_rounded,
-              color: _copied ? T.success : cs.onSurfaceVariant,
+              color: _copied ? context.palette.success : cs.onSurfaceVariant,
             ),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: widget.code));

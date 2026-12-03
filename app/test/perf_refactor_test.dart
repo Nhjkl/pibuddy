@@ -24,8 +24,18 @@ void main() {
         ],
       },
       // 故意乱序:t2 先回
-      {'role': 'toolResult', 'toolCallId': 't2', 'text': 'file content', 'isError': false},
-      {'role': 'toolResult', 'toolCallId': 't1', 'text': 'ok', 'isError': false},
+      {
+        'role': 'toolResult',
+        'toolCallId': 't2',
+        'text': 'file content',
+        'isError': false,
+      },
+      {
+        'role': 'toolResult',
+        'toolCallId': 't1',
+        'text': 'ok',
+        'isError': false,
+      },
     ]);
     expect(c.findTool('t2')?.result, 'file content');
     expect(c.findTool('t1')?.result, 'ok');

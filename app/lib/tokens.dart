@@ -4,20 +4,239 @@ import 'package:flutter/material.dart';
 /// ColorScheme (ThemeData in main.dart) doesn't model: brand gradients,
 /// status colors, lines, type & spacing scale, corner radii and motion.
 /// Surfaces and text colors come from Theme.of(context).colorScheme;
-/// don't hardcode Color(0x…) in widgets.
+/// theme-dependent colors (lines, fills, semantic accents, gradients,
+/// shadows) come from `context.palette`; don't hardcode Color(0x…) in widgets.
 ///
 /// 用色原则(单色双色体系):全 app 只有青(动作/品牌)和紫(思考)两个彩色,
-/// 其余层次由深蓝底 + 白色透明度派生;分组先用留白,最后才用线。
-abstract final class T {
-  // ---- brand ----
-  static const bgGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF0E1730), Color(0xFF0A0F1E), Color(0xFF070B16)],
+/// 其余层次由底色 + 前景色透明度派生;分组先用留白,最后才用线。
+/// 深/浅两套各一份 Palette,随 ThemeData 一起切换。
+
+// ---------------------------------------------------------------------------
+// 主题相关的颜色:深浅两份,挂在 ThemeData.extensions 上
+// ---------------------------------------------------------------------------
+
+/// 跟随亮度变化的那部分 token。组件里用 `context.palette.xxx` 取。
+class Palette extends ThemeExtension<Palette> {
+  final LinearGradient bgGradient; // 页面底
+  final LinearGradient brandGradient; // app 标题
+  final Color accent; // 主色:动作、选中、品牌
+  final Color violet; // 辅色
+  final Color accentPurpleLight; // 选中态思考等级 chip 文字
+  final Color success; // 在线点、测试通过
+  final Color warn; // 停止提示、上下文 >70%
+  final Color danger; // 错误、失败
+  final Color offline; // 空闲点
+  final Color thinking; // 思考 meta
+  final Color tool; // 工具 meta
+  final Color thinkingBg; // 思考展开容器底
+  final Color codeBg; // 代码块 / 工具结果内嵌面
+  final Color hairline; // 分隔线、输入卡边缘
+  final Color stroke; // 进度轨、头像底
+  final Color fillSubtle; // 无边框 chip / 卡片的底色
+  final Color fillHover; // 排队 chip 底
+  final List<BoxShadow> shadowLift; // 输入卡、悬浮胶囊
+  final List<BoxShadow> shadowBrand; // 用户气泡、发送键的品牌光晕
+
+  const Palette({
+    required this.bgGradient,
+    required this.brandGradient,
+    required this.accent,
+    required this.violet,
+    required this.accentPurpleLight,
+    required this.success,
+    required this.warn,
+    required this.danger,
+    required this.offline,
+    required this.thinking,
+    required this.tool,
+    required this.thinkingBg,
+    required this.codeBg,
+    required this.hairline,
+    required this.stroke,
+    required this.fillSubtle,
+    required this.fillHover,
+    required this.shadowLift,
+    required this.shadowBrand,
+  });
+
+  /// 深色「深空玻璃」:海军蓝底 + 白色透明度派生层次
+  static const dark = Palette(
+    bgGradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color(0xFF0E1730), Color(0xFF0A0F1E), Color(0xFF070B16)],
+    ),
+    brandGradient: LinearGradient(
+      colors: [Color(0xFF22D3EE), Color(0xFF8B5CF6)],
+    ),
+    accent: Color(0xFF22D3EE),
+    violet: Color(0xFF8B5CF6),
+    accentPurpleLight: Color(0xFFC4B5FD),
+    success: Color(0xFF34D399),
+    warn: Color(0xFFFBBF24),
+    danger: Color(0xFFF87171),
+    offline: Color(0xFF64748B),
+    thinking: Color(0xFFA78BFA),
+    tool: Color(0xFF2DD4BF),
+    thinkingBg: Color(0x1FA78BFA),
+    codeBg: Color(0xF20A1020),
+    hairline: Color(0x14FFFFFF),
+    stroke: Color(0x1FFFFFFF),
+    fillSubtle: Color(0x0FFFFFFF),
+    fillHover: Color(0x1AFFFFFF),
+    shadowLift: [
+      BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, 8)),
+    ],
+    shadowBrand: [
+      BoxShadow(color: Color(0x33564FE8), blurRadius: 14, offset: Offset(0, 4)),
+    ],
   );
-  static const brandGradient = LinearGradient(
-    colors: [Color(0xFF22D3EE), Color(0xFF8B5CF6)],
-  ); // app title
+
+  /// 浅色「晨雾」:冷白底 + 黑色透明度派生层次;语义色加深一级保证对比度
+  static const light = Palette(
+    bgGradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color(0xFFF3F6FC), Color(0xFFEDF1F9), Color(0xFFE6EBF5)],
+    ),
+    brandGradient: LinearGradient(
+      colors: [Color(0xFF0891B2), Color(0xFF7C3AED)],
+    ),
+    accent: Color(0xFF0E7490),
+    violet: Color(0xFF7C3AED),
+    accentPurpleLight: Color(0xFF6D28D9),
+    success: Color(0xFF059669),
+    warn: Color(0xFFD97706),
+    danger: Color(0xFFDC2626),
+    offline: Color(0xFF64748B),
+    thinking: Color(0xFF7C3AED),
+    tool: Color(0xFF0D9488),
+    thinkingBg: Color(0x1A7C3AED),
+    codeBg: Color(0xFFF8FAFC),
+    hairline: Color(0x14000000),
+    stroke: Color(0x1F000000),
+    fillSubtle: Color(0x0D000000),
+    fillHover: Color(0x17000000),
+    shadowLift: [
+      BoxShadow(color: Color(0x1A000000), blurRadius: 24, offset: Offset(0, 8)),
+    ],
+    shadowBrand: [
+      BoxShadow(color: Color(0x33564FE8), blurRadius: 14, offset: Offset(0, 4)),
+    ],
+  );
+
+  static Palette of(Brightness b) => b == Brightness.dark ? dark : light;
+
+  @override
+  Palette copyWith({
+    LinearGradient? bgGradient,
+    LinearGradient? brandGradient,
+    Color? accent,
+    Color? violet,
+    Color? accentPurpleLight,
+    Color? success,
+    Color? warn,
+    Color? danger,
+    Color? offline,
+    Color? thinking,
+    Color? tool,
+    Color? thinkingBg,
+    Color? codeBg,
+    Color? hairline,
+    Color? stroke,
+    Color? fillSubtle,
+    Color? fillHover,
+    List<BoxShadow>? shadowLift,
+    List<BoxShadow>? shadowBrand,
+  }) => Palette(
+    bgGradient: bgGradient ?? this.bgGradient,
+    brandGradient: brandGradient ?? this.brandGradient,
+    accent: accent ?? this.accent,
+    violet: violet ?? this.violet,
+    accentPurpleLight: accentPurpleLight ?? this.accentPurpleLight,
+    success: success ?? this.success,
+    warn: warn ?? this.warn,
+    danger: danger ?? this.danger,
+    offline: offline ?? this.offline,
+    thinking: thinking ?? this.thinking,
+    tool: tool ?? this.tool,
+    thinkingBg: thinkingBg ?? this.thinkingBg,
+    codeBg: codeBg ?? this.codeBg,
+    hairline: hairline ?? this.hairline,
+    stroke: stroke ?? this.stroke,
+    fillSubtle: fillSubtle ?? this.fillSubtle,
+    fillHover: fillHover ?? this.fillHover,
+    shadowLift: shadowLift ?? this.shadowLift,
+    shadowBrand: shadowBrand ?? this.shadowBrand,
+  );
+
+  @override
+  Palette lerp(ThemeExtension<Palette>? other, double t) {
+    if (other is! Palette) return this;
+    Color l(Color a, Color b) => Color.lerp(a, b, t)!;
+    List<BoxShadow> sh(List<BoxShadow> a, List<BoxShadow> b) =>
+        BoxShadow.lerpList(a, b, t) ?? a;
+    return Palette(
+      bgGradient: LinearGradient.lerp(bgGradient, other.bgGradient, t)!,
+      brandGradient: LinearGradient.lerp(
+        brandGradient,
+        other.brandGradient,
+        t,
+      )!,
+      accent: l(accent, other.accent),
+      violet: l(violet, other.violet),
+      accentPurpleLight: l(accentPurpleLight, other.accentPurpleLight),
+      success: l(success, other.success),
+      warn: l(warn, other.warn),
+      danger: l(danger, other.danger),
+      offline: l(offline, other.offline),
+      thinking: l(thinking, other.thinking),
+      tool: l(tool, other.tool),
+      thinkingBg: l(thinkingBg, other.thinkingBg),
+      codeBg: l(codeBg, other.codeBg),
+      hairline: l(hairline, other.hairline),
+      stroke: l(stroke, other.stroke),
+      fillSubtle: l(fillSubtle, other.fillSubtle),
+      fillHover: l(fillHover, other.fillHover),
+      shadowLift: sh(shadowLift, other.shadowLift),
+      shadowBrand: sh(shadowBrand, other.shadowBrand),
+    );
+  }
+}
+
+extension PaletteContext on BuildContext {
+  /// 当前主题的调色板(ThemeData 未注册时退回深色,测试里也安全)
+  Palette get palette =>
+      Theme.of(this).extension<Palette>() ??
+      Palette.of(Theme.of(this).brightness);
+}
+
+// ---------------------------------------------------------------------------
+// 外观模式:跟随系统 / 浅色 / 深色(全局单例,MaterialApp 监听它重建)
+// ---------------------------------------------------------------------------
+
+final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier<ThemeMode>(
+  ThemeMode.system,
+);
+
+ThemeMode parseThemeMode(String? s) => switch (s) {
+  'light' => ThemeMode.light,
+  'dark' => ThemeMode.dark,
+  _ => ThemeMode.system,
+};
+
+String themeModeKey(ThemeMode m) => switch (m) {
+  ThemeMode.light => 'light',
+  ThemeMode.dark => 'dark',
+  ThemeMode.system => 'system',
+};
+
+// ---------------------------------------------------------------------------
+// 与亮度无关的 token:品牌渐变、字阶、间距、圆角、动效
+// ---------------------------------------------------------------------------
+
+abstract final class T {
+  // ---- brand(深浅通用) ----
   static const logoGradient = LinearGradient(
     colors: [Color(0xFF6D5DF6), Color(0xFF22D3EE)],
   ); // empty-state logo
@@ -26,30 +245,8 @@ abstract final class T {
     end: Alignment.bottomRight,
     colors: [Color(0xFF564FE8), Color(0xFF0C7488)],
   ); // user bubble + send button
-  static const accent = Color(0xFF22D3EE); // 主色:动作、选中、品牌
-  static const violet = Color(0xFF8B5CF6); // 辅色:只用于思考/推理
-
-  // ---- status / semantics ----
   static const textOnGradient =
       Colors.white; // text & icons over brand gradients
-  static const accentPurpleLight = Color(
-    0xFFC4B5FD,
-  ); // selected thinking-chip label
-  static const success = Color(0xFF34D399); // online dot, probe ok
-  static const ok = success; // tool success
-  static const warn = Color(0xFFFBBF24); // stop notes, context >70%
-  static const danger = Color(0xFFF87171); // errors, failures
-  static const offline = Color(0xFF64748B); // idle dot
-  static const thinking = Color(0xFFA78BFA); // thinking meta
-  static const tool = Color(0xFF2DD4BF); // tool meta
-  static const thinkingBg = Color(0x1FA78BFA); // thinking container fill (12%)
-  static const codeBg = Color(0xF20A1020); // inset code / tool-result surface
-
-  // ---- lines:每条线只做一件事 ----
-  static const hairline = Color(0x14FFFFFF); // 分隔线、输入卡边缘(8% 白)
-  static const stroke = Color(0x1FFFFFFF); // 选中态描边、进度轨(12% 白)
-  static const fillSubtle = Color(0x0FFFFFFF); // 无边框 chip / 卡片的底色(6% 白)
-  static const fillHover = Color(0x1AFFFFFF); // chip hover / 按下(10% 白)
 
   // ---- type scale:五种角色,层级差要够大 ----
   static const fsMicro = 11.0; // 时间戳、计数、provider 名
@@ -75,22 +272,6 @@ abstract final class T {
   static const rChip = 20.0; // chips(高度 ≤40 时呈胶囊)
   static const rPanel = 18.0; // panels, bottom-sheet top
   static const rSheet = 24.0; // input card, bottom sheet
-
-  // ---- elevation:两级阴影,不再各自调参 ----
-  static const shadowLift = [
-    BoxShadow(
-      color: Color(0x40000000),
-      blurRadius: 24,
-      offset: Offset(0, 8),
-    ), // 输入卡、悬浮胶囊
-  ];
-  static const shadowBrand = [
-    BoxShadow(
-      color: Color(0x33564FE8),
-      blurRadius: 14,
-      offset: Offset(0, 4),
-    ), // 用户气泡、发送键的品牌光晕
-  ];
 
   // ---- motion:按动作选参数 ----
   static const durFast = Duration(milliseconds: 150); // 按下、选中

@@ -67,7 +67,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                     FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: cs.error,
-                        foregroundColor: const Color(0xFF2A0A0A),
+                        foregroundColor: Colors.white,
                       ),
                       onPressed: () => Navigator.pop(dctx, true),
                       child: const Text('删除'),
@@ -224,7 +224,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                             // 当前会话用主色淡底标记,不靠描边
                             color: cur
                                 ? cs.primary.withValues(alpha: 0.10)
-                                : T.fillSubtle,
+                                : context.palette.fillSubtle,
                             borderRadius: r,
                             child: ListTile(
                               shape: RoundedRectangleBorder(borderRadius: r),
@@ -243,7 +243,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                     )
                                   : CircleAvatar(
                                       radius: 17,
-                                      backgroundColor: T.stroke,
+                                      backgroundColor: context.palette.stroke,
                                       child: Icon(
                                         cur
                                             ? Icons.chat_bubble
@@ -413,7 +413,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                         child: FilledButton(
                           style: FilledButton.styleFrom(
                             backgroundColor: cs.error,
-                            foregroundColor: const Color(0xFF2A0A0A),
+                            foregroundColor: Colors.white,
                           ),
                           onPressed: picked.isEmpty ? null : doDelete,
                           child: Text('删除 (${picked.length})'),
@@ -455,7 +455,9 @@ Widget _tabPill(
           curve: T.curve,
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: sel ? cs.primary.withValues(alpha: 0.14) : T.fillSubtle,
+            color: sel
+                ? cs.primary.withValues(alpha: 0.14)
+                : context.palette.fillSubtle,
             borderRadius: r,
           ),
           child: Text(

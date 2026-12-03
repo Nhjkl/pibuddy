@@ -1,0 +1,83 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/main.dart';
+import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/tokens.dart';
+import 'package:pibuddy_app/widgets/bubbles.dart';
+
+void main() {
+  bool isType(Widget w, String name) => w.runtimeType.toString() == name;
+
+  Future<void> pumpTurn(WidgetTester tester, AssistantMsg m) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.items.add(UserMsg('q'));
+    c.items.add(m);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TranscriptView(c),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('流式中无文本:答案卡显示骨架屏,不出光标', (tester) async {
+    final m = AssistantMsg()
+      ..streaming = true
+      ..thinking = 't';
+    await pumpTurn(tester, m);
+    expect(
+      find.byWidgetPredicate((w) => isType(w, '_Skeleton')),
+      findsOneWidget,
+    );
+    expect(find.byWidgetPredicate((w) => isType(w, '_Caret')), findsNothing);
+  });
+
+  testWidgets('流式中有文本:文末带呼吸光标,不出骨架屏', (tester) async {
+    final m = AssistantMsg()
+      ..streaming = true
+      ..text = '部分回答';
+    await pumpTurn(tester, m);
+    expect(find.textContaining('部分回答'), findsWidgets);
+    expect(find.byWidgetPredicate((w) => isType(w, '_Caret')), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => isType(w, '_Skeleton')), findsNothing);
+  });
+
+  testWidgets('流式结束:骨架与光标都消失', (tester) async {
+    final m = AssistantMsg()
+      ..streaming = false
+      ..text = '完整回答';
+    await pumpTurn(tester, m);
+    expect(
+      find.byWidgetPredicate(
+        (w) => isType(w, '_Skeleton') || isType(w, '_Caret'),
+      ),
+      findsNothing,
+    );
+  });
+
+  test('主题:深浅两套 Palette 都挂进 ThemeData', () {
+    final dark = buildTheme(Brightness.dark);
+    final light = buildTheme(Brightness.light);
+    expect(dark.extension<Palette>(), same(Palette.dark));
+    expect(light.extension<Palette>(), same(Palette.light));
+    expect(dark.brightness, Brightness.dark);
+    expect(light.brightness, Brightness.light);
+    expect(dark.colorScheme.primary, Palette.dark.accent);
+    expect(light.colorScheme.primary, Palette.light.accent);
+  });
+
+  test('主题偏好:字符串与 ThemeMode 双向转换,未知值回落到跟随系统', () {
+    for (final m in ThemeMode.values) {
+      expect(parseThemeMode(themeModeKey(m)), m);
+    }
+    expect(parseThemeMode(null), ThemeMode.system);
+    expect(parseThemeMode('nonsense'), ThemeMode.system);
+  });
+}

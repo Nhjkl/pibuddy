@@ -203,10 +203,14 @@ class TranscriptView extends StatelessWidget {
   }
 
   /// 无边框的可点胶囊底:折叠条 / 单轮 meta 共用,ink 波纹裁在圆角内
-  Widget _chipSurface(Widget child, {VoidCallback? onTap}) {
+  Widget _chipSurface(
+    BuildContext context,
+    Widget child, {
+    VoidCallback? onTap,
+  }) {
     final r = BorderRadius.circular(T.rInner);
     return Material(
-      color: T.fillSubtle,
+      color: context.palette.fillSubtle,
       borderRadius: r,
       child: InkWell(
         borderRadius: r,
@@ -243,6 +247,7 @@ class TranscriptView extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: _chipSurface(
+          context,
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -262,7 +267,7 @@ class TranscriptView extends StatelessWidget {
                   color: cs.onSurfaceVariant,
                 ),
               ),
-              ..._actChips(cs, segs: segs, chars: chars, tools: tools),
+              ..._actChips(context, segs: segs, chars: chars, tools: tools),
             ],
           ),
           onTap: () => user != null ? c.toggleRun(user) : null,
@@ -312,12 +317,14 @@ class TranscriptView extends StatelessWidget {
 
   /// 折叠条/单轮 meta 通用的动作图标 chips:思考×N段+字数 · 分工具 icon×计数 · 失败(红) · 进行中
   List<Widget> _actChips(
-    ColorScheme cs, {
+    BuildContext context, {
     required int segs,
     required int chars,
     required List<ToolItem> tools,
     String? live,
   }) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     final fails = tools.where((t) => t.isError).length;
     final busy = tools.any((t) => t.running);
     final byName = <String, int>{};
@@ -329,27 +336,27 @@ class TranscriptView extends StatelessWidget {
       ..sort((a, b) => b.value.compareTo(a.value));
     return [
       if (live != null) ...[
-        const Icon(Icons.psychology_alt, size: 13, color: T.thinking),
+        Icon(Icons.psychology_alt, size: 13, color: p.thinking),
         const SizedBox(width: 3),
         Text(
           live,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: T.fsLabel,
             height: 1.2,
             fontWeight: FontWeight.w500,
-            color: T.thinking,
+            color: p.thinking,
           ),
         ),
       ] else if (segs > 0)
         _actChip(
           cs,
           Icons.psychology_alt,
-          T.thinking,
+          p.thinking,
           segs,
           trailing: chars > 0 ? '${fmtNum(chars)}字' : null,
         ),
       for (final e in names.take(4))
-        _actChip(cs, toolIcon(e.key), T.tool, e.value),
+        _actChip(cs, toolIcon(e.key), p.tool, e.value),
       if (names.length > 4)
         Text(
           '+${names.length - 4}',
@@ -397,10 +404,10 @@ class TranscriptView extends StatelessWidget {
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.of(context).size.width - 24,
               ),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: T.bubbleGradient,
                 borderRadius: _userRadius,
-                boxShadow: T.shadowBrand,
+                boxShadow: context.palette.shadowBrand,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -452,16 +459,16 @@ class TranscriptView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 1.5),
-              child: Icon(Icons.error_outline, color: T.danger, size: 18),
+            Padding(
+              padding: const EdgeInsets.only(top: 1.5),
+              child: Icon(Icons.error_outline, color: cs.error, size: 18),
             ),
             const SizedBox(width: 10),
             Flexible(
               child: SelectableText(
                 m.text,
-                style: const TextStyle(
-                  color: T.danger,
+                style: TextStyle(
+                  color: cs.error,
                   fontSize: T.fsBody,
                   height: T.lhRead,
                 ),
@@ -475,6 +482,7 @@ class TranscriptView extends StatelessWidget {
 
   /// 答案气泡的 markdown 样式(每次 build 重建 sheet 很便宜;markdown 解析由 _MemoMarkdown 挡)
   MarkdownStyleSheet _answerSheet(BuildContext context, ColorScheme cs) {
+    final p = context.palette;
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
       p: const TextStyle(fontSize: T.fsRead, height: T.lhRead),
       a: TextStyle(
@@ -493,11 +501,11 @@ class TranscriptView extends StatelessWidget {
         vertical: 12,
       ),
       codeblockDecoration: BoxDecoration(
-        color: T.codeBg,
+        color: p.codeBg,
         borderRadius: BorderRadius.circular(T.rCode),
       ),
-      blockquoteDecoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: T.stroke, width: 3)),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(left: BorderSide(color: p.stroke, width: 3)),
       ),
       listBullet: const TextStyle(fontSize: T.fsRead, height: T.lhRead),
       tableHead: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
@@ -507,6 +515,7 @@ class TranscriptView extends StatelessWidget {
 
   /// 中间轮文本的 markdown 样式
   MarkdownStyleSheet _tlSheet(BuildContext context, ColorScheme cs) {
+    final p = context.palette;
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
       p: const TextStyle(fontSize: T.fsLabel, height: T.lhRead),
       a: TextStyle(
@@ -525,11 +534,11 @@ class TranscriptView extends StatelessWidget {
         vertical: 10,
       ),
       codeblockDecoration: BoxDecoration(
-        color: T.codeBg,
+        color: p.codeBg,
         borderRadius: BorderRadius.circular(T.rCode),
       ),
-      blockquoteDecoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: T.stroke, width: 3)),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(left: BorderSide(color: p.stroke, width: 3)),
       ),
       listBullet: const TextStyle(fontSize: T.fsLabel, height: T.lhRead),
     );
@@ -559,6 +568,7 @@ class TranscriptView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: _chipSurface(
+                  context,
                   Wrap(
                     spacing: 8,
                     runSpacing: 4,
@@ -571,7 +581,7 @@ class TranscriptView extends StatelessWidget {
                       ),
                       // 流式期间不跳字数,静态"思考中";有工具/完成后给精确计数
                       ..._actChips(
-                        cs,
+                        context,
                         segs: m.thinkSegs,
                         chars: m.thinking.length,
                         tools: m.tools,
@@ -601,8 +611,21 @@ class TranscriptView extends StatelessWidget {
                     vertical: 14,
                   ),
                   decoration: BoxDecoration(
-                    color: cs.surfaceContainerHigh,
+                    // 深色:高一级表面;浅色:纯白卡片浮在冷灰底上
+                    color: cs.brightness == Brightness.dark
+                        ? cs.surfaceContainerHigh
+                        : cs.surfaceContainerLowest,
                     borderRadius: _botRadius,
+                    // 浅色下白卡与冷灰底接近,靠一层很淡的投影分层;深色靠表面色阶
+                    boxShadow: cs.brightness == Brightness.dark
+                        ? null
+                        : const [
+                            BoxShadow(
+                              color: Color(0x14000000),
+                              blurRadius: 16,
+                              offset: Offset(0, 4),
+                            ),
+                          ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -613,56 +636,38 @@ class TranscriptView extends StatelessWidget {
                           sheet: _answerSheet(context, cs),
                           onTapLink: (href) => openLink(context, href),
                         ),
+                      // 流式占位:尚未出字 → 骨架 shimmer(简洁模式用三点呼吸);
+                      // 已出字 → 文末跟随呼吸光标,读起来像"正在打字"
                       if (m.text.isEmpty && m.streaming)
-                        compact
-                            ? const _CompactDots() // 简洁模式:纯动画占位,不出 spinner+文字
-                            : Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    m.thinking.isNotEmpty || m.tools.isNotEmpty
-                                        ? '处理中…'
-                                        : '…',
-                                    style: TextStyle(
-                                      color: cs.onSurfaceVariant,
-                                      fontSize: T.fsLabel,
-                                      fontWeight: FontWeight.w500,
-                                      height: 1.2,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                        compact ? const _CompactDots() : const _Skeleton(),
+                      if (m.text.isNotEmpty && m.streaming)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: _Caret(),
+                        ),
                       if (m.stopNote.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Padding(
-                                padding: EdgeInsets.only(top: 1.5),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 1.5),
                                 child: Icon(
                                   Icons.info_outline,
                                   size: 14,
-                                  color: T.warn,
+                                  color: context.palette.warn,
                                 ),
                               ),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   m.stopNote,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: T.fsLabel,
                                     height: 1.4,
                                     fontWeight: FontWeight.w500,
-                                    color: T.warn,
+                                    color: context.palette.warn,
                                   ),
                                 ),
                               ),
@@ -697,26 +702,27 @@ class TranscriptView extends StatelessWidget {
     bool skipLastText = false,
   }) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     final rows = <(Widget, Widget)>[];
     for (var ti = 0; ti < turns.length; ti++) {
       final m = turns[ti];
       if (m.thinking.isNotEmpty) {
         rows.add((
-          _tlNode(cs, Icons.psychology_alt, T.thinking),
+          _tlNode(Icons.psychology_alt, p.thinking),
           _tlThinking(context, m),
         ));
       }
       for (final t in m.tools) {
         final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
         rows.add((
-          _tlNode(cs, toolIcon(label), t.isError ? cs.error : T.tool),
+          _tlNode(toolIcon(label), t.isError ? cs.error : p.tool),
           _tlTool(context, t),
         ));
       }
       final isLast = ti == turns.length - 1;
       if (m.text.isNotEmpty && !(isLast && skipLastText))
         rows.add((
-          _tlNode(cs, Icons.chat_bubble_outline, cs.tertiary),
+          _tlNode(Icons.chat_bubble_outline, cs.tertiary),
           _tlText(context, m),
         ));
     }
@@ -741,7 +747,12 @@ class TranscriptView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (var i = 0; i < rows.length; i++)
-                _tlRow(cs, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
+                _tlRow(
+                  context,
+                  rows[i].$1,
+                  rows[i].$2,
+                  last: i == rows.length - 1,
+                ),
             ],
           ),
         ),
@@ -751,7 +762,7 @@ class TranscriptView extends StatelessWidget {
 
   /// 轨道行:左侧节点圆 + 向下竖线(末行无),右侧内容
   Widget _tlRow(
-    ColorScheme cs,
+    BuildContext context,
     Widget node,
     Widget content, {
     bool last = false,
@@ -762,12 +773,12 @@ class TranscriptView extends StatelessWidget {
     return Stack(
       children: [
         if (!last)
-          const Positioned(
+          Positioned(
             left: 10,
             top: 22,
             bottom: 0,
             width: 2,
-            child: ColoredBox(color: T.stroke),
+            child: ColoredBox(color: context.palette.stroke),
           ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,7 +798,7 @@ class TranscriptView extends StatelessWidget {
   }
 
   /// 节点:彩色淡底圆 + 同色图标(不描边,靠色相区分思考/工具/回复)
-  Widget _tlNode(ColorScheme cs, IconData icon, Color color) {
+  Widget _tlNode(IconData icon, Color color) {
     return Container(
       width: 22,
       height: 22,
@@ -803,6 +814,7 @@ class TranscriptView extends StatelessWidget {
   /// 思考行:标题可点开全文
   Widget _tlThinking(BuildContext context, AssistantMsg m) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -818,10 +830,10 @@ class TranscriptView extends StatelessWidget {
                   m.streaming
                       ? '思考中…'
                       : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: T.fsLabel,
                     height: 1.3,
-                    color: T.thinking,
+                    color: p.thinking,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -841,7 +853,7 @@ class TranscriptView extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             constraints: const BoxConstraints(maxHeight: 260),
             decoration: BoxDecoration(
-              color: T.thinkingBg,
+              color: p.thinkingBg,
               borderRadius: BorderRadius.circular(T.rInner),
             ),
             child: SingleChildScrollView(
@@ -862,6 +874,7 @@ class TranscriptView extends StatelessWidget {
   /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果
   Widget _tlTool(BuildContext context, ToolItem t) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
     // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
     final cmd = t.preview.isNotEmpty ? t.preview : t.title;
@@ -873,9 +886,9 @@ class TranscriptView extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2),
       );
     } else if (t.isError) {
-      trailing = const Icon(Icons.close, size: 15, color: T.danger);
+      trailing = Icon(Icons.close, size: 15, color: cs.error);
     } else {
-      trailing = const Icon(Icons.check, size: 14, color: T.success);
+      trailing = Icon(Icons.check, size: 14, color: p.success);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1003,7 +1016,7 @@ class TranscriptView extends StatelessWidget {
 /// 已完成轮次的 markdown 缓存:内容不变时复用同一 MarkdownBody 实例。
 /// 父级每条 SSE 通知都重建,但返回同一实例时 Flutter 按“相同 widget 短路”直接跳过
 /// 整个子树,不再重复解析 markdown;流式中的轮次 data 每次都变,缓存自然失效重建。
-/// 注意:只按 data 判新旧,主题配色变化不触发重建(本应用主题固定,可接受)。
+/// 注意:按 data + 主题亮度判新旧——切换深浅外观时样式表换掉,需要重建一次。
 class _MemoMarkdown extends StatefulWidget {
   final String data;
   final MarkdownStyleSheet sheet;
@@ -1020,18 +1033,15 @@ class _MemoMarkdown extends StatefulWidget {
 
 class _MemoMarkdownState extends State<_MemoMarkdown> {
   String? _data;
+  Brightness? _brightness;
   Widget? _cached;
 
   @override
-  void didUpdateWidget(_MemoMarkdown old) {
-    super.didUpdateWidget(old);
-    if (widget.data != _data) _cached = null;
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (_cached == null) {
+    final b = Theme.of(context).brightness;
+    if (_cached == null || widget.data != _data || b != _brightness) {
       _data = widget.data;
+      _brightness = b;
       _cached = MarkdownBody(
         data: widget.data,
         selectable: true,
@@ -1041,6 +1051,128 @@ class _MemoMarkdownState extends State<_MemoMarkdown> {
       );
     }
     return _cached!;
+  }
+}
+
+// ---------------- 流式占位动画 ----------------
+
+/// 流式尚未出字时的骨架:三条圆角灰条,一道高光自左向右扫过(1200ms 循环)。
+/// 比 spinner 安静,且形状预告了"这里将出现一段文字"。
+class _Skeleton extends StatefulWidget {
+  const _Skeleton();
+
+  @override
+  State<_Skeleton> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<_Skeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ac = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ac.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bar = cs.onSurface.withValues(alpha: 0.08);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: AnimatedBuilder(
+        animation: _ac,
+        builder: (_, _) {
+          final x = _ac.value; // 0 → 1
+          return ShaderMask(
+            blendMode: BlendMode.srcATop,
+            shaderCallback: (r) => LinearGradient(
+              begin: Alignment(-1.6 + 3.2 * x, 0),
+              end: Alignment(-0.6 + 3.2 * x, 0),
+              colors: [
+                Colors.transparent,
+                cs.onSurface.withValues(alpha: 0.10),
+                Colors.transparent,
+              ],
+            ).createShader(r),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final w in const [1.0, 0.92, 0.58])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: FractionallySizedBox(
+                      widthFactor: w,
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: bar,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 流式出字中的文末光标:细竖条呼吸(900ms),提示"正在写到这里"
+class _Caret extends StatefulWidget {
+  const _Caret();
+
+  @override
+  State<_Caret> createState() => _CaretState();
+}
+
+class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
+  late final AnimationController _ac = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _ac.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: _ac,
+      builder: (_, _) {
+        final t = Curves.easeInOut.transform(_ac.value);
+        return Opacity(
+          opacity: 0.25 + 0.75 * t,
+          child: Container(
+            width: 3,
+            height: 18,
+            margin: const EdgeInsets.only(left: 1),
+            decoration: BoxDecoration(
+              color: cs.primary,
+              borderRadius: BorderRadius.circular(2),
+              boxShadow: [
+                BoxShadow(
+                  color: cs.primary.withValues(alpha: 0.45 * t),
+                  blurRadius: 6,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

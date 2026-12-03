@@ -15,13 +15,16 @@ void main() {
 
   setUp(() {
     calls.clear();
-    final orig = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final orig =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     orig.setMockMethodCallHandler(ch, (call) async {
       calls.add(call);
       if (call.method == 'initialize') return true;
       return true;
     });
-    restore = () { orig.setMockMethodCallHandler(ch, null); };
+    restore = () {
+      orig.setMockMethodCallHandler(ch, null);
+    };
   });
 
   tearDown(restore);
@@ -30,14 +33,16 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     // 纯 Dart 测试环境没有插件注册(instance 是 late final 未初始化),直接挂 Android 实现
-    FlutterLocalNotificationsPlatform.instance = AndroidFlutterLocalNotificationsPlugin();
+    FlutterLocalNotificationsPlatform.instance =
+        AndroidFlutterLocalNotificationsPlugin();
     await Notifier.init();
   });
 
   test('前台(resumed)不通知,后台才通知', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    FlutterLocalNotificationsPlatform.instance = AndroidFlutterLocalNotificationsPlugin();
+    FlutterLocalNotificationsPlatform.instance =
+        AndroidFlutterLocalNotificationsPlugin();
     final binding = TestWidgetsFlutterBinding.instance;
 
     // 前台:不应调用插件 show
@@ -50,6 +55,11 @@ void main() {
     Notifier.notifyIfHidden('测试会话 · 回复完成');
     final show = calls.where((c) => c.method == 'show').toList();
     expect(show, hasLength(1));
-    expect(show.first.arguments, isA<Map>().having((a) => a['title'], 'title', 'PiBuddy').having((a) => a['body'], 'body', '测试会话 · 回复完成'));
+    expect(
+      show.first.arguments,
+      isA<Map>()
+          .having((a) => a['title'], 'title', 'PiBuddy')
+          .having((a) => a['body'], 'body', '测试会话 · 回复完成'),
+    );
   });
 }

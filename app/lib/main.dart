@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_controller.dart' show ChatController;
 import 'error_log.dart';
 import 'tokens.dart';
 import 'widgets/chat_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Android 状态栏融入深色背景
+  // 状态栏透明融入页面底色渐变;图标明暗随主题(AppBar 主题里再按亮度设一次)
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
-      statusBarColor: Color(0xFF0E1730),
+      statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: Colors.transparent,
     ),
   );
   if (!ChatController.demo) {
@@ -26,43 +28,58 @@ void main() {
       return true;
     };
   }
+  // 外观模式先于首帧读出,避免深浅闪一下
+  try {
+    final p = await SharedPreferences.getInstance();
+    appThemeMode.value = parseThemeMode(p.getString('themeMode'));
+  } catch (_) {}
   runApp(const PiBuddyApp());
 }
 
-/// 深蓝底 + 青色动作色的全局主题。表面五级、文字三级、线两级全部来自
-/// T.* 与 ColorScheme,组件不自己配色。
-ThemeData buildTheme() {
-  const ink = Color(0xFFE6EAF6);
-  const inkMuted = Color(0xFFA5B1CC);
-  const inkFaint = Color(0xFF7484A8);
-  const cs = ColorScheme(
-    brightness: Brightness.dark,
-    primary: T.accent,
-    onPrimary: Color(0xFF06202B),
-    primaryContainer: Color(0x2422D3EE),
-    onPrimaryContainer: T.accent,
-    secondary: T.violet,
+/// 全局主题:表面五级、文字三级、线两级全部来自 ColorScheme 与 Palette,
+/// 组件不自己配色。深浅各一份,仅数值不同。
+ThemeData buildTheme(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final p = Palette.of(brightness);
+  final ink = dark ? const Color(0xFFE6EAF6) : const Color(0xFF0F172A);
+  final inkMuted = dark ? const Color(0xFFA5B1CC) : const Color(0xFF475569);
+  final inkFaint = dark ? const Color(0xFF7484A8) : const Color(0xFF94A3B8);
+  final cs = ColorScheme(
+    brightness: brightness,
+    primary: p.accent,
+    onPrimary: dark ? const Color(0xFF06202B) : Colors.white,
+    primaryContainer: dark ? const Color(0x2422D3EE) : const Color(0xFFCFFAFE),
+    onPrimaryContainer: dark ? p.accent : const Color(0xFF164E63),
+    secondary: p.violet,
     onSecondary: Colors.white,
-    secondaryContainer: Color(0x248B5CF6),
-    onSecondaryContainer: T.accentPurpleLight,
-    tertiary: Color(0xFF7DD3FC),
-    surface: Color(0xFF161E38),
+    secondaryContainer: dark
+        ? const Color(0x248B5CF6)
+        : const Color(0xFFEDE9FE),
+    onSecondaryContainer: dark ? p.accentPurpleLight : const Color(0xFF4C1D95),
+    tertiary: dark ? const Color(0xFF7DD3FC) : const Color(0xFF0284C7),
+    surface: dark ? const Color(0xFF161E38) : Colors.white,
     onSurface: ink,
     onSurfaceVariant: inkMuted,
-    surfaceContainerLowest: Color(0xFF0A0F1E),
-    surfaceContainerLow: Color(0xFF111830),
-    surfaceContainer: Color(0xFF161E38),
-    surfaceContainerHigh: Color(0xFF1D2743),
-    surfaceContainerHighest: Color(0xFF242F50),
-    outline: Color(0x33FFFFFF),
-    outlineVariant: Color(0x1FFFFFFF),
-    error: T.danger,
-    onError: Color(0xFF2A0A0A),
-    errorContainer: Color(0x26F87171),
-    onErrorContainer: T.danger,
+    surfaceContainerLowest: dark ? const Color(0xFF0A0F1E) : Colors.white,
+    surfaceContainerLow: dark
+        ? const Color(0xFF111830)
+        : const Color(0xFFF8FAFC),
+    surfaceContainer: dark ? const Color(0xFF161E38) : const Color(0xFFF1F5F9),
+    surfaceContainerHigh: dark
+        ? const Color(0xFF1D2743)
+        : const Color(0xFFE9EEF6),
+    surfaceContainerHighest: dark
+        ? const Color(0xFF242F50)
+        : const Color(0xFFDDE4F0),
+    outline: dark ? const Color(0x33FFFFFF) : const Color(0x33000000),
+    outlineVariant: p.hairline,
+    error: p.danger,
+    onError: dark ? const Color(0xFF2A0A0A) : Colors.white,
+    errorContainer: dark ? const Color(0x26F87171) : const Color(0xFFFEE2E2),
+    onErrorContainer: dark ? p.danger : const Color(0xFF7F1D1D),
     surfaceTint: Colors.transparent,
-    shadow: Color(0x66000000),
-    scrim: Color(0x99000000),
+    shadow: Color(dark ? 0x66000000 : 0x33000000),
+    scrim: const Color(0x99000000),
   );
 
   TextTheme text(ColorScheme c) => const TextTheme()
@@ -133,33 +150,44 @@ ThemeData buildTheme() {
   );
   final rField = OutlineInputBorder(
     borderRadius: BorderRadius.circular(T.rBubble),
-    borderSide: const BorderSide(color: T.hairline),
+    borderSide: BorderSide(color: p.hairline),
+  );
+  final overlay = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: dark
+        ? Brightness.light
+        : Brightness.dark,
+  );
+  final snackBarText = TextStyle(
+    fontSize: 13.5,
+    color: dark ? ink : Colors.white,
+    height: 1.3,
   );
 
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: brightness,
     colorScheme: cs,
-    scaffoldBackgroundColor: const Color(0xFF0A0F1E),
+    scaffoldBackgroundColor: p.bgGradient.colors.last,
     canvasColor: cs.surfaceContainerLow,
     splashFactory: InkRipple.splashFactory,
-    splashColor: const Color(0x14FFFFFF),
-    highlightColor: const Color(0x0FFFFFFF),
-    hoverColor: const Color(0x0FFFFFFF),
+    splashColor: Color(dark ? 0x14FFFFFF : 0x14000000),
+    highlightColor: Color(dark ? 0x0FFFFFFF : 0x0F000000),
+    hoverColor: Color(dark ? 0x0FFFFFFF : 0x0F000000),
     textTheme: text(cs),
-    iconTheme: const IconThemeData(color: inkMuted, size: 22),
-    dividerTheme: const DividerThemeData(
-      color: T.hairline,
-      thickness: 1,
-      space: 1,
-    ),
+    iconTheme: IconThemeData(color: inkMuted, size: 22),
+    dividerTheme: DividerThemeData(color: p.hairline, thickness: 1, space: 1),
     visualDensity: VisualDensity.standard,
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       foregroundColor: ink,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
+      systemOverlayStyle: overlay,
       iconTheme: IconThemeData(color: inkMuted, size: 22),
       titleTextStyle: TextStyle(
         fontSize: 16,
@@ -172,7 +200,7 @@ ThemeData buildTheme() {
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
         foregroundColor: inkMuted,
-        highlightColor: const Color(0x14FFFFFF),
+        highlightColor: Color(dark ? 0x14FFFFFF : 0x14000000),
         minimumSize: const Size(40, 40),
         iconSize: 22,
       ),
@@ -204,7 +232,7 @@ ThemeData buildTheme() {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: cs.onSurface,
-        side: const BorderSide(color: T.stroke),
+        side: BorderSide(color: p.stroke),
         minimumSize: const Size(0, 44),
         shape: rBubble,
         textStyle: const TextStyle(
@@ -215,49 +243,46 @@ ThemeData buildTheme() {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF273252),
-      contentTextStyle: const TextStyle(
-        fontSize: 13.5,
-        color: ink,
-        height: 1.3,
-      ),
+      backgroundColor: dark ? const Color(0xFF273252) : const Color(0xFF1E293B),
+      contentTextStyle: snackBarText,
+      actionTextColor: cs.primary,
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(T.rCard),
       ),
       insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 124), // 浮在输入卡上方
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: Color(0xFF111830),
-      modalBackgroundColor: Color(0xFF111830),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: cs.surfaceContainerLow,
+      modalBackgroundColor: dark ? const Color(0xFF111830) : Colors.white,
       surfaceTintColor: Colors.transparent,
-      dragHandleColor: Color(0x47FFFFFF),
-      dragHandleSize: Size(32, 4),
-      shape: RoundedRectangleBorder(
+      dragHandleColor: Color(dark ? 0x47FFFFFF : 0x33000000),
+      dragHandleSize: const Size(32, 4),
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(T.rSheet)),
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: cs.surfaceContainerHigh,
+      backgroundColor: dark ? cs.surfaceContainerHigh : Colors.white,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(T.rPanel),
       ),
-      titleTextStyle: const TextStyle(
+      titleTextStyle: TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.w600,
         color: ink,
       ),
-      contentTextStyle: const TextStyle(
+      contentTextStyle: TextStyle(
         fontSize: T.fsBody,
         color: inkMuted,
         height: 1.45,
       ),
     ),
-    listTileTheme: const ListTileThemeData(
+    listTileTheme: ListTileThemeData(
       iconColor: inkMuted,
       textColor: ink,
-      titleTextStyle: TextStyle(
+      titleTextStyle: const TextStyle(
         fontSize: T.fsBody,
         fontWeight: FontWeight.w500,
         height: 1.3,
@@ -270,36 +295,41 @@ ThemeData buildTheme() {
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: T.fillSubtle,
+      fillColor: p.fillSubtle,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      hintStyle: const TextStyle(fontSize: T.fsBody, color: inkFaint),
+      hintStyle: TextStyle(fontSize: T.fsBody, color: inkFaint),
+      labelStyle: TextStyle(fontSize: T.fsBody, color: inkMuted),
+      floatingLabelStyle: TextStyle(fontSize: T.fsLabel, color: cs.primary),
       border: rField,
       enabledBorder: rField,
       focusedBorder: rField.copyWith(
-        borderSide: const BorderSide(color: T.accent, width: 1.4),
+        borderSide: BorderSide(color: p.accent, width: 1.4),
       ),
     ),
-    textSelectionTheme: const TextSelectionThemeData(
-      cursorColor: T.accent,
-      selectionColor: Color(0x4022D3EE),
-      selectionHandleColor: T.accent,
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: p.accent,
+      selectionColor: p.accent.withValues(alpha: 0.25),
+      selectionHandleColor: p.accent,
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
-      color: T.accent,
-      linearTrackColor: Color(0x1FFFFFFF),
-      circularTrackColor: Color(0x1FFFFFFF),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: p.accent,
+      linearTrackColor: p.stroke,
+      circularTrackColor: p.stroke,
       strokeWidth: 2,
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
-        color: const Color(0xE61D2743),
+        color: Color(dark ? 0xE61D2743 : 0xE61E293B),
         borderRadius: BorderRadius.circular(8),
       ),
-      textStyle: const TextStyle(fontSize: T.fsLabel, color: ink),
+      textStyle: TextStyle(fontSize: T.fsLabel, color: Colors.white),
       waitDuration: const Duration(milliseconds: 400),
     ),
     checkboxTheme: CheckboxThemeData(
-      side: const BorderSide(color: Color(0x47FFFFFF), width: 1.5),
+      side: BorderSide(
+        color: Color(dark ? 0x47FFFFFF : 0x66000000),
+        width: 1.5,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
     ),
     radioTheme: RadioThemeData(
@@ -307,22 +337,32 @@ ThemeData buildTheme() {
         (s) => s.contains(WidgetState.selected) ? cs.primary : inkFaint,
       ),
     ),
-    bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-      backgroundColor: Color(0xFF111830),
+    bottomNavigationBarTheme: BottomNavigationBarThemeData(
+      backgroundColor: cs.surfaceContainerLow,
     ),
+    extensions: [p],
   );
 }
 
 class PiBuddyApp extends StatelessWidget {
   const PiBuddyApp({super.key});
 
+  // 主题对象只在启动时各建一次;切换外观只是换 MaterialApp 的 themeMode
+  static final light = buildTheme(Brightness.light);
+  static final dark = buildTheme(Brightness.dark);
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'PiBuddy',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      home: const ChatScreen(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: appThemeMode,
+      builder: (_, mode, _) => MaterialApp(
+        title: 'PiBuddy',
+        debugShowCheckedModeBanner: false,
+        theme: light,
+        darkTheme: dark,
+        themeMode: mode,
+        home: const ChatScreen(),
+      ),
     );
   }
 }

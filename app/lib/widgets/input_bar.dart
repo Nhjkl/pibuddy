@@ -36,7 +36,7 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(T.rChip);
     final w = Material(
-      color: T.fillSubtle,
+      color: context.palette.fillSubtle,
       borderRadius: r,
       child: InkWell(
         borderRadius: r,
@@ -444,11 +444,14 @@ class InputBar extends StatelessWidget {
               ),
             Container(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              // 深色:低一级表面;浅色:纯白卡片,靠阴影浮起
               decoration: BoxDecoration(
-                color: cs.surfaceContainerLow.withValues(alpha: 0.96),
+                color: cs.brightness == Brightness.dark
+                    ? cs.surfaceContainerLow.withValues(alpha: 0.96)
+                    : cs.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(T.rSheet),
-                border: Border.all(color: T.hairline),
-                boxShadow: T.shadowLift,
+                border: Border.all(color: context.palette.hairline),
+                boxShadow: context.palette.shadowLift,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -508,7 +511,7 @@ class InputBar extends StatelessWidget {
                             final q = c.pendingQ[i].replaceAll('\n', ' ');
                             final r = BorderRadius.circular(T.rChip);
                             return Material(
-                              color: T.fillHover,
+                              color: context.palette.fillHover,
                               borderRadius: r,
                               child: InkWell(
                                 borderRadius: r,
@@ -651,7 +654,7 @@ class InputBar extends StatelessWidget {
         : ratio > 0.9
         ? cs.error
         : ratio > 0.7
-        ? T.warn
+        ? context.palette.warn
         : cs.onSurfaceVariant;
     final r = BorderRadius.circular(8);
     return Material(
@@ -684,7 +687,7 @@ class InputBar extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: ratio,
                       minHeight: 3,
-                      backgroundColor: T.stroke,
+                      backgroundColor: context.palette.stroke,
                       valueColor: AlwaysStoppedAnimation(col),
                     ),
                   ),
@@ -715,7 +718,9 @@ class InputBar extends StatelessWidget {
           curve: T.curve,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: on ? cs.primary.withValues(alpha: 0.14) : T.fillSubtle,
+            color: on
+                ? cs.primary.withValues(alpha: 0.14)
+                : context.palette.fillSubtle,
             borderRadius: r,
           ),
           child: Row(
@@ -727,9 +732,9 @@ class InputBar extends StatelessWidget {
                 curve: T.curve,
                 alignment: Alignment.centerRight,
                 child: on
-                    ? const Padding(
-                        padding: EdgeInsets.only(right: 6),
-                        child: Icon(Icons.check, size: 14, color: T.accent),
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Icon(Icons.check, size: 14, color: cs.primary),
                       )
                     : const SizedBox(width: 0, height: 14),
               ),
@@ -784,7 +789,9 @@ class InputBar extends StatelessWidget {
           curve: T.curve,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: on ? cs.secondary.withValues(alpha: 0.18) : T.fillSubtle,
+            color: on
+                ? cs.secondary.withValues(alpha: 0.18)
+                : context.palette.fillSubtle,
             borderRadius: r,
           ),
           child: Text(
@@ -794,7 +801,7 @@ class InputBar extends StatelessWidget {
             style: TextStyle(
               fontSize: T.fsLabel,
               height: 1.2,
-              color: on ? T.accentPurpleLight : cs.onSurface,
+              color: on ? context.palette.accentPurpleLight : cs.onSurface,
               fontWeight: on ? FontWeight.w600 : FontWeight.w500,
             ),
           ),

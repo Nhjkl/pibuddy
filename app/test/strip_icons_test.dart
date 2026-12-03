@@ -23,7 +23,9 @@ void main() {
         ToolItem(id: 'r$i', name: 'read')..running = false,
         ToolItem(id: 'e$i', name: 'edit')..running = false,
         if (i == 1) ...[
-          ToolItem(id: 'f$i', name: 'rg')..running = false..isError = true,
+          ToolItem(id: 'f$i', name: 'rg')
+            ..running = false
+            ..isError = true,
           ToolItem(id: 'w$i', name: 'write')..running = false,
         ],
       ]);
@@ -35,7 +37,9 @@ void main() {
 
   testWidgets('折叠条动作 chips:图标代替文字,计数整齐排列', (tester) async {
     final c = buildItems();
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
 
     // 头部:轮数+耗时(不再有"中间过程/思考/工具/失败"文字)
     expect(find.text('2轮 · 16s'), findsOneWidget);
@@ -70,7 +74,9 @@ void main() {
       ..streaming = true;
     a.tools.add(ToolItem(id: 'x', name: 'write')..running = true);
     c.items.add(a);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
 
     // 有工具后不再"思考中…",按完成态给计数;write → save 图标
     expect(find.text('思考中…'), findsNothing);
@@ -82,7 +88,9 @@ void main() {
   testWidgets('时间轴工具节点用专属图标', (tester) async {
     final c = buildItems();
     final u = c.items.whereType<UserMsg>().first..runOpen = true;
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
     await tester.pumpAndSettle();
 
     // 展开时间轴:bash 行节点是 terminal 图标,不再是通用 build 圆圈

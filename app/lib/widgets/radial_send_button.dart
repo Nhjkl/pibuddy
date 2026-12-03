@@ -95,7 +95,7 @@ class _RadialSendButtonState extends State<RadialSendButton> {
             Positioned(
               left: center.dx - 22,
               top: center.dy - 22,
-              child: _mainButton(Icons.close, '关闭发送选项', _close),
+              child: _mainButton(context, Icons.close, '关闭发送选项', _close),
             ),
           ],
         ),
@@ -159,7 +159,12 @@ class _RadialSendButtonState extends State<RadialSendButton> {
     );
   }
 
-  Widget _mainButton(IconData icon, String tooltip, VoidCallback onPressed) {
+  Widget _mainButton(
+    BuildContext context,
+    IconData icon,
+    String tooltip,
+    VoidCallback onPressed,
+  ) {
     return Tooltip(
       message: tooltip,
       child: GestureDetector(
@@ -174,10 +179,10 @@ class _RadialSendButtonState extends State<RadialSendButton> {
           child: Container(
             width: 44,
             height: 44,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: T.bubbleGradient,
               shape: BoxShape.circle,
-              boxShadow: T.shadowBrand,
+              boxShadow: context.palette.shadowBrand,
             ),
             child: Icon(icon, color: T.textOnGradient, size: 22),
           ),
@@ -196,6 +201,7 @@ class _RadialSendButtonState extends State<RadialSendButton> {
         return Opacity(
           opacity: ready ? 1 : 0.55,
           child: _mainButton(
+            context,
             widget.c.busy
                 ? Icons.unfold_more_rounded
                 : Icons.arrow_upward_rounded,

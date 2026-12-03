@@ -266,6 +266,14 @@ TextFormField(
     items
       ..add(UserMsg('可以,顺便把注册页也看看'))
       ..add(t3);
+    // 流式中的末轮(截图用):思考 chip 显示“思考中…”,答案文末带呼吸光标
+    final t4 = AssistantMsg()
+      ..streaming = true
+      ..thinking = '注册页在 lib/pages/register.dart,校验逻辑和登录页是同一套写法,直接复用修改。';
+    t4.text = '注册页的问题和登录页一样,`validator` 缺失。我先改 `lib/pages/register.dart`:';
+    items
+      ..add(UserMsg('再看看注册页'))
+      ..add(t4);
   }
 
   // ---- transcript building ----
