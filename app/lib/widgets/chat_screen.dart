@@ -163,7 +163,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ),
             ]),
           ),
-          ModelPanel(c),
           InputBar(c),
         ]),
       ),

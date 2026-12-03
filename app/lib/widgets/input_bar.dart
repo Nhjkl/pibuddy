@@ -94,6 +94,78 @@ class InputBar extends StatelessWidget {
     }
   }
 
+  // 模型/思考等级切换:底部弹层,点空白处关闭(与上下文用量弹层一致)
+  Future<void> _modelSheet(BuildContext context) async {
+    if (c.models.isEmpty) c.loadModels();
+    await showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxHeight: 440),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: _modelSheetBody(ctx),
+        ),
+      ),
+    );
+  }
+
+  Widget _modelSheetBody(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sel = c.curModel ?? c.pendingModel;
+    final selName = c.models.where((m) => m['id'] == sel).map((m) => m['name']).followedBy([sel ?? '']).first ?? '';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Icon(Icons.auto_awesome, size: 15, color: cs.primary),
+          const SizedBox(width: 6),
+          const Text('切换模型', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          const Spacer(),
+          Flexible(
+              child: Text([selName, if (c.modelCw[sel] != null) fmtTok(c.modelCw[sel]!)].join(' · '),
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: cs.tertiary))),
+        ]),
+        const SizedBox(height: 12),
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [for (final m in c.models) _modelChip(context, m, m['id'] == sel)],
+              ),
+              if (c.thinkLevels.length > 1) ...[
+                const SizedBox(height: 14),
+                Row(children: [
+                  Icon(Icons.psychology_alt, size: 15, color: cs.secondary),
+                  const SizedBox(width: 6),
+                  const Text('思考等级', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  Flexible(
+                      child: Text('当前: ${thinkZh[c.curThink ?? c.pendingThink] ?? c.curThink ?? c.pendingThink ?? 'medium'}',
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant))),
+                ]),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final lv in c.thinkLevels)
+                    _thinkChip(context, lv, lv == (c.curThink ?? c.pendingThink) || (c.curThink == null && c.pendingThink == null && lv == 'medium')),
+                ]),
+              ],
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -153,16 +225,16 @@ class InputBar extends StatelessWidget {
             // 常驻显示当前模型名,免开面板
             InkWell(
               borderRadius: BorderRadius.circular(T.rChip),
-              onTap: c.togglePanel,
+              onTap: () => _modelSheet(context),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(T.rChip),
-                  border: Border.all(color: c.panelOpen ? cs.primary : cs.outlineVariant, width: 0.8),
+                  border: Border.all(color: cs.outlineVariant, width: 0.8),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(c.panelOpen ? Icons.keyboard_arrow_down : Icons.auto_awesome, size: 14, color: cs.primary),
+                  Icon(Icons.auto_awesome, size: 14, color: cs.primary),
                   const SizedBox(width: 3),
                   Text(
                     (c.sessionId != null || c.pendingModel != null ? (c.curModel ?? c.pendingModel) : null)?.split('/').last ?? '模型',
@@ -175,7 +247,7 @@ class InputBar extends StatelessWidget {
             if (c.thinkLevels.length > 1 && c.curThink != null)
               Padding(
                 padding: const EdgeInsets.only(left: 4),
-                child: _thinkChipInline(cs),
+                child: _thinkChipInline(context, cs),
               ),
             // 上下文占用:used/window + 迷你进度条
             if (c.sessionId != null) ...[
@@ -257,17 +329,17 @@ class InputBar extends StatelessWidget {
     );
   }
 
-  /// 输入栏旁的思考等级胶囊(点击开模型面板)
-  Widget _thinkChipInline(ColorScheme cs) {
+  /// 输入栏旁的思考等级胶囊(点击开模型底部弹层)
+  Widget _thinkChipInline(BuildContext context, ColorScheme cs) {
     return InkWell(
       borderRadius: BorderRadius.circular(T.rChip),
-      onTap: c.togglePanel, // 不主动收键盘:面板在输入栏上方,收起会打断输入
+      onTap: () => _modelSheet(context),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
           color: cs.surfaceContainerLow,
           borderRadius: BorderRadius.circular(T.rChip),
-          border: Border.all(color: c.panelOpen ? cs.primary : cs.outlineVariant, width: 0.8),
+          border: Border.all(color: cs.outlineVariant, width: 0.8),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.psychology_alt, size: 14, color: cs.secondary),
@@ -277,97 +349,16 @@ class InputBar extends StatelessWidget {
       ),
     );
   }
-}
-
-// ---------------- 模型/思考等级切换面板 ----------------
-
-class ModelPanel extends StatelessWidget {
-  final ChatController c;
-  const ModelPanel(this.c, {super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.bottomCenter,
-      child: c.panelOpen ? _body(context) : const SizedBox(width: double.infinity),
-    );
-  }
-
-  Widget _body(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final sel = c.curModel ?? c.pendingModel;
-    final selName = c.models.where((m) => m['id'] == sel).map((m) => m['name']).followedBy([sel ?? '']).first ?? '';
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(T.rPanel),
-        border: Border.all(color: cs.outlineVariant, width: 0.5),
-      ),
-      constraints: const BoxConstraints(maxHeight: 264),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(child: Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(2)))),
-          Row(children: [
-            Icon(Icons.auto_awesome, size: 14, color: cs.primary),
-            const SizedBox(width: 6),
-            const Text('切换模型', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-            const Spacer(),
-            Flexible(
-                child: Text([selName, if (c.modelCw[sel] != null) fmtTok(c.modelCw[sel]!)].join(' · '),
-                    textAlign: TextAlign.right,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: cs.tertiary))),
-          ]),
-          const SizedBox(height: 10),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [for (final m in c.models) _modelChip(context, m, m['id'] == sel)],
-                ),
-                if (c.thinkLevels.length > 1) ...[
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Icon(Icons.psychology_alt, size: 14, color: cs.secondary),
-                    const SizedBox(width: 6),
-                    const Text('思考等级', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                    const Spacer(),
-                    Flexible(
-                        child: Text('当前: ${c.curThink ?? c.pendingThink ?? 'medium'}',
-                            textAlign: TextAlign.right,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant))),
-                  ]),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final lv in c.thinkLevels)
-                      _thinkChip(context, lv, lv == (c.curThink ?? c.pendingThink) || (c.curThink == null && c.pendingThink == null && lv == 'medium')),
-                  ]),
-                ],
-              ]),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _modelChip(BuildContext context, Map<String, String> m, bool on) {
     final cs = Theme.of(context).colorScheme;
     final cw = c.modelCw[m['id']]; // 与底部 token 用量同源同格式(fmtTok)
     return InkWell(
       borderRadius: BorderRadius.circular(T.rChip),
-      onTap: () => c.pickModel(m['id']!),
+      onTap: () {
+        Navigator.pop(context); // 选完即收弹层,切换在后台生效
+        c.pickModel(m['id']!);
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
@@ -396,7 +387,10 @@ class ModelPanel extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return InkWell(
       borderRadius: BorderRadius.circular(T.rChip),
-      onTap: () => c.pickThink(level),
+      onTap: () {
+        Navigator.pop(context);
+        c.pickThink(level);
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
@@ -404,7 +398,7 @@ class ModelPanel extends StatelessWidget {
           borderRadius: BorderRadius.circular(T.rChip),
           border: Border.all(color: on ? cs.secondary : cs.outlineVariant, width: on ? 1.2 : 0.5),
         ),
-        child: Text(level,
+        child: Text(thinkZh[level] ?? level,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12.5, color: on ? T.accentPurpleLight : cs.onSurface, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),

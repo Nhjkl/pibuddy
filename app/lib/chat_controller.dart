@@ -12,8 +12,7 @@ import 'notify.dart';
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
 /// UI 层(chat_screen 等)通过 ListenableBuilder 监听 rebuild。
 class ChatController extends ChangeNotifier {
-  static const demo = bool.fromEnvironment('DEMO');
-  static const demoPanel = bool.fromEnvironment('DEMO_PANEL');
+  static const demo = bool.fromEnvironment('DEMO'); // 截图专用:打开即出模型底部弹层
 
   Settings settings = Settings();
   Api? api;
@@ -34,7 +33,6 @@ class ChatController extends ChangeNotifier {
   List<String> thinkLevels = []; // available thinking levels for current model
   String? curThink; // active session's thinking level
   String? pendingThink; // thinking chosen before a session exists
-  bool panelOpen = false;
   bool connected = false; // SSE 流是否存活
   bool seenOpen = false; // 本次订阅是否已收到 _open(区分首连/重连)
   bool needsSetup = false; // 缺服务器配置,UI 应弹出设置页
@@ -158,7 +156,6 @@ TextFormField(
     items..add(UserMsg('帮我看看登录页为什么点登录没反应'))..add(t1)..add(t2);
     final t3 = AssistantMsg()..text = '好,顺手把注册页的同样问题也一起修了。'..streaming = false;
     items..add(UserMsg('可以,顺便把注册页也看看'))..add(t3);
-    if (demoPanel) panelOpen = true;
   }
 
   // ---- transcript building ----
@@ -751,11 +748,7 @@ TextFormField(
 
   // ---- UI 状态切换(items 内展开态等) ----
 
-  void togglePanel() {
-    panelOpen = !panelOpen;
-    if (panelOpen && models.isEmpty) loadModels();
-    _notify();
-  }
+
 
   void toggleRun(UserMsg m) {
     m.runOpen = !m.runOpen;
