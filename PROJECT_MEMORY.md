@@ -25,11 +25,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - **滚动几何坑**: 滚动回调里 localToGlobal 是旧几何,须 `addPostFrameCallback` 帧后再算;flutter test 里 debugPrint 会丢行,调试用 `throw StateError('PROBE ...')`
 
 ## 发版流程
-1. `app/pubspec.yaml` 改 `version: X.Y.Z+N`
-2. `flutter analyze`(0 error) → `flutter test` → `flutter build web` → `flutter build apk --release`
-3. web 冒烟: reload 127.0.0.1:8789,先 `flt-semantics-placeholder`.click() 开 a11y 再 take_snapshot
-4. `cp app/build/.../app-release.apk server/dl/PiBuddy-vX.Y.Z.apk`,git commit
-5. 验证 `curl -H 'Authorization: Bearer pibuddy-7f3a9c2e1d' localhost:8788/api/version`
+用根目录 `./release.sh [X.Y.Z] ["备注"]`:自动 patch+1、校验版本新旧→analyze/test/build web+apk→改 pubspec→commit→cp APK 到 server/dl/→curl 验证 /api/version。手动顺序相同。
 
 ## 浏览器 E2E 技巧
 - a11y 快照优先;输入用 uid 点击+Ctrl+A+type_text(mcp fill 会吞 CJK 首字)
