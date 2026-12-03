@@ -154,6 +154,11 @@ class TranscriptView extends StatelessWidget {
     final imgs = words.where((w) => _imgPathRe.hasMatch(w)).toList();
     final rest = words.where((w) => !_imgPathRe.hasMatch(w)).join(' ').trim();
     final ts = fmtTs(m.ts);
+    final meta = m.cancelled
+        ? '已取消'
+        : m.queued
+            ? '排队中${ts.isEmpty ? '' : ' · $ts'}'
+            : ts;
     return Align(
       alignment: Alignment.centerRight,
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
@@ -179,10 +184,10 @@ class TranscriptView extends StatelessWidget {
             ]),
           ),
         ),
-        if (ts.isNotEmpty)
+        if (meta.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(right: 6, bottom: 2),
-            child: Text(ts, style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
+            child: Text(meta, style: TextStyle(fontSize: 10, color: m.cancelled ? cs.error : cs.onSurfaceVariant.withValues(alpha: 0.7))),
           ),
       ]),
     );

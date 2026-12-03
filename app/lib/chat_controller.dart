@@ -25,6 +25,7 @@ class ChatController extends ChangeNotifier {
   final List<PendingImage> pendingImages = []; // 待发送图片缩略图区
   final input = TextEditingController();
   bool busy = false; // a run is streaming
+  int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
   String status = ''; // "思考中…" / "工具: xxx"
   List<Map<String, String>> models = []; // {id, name, provider}
   final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
@@ -433,8 +434,10 @@ TextFormField(
     if (t == 'hello') {
       // 重连时以服务端为准双向对齐:任务已结束(如断线期间完成)则解锁,仍在跑则切终止态
       final b = ev['busy'] == true;
-      if (b != busy) {
+      final q = ((ev['queued'] ?? 0) as num).toInt();
+      if (b != busy || q != queueN) {
         busy = b;
+        queueN = q;
         _notify();
       }
     } else if (t == 'model') {
@@ -517,6 +520,29 @@ TextFormField(
         ..isError = m['isError'] == true
         ..running = false;
       _notify();
+    } else if (t == 'queue_clear') {
+      // 终止:队列被清空(区别于 queue n 减一=开始跑),排队气泡标"已取消"
+      for (final it in items) {
+        if (it is UserMsg && it.queued) {
+          it.queued = false;
+          it.cancelled = true;
+        }
+      }
+      queueN = 0;
+      _notify();
+    } else if (t == 'queue') {
+      // followUp 队列变化:每减 1 = 最早的"排队中"气泡开始跑
+      final n = ((ev['n'] ?? 0) as num).toInt();
+      var started = queueN - n;
+      for (final it in items) {
+        if (started <= 0) break;
+        if (it is UserMsg && it.queued) {
+          it.queued = false;
+          started--;
+        }
+      }
+      queueN = n;
+      _notify();
     } else if (t == 'done') {
       _finishTurn();
       Notifier.notifyIfHidden('${sessionName == '新会话' ? '任务' : sessionName} · 回复完成');
@@ -543,7 +569,7 @@ TextFormField(
   Future<bool> send() async {
     final text = input.text.trim();
     final imgs = List<PendingImage>.of(pendingImages);
-    if ((text.isEmpty && imgs.isEmpty) || busy) return true;
+    if (text.isEmpty && imgs.isEmpty) return true; // 忙时不拦:发送=排队插队
     if (api == null) return false;
     final full = imgs.isEmpty ? text : '$text${text.isEmpty ? '' : '\n'}${imgs.map((p) => p.serverPath).join('\n')}';
     // SSE 已断时先试探重连(HTTP 可能仍通,POST 会成功,流靠重连补回)
@@ -557,8 +583,10 @@ TextFormField(
     unawaited(SharedPreferences.getInstance().then((p) => p.remove('draft.${sessionId ?? 'new'}')));
     pendingImages.clear();
     items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch));
-    busy = true;
-    status = '思考中…';
+    if (!busy) {
+      busy = true;
+      status = '思考中…';
+    }
     _notify();
     try {
       if (sessionId == null) {
@@ -586,7 +614,11 @@ TextFormField(
         items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch));
         _notify();
       }
-      await api!.post('/api/sessions/$sessionId/message', {'text': full});
+      final r = await api!.post('/api/sessions/$sessionId/message', {'text': full});
+      if (r['queued'] == true && items.isNotEmpty && items.last is UserMsg) {
+        (items.last as UserMsg).queued = true; // 轮到它之前显示"排队中"
+        _notify();
+      }
     } catch (e) {
       error('$e');
     }
@@ -596,6 +628,14 @@ TextFormField(
   Future<void> stop() async {
     try {
       await api!.post('/api/sessions/$sessionId/abort');
+      // 服务端已停(当前轮+清空排队):排队的气泡标"已取消"
+      for (final it in items) {
+        if (it is UserMsg && it.queued) {
+          it.queued = false;
+          it.cancelled = true;
+        }
+      }
+      queueN = 0;
       _finishTurn(); // 服务端已停:立即收敛 UI(done 事件若再到达也幂等)
     } catch (_) {}
   }
@@ -603,6 +643,7 @@ TextFormField(
   /// 收敛一轮对话的收尾状态:解锁、停流、去掉空轮次
   void _finishTurn() {
     busy = false;
+    queueN = 0;
     status = '';
     for (final it in items) {
       if (it is AssistantMsg) {

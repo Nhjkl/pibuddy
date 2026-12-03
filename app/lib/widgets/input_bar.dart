@@ -233,16 +233,24 @@ class InputBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            c.busy
-                ? IconButton.filled(icon: const Icon(Icons.stop), onPressed: c.stop)
-                : Container(
-                    decoration: BoxDecoration(
-                      gradient: T.bubbleGradient,
-                      shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 2))],
-                    ),
-                    child: IconButton(icon: const Icon(Icons.arrow_upward, color: T.textOnGradient), onPressed: () => c.send()),
-                  ),
+            // 忙时:独立终止键(停当前轮+清空排队);发送键恒可发,忙时发=排队插队
+            if (c.busy) ...[
+              IconButton.filled(
+                tooltip: '终止任务(含排队)',
+                style: IconButton.styleFrom(backgroundColor: cs.errorContainer, foregroundColor: cs.onErrorContainer),
+                icon: const Icon(Icons.stop),
+                onPressed: c.stop,
+              ),
+              const SizedBox(width: 8),
+            ],
+            Container(
+              decoration: BoxDecoration(
+                gradient: T.bubbleGradient,
+                shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 2))],
+              ),
+              child: IconButton(tooltip: '发送', icon: const Icon(Icons.arrow_upward, color: T.textOnGradient), onPressed: () => c.send()),
+            ),
           ]),
         ]),
       ),
@@ -376,7 +384,7 @@ class ModelPanel extends StatelessWidget {
             const SizedBox(width: 6),
             Text([
               if (m['provider']!.isNotEmpty) m['provider']!,
-              if (cw != null) fmtTok(cw!),
+              if (cw != null) fmtTok(cw),
             ].join(' · '), style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
           ],
         ]),

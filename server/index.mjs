@@ -175,7 +175,7 @@ async function openSession({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
   if (path) {
     for (const [id, e] of live) {
-      if (e.s.sessionFile === path) return { id, cwd: e.cwd, sessionFile: path, running: !!e.running };
+      if (e.s.sessionFile === path) return { id, cwd: e.cwd, sessionFile: path, running: e.s.isStreaming };
     }
   }
   const workdir = cwd || DEFAULT_CWD;
@@ -208,6 +208,9 @@ async function openSession({ cwd, path }) {
       else if (m?.role === "toolResult") broadcast(id, { t: "toolResult", message: m });
     } else if (event.type === "thinking_level_changed") {
       broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
+    } else if (event.type === "queue_update") {
+      // 排队变化:followUp 里每弹一条,客户端就把最早"排队中"的气泡转为运行
+      broadcast(id, { t: "queue", n: event.followUp?.length ?? 0 });
     } else if (event.type === "agent_settled") {
       broadcast(id, { t: "done" });
       gSend({ t: "task_done", id }); // 全局通道:让不在看这个会话的客户端也知道
@@ -220,14 +223,10 @@ async function openSession({ cwd, path }) {
 async function runPrompt(id, text) {
   const entry = live.get(id);
   if (!entry) throw new Error("session not loaded");
-  entry.running = true;
   try {
-    // if still streaming, queue after the current run
-    await entry.s.prompt(text, { streamingBehavior: "follow" });
+    await entry.s.prompt(text, { streamingBehavior: "followUp" }); // 忙时排队,当前轮结束后接着跑
   } catch (err) {
     broadcast(id, { t: "error", message: String(err?.message || err) });
-  } finally {
-    entry.running = false;
   }
   // "done" is emitted by agent_settled
 }
@@ -332,7 +331,7 @@ const server = http.createServer(async (req, res) => {
       if (!id && req.method === "GET") {
         const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
         const list = await SessionManager.list(cwd);
-        const runningPaths = new Set([...live.values()].filter((e) => e.running).map((e) => e.s.sessionFile));
+        const runningPaths = new Set([...live.values()].filter((e) => e.s.isStreaming).map((e) => e.s.sessionFile));
         return send(res, 200, {
           sessions: list
             .sort((a, b) => b.modified - a.modified)
@@ -367,7 +366,7 @@ const server = http.createServer(async (req, res) => {
             connection: "keep-alive",
             "access-control-allow-origin": "*",
           });
-          res.write(`data: ${JSON.stringify({ t: "hello", id, busy: !!entry.running })}\n\n`);
+          res.write(`data: ${JSON.stringify({ t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount })}\n\n`);
           entry.clients.add(res);
           const hb = setInterval(() => res.write(": hb\n\n"), 15000);
           req.on("close", () => {
@@ -404,8 +403,9 @@ const server = http.createServer(async (req, res) => {
         if (sub === "message" && req.method === "POST") {
           const body = await readBody(req);
           if (!body.text?.trim()) return send(res, 400, { error: "text required" });
+          const queued = entry.s.isStreaming; // 发送时正在跑→这条会排队(followUp)
           runPrompt(id, body.text); // async; results arrive via SSE
-          return send(res, 200, { ok: true });
+          return send(res, 200, { ok: true, queued });
         }
 
         if (sub === "model" && req.method === "GET") {
@@ -436,8 +436,10 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (sub === "abort" && req.method === "POST") {
+          broadcast(id, { t: "queue_clear" }); // 先于 clearQueue 的 queue_update,客户端据此把排队气泡标"已取消"而非"开始跑"
+          const q = entry.s.clearQueue(); // 先清排队,否则 abort 后队列立刻接着跑
           await entry.s.abort();
-          return send(res, 200, { ok: true });
+          return send(res, 200, { ok: true, cancelled: q.followUp.length + q.steering.length });
         }
       }
     }

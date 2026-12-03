@@ -130,8 +130,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ]),
             if (!c.connected && c.sessionId != null)
               Text('连接断开·重连中…', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.error))
-            else if (c.status.isNotEmpty)
-              Text(c.status, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+            else if (c.status.isNotEmpty || c.queueN > 0)
+              Text([
+                    if (c.status.isNotEmpty) c.status,
+                    if (c.queueN > 0) '排队 ${c.queueN}',
+                  ].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
           ]),
           actions: [
             IconButton(
