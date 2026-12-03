@@ -19,10 +19,20 @@ class _RemoteImageState extends State<RemoteImage> {
   Uint8List? _bytes;
   bool _failed = false;
 
+  // path→字节 LRU 缓存:时间轴重渲染/滑屏回归不重新走网络,上限封顶内存
+  static final _cache = <String, Uint8List>{};
+  static const _cacheMax = 24;
+
   @override
   void initState() {
     super.initState();
-    _load();
+    final hit = _cache.remove(widget.path);
+    if (hit != null) {
+      _cache[widget.path] = hit; // 重插队尾 = LRU touch
+      _bytes = hit;
+    } else {
+      _load();
+    }
   }
 
   Future<void> _load() async {
@@ -30,7 +40,12 @@ class _RemoteImageState extends State<RemoteImage> {
     if (api == null) return _fail();
     try {
       final b = await api.getFile(widget.path);
-      if (mounted) setState(() => _bytes = b);
+      if (!mounted) return;
+      _cache[widget.path] = b;
+      while (_cache.length > _cacheMax) {
+        _cache.remove(_cache.keys.first);
+      }
+      setState(() => _bytes = b);
     } catch (_) {
       _fail();
     }
@@ -60,7 +75,13 @@ class _RemoteImageState extends State<RemoteImage> {
         borderRadius: BorderRadius.circular(10),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 260, maxHeight: 300),
-          child: Image.memory(_bytes!, fit: BoxFit.contain),
+          // 只给宽:cacheWidth+cacheHeight 同给是 BoxFit.fill 语义,会把图拉变形
+          child: Image.memory(
+            _bytes!,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            cacheWidth: (260 * MediaQuery.devicePixelRatioOf(context)).round(),
+          ),
         ),
       ),
     );

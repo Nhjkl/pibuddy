@@ -13,20 +13,25 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
   if (!LayerGuard.begin('sessions')) return; // 连点防重:已有历史悬浮层(或加载中)时忽略
   try {
     SessionInfo mk(Map r, {bool temp = false}) => SessionInfo(
-      r['id'] as String,
-      r['name'] as String,
-      r['path'] as String,
-      r['modified'] as String,
-      (r['messageCount'] ?? 0) as int,
+      (r['id'] ?? '') as String,
+      (r['name'] ?? '') as String,
+      (r['path'] ?? '') as String,
+      (r['modified'] ?? '') as String,
+      ((r['messageCount'] ?? 0) as num).toInt(),
       running: r['running'] == true,
       cwd: (r['cwd'] ?? c.settings.cwd) as String,
       isTemp: temp,
     );
-    final fResp = await c.api!.get('/api/sessions', {'cwd': c.settings.cwd});
-    // 临时会话 cwd=/tmp,文件在 SDK 的 --tmp-- 目录;分 tab 展示,不做自动清理
-    final tResp = await c.api!
-        .get('/api/sessions', {'cwd': '/tmp'})
-        .catchError((_) => <String, dynamic>{});
+    // 两个列表互相独立,并行拉:弹层打开等待时间减半
+    final rs = await Future.wait<Map<String, dynamic>>([
+      c.api!.get('/api/sessions', {'cwd': c.settings.cwd}),
+      // 临时会话 cwd=/tmp,文件在 SDK 的 --tmp-- 目录;分 tab 展示,不做自动清理
+      c.api!
+          .get('/api/sessions', {'cwd': '/tmp'})
+          .catchError((_) => <String, dynamic>{}),
+    ]);
+    final fResp = rs[0];
+    final tResp = rs[1];
     var formal = ((fResp['sessions'] as List?) ?? const [])
         .map((s) => mk(s as Map<String, dynamic>))
         .toList();
@@ -86,7 +91,16 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                 );
                 ErrorLog.add('已删除会话: ${s.name}');
               } catch (e) {
-                c.error('删除「${s.name}」失败: $e');
+                // 删除失败不进气泡(transcript 属于会话),提示条即可
+                ErrorLog.add('删除「${s.name}」失败: $e');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('删除「${s.name}」失败'),
+                      duration: const Duration(seconds: 3),
+                    ),
+                  );
+                }
               }
             }
             if (!context.mounted) return;
@@ -177,11 +191,15 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                     ),
                   ),
                   Expanded(
-                    child: ListView(
+                    child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-                      children: [
-                        if ((tab == 0 ? formal : temp).isEmpty)
-                          Padding(
+                      itemCount: (tab == 0 ? formal : temp).isEmpty
+                          ? 1
+                          : (tab == 0 ? formal : temp).length,
+                      itemBuilder: (context, i) {
+                        final curTab = tab == 0 ? formal : temp;
+                        if (curTab.isEmpty) {
+                          return Padding(
                             padding: const EdgeInsets.symmetric(vertical: 28),
                             child: Center(
                               child: Text(
@@ -192,11 +210,11 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                 ),
                               ),
                             ),
-                          )
-                        else
-                          ...(tab == 0 ? formal : temp).map((s) {
-                            final cur = s.id == c.sessionId;
-                            return Container(
+                          );
+                        }
+                        final s = curTab[i];
+                        final cur = s.id == c.sessionId;
+                        return Container(
                               margin: const EdgeInsets.only(bottom: 8),
                               decoration: BoxDecoration(
                                 color: cs.surfaceContainerLow,
@@ -348,6 +366,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                                 ErrorLog.add(
                                                   '已删除会话: ${s.name}',
                                                 );
+                                                if (!context.mounted) return;
                                                 setSheet(() {
                                                   all.remove(s);
                                                   formal.remove(s);
@@ -355,11 +374,26 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                                 });
                                                 if (cur) {
                                                   c.clearAfterDelete();
-                                                  if (context.mounted)
-                                                    Navigator.pop(context);
+                                                  Navigator.pop(context);
                                                 }
                                               } catch (e) {
-                                                c.error('删除会话失败: $e');
+                                                ErrorLog.add(
+                                                  '删除会话失败: $e',
+                                                );
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        '删除「${s.name}」失败',
+                                                      ),
+                                                      duration: const Duration(
+                                                        seconds: 3,
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
                                               }
                                             },
                                           ),
@@ -399,10 +433,9 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                 },
                               ),
                             );
-                          }),
-                      ],
-                    ),
-                  ),
+                          },
+                        ),
+                      ),
                   if (selecting)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -436,7 +469,7 @@ Widget _tabPill(ColorScheme cs, String label, bool sel, VoidCallback onTap) =>
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 7),
           decoration: BoxDecoration(
-            color: sel ? cs.primary.withOpacity(.15) : Colors.transparent,
+            color: sel ? cs.primary.withValues(alpha: .15) : Colors.transparent,
             borderRadius: BorderRadius.circular(T.rChip),
             border: Border.all(color: sel ? cs.primary : cs.outlineVariant),
           ),

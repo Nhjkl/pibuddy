@@ -160,7 +160,7 @@ class InputBar extends StatelessWidget {
         c.refresh();
         final bytes = await f.readAsBytes();
         final p = await api.upload(f.name, bytes);
-        c.status = '';
+        if (c.status == '上传图片…') c.status = ''; // 不覆盖流式期间的状态行
         c.pendingImages.add(PendingImage(p, bytes));
         c.refresh();
       } catch (e) {
@@ -180,10 +180,15 @@ class InputBar extends StatelessWidget {
         context: context,
         showDragHandle: true,
         constraints: const BoxConstraints(maxHeight: 440),
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            child: _modelSheetBody(ctx),
+        // 弹层内容监听 controller:模型列表/当前模型变化时弹层自身刷新,
+        // 不依赖底层聊天页的 setState(弹层是独立路由,收不到)
+        builder: (ctx) => ListenableBuilder(
+          listenable: c,
+          builder: (_, __) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: _modelSheetBody(ctx),
+            ),
           ),
         ),
       );
@@ -331,6 +336,10 @@ class InputBar extends StatelessWidget {
                                 height: 66,
                                 fit: BoxFit.cover,
                                 gaplessPlayback: true,
+                                // 解码到显示尺寸:原图 2048px 直接解码是内存浪费
+                                cacheWidth:
+                                    (66 * MediaQuery.devicePixelRatioOf(bc))
+                                        .round(),
                               ),
                             ),
                           ),
@@ -554,6 +563,7 @@ class InputBar extends StatelessWidget {
                     controller: c.input,
                     minLines: 1,
                     maxLines: 5,
+                    textInputAction: TextInputAction.send, // maxLines>1 默认是换行,永不触发 onSubmitted
                     onSubmitted: (_) => c.send(),
                     decoration: InputDecoration(
                       hintText: c.sessionId == null ? '连接服务器后开始对话…' : '输入消息',

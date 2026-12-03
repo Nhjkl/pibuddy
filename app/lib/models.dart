@@ -31,7 +31,7 @@ class ServerProfile {
   ServerProfile({required this.id, this.name = '', this.serverUrl = '', this.token = '', this.cwd = ''});
 
   factory ServerProfile.fromJson(Map<String, dynamic> j) => ServerProfile(
-        id: j['id'] as String,
+        id: (j['id'] ?? '') as String,
         name: (j['name'] ?? '') as String,
         serverUrl: (j['serverUrl'] ?? '') as String,
         token: (j['token'] ?? '') as String,
@@ -49,7 +49,18 @@ class ServerProfile {
     final raw = p.getString(kList);
     if (raw != null && raw.isNotEmpty) {
       try {
-        list = ((jsonDecode(raw) as List).cast<Map>()).map((j) => ServerProfile.fromJson(j.cast<String, dynamic>())).toList();
+        // 单条损坏只跳过该条,不拖垮整份配置(曾因一条坏数据丢光所有服务器)
+        list = (jsonDecode(raw) as List)
+            .cast<Map>()
+            .map((j) {
+              try {
+                return ServerProfile.fromJson(j.cast<String, dynamic>());
+              } catch (_) {
+                return null;
+              }
+            })
+            .whereType<ServerProfile>()
+            .toList();
       } catch (_) {} // 损坏则走迁移/默认
     }
     if (list.isEmpty) {
@@ -75,9 +86,7 @@ class ServerProfile {
 }
 
 /// One rendered row in the transcript.
-abstract class ChatItem {
-  String key = DateTime.now().microsecondsSinceEpoch.toString();
-}
+abstract class ChatItem {}
 
 class UserMsg extends ChatItem {
   final String text;

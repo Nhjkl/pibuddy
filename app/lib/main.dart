@@ -1,14 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'chat_controller.dart' show ChatController;
+import 'error_log.dart';
 import 'widgets/chat_screen.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   // Android 状态栏融入深色背景
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Color(0xFF0E1730),
     statusBarIconBrightness: Brightness.light,
   ));
+  if (!ChatController.demo) {
+    // 全局兜底:未捕获异常进持久化错误日志(设置页可查),不再静默丢失
+    FlutterError.onError = (details) {
+      FlutterError.presentError(details);
+      ErrorLog.add('Flutter: ${details.exception}');
+    };
+    WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
+      ErrorLog.add('Uncaught: $error');
+      return true;
+    };
+  }
   runApp(const PiBuddyApp());
 }
 

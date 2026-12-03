@@ -24,6 +24,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<ServerProfile> _servers = [];
   String _activeId = '';
   bool _loaded = false;
+  // 版本查询 future 提到 initState:build 里每次重建都新建 future 会重复请求+闪烁
+  late final Future<List<dynamic>> _verFuture = !kIsWeb
+      ? Future.wait([
+          PackageInfo.fromPlatform(),
+          Api(widget.settings).get('/api/version').catchError((_) => <String, dynamic>{}),
+        ])
+      : Future.value(<dynamic>[null, <String, dynamic>{}]);
 
   @override
   void initState() {
@@ -238,7 +245,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (!kIsWeb)
                 card(
                   FutureBuilder(
-                    future: Future.wait([PackageInfo.fromPlatform(), Api(widget.settings).get('/api/version').catchError((_) => <String, dynamic>{})]),
+                    future: _verFuture,
                     builder: (_, snap) {
                       if (!snap.hasData) return const SizedBox(height: 20, child: Center(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))));
                       final cur = (snap.data![0] as PackageInfo).version;

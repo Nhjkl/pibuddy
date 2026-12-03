@@ -23,6 +23,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   late final ChatController c;
   final scroll = ScrollController();
   bool stick = true; // auto-scroll pinned to bottom
+  int _lastItemCount = 0; // 上次通知时的消息数:区分“新增消息”与“流式增量”
 
   @override
   void initState() {
@@ -47,8 +48,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _onData() {
     if (!mounted) return;
-    // 新用户消息入列 → 强制回到底部,保证用户看到自己刚发的内容
-    if (c.items.isNotEmpty && c.items.last is UserMsg) stick = true;
+    // 新用户消息入列(数量增长)→ 强制回到底部;流式增量不改数量,不反复拉扯
+    if (c.items.length != _lastItemCount) {
+      _lastItemCount = c.items.length;
+      if (c.items.isNotEmpty && c.items.last is UserMsg) stick = true;
+    }
     setState(() {});
     final n = c.notice; // 后台会话完成等轻提示
     if (n != null) {
@@ -104,12 +108,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!scroll.hasClients || !stick) return;
-      scroll.animateTo(
-        scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
+      if (!mounted || !scroll.hasClients || !stick) return;
+      final max = scroll.position.maxScrollExtent;
+      final delta = max - scroll.offset;
+      if (delta <= 0) return;
+      // 贴底时的流式增长:小步直接跳(animateTo 每批事件重启动画会抖);
+      // 大步(切会话/整屏新增)仍平滑滚
+      if (delta < 120) {
+        scroll.jumpTo(max);
+      } else {
+        scroll.animateTo(
+          max,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
     });
   }
 

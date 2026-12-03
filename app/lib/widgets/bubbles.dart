@@ -72,6 +72,7 @@ final _imgPathRe = RegExp(
   r'^/\S+\.(?:jpe?g|png|gif|webp|bmp)$',
   caseSensitive: false,
 );
+final _wsRe = RegExp(r'\s+');
 
 /// 工具名 → 专属图标:折叠条/时间轴统一,识别不了的回退通用工具图标
 IconData toolIcon(String n) {
@@ -124,7 +125,9 @@ class TranscriptView extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       addAutomaticKeepAlives: false, // 静态块离屏即卸载:滚动/流式期间只物化视口内的块
       itemCount: blocks.length,
-      itemBuilder: (context, i) => _buildBlock(context, blocks[i]),
+      // 块级 key:块顺序增删/合并态切换时只重排 diff,不整列表重建
+      itemBuilder: (context, i) =>
+          KeyedSubtree(key: blocks[i].key, child: _buildBlock(context, blocks[i])),
     );
   }
 
@@ -331,7 +334,7 @@ class TranscriptView extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final imgs = <String>[];
     final restWords = <String>[];
-    for (final w in m.text.split(RegExp(r'\s+'))) {
+    for (final w in m.text.split(_wsRe)) {
       (_imgPathRe.hasMatch(w) ? imgs : restWords).add(w);
     }
     final rest = restWords.join(' ').trim();
@@ -1003,14 +1006,14 @@ class _UserBlock extends _Block {
   final UserMsg m;
   const _UserBlock(this.m);
   @override
-  Key get key => ValueKey('u#${identityHashCode(m)}');
+  Key get key => ObjectKey(m);
 }
 
 class _ErrorBlock extends _Block {
   final ErrorMsg m;
   const _ErrorBlock(this.m);
   @override
-  Key get key => ValueKey('e#${identityHashCode(m)}');
+  Key get key => ObjectKey(m);
 }
 
 /// 折叠条(某轮用户消息的全部中间过程摘要)
@@ -1020,7 +1023,7 @@ class _StripBlock extends _Block {
   final int? lastTs;
   const _StripBlock(this.user, this.turns, this.lastTs);
   @override
-  Key get key => ValueKey('s#${identityHashCode(user)}');
+  Key get key => ValueKey('strip#${user?.hashCode}#$lastTs');
 }
 
 /// 展开的中间过程时间轴(仅在 runOpen 时存在)
@@ -1029,7 +1032,7 @@ class _TimelineBlock extends _Block {
   final List<AssistantMsg> turns;
   const _TimelineBlock(this.user, this.turns);
   @override
-  Key get key => ValueKey('t#${identityHashCode(user)}');
+  Key get key => ValueKey('tl#${user?.hashCode}');
 }
 
 /// 一轮 assistant:胶囊+可选时间轴+答案气泡(merged=true 时只有气泡)
@@ -1038,7 +1041,7 @@ class _TurnBlock extends _Block {
   final bool merged;
   const _TurnBlock(this.m, {this.merged = false});
   @override
-  Key get key => ValueKey('a#$merged#${identityHashCode(m)}');
+  Key get key => ObjectKey(m); // 合并态变化靠 didUpdateWidget,同轮元素可复用
 }
 
 /// 简洁模式的"处理中"动画:三点依次明暗呼吸,无文字

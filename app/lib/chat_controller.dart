@@ -13,6 +13,8 @@ import 'util.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
 /// UI 层(chat_screen 等)通过 ListenableBuilder 监听 rebuild。
+/// 注:Dart 的 part 只能拆库不能拆类,mixin 拆分又要求大量私有成员转公有,
+/// 所以状态高度耦合的控制器保持单文件,按 section 注释组织。
 /// 折叠条锚点:列表坐标系里的位置(列表懒加载,滑远后元素卸载,靠缓存值判断)
 class RunStripAnchor {
   final GlobalKey key = GlobalKey();
@@ -53,6 +55,7 @@ class ChatController extends ChangeNotifier {
   Timer? rTimer; // 重连退避定时器
   int rTries = 0;
   bool _disposed = false;
+  int _sessGen = 0; // 会话代际:useSession 的后续异步步骤只在仍是最新代际时生效,防切走后旧会话抢写 UI
   // 全局事件流(后台会话完成通知)
   StreamSubscription? gSub;
   void Function()? gCancel;
@@ -93,11 +96,20 @@ class ChatController extends ChangeNotifier {
     });
   }
 
+  void error(String text) {
+    ErrorLog.add(text);
+    busy = false;
+    status = '';
+    items.add(ErrorMsg(text));
+    _notify();
+  }
+
   // ---- startup ----
 
   Future<void> load() async {
-    if (demo)
+    if (demo) {
       return _fillDemo(); // screenshot-only build: --dart-define=DEMO=true
+    }
     final p = await SharedPreferences.getInstance();
     // 多服务器:读全部配置 + 启用项,Settings 仍只承载当前启用服务器的运行时值
     final (servers, activeId) = await ServerProfile.load(p);
@@ -158,16 +170,18 @@ class ChatController extends ChangeNotifier {
     try {
       final r = await api!.get('/api/models');
       if (_disposed) return;
-      models = (r['models'] as List)
-          .map(
-            (m) => {
+      // 单条字段缺失只降级(空 name/provider),不因一条坏数据丢掉整个模型列表
+      models = [
+        for (final m in (r['models'] ?? []) as List)
+          if (m is Map && m['id'] is String)
+            {
               'id': m['id'] as String,
               'name': (m['name'] ?? '') as String,
               'provider': (m['provider'] ?? '') as String,
             },
-          )
-          .toList();
-      for (final m in r['models'] as List) {
+      ];
+      for (final m in (r['models'] ?? []) as List) {
+        if (m is! Map || m['id'] is! String) continue;
         final cw = m['cw'];
         if (cw is num) modelCw[m['id'] as String] = cw.toInt();
       }
@@ -255,8 +269,9 @@ TextFormField(
     final i = items.length - 1;
     if (i >= 0 &&
         items[i] is AssistantMsg &&
-        (items[i] as AssistantMsg).streaming)
+        (items[i] as AssistantMsg).streaming) {
       return items[i] as AssistantMsg;
+    }
     return null;
   }
 
@@ -282,6 +297,7 @@ TextFormField(
     pendingQ.clear();
     strips.clear();
     _toolIdx.clear();
+    _queueJustSynced = false;
   }
 
   void loadHistory(List<dynamic> messages) {
@@ -300,8 +316,9 @@ TextFormField(
         final sr = (m['stopReason'] ?? '') as String;
         if (sr == 'aborted') a.stopNote = '已中止';
         if (sr == 'length') a.stopNote = '达到长度上限';
-        if ((m['errorMessage'] ?? '') != '')
+        if ((m['errorMessage'] ?? '') != '') {
           a.stopNote = (m['errorMessage'] as String);
+        }
         for (final tc in ((m['toolCalls'] ?? []) as List)) {
           final c = tc as Map<String, dynamic>;
           _addTool(
@@ -316,8 +333,9 @@ TextFormField(
         if (a.text.isNotEmpty ||
             a.thinking.isNotEmpty ||
             a.stopNote.isNotEmpty ||
-            a.tools.isNotEmpty)
+            a.tools.isNotEmpty) {
           items.add(a);
+        }
       } else if (role == 'toolResult') {
         var tool = findTool(m['toolCallId'] as String);
         if (tool == null) {
@@ -368,6 +386,7 @@ TextFormField(
   Future<void> newSession({bool temp = false}) async {
     if (api == null) return;
     // 不预创建服务端会话:回到空态即可,首条消息发送时才懒创建,避免空会话污染历史列表
+    _sessGen++; // 使在途的 useSession 后续步骤失效(否则其 _subscribeSse 会踩到 sessionId==null)
     rTimer?.cancel();
     rTimer = null;
     sseSub?.cancel();
@@ -399,6 +418,7 @@ TextFormField(
     bool running = false,
     bool keepLocal = false, // 懒创建首发场景:保留本地 transcript/pending,不拉空历史
   }) async {
+    final gen = ++_sessGen; // 后续每个 await 后都检查代际:用户已切走就不再抢写状态
     if (temp != null) this.temp = temp;
     rTimer?.cancel();
     rTimer = null;
@@ -421,26 +441,29 @@ TextFormField(
     if (!keepLocal) {
       try {
         final r = await api!.get('/api/sessions/$id/messages');
+        if (_disposed || gen != _sessGen) return;
         loadHistory(r['messages'] as List);
         _notify();
       } catch (_) {}
     }
+    if (_disposed || gen != _sessGen) return;
     _subscribeSse();
     if (!keepLocal) await restoreDraft();
+    if (_disposed || gen != _sessGen) return;
     try {
       final r = await api!.get('/api/sessions/$id/model');
-      if (!_disposed && r['id'] != null) {
+      if (_disposed || gen != _sessGen) return;
+      if (r['id'] != null) {
         curModel = r['id'] as String;
         _notify();
       }
     } catch (_) {}
     try {
       final r = await api!.get('/api/sessions/$id/thinking');
-      if (!_disposed) {
-        curThink = (r['level'] ?? '') as String;
-        thinkLevels = ((r['levels'] ?? []) as List).cast<String>();
-        _notify();
-      }
+      if (_disposed || gen != _sessGen) return;
+      curThink = (r['level'] ?? '') as String;
+      thinkLevels = ((r['levels'] ?? []) as List).cast<String>();
+      _notify();
     } catch (_) {}
   }
 
@@ -455,8 +478,9 @@ TextFormField(
       (ev) {
         if (ev['t'] == 'task_done' &&
             ev['id'] is String &&
-            ev['id'] != sessionId)
+            ev['id'] != sessionId) {
           _notifyBgDone(ev['id'] as String);
+        }
       },
       onError: (_) => _retryGlobal(),
       onDone: _retryGlobal,
@@ -566,18 +590,34 @@ TextFormField(
     }
   }
 
+  bool _queueJustSynced = false; // 重连对齐后:首个队列事件只裁剪不落气泡(消息已在拉回的历史里)
+
   /// 重连成功后拉快照对齐:错过的事件(增量/工具/完成)以服务端消息为准
   Future<void> _reconcile() async {
+    final gen = _sessGen;
     try {
       final r = await api!.get('/api/sessions/$sessionId/messages');
-      if (_disposed) return;
+      if (_disposed || gen != _sessGen) return;
+      // 排队中的消息未落盘,快照里看不到:先留着,等首个 queue 事件对齐裁剪
+      final kept = List<String>.of(pendingQ);
       _clearTranscript();
+      pendingQ.addAll(kept);
       loadHistory(r['messages'] as List);
+      _queueJustSynced = true;
       _notify();
     } catch (_) {}
   }
 
   void onEvent(Map<String, dynamic> ev) {
+    try {
+      _handleEvent(ev);
+    } catch (e, st) {
+      // 单条事件解析失败只记日志,不拖垮整条 SSE 订阅
+      ErrorLog.add('事件处理失败 (${ev['t']}): $e\n$st');
+    }
+  }
+
+  void _handleEvent(Map<String, dynamic> ev) {
     final t = ev['t'] as String;
     if (t == '_open') {
       final wasDown = !connected && seenOpen;
@@ -673,8 +713,9 @@ TextFormField(
       final sr = (m['stopReason'] ?? '') as String;
       if (sr == 'aborted') a.stopNote = '已中止';
       if (sr == 'length') a.stopNote = '达到长度上限';
-      if ((m['errorMessage'] ?? '') != '')
+      if ((m['errorMessage'] ?? '') != '') {
         a.stopNote = (m['errorMessage'] as String);
+      }
       // tool calls from the final message (dedupe vs toolcall_end events)
       for (final tc in ((m['toolCalls'] ?? []) as List)) {
         final c = tc as Map<String, dynamic>;
@@ -693,8 +734,9 @@ TextFormField(
       if (a.text.isEmpty &&
           a.thinking.isEmpty &&
           a.stopNote.isEmpty &&
-          a.tools.isEmpty)
+          a.tools.isEmpty) {
         items.remove(a);
+      }
       _notify();
     } else if (t == 'toolResult') {
       final m = ev['message'] as Map<String, dynamic>;
@@ -738,14 +780,6 @@ TextFormField(
     }
   }
 
-  void error(String text) {
-    ErrorLog.add(text);
-    busy = false;
-    status = '';
-    items.add(ErrorMsg(text));
-    _notify();
-  }
-
   // ---- sending ----
 
   /// 返回 false 表示缺服务器配置,UI 应回退到设置页
@@ -777,8 +811,7 @@ TextFormField(
       pendingQ.add(full);
     } else {
       items.add(
-        UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)
-          ..steered = steer,
+        UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)..steered = steer,
       );
     }
     if (!busy) {
@@ -841,10 +874,13 @@ TextFormField(
   }
 
   Future<void> stop() async {
+    if (sessionId == null) return;
     try {
       await api!.post('/api/sessions/$sessionId/abort');
       _finishTurn(); // 队列还有活时它只换状态;真结束才收敛(done 再到也幂等)
-    } catch (_) {}
+    } catch (e) {
+      error('终止失败: $e');
+    }
   }
 
   /// 撤回第 i 条排队消息:从服务端 followUp 队列摘除,文本放回输入框(可编辑重发)
@@ -871,6 +907,13 @@ TextFormField(
   /// 以服务端队列长度为准对齐本地挂起队列:轮到的消息开跑,此刻才进消息体
   void _syncQueue(int n) {
     queueN = n;
+    if (_queueJustSynced) {
+      // 重连对齐后的首个队列事件:被消费的排队消息已在拉回的历史里,只裁剪防重复进气泡
+      _queueJustSynced = false;
+      if (pendingQ.length > n) pendingQ.removeRange(0, pendingQ.length - n);
+      _notify();
+      return;
+    }
     while (pendingQ.length > n) {
       items.add(
         UserMsg(
@@ -899,8 +942,9 @@ TextFormField(
         }
         if (it.streaming) {
           it.streaming = false;
-          if (it.text.isEmpty && it.thinking.isEmpty && it.tools.isEmpty)
+          if (it.text.isEmpty && it.thinking.isEmpty && it.tools.isEmpty) {
             it.stopNote = '已中止';
+          }
         }
       }
     }
@@ -965,8 +1009,9 @@ TextFormField(
 
   Map<String, dynamic>? lastUsage() {
     for (final it in items.reversed) {
-      if (it is AssistantMsg && it.usage != null && !it.streaming)
+      if (it is AssistantMsg && it.usage != null && !it.streaming) {
         return it.usage!;
+      }
     }
     return null;
   }
@@ -1031,6 +1076,7 @@ TextFormField(
 
   /// 历史列表里删掉了当前会话 → 回到空态
   void clearAfterDelete() {
+    _sessGen++;
     sessionId = null;
     sessionName = '新会话';
     connected = false;
