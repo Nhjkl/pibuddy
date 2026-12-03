@@ -24,6 +24,9 @@ String fmtTok(int n) => n < 1000 ? '$n' : n < 1000000 ? '${(n / 1000).toStringAs
 
 String fmtNum(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
 
+// MCP 工具名 mcp__server__tool → 「server · tool」,内置工具原名返回(时间轴/折叠条显示用)
+String prettyTool(String n) => n.startsWith('mcp__') ? n.substring(5).replaceAll('__', ' · ') : n;
+
 String fmtDur(int ms) {
   final s = (ms / 1000).round();
   if (s < 60) return '${s}s';

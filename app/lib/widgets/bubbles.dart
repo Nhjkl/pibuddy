@@ -124,7 +124,7 @@ class TranscriptView extends StatelessWidget {
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!) ? fmtDur(lastTs - user.ts!) : null;
     final byName = <String, int>{};
     for (final t in tools) {
-      final n = t.name.isNotEmpty ? t.name : t.id;
+      final n = prettyTool(t.name.isNotEmpty ? t.name : t.id);
       byName[n] = (byName[n] ?? 0) + 1;
     }
     final names = byName.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
@@ -425,7 +425,7 @@ class TranscriptView extends StatelessWidget {
   /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果
   Widget _tlTool(BuildContext context, ToolItem t) {
     final cs = Theme.of(context).colorScheme;
-    final label = t.name.isNotEmpty ? t.name : t.id;
+    final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
     final cmd = t.title.isNotEmpty ? t.title : t.preview;
     Widget trailing;
     if (t.running) {

@@ -23,9 +23,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { createAgentSession, SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
+// systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
+process.env.PATH = path.dirname(process.execPath) + ":" + (process.env.PATH || "");
 const PORT = Number(process.env.PIBUDDY_PORT || 8788);
 const TOKEN = process.env.PIBUDDY_TOKEN || randomBytes(16).toString("hex");
 const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
@@ -185,8 +187,17 @@ async function openSession({ cwd, path }) {
   const opts = { cwd: workdir, modelRuntime: modelRuntime || undefined };
   if (path) opts.sessionManager = SessionManager.open(path);
   else opts.sessionManager = SessionManager.create(workdir);
+  // MCP:SDK 默认不带 MCP/codemode/tool_search 扩展,这里装配后读 ~/.pi/agent/mcp.json。
+  // 每会话独立 loader+实例:MCP 扩展内部状态是会话级的,共享实例会互踩;代价是每个在内存会话各持一套连接
+  opts.resourceLoader = new DefaultResourceLoader({
+    cwd: workdir,
+    agentDir: getAgentDir(),
+    extensionFactories: [createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
+  });
+  await opts.resourceLoader.reload();
 
   const { session } = await createAgentSession(opts);
+  await session.bindExtensions({}); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   const id = session.sessionId;
   const entry = { s: session, clients: new Set(), cwd: workdir };
   live.set(id, entry);
