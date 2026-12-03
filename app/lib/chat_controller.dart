@@ -27,6 +27,7 @@ class ChatController extends ChangeNotifier {
   final input = TextEditingController();
   bool busy = false; // a run is streaming
   int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
+  final List<String> pendingQ = []; // 排队消息原文:不进气泡,轮到开跑才落盘 UI
   String status = ''; // "思考中…" / "工具: xxx"
   List<Map<String, String>> models = []; // {id, name, provider}
   final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
@@ -178,10 +179,9 @@ TextFormField(
 
   // ---- transcript building ----
 
-  /// 当前流式轮的落点:跳过仍排队的用户气泡,避免当前轮的流被排队消息截成两条
+  /// 当前流式轮的落点(排队的已不入列,直接找尾部流式中的 assistant)
   AssistantMsg? _streamingTurn() {
-    var i = items.length - 1;
-    while (i >= 0 && items[i] is UserMsg && (items[i] as UserMsg).queued) i--;
+    final i = items.length - 1;
     if (i >= 0 && items[i] is AssistantMsg && (items[i] as AssistantMsg).streaming) return items[i] as AssistantMsg;
     return null;
   }
@@ -281,6 +281,7 @@ TextFormField(
     this.temp = temp;
     items.clear();
     pendingImages.clear();
+    pendingQ.clear();
     status = '';
     busy = false;
     connected = false;
@@ -299,6 +300,7 @@ TextFormField(
     sessionId = id;
     sessionName = name;
     items.clear();
+    pendingQ.clear();
     status = '';
     busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
     connected = false;
@@ -401,6 +403,7 @@ TextFormField(
         connected = false;
         busy = false;
         items.clear();
+        pendingQ.clear();
         _notify();
         return true;
       }
@@ -460,10 +463,9 @@ TextFormField(
     if (t == 'hello') {
       // 重连时以服务端为准双向对齐:任务已结束(如断线期间完成)则解锁,仍在跑则切终止态
       final b = ev['busy'] == true;
-      final q = ((ev['queued'] ?? 0) as num).toInt();
-      if (b != busy || q != queueN) {
+      _syncQueue(((ev['queued'] ?? 0) as num).toInt());
+      if (b != busy) {
         busy = b;
-        queueN = q;
         _notify();
       }
     } else if (t == 'busy') {
@@ -562,18 +564,8 @@ TextFormField(
         ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
       _notify();
     } else if (t == 'queue') {
-      // followUp 队列变化:每减 1 = 最早的"排队中"气泡开始跑
-      final n = ((ev['n'] ?? 0) as num).toInt();
-      var started = queueN - n;
-      for (final it in items) {
-        if (started <= 0) break;
-        if (it is UserMsg && it.queued) {
-          it.queued = false;
-          started--;
-        }
-      }
-      queueN = n;
-      _notify();
+      // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡
+      _syncQueue(((ev['n'] ?? 0) as num).toInt());
     } else if (t == 'done') {
       _finishTurn();
       Notifier.notifyIfHidden('${sessionName == '新会话' ? '任务' : sessionName} · 回复完成');
@@ -613,7 +605,13 @@ TextFormField(
     // 发出即清草稿
     unawaited(SharedPreferences.getInstance().then((p) => p.remove('draft.${sessionId ?? 'new'}')));
     pendingImages.clear();
-    items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)..steered = steer);
+    // 排队消息不进消息体:先挂到输入栏上方的待发队列,轮到它开跑才落进气泡(插话/首发不受影响)
+    final hold = !steer && busy && sessionId != null;
+    if (hold) {
+      pendingQ.add(full);
+    } else {
+      items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)..steered = steer);
+    }
     if (!busy) {
       busy = true;
       status = '思考中…';
@@ -646,8 +644,9 @@ TextFormField(
         _notify();
       }
       final r = await api!.post('/api/sessions/$sessionId/message', {'text': full, if (steer) 'steer': true});
-      if (r['queued'] == true && items.isNotEmpty && items.last is UserMsg) {
-        (items.last as UserMsg).queued = true; // 轮到它之前显示"排队中"
+      // 竞态校正:本地判忙而服务端实际空闲(刚收尾)→ 没排队,直接转正进气泡
+      if (hold && r['queued'] != true && pendingQ.isNotEmpty) {
+        items.add(UserMsg(pendingQ.removeAt(0), ts: DateTime.now().millisecondsSinceEpoch));
         _notify();
       }
     } catch (e) {
@@ -664,6 +663,15 @@ TextFormField(
   }
 
   /// 收敛一轮对话的收尾状态:解锁、停流、去掉空轮次
+  /// 以服务端队列长度为准对齐本地挂起队列:轮到的消息开跑,此刻才进消息体
+  void _syncQueue(int n) {
+    queueN = n;
+    while (pendingQ.length > n) {
+      items.add(UserMsg(pendingQ.removeAt(0), ts: DateTime.now().millisecondsSinceEpoch));
+    }
+    _notify();
+  }
+
   void _finishTurn() {
     if (queueN > 0) {
       // 队列还有活:下一轮马上开始,保持运行态
@@ -671,6 +679,7 @@ TextFormField(
       _notify();
       return;
     }
+    _syncQueue(0); // 防御:漏掉最后一次 queue 事件也不留挂起尾巴
     busy = false;
     status = '';
     for (final it in items) {
@@ -795,6 +804,7 @@ TextFormField(
     connected = false;
     busy = false;
     items.clear();
+    pendingQ.clear();
     _notify();
   }
 }

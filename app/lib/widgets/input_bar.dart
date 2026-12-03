@@ -285,6 +285,40 @@ class InputBar extends StatelessWidget {
               }),
             ],
           ]),
+          // 排队待发:不进消息体,挂在输入框上方,轮到开跑才落进气泡
+          if (c.pendingQ.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 4, 2, 4),
+              child: SizedBox(
+                height: 30,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: c.pendingQ.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) {
+                    final q = c.pendingQ[i].replaceAll('\n', ' ');
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(T.rChip)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.hourglass_top, size: 13, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 5),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 170),
+                          child: Text(
+                            q.length > 24 ? '排队${i + 1}: ${q.substring(0, 24)}…' : '排队${i + 1}: $q',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                      ]),
+                    );
+                  },
+                ),
+              ),
+            ),
           Row(children: [
             Expanded(
               child: TextField(
@@ -305,35 +339,63 @@ class InputBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // 忙时按钮组:■停当前轮 · ⚡插话(注入运行中的轮) · ↑发送(忙时=排队)
-            if (c.busy) ...[
-              IconButton.filled(
-                tooltip: '终止任务(含排队)',
-                style: IconButton.styleFrom(backgroundColor: cs.errorContainer, foregroundColor: cs.onErrorContainer),
-                icon: const Icon(Icons.stop),
-                onPressed: c.stop,
-              ),
-              const SizedBox(width: 8),
-              Container(
-                decoration: BoxDecoration(
-                  gradient: T.brandGradient,
-                  shape: BoxShape.circle,
-                  boxShadow: [BoxShadow(color: cs.secondary.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 2))],
-                ),
-                child: IconButton(tooltip: '插话:立即注入当前运行轮', icon: const Icon(Icons.bolt, color: T.textOnGradient), onPressed: () => c.send(steer: true)),
-              ),
-              const SizedBox(width: 8),
-            ],
+            // 忙时点发送键弹出动作面板(插话/排队/终止,分享面板效果);空闲时直接发送
             Container(
               decoration: BoxDecoration(
                 gradient: T.bubbleGradient,
                 shape: BoxShape.circle,
                 boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 2))],
               ),
-              child: IconButton(tooltip: '发送', icon: const Icon(Icons.arrow_upward, color: T.textOnGradient), onPressed: () => c.send()),
+              child: IconButton(
+                tooltip: c.busy ? '发送 · 点开:插话/排队/终止' : '发送',
+                icon: Icon(c.busy ? Icons.unfold_more : Icons.arrow_upward, color: T.textOnGradient),
+                onPressed: () => c.busy ? _busySheet(context) : c.send(),
+              ),
             ),
           ]),
         ]),
+      ),
+    );
+  }
+
+  /// 忙时点发送键的动作面板(类似分享面板)
+  Future<void> _busySheet(BuildContext context) async {
+    final cs = Theme.of(context).colorScheme;
+    await showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: c.input,
+              builder: (_, v, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+                ListTile(
+                  leading: Icon(Icons.bolt, color: cs.tertiary),
+                  title: const Text('插话发送', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('立即注入正在运行的轮,不打断'),
+                  enabled: v.text.trim().isNotEmpty,
+                  onTap: () { Navigator.pop(ctx); c.send(steer: true); },
+                ),
+                ListTile(
+                  leading: Icon(Icons.schedule, color: cs.primary),
+                  title: const Text('排队发送', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('当前轮结束后自动接上'),
+                  enabled: v.text.trim().isNotEmpty,
+                  onTap: () { Navigator.pop(ctx); c.send(); },
+                ),
+              ]),
+            ),
+            Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
+            ListTile(
+              leading: Icon(Icons.stop_circle_outlined, color: cs.error),
+              title: Text('终止任务', style: TextStyle(fontWeight: FontWeight.w600, color: cs.error)),
+              subtitle: const Text('停止当前轮(已排队的继续跑)'),
+              onTap: () { Navigator.pop(ctx); c.stop(); },
+            ),
+          ]),
+        ),
       ),
     );
   }
