@@ -198,7 +198,7 @@ async function openSession({ cwd, path }) {
       else if (e?.type === "thinking_delta" && e.delta) broadcast(id, { t: "thinking", text: e.delta });
       else if (e?.type === "toolcall_end") {
         const tc = e.toolCall || {};
-        broadcast(id, { t: "tool_begin", id: tc.id, title: toolTitle(tc) });
+        broadcast(id, { t: "tool_begin", id: tc.id, name: tc.name || "", title: toolTitle(tc) });
       }
     } else if (event.type === "message_end") {
       const m = event.message ? simplifyMessage(event.message) : null;

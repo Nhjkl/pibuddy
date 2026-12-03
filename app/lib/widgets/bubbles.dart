@@ -120,8 +120,8 @@ class TranscriptView extends StatelessWidget {
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!) ? fmtDur(lastTs - user.ts!) : null;
     final byName = <String, int>{};
     for (final t in tools) {
-      final n = t.displayText;
-      if (n.isNotEmpty) byName[n] = (byName[n] ?? 0) + 1;
+      final n = t.name.isNotEmpty ? t.name : t.id;
+      byName[n] = (byName[n] ?? 0) + 1;
     }
     final names = byName.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     final toolTxt = names.take(3).map((e) => e.value > 1 ? '${e.key}×${e.value}' : e.key).join(' ') + (names.length > 3 ? ' …' : '');
@@ -415,11 +415,11 @@ class TranscriptView extends StatelessWidget {
     ]);
   }
 
-  /// 工具行:状态图标 + 可展开结果(扁平,不再包卡片)
+  /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果
   Widget _tlTool(BuildContext context, ToolItem t) {
     final cs = Theme.of(context).colorScheme;
-    final label = t.displayText;
-    final subtitle = t.name.isNotEmpty && t.name != label ? t.name : '';
+    final label = t.name.isNotEmpty ? t.name : t.id;
+    final cmd = t.title.isNotEmpty ? t.title : t.preview;
     Widget trailing;
     if (t.running) {
       trailing = const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2));
@@ -445,10 +445,10 @@ class TranscriptView extends StatelessWidget {
         ),
       ),
       if (t.open) ...[
-        if (subtitle.isNotEmpty)
+        if (cmd.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text(subtitle, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis),
+            child: Text(cmd, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant, fontFamily: 'monospace')),
           ),
         if (t.result.isNotEmpty)
           Container(

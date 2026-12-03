@@ -483,7 +483,7 @@ TextFormField(
       _notify();
     } else if (t == 'tool_begin') {
       final a = streamMsg()..thinkOpen = false;
-      a.tools.add(ToolItem(id: ev['id'] as String, title: (ev['title'] ?? '') as String));
+      a.tools.add(ToolItem(id: ev['id'] as String, name: (ev['name'] ?? '') as String, title: (ev['title'] ?? '') as String));
       status = '工具: ${ev['title']}';
       _notify();
     } else if (t == 'tool_end') {
