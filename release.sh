@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH=/home/sean/.local/share/mise/installs/flutter/3.50.1/bin:$PATH
+# Android SDK/JDK 不在默认 PATH 里(裸 shell 跑脚本时 gradle 找不到),显式指到 mise 安装位
+export ANDROID_HOME=/home/sean/.local/share/mise/installs/android-sdk/23.0
+export JAVA_HOME=/home/sean/.local/share/mise/installs/java/21
+export PATH=$JAVA_HOME/bin:$PATH
 TOKEN=pibuddy-7f3a9c2e1d
 
 # ---- 版本号 ----

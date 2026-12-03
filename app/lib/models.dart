@@ -103,6 +103,7 @@ class AssistantMsg extends ChatItem {
   String stopNote = ''; // e.g. 已中止 / 出错原因
   final List<ToolItem> tools = []; // tool calls made this turn
   bool metaOpen = false; // thinking + tool cards collapsed by default
+  bool textOpen = false; // 时间轴文本行展开态:默认只显示“回复 · N字”标签
   int? ts;
   Map<String, dynamic>? usage; // 最后一轮 token 用量(input/cacheRead/cacheWrite/output)
   AssistantMsg({this.ts});

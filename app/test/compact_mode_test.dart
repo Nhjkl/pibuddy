@@ -48,13 +48,27 @@ void main() {
   testWidgets('非简洁模式:折叠条与时间轴照常渲染', (tester) async {
     final c = buildItems();
     final u = c.items.first as UserMsg..runOpen = true;
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    // 与真机一致:ChatScreen 在 controller 通知时 setState 重建,测试用 ListenableBuilder 等价替代
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TranscriptView(c),
+          ),
+        ),
+      ),
+    );
     await tester.pump();
 
     expect(find.byIcon(Icons.expand_more), findsWidgets); // 折叠条(含 act chips 的展开箭头)
     expect(find.byIcon(Icons.psychology_alt), findsWidgets); // 思考节点(含 act chips)
     expect(find.byIcon(Icons.terminal), findsWidgets); // bash 工具节点
-    expect(find.text('中间轮文本'), findsOneWidget); // 中间轮文本在时间轴里
+    expect(find.text('回复 · 5字'), findsOneWidget); // 中间轮文本行只出标签(与思考行同样式)
+    expect(find.text('中间轮文本'), findsNothing); // 默认折叠:正文不出现
+    await tester.tap(find.text('回复 · 5字'));
+    await tester.pump();
+    expect(find.text('中间轮文本'), findsOneWidget); // 点开后正文出现
     expect(u.runOpen, true);
   });
 }

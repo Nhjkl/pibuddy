@@ -889,15 +889,49 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 文本轮:中间轮的正文(一般较短),markdown 渲染,长按复制
+  /// 文本轮:可点开“回复 · N字”标签(与思考行同样式),展开后 markdown 渲染,长按复制
   Widget _tlText(BuildContext context, AssistantMsg m) {
     final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onLongPress: () => copyText(context, m.text),
-      child: _MemoMarkdown(
-        data: m.text,
-        sheet: _tlSheet(context, cs),
-        onTapLink: (href) => openLink(context, href),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => c.toggleText(m),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    m.streaming ? '回复中…' : '回复 · ${fmtNum(m.text.length)}字',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: cs.tertiary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Icon(
+                    m.textOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 15,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (m.textOpen)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: _MemoMarkdown(
+                data: m.text,
+                sheet: _tlSheet(context, cs),
+                onTapLink: (href) => openLink(context, href),
+              ),
+            ),
+        ],
       ),
     );
   }

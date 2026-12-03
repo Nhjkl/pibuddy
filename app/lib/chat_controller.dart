@@ -994,6 +994,11 @@ TextFormField(
     _notify();
   }
 
+  void toggleText(AssistantMsg m) {
+    m.textOpen = !m.textOpen;
+    _notify();
+  }
+
   void toggleTool(ToolItem t) {
     t.open = !t.open;
     _notify();
