@@ -436,10 +436,11 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (sub === "abort" && req.method === "POST") {
-          broadcast(id, { t: "queue_clear" }); // 先于 clearQueue 的 queue_update,客户端据此把排队气泡标"已取消"而非"开始跑"
-          const q = entry.s.clearQueue(); // 先清排队,否则 abort 后队列立刻接着跑
+          // abort() 会吞掉 followUp 队列:先摘下来,停完当前轮再重新入队续跑
+          const q = entry.s.clearQueue();
           await entry.s.abort();
-          return send(res, 200, { ok: true, cancelled: q.followUp.length + q.steering.length });
+          for (const t of q.followUp) runPrompt(id, t);
+          return send(res, 200, { ok: true, requeued: q.followUp.length });
         }
       }
     }

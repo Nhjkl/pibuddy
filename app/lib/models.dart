@@ -26,7 +26,6 @@ class UserMsg extends ChatItem {
   bool runOpen = false; // expand the hidden middle of this run
   int? ts; // unix ms,来自服务端消息
   bool queued = false; // followUp 排队中,还没轮到
-  bool cancelled = false; // 终止时被清出队列
   UserMsg(this.text, {this.ts});
 }
 

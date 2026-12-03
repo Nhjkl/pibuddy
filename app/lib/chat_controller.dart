@@ -163,11 +163,20 @@ TextFormField(
 
   // ---- transcript building ----
 
+  /// 当前流式轮的落点:跳过仍排队的用户气泡,避免当前轮的流被排队消息截成两条
+  AssistantMsg? _streamingTurn() {
+    var i = items.length - 1;
+    while (i >= 0 && items[i] is UserMsg && (items[i] as UserMsg).queued) i--;
+    if (i >= 0 && items[i] is AssistantMsg && (items[i] as AssistantMsg).streaming) return items[i] as AssistantMsg;
+    return null;
+  }
+
   AssistantMsg streamMsg() {
-    if (items.isEmpty || items.last is! AssistantMsg || !(items.last as AssistantMsg).streaming) {
-      items.add(AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch));
-    }
-    return items.last as AssistantMsg;
+    final cur = _streamingTurn();
+    if (cur != null) return cur;
+    final a = AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch);
+    items.add(a);
+    return a;
   }
 
   ToolItem? findTool(String id) {
@@ -471,10 +480,7 @@ TextFormField(
       final m = ev['message'] as Map<String, dynamic>;
       final text = (m['text'] ?? '') as String;
       final thinking = (m['thinking'] ?? '') as String;
-      AssistantMsg? cur;
-      if (items.isNotEmpty && items.last is AssistantMsg && (items.last as AssistantMsg).streaming) {
-        cur = items.last as AssistantMsg;
-      }
+      AssistantMsg? cur = _streamingTurn();
       AssistantMsg a;
       if (cur != null) {
         a = cur;
@@ -506,29 +512,20 @@ TextFormField(
       var tool = findTool(m['toolCallId'] as String);
       if (tool == null) {
         tool = ToolItem(id: m['toolCallId'] as String, name: (m['toolName'] ?? '') as String);
-        final AssistantMsg host;
-        if (items.isNotEmpty && items.last is AssistantMsg) {
-          host = items.last as AssistantMsg;
-        } else {
-          host = AssistantMsg()..streaming = false;
-          items.add(host);
-        }
+        final AssistantMsg host = _streamingTurn() ??
+            (items.isNotEmpty && items.last is AssistantMsg
+                ? items.last as AssistantMsg
+                : () {
+                    final h = AssistantMsg()..streaming = false;
+                    items.add(h);
+                    return h;
+                  }());
         host.tools.add(tool);
       }
       tool
         ..result = (m['text'] ?? '') as String
         ..isError = m['isError'] == true
         ..running = false;
-      _notify();
-    } else if (t == 'queue_clear') {
-      // 终止:队列被清空(区别于 queue n 减一=开始跑),排队气泡标"已取消"
-      for (final it in items) {
-        if (it is UserMsg && it.queued) {
-          it.queued = false;
-          it.cancelled = true;
-        }
-      }
-      queueN = 0;
       _notify();
     } else if (t == 'queue') {
       // followUp 队列变化:每减 1 = 最早的"排队中"气泡开始跑
@@ -628,22 +625,19 @@ TextFormField(
   Future<void> stop() async {
     try {
       await api!.post('/api/sessions/$sessionId/abort');
-      // 服务端已停(当前轮+清空排队):排队的气泡标"已取消"
-      for (final it in items) {
-        if (it is UserMsg && it.queued) {
-          it.queued = false;
-          it.cancelled = true;
-        }
-      }
-      queueN = 0;
-      _finishTurn(); // 服务端已停:立即收敛 UI(done 事件若再到达也幂等)
+      _finishTurn(); // 队列还有活时它只换状态;真结束才收敛(done 再到也幂等)
     } catch (_) {}
   }
 
   /// 收敛一轮对话的收尾状态:解锁、停流、去掉空轮次
   void _finishTurn() {
+    if (queueN > 0) {
+      // 队列还有活:下一轮马上开始,保持运行态
+      status = '思考中…';
+      _notify();
+      return;
+    }
     busy = false;
-    queueN = 0;
     status = '';
     for (final it in items) {
       if (it is AssistantMsg) {
