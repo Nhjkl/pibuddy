@@ -451,6 +451,13 @@ TextFormField(
         queueN = q;
         _notify();
       }
+    } else if (t == 'busy') {
+      // 轮次真开始(服务端 runPrompt):修新会话首条消息 busy 被 useSession/hello 冲掉的窗口
+      if (!busy) {
+        busy = true;
+        if (status.isEmpty) status = '思考中…';
+        _notify();
+      }
     } else if (t == 'model') {
       curModel = ev['id'] as String;
       _notify();
@@ -600,7 +607,7 @@ TextFormField(
     try {
       if (sessionId == null) {
         final r = await api!.post('/api/sessions', {'cwd': _cwd});
-        await useSession(r['id'] as String, temp ? '临时会话' : (text.length > 20 ? '${text.substring(0, 20)}…' : text));
+        await useSession(r['id'] as String, temp ? '临时会话' : (text.length > 20 ? '${text.substring(0, 20)}…' : text), running: true);
         if (pendingModel != null) {
           final pm = pendingModel;
           pendingModel = null;

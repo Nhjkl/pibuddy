@@ -86,7 +86,8 @@ class TranscriptView extends StatelessWidget {
       final last = run.last;
       if (inter.isNotEmpty) {
         out.add(_runStrip(context, curUser, inter, last.ts));
-        if (curUser?.runOpen == true) out.addAll(inter.map((m) => _assistantTurn(context, m)));
+        // 展开:整段运行平铺成时间轴,思考/工具/文本各行其道,不再层层包卡片
+        if (curUser?.runOpen == true) out.add(_timeline(context, inter));
       }
       out.add(_assistantTurn(context, last));
       run = [];
@@ -119,7 +120,7 @@ class TranscriptView extends StatelessWidget {
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!) ? fmtDur(lastTs - user.ts!) : null;
     final byName = <String, int>{};
     for (final t in tools) {
-      final n = t.title.isNotEmpty ? t.title : t.name;
+      final n = t.displayText;
       if (n.isNotEmpty) byName[n] = (byName[n] ?? 0) + 1;
     }
     final names = byName.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
@@ -277,21 +278,7 @@ class TranscriptView extends StatelessWidget {
                 style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: 0.75)),
               ),
             ),
-          if (hasMeta && m.metaOpen) ...[
-            if (m.thinking.isNotEmpty)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 4),
-                padding: const EdgeInsets.all(10),
-                constraints: const BoxConstraints(maxHeight: 260),
-                decoration: BoxDecoration(color: T.thinkingBg, borderRadius: BorderRadius.circular(T.rInner)),
-                child: SingleChildScrollView(
-                  child: SelectableText(m.thinking, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4)),
-                ),
-              ),
-            // 失败的卡片排前面(tidy:失败永远最显眼)
-            for (final t in [...m.tools]..sort((a, b) => (b.isError ? 1 : 0).compareTo(a.isError ? 1 : 0))) _toolCard(context, t),
-          ],
+          if (hasMeta && m.metaOpen) _timeline(context, [m]),
           if (m.text.isNotEmpty || (!m.streaming && m.stopNote.isNotEmpty) || m.streaming)
             GestureDetector(
               onLongPress: () => m.text.isNotEmpty ? copyText(context, m.text) : null,
@@ -344,60 +331,167 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  Widget _toolCard(BuildContext context, ToolItem t) {
+  // ---------------- 中间过程时间轴 ----------------
+
+  /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿
+  Widget _timeline(BuildContext context, List<AssistantMsg> turns) {
     final cs = Theme.of(context).colorScheme;
-    final label = t.title.isNotEmpty ? t.title : (t.name.isNotEmpty ? t.name : t.id);
-    final subtitle = t.title.isNotEmpty && t.name.isNotEmpty && !t.title.startsWith(t.name) ? t.name : (t.preview.isNotEmpty ? t.preview : '');
-    Widget trailing;
-    if (t.running) {
-      trailing = const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2));
-    } else if (t.isError) {
-      trailing = Icon(Icons.close, size: 16, color: cs.error);
-    } else {
-      trailing = const Icon(Icons.check, size: 16, color: T.ok);
+    final rows = <(Widget, Widget)>[];
+    for (final m in turns) {
+      if (m.thinking.isNotEmpty) {
+        rows.add((_tlNode(cs, Icons.psychology_alt, T.thinking), _tlThinking(context, m)));
+      }
+      for (final t in m.tools) {
+        rows.add((_tlNode(cs, Icons.build_circle_outlined, t.isError ? cs.error : T.tool), _tlTool(context, t)));
+      }
+      if (m.text.isNotEmpty) rows.add((_tlNode(cs, Icons.chat_bubble_outline, cs.tertiary), _tlText(context, m)));
     }
+    if (rows.isEmpty) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 24),
         decoration: BoxDecoration(
           color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(T.rCard),
+          borderRadius: BorderRadius.circular(T.rPanel),
           border: Border.all(color: cs.outlineVariant, width: 0.5),
         ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(T.rCard),
-          onTap: () => c.toggleTool(t),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(Icons.build_circle_outlined, size: 16, color: t.isError ? cs.error : cs.tertiary),
-                const SizedBox(width: 8),
-                Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
-                Icon(t.open ? Icons.expand_less : Icons.expand_more, size: 16, color: cs.onSurfaceVariant),
-                const SizedBox(width: 6),
-                trailing,
-              ]),
-              if (subtitle.isNotEmpty && t.open)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(subtitle, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis),
-                ),
-              if (t.result.isNotEmpty && t.open)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(top: 6),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: T.codeBg, borderRadius: BorderRadius.circular(T.rCode)),
-                  child: SelectableText(
-                    t.result,
-                    style: TextStyle(fontSize: 11, height: 1.35, color: t.isError ? cs.error : cs.onSurfaceVariant, fontFamily: 'monospace'),
-                  ),
-                ),
-            ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [for (var i = 0; i < rows.length; i++) _tlRow(cs, rows[i].$1, rows[i].$2, last: i == rows.length - 1)],
+        ),
+      ),
+    );
+  }
+
+  /// 轨道行:左侧节点圆 + 向下竖线(末行无),右侧内容
+  Widget _tlRow(ColorScheme cs, Widget node, Widget content, {bool last = false}) {
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Column(children: [
+          node,
+          if (!last) Expanded(child: Container(width: 2, color: cs.outlineVariant)),
+        ]),
+        const SizedBox(width: 10),
+        Expanded(child: Padding(padding: EdgeInsets.only(bottom: last ? 8 : 14), child: content)),
+      ]),
+    );
+  }
+
+  Widget _tlNode(ColorScheme cs, IconData icon, Color color) {
+    return Container(
+      width: 22,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.14), border: Border.all(color: color, width: 1.2)),
+      child: Icon(icon, size: 12, color: color),
+    );
+  }
+
+  /// 思考行:标题可点开全文
+  Widget _tlThinking(BuildContext context, AssistantMsg m) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => c.toggleMeta(m),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
+              style: const TextStyle(fontSize: 12.5, color: T.thinking, fontWeight: FontWeight.w600),
+            ),
+            Icon(m.metaOpen ? Icons.expand_less : Icons.expand_more, size: 15, color: cs.onSurfaceVariant),
+          ]),
+        ),
+      ),
+      if (m.metaOpen)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.all(10),
+          constraints: const BoxConstraints(maxHeight: 260),
+          decoration: BoxDecoration(color: T.thinkingBg, borderRadius: BorderRadius.circular(T.rInner)),
+          child: SingleChildScrollView(
+            child: SelectableText(m.thinking, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4)),
           ),
+        ),
+    ]);
+  }
+
+  /// 工具行:状态图标 + 可展开结果(扁平,不再包卡片)
+  Widget _tlTool(BuildContext context, ToolItem t) {
+    final cs = Theme.of(context).colorScheme;
+    final label = t.displayText;
+    final subtitle = t.name.isNotEmpty && t.name != label ? t.name : '';
+    Widget trailing;
+    if (t.running) {
+      trailing = const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2));
+    } else if (t.isError) {
+      trailing = Icon(Icons.close, size: 15, color: cs.error);
+    } else {
+      trailing = const Icon(Icons.check, size: 15, color: T.ok);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => c.toggleTool(t),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: t.isError ? cs.error : cs.onSurface)),
+            ),
+            trailing,
+            const SizedBox(width: 4),
+            Icon(t.open ? Icons.expand_less : Icons.expand_more, size: 15, color: cs.onSurfaceVariant),
+          ]),
+        ),
+      ),
+      if (t.open) ...[
+        if (subtitle.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(subtitle, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis),
+          ),
+        if (t.result.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: T.codeBg, borderRadius: BorderRadius.circular(T.rCode)),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                t.result,
+                style: TextStyle(fontSize: 11, height: 1.35, color: t.isError ? cs.error : cs.onSurfaceVariant, fontFamily: 'monospace'),
+              ),
+            ),
+          ),
+      ],
+    ]);
+  }
+
+  /// 文本轮:中间轮的正文(一般较短),markdown 渲染,长按复制
+  Widget _tlText(BuildContext context, AssistantMsg m) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onLongPress: () => copyText(context, m.text),
+      child: MarkdownBody(
+        data: m.text,
+        selectable: true,
+        onTapLink: (_, href, __) => openLink(context, href),
+        builders: {'pre': CodeBlockBuilder()},
+        styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+          p: const TextStyle(fontSize: 13.5, height: 1.4),
+          a: TextStyle(color: cs.primary, decoration: TextDecoration.underline, decorationColor: cs.primary.withValues(alpha: 0.5)),
+          code: TextStyle(fontSize: 12, color: cs.primary, backgroundColor: cs.surfaceContainer),
+          codeblockPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          codeblockDecoration: BoxDecoration(color: cs.surfaceContainer, borderRadius: BorderRadius.circular(T.rCode)),
+          blockquoteDecoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant, width: 3))),
+          listBullet: const TextStyle(fontSize: 13.5, height: 1.4),
         ),
       ),
     );

@@ -60,6 +60,14 @@ class ToolItem {
   bool running = true;
   bool open = false;
   ToolItem({required this.id, this.title = '', this.name = '', this.preview = ''});
+
+  /// 行显标签:优先实时标题,其次历史参数预览首行,最后工具名(live 与历史统一)
+  String get displayText {
+    if (title.isNotEmpty) return title;
+    if (preview.isNotEmpty) return preview.split('\n').first;
+    if (name.isNotEmpty) return name;
+    return id;
+  }
 }
 
 class ErrorMsg extends ChatItem {

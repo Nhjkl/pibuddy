@@ -112,7 +112,10 @@ function toolTitle(tc) {
 function toolCallInfo(tc) {
   let preview = "";
   try {
-    preview = JSON.stringify(tc.arguments ?? {});
+    const args = tc.arguments ?? {};
+    const keys = Object.keys(args);
+    // 单字符串参数(command/query/path 等)直接用值,比 JSON 包裹可读
+    preview = keys.length === 1 && typeof args[keys[0]] === "string" ? args[keys[0]] : JSON.stringify(args);
   } catch {}
   if (preview.length > 200) preview = preview.slice(0, 200) + "…";
   return { id: tc.id, name: tc.name, preview };
@@ -223,6 +226,7 @@ async function openSession({ cwd, path }) {
 async function runPrompt(id, text) {
   const entry = live.get(id);
   if (!entry) throw new Error("session not loaded");
+  broadcast(id, { t: "busy", v: true }); // 轮次真开始:不依赖 hello 时序,客户端终止键靠它
   try {
     await entry.s.prompt(text, { streamingBehavior: "followUp" }); // 忙时排队,当前轮结束后接着跑
   } catch (err) {
