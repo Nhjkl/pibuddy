@@ -65,9 +65,9 @@ class ErrorMsg extends ChatItem {
 }
 
 class SessionInfo {
-  final String id, name, path;
+  final String id, name, path, cwd;
   final String modified;
   final int messageCount;
-  final bool running;
-  SessionInfo(this.id, this.name, this.path, this.modified, this.messageCount, {this.running = false});
+  final bool running, isTemp;
+  SessionInfo(this.id, this.name, this.path, this.modified, this.messageCount, {this.running = false, this.cwd = '', this.isTemp = false});
 }

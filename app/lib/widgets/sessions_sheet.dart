@@ -59,7 +59,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
             if (ok != true) return;
             for (final s in targets) {
               try {
-                await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(c.settings.cwd)}');
+                await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd.isEmpty ? c.settings.cwd : s.cwd)}');
                 ErrorLog.add('已删除会话: ${s.name}');
               } catch (e) {
                 c.error('删除「${s.name}」失败: $e');
