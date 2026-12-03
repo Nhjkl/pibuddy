@@ -17,6 +17,9 @@ NEWER=$(python3 -c "from packaging.version import Version; print(1 if Version('$
 [ "$NEWER" = "1" ] || { echo "$NEW 不比当前 $CUR 新"; exit 1; }
 echo "== 发版 $CUR -> $NEW (+$N) =="
 
+# 先改版本号再构建:PackageInfo 在运行时读构建产物元数据,后改会打进旧版本
+sed -i "s/^version: .*/version: $NEW+$N/" app/pubspec.yaml
+
 # ---- 质量门 ----
 cd app
 flutter analyze --no-fatal-warnings --no-fatal-infos | grep -E "^\s+error\s" && { echo "analyze 有 error"; exit 1; } || true
@@ -26,7 +29,6 @@ flutter build apk --release 2>&1 | tail -1
 cd ..
 
 # ---- 发布 + 提交 ----
-sed -i "s/^version: .*/version: $NEW+$N/" app/pubspec.yaml
 git add -A
 git commit -q -m "release: v$NEW${2:+ — $2}" || true
 cp app/build/app/outputs/flutter-apk/app-release.apk "server/dl/PiBuddy-v$NEW.apk"

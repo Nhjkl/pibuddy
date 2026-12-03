@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat_controller.dart';
 import '../models.dart';
@@ -79,10 +78,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       context,
       MaterialPageRoute(builder: (_) => SettingsScreen(settings: c.settings)),
     );
-    final p = await SharedPreferences.getInstance();
-    await p.setString('serverUrl', c.settings.serverUrl);
-    await p.setString('token', c.settings.token);
-    await p.setString('cwd', c.settings.cwd);
+    // 服务器列表与启用项由设置页写入 prefs;这里只需让 controller 生效新配置
     await c.applySettings();
   }
 

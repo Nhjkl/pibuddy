@@ -1,4 +1,7 @@
-import 'package:flutter/foundation.dart' show Uint8List;
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
+import 'package:shared_preferences/shared_preferences.dart';
 
 // ---------------- models ----------------
 
@@ -14,6 +17,60 @@ class Settings {
   static const localUrl = 'http://127.0.0.1:8788';
   static const defToken = 'pibuddy-7f3a9c2e1d';
   static const defCwd = '/home/sean/.local/learn/docs';
+}
+
+/// 一台 Pi 服务器配置。可保存多台,同一时刻仅启用一台(activeId 指向其 id)。
+/// cwd 随服务器走:不同机器路径不同。
+class ServerProfile {
+  String id;
+  String name;
+  String serverUrl;
+  String token;
+  String cwd;
+  ServerProfile({required this.id, this.name = '', this.serverUrl = '', this.token = '', this.cwd = ''});
+
+  factory ServerProfile.fromJson(Map<String, dynamic> j) => ServerProfile(
+        id: j['id'] as String,
+        name: (j['name'] ?? '') as String,
+        serverUrl: (j['serverUrl'] ?? '') as String,
+        token: (j['token'] ?? '') as String,
+        cwd: (j['cwd'] ?? '') as String,
+      );
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'serverUrl': serverUrl, 'token': token, 'cwd': cwd};
+
+  static const kList = 'servers'; // JSON 数组
+  static const kActive = 'activeServerId';
+
+  /// 读取全部服务器 + 启用的 id。首次使用(无列表)时从旧版单值键
+  /// serverUrl/token/cwd 迁移,或按平台默认值新建,保证老安装无缝升级。
+  static Future<(List<ServerProfile>, String)> load(SharedPreferences p) async {
+    var list = <ServerProfile>[];
+    final raw = p.getString(kList);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        list = ((jsonDecode(raw) as List).cast<Map>()).map((j) => ServerProfile.fromJson(j.cast<String, dynamic>())).toList();
+      } catch (_) {} // 损坏则走迁移/默认
+    }
+    if (list.isEmpty) {
+      list = [
+        ServerProfile(
+          id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
+          name: '默认服务器',
+          serverUrl: p.getString('serverUrl') ?? (kIsWeb ? Settings.localUrl : Settings.vpnUrl),
+          token: p.getString('token') ?? Settings.defToken,
+          cwd: p.getString('cwd') ?? Settings.defCwd,
+        ),
+      ];
+    }
+    var active = p.getString(kActive);
+    if (active == null || !list.any((s) => s.id == active)) active = list.first.id;
+    return (list, active);
+  }
+
+  static Future<void> save(SharedPreferences p, List<ServerProfile> list, String activeId) async {
+    await p.setString(kList, jsonEncode(list.map((s) => s.toJson()).toList()));
+    await p.setString(kActive, activeId);
+  }
 }
 
 /// One rendered row in the transcript.

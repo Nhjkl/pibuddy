@@ -89,12 +89,13 @@ class ChatController extends ChangeNotifier {
     if (demo)
       return _fillDemo(); // screenshot-only build: --dart-define=DEMO=true
     final p = await SharedPreferences.getInstance();
+    // 多服务器:读全部配置 + 启用项,Settings 仍只承载当前启用服务器的运行时值
+    final (servers, activeId) = await ServerProfile.load(p);
+    final act = servers.firstWhere((s) => s.id == activeId, orElse: () => servers.first);
     settings
-      ..serverUrl =
-          p.getString('serverUrl') ??
-          (kIsWeb ? Settings.localUrl : Settings.vpnUrl)
-      ..token = p.getString('token') ?? Settings.defToken
-      ..cwd = p.getString('cwd') ?? Settings.defCwd;
+      ..serverUrl = act.serverUrl
+      ..token = act.token
+      ..cwd = act.cwd;
     if (_disposed) return;
     if (settings.serverUrl.isEmpty || settings.token.isEmpty) {
       needsSetup = true;
@@ -121,7 +122,18 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 设置页保存后调用:重建 Api 并拉取模型列表
+  String? _apiIdent; // 已应用的 url|token,用于识别“换了服务器”
   Future<void> applySettings() async {
+    final ident = '${settings.serverUrl}|${settings.token}';
+    final switched = _apiIdent != null && _apiIdent != ident;
+    _apiIdent = ident;
+    if (switched) {
+      // 切换服务器:旧 sessionId 在新后端不存在;顺手让旧服务器停掉正在跑的任务
+      try {
+        if (busy && sessionId != null) unawaited(api!.post('/api/sessions/$sessionId/abort'));
+      } catch (_) {}
+      await newSession();
+    }
     api = Api(settings);
     _watchGlobal();
     _notify();

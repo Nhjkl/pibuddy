@@ -13,11 +13,13 @@ PiBuddy:Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 
 ```bash
 cd app
 flutter analyze --no-fatal-warnings --no-fatal-infos   # 必须 0 error
-flutter test                                            # 4 个测试须全绿
+flutter test                                            # 测试须全绿
 flutter build web && flutter build apk --release
 ```
 
-改完代码:analyze → test → build web(reload 冒烟)→ build apk。
+改完代码:analyze → test → build web → build apk。
+
+E2E 浏览器测试默认不做,只在用户明确要求时才做。
 
 ## 发版
 
@@ -44,6 +46,8 @@ flutter build web && flutter build apk --release
 - 服务器 token/端口等敏感值不要写进客户端仓库新文件
 
 ## 测试技巧
+
+以下 E2E 手段仅在用户要求时使用;
 
 - 浏览器 E2E:先 JS 执行 `document.querySelector('flt-semantics-placeholder').click()` 开 a11y,再 take_snapshot 用 uid 点击;输入用 点击输入框+Ctrl+A+type_text(mcp fill 吞 CJK 首字)
 - 合成 wheel/pointer/长按事件到不了 Flutter CanvasKit;滚动交互只能写 widget test
