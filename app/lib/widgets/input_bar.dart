@@ -310,7 +310,12 @@ class ModelPanel extends StatelessWidget {
             const SizedBox(width: 6),
             const Text('切换模型', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
             const Spacer(),
-            Flexible(child: Text(selName, textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: cs.tertiary))),
+            Flexible(
+                child: Text([selName, if (c.modelCw[sel] != null) fmtTok(c.modelCw[sel]!)].join(' · '),
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: cs.tertiary))),
           ]),
           const SizedBox(height: 10),
           Flexible(
@@ -351,6 +356,7 @@ class ModelPanel extends StatelessWidget {
 
   Widget _modelChip(BuildContext context, Map<String, String> m, bool on) {
     final cs = Theme.of(context).colorScheme;
+    final cw = c.modelCw[m['id']]; // 与底部 token 用量同源同格式(fmtTok)
     return InkWell(
       borderRadius: BorderRadius.circular(T.rChip),
       onTap: () => c.pickModel(m['id']!),
@@ -366,9 +372,12 @@ class ModelPanel extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 13, color: on ? cs.tertiary : cs.onSurface, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
-          if (m['provider']!.isNotEmpty) ...[
+          if (m['provider']!.isNotEmpty || cw != null) ...[
             const SizedBox(width: 6),
-            Text(m['provider']!, style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
+            Text([
+              if (m['provider']!.isNotEmpty) m['provider']!,
+              if (cw != null) fmtTok(cw!),
+            ].join(' · '), style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant)),
           ],
         ]),
       ),
