@@ -1,0 +1,50 @@
+# CLAUDE.md
+
+PiBuddy:Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。详细机制见 `PROJECT_MEMORY.md`,API 全表见 `README.md`。
+
+## 环境
+
+- Flutter: `/home/sean/.local/share/mise/installs/flutter/3.50.1/bin/flutter`(须 export PATH)
+- 服务: `systemd --user` 单元 `pibuddy`,端口 8788,token `pibuddy-7f3a9c2e1d`;web 静态 8789
+- 浏览器调试: `http://127.0.0.1:8789/?v=19`
+
+## 常用命令
+
+```bash
+cd app
+flutter analyze --no-fatal-warnings --no-fatal-infos   # 必须 0 error
+flutter test                                            # 4 个测试须全绿
+flutter build web && flutter build apk --release
+```
+
+改完代码:analyze → test → build web(reload 冒烟)→ build apk。
+
+## 发版
+
+1. `app/pubspec.yaml` 改 `version: X.Y.Z+N`
+2. 四步构建(同上)全绿
+3. `cp app/build/app/outputs/flutter-apk/app-release.apk server/dl/PiBuddy-vX.Y.Z.apk`
+4. git commit
+5. 验证: `curl -s -H 'Authorization: Bearer pibuddy-7f3a9c2e1d' localhost:8788/api/version` → `latest` 应为新版本号
+
+## 代码结构
+
+- `server/index.js`:全部服务端逻辑(REST+SSE+会话管理),无框架
+- `app/lib/tokens.dart`:design token(`T.*`),改主题/圆角/配色只改这里,不要在 widget 里写死颜色
+- `app/lib/chat_controller.dart`:ChangeNotifier,SSE 解析、pendingQ 排队、strips 时间轴锚点
+- `app/lib/widgets/`:chat_screen / bubbles / input_bar / radial_send_button / sessions_sheet / settings 等
+- 无状态管理框架,纯 StatefulWidget + InheritedWidget 模式,保持一致
+
+## 关键约束
+
+- 服务端终止任务必须 clearQueue → abort → 逐条 runPrompt 重排(直接 abort 会吞排队的 followUp)
+- 滚动/布局几何判断必须在 `addPostFrameCallback` 里做(回调时 localToGlobal 是旧几何)
+- ListView 懒加载:滑出视口的元素会卸载,GlobalKey.currentContext 为 null;跨滚动位置定位用缓存的列表坐标(chat_controller.dart 的 `RunStripAnchor`)
+- 服务器 token/端口等敏感值不要写进客户端仓库新文件
+
+## 测试技巧
+
+- 浏览器 E2E:先 JS 执行 `document.querySelector('flt-semantics-placeholder').click()` 开 a11y,再 take_snapshot 用 uid 点击;输入用 点击输入框+Ctrl+A+type_text(mcp fill 吞 CJK 首字)
+- 合成 wheel/pointer/长按事件到不了 Flutter CanvasKit;滚动交互只能写 widget test
+- flutter test 里 debugPrint 会丢行;调试打印用 `throw StateError('PROBE ...')` 或 `fail(...)`
+- 消息 ground truth 看会话 jsonl: `ls -t ~/.pi/agent/sessions/<cwd-slug>/*.jsonl | head -1`
