@@ -28,6 +28,21 @@ import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
 process.env.PATH = path.dirname(process.execPath) + ":" + (process.env.PATH || "");
+
+// Skill 列表:启动时扫一次(独立 loader,无扩展);loader 自带文件监听,常驻服务里无妨
+const skillsPromise = (async () => {
+  try {
+    const rl = new DefaultResourceLoader({ cwd: process.cwd(), agentDir: getAgentDir(), extensionFactories: [] });
+    await rl.reload();
+    return (rl.skills ?? []).map((s) => ({
+      name: s.name,
+      desc: (s.description ?? "").split("\n")[0],
+      source: s.sourceInfo?.source === "auto" ? (s.sourceInfo?.baseDir ?? "") : (s.sourceInfo?.source ?? ""),
+    }));
+  } catch {
+    return [];
+  }
+})();
 const PORT = Number(process.env.PIBUDDY_PORT || 8788);
 const TOKEN = process.env.PIBUDDY_TOKEN || randomBytes(16).toString("hex");
 const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
@@ -294,6 +309,27 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/models" && req.method === "GET") {
     return send(res, 200, { models: await chatModels() });
+  }
+
+  // MCP 服务器列表(设置页展示):直接读 ~/.pi/agent/mcp.json
+  if (url.pathname === "/api/mcp" && req.method === "GET") {
+    const list = [];
+    try {
+      const raw = JSON.parse(await fs.promises.readFile(path.join(getAgentDir(), "mcp.json"), "utf8"));
+      for (const [name, cfg] of Object.entries(raw.mcpServers ?? {})) {
+        list.push({
+          name,
+          type: cfg.type ?? (cfg.url ? "http" : "stdio"),
+          detail: cfg.url ?? [cfg.command, ...(cfg.args ?? [])].filter(Boolean).join(" "),
+        });
+      }
+    } catch {}
+    return send(res, 200, { servers: list });
+  }
+
+  // Skill 列表(设置页展示):启动时扫一次缓存
+  if (url.pathname === "/api/skills" && req.method === "GET") {
+    return send(res, 200, { skills: await skillsPromise });
   }
 
   // 目录浏览(设置页选 cwd 用):只返回子目录列表

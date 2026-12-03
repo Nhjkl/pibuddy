@@ -79,9 +79,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 12),
         OutlinedButton(onPressed: _test, child: const Text('测试连接')),
         const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LogScreen())),
-          child: const Text('错误日志'),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LogScreen())),
+              child: const Text('错误日志'),
+            ),
+            OutlinedButton(
+              onPressed: () => _openList(
+                context,
+                'MCP 服务器',
+                (api) async {
+                  final r = await api.get('/api/mcp');
+                  return [for (final s in (r['servers'] ?? []) as List) (s['name'] as String, '${s['type']} · ${s['detail'] ?? ''}')];
+                },
+              ),
+              child: const Text('MCP 列表'),
+            ),
+            OutlinedButton(
+              onPressed: () => _openList(
+                context,
+                'Skills',
+                (api) async {
+                  final r = await api.get('/api/skills');
+                  return [for (final s in (r['skills'] ?? []) as List) (s['name'] as String, s['desc'] as String? ?? '')];
+                },
+              ),
+              child: const Text('Skill 列表'),
+            ),
+          ],
         ),
         if (probe.isNotEmpty)
           Padding(
@@ -91,6 +119,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.only(top: 24),
             child: Text('服务端启动: pibuddy/server 目录运行 npm start', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12))),
       ]),
+    );
+  }
+  void _openList(BuildContext context, String title, Future<List<(String, String)>> Function(Api api) fetch) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => _AssetListPage(settings: widget.settings, title: title, fetch: fetch)));
+  }
+}
+
+// ---------------- 通用资源列表页(MCP/Skill) ----------------
+
+class _AssetListPage extends StatelessWidget {
+  final Settings settings;
+  final String title;
+  final Future<List<(String, String)>> Function(Api api) fetch;
+  const _AssetListPage({required this.settings, required this.title, required this.fetch});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: FutureBuilder<List<(String, String)>> (
+        future: fetch(Api(settings)),
+        builder: (_, snap) {
+          if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          if (snap.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('加载失败:${snap.error}', style: TextStyle(color: cs.error, fontSize: 13), textAlign: TextAlign.center)));
+          final items = snap.data ?? const [];
+          if (items.isEmpty) return Center(child: Text('暂无$title配置', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)));
+          return ListView.separated(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => Divider(height: 1, indent: 56, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+            itemBuilder: (_, i) {
+              final (name, desc) = items[i];
+              final isSkill = title.contains('Skill');
+              return ListTile(
+                dense: true,
+                leading: Icon(isSkill ? Icons.auto_awesome_outlined : Icons.extension_outlined, size: 22, color: isSkill ? cs.secondary : cs.primary),
+                title: Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: desc.isEmpty ? null : Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
