@@ -11,18 +11,24 @@ import '../util.dart';
 Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
   if (c.api == null) return;
   try {
-    final r = await c.api!.get('/api/sessions', {'cwd': c.settings.cwd});
-    final list = (r['sessions'] as List)
-        .map((s) => SessionInfo(
-              s['id'] as String,
-              s['name'] as String,
-              s['path'] as String,
-              s['modified'] as String,
-              (s['messageCount'] ?? 0) as int,
-              running: s['running'] == true,
-            ))
-        .toList();
-    var sessions = list; // 可变副本：删除后就地移除
+    SessionInfo mk(Map r, {bool temp = false}) => SessionInfo(
+          r['id'] as String,
+          r['name'] as String,
+          r['path'] as String,
+          r['modified'] as String,
+          (r['messageCount'] ?? 0) as int,
+          running: r['running'] == true,
+          cwd: (r['cwd'] ?? c.settings.cwd) as String,
+          isTemp: temp,
+        );
+    final formal = await c.api!.get('/api/sessions', {'cwd': c.settings.cwd});
+    // 临时会话 cwd=/tmp,文件在 SDK 的 --tmp-- 目录;一并列出、统一排序
+    final temp = await c.api!.get('/api/sessions', {'cwd': '/tmp'}).catchError((_) => <String, dynamic>{});
+    var sessions = [
+      ...(formal['sessions'] as List).map((s) => mk(s as Map<String, dynamic>)),
+      ...((temp['sessions'] as List?) ?? const []).map((s) => mk(s as Map<String, dynamic>, temp: true)),
+    ];
+    sessions.sort((a, b) => DateTime.parse(b.modified).compareTo(DateTime.parse(a.modified)));
     var selecting = false;
     final picked = <String>{};
     if (!context.mounted) return;
@@ -85,7 +91,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
                   child: Row(children: [
-                    const Expanded(child: Text('历史会话', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+                    Expanded(child: Text('历史会话 (${sessions.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
                     TextButton(
                       onPressed: () => setSheet(() {
                         selecting = !selecting;
@@ -129,7 +135,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                   WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(Icons.play_circle, size: 12, color: cs.primary)),
                                   TextSpan(text: ' 运行中 · ', style: TextStyle(color: cs.primary)),
                                 ],
-                                TextSpan(text: '${relTime(s.modified)} · ${s.messageCount}条'),
+                                TextSpan(text: '${s.isTemp ? '临时 · ' : ''}${relTime(s.modified)} · ${s.messageCount}条'),
                               ]),
                               style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                             ),
@@ -160,7 +166,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                           );
                                           if (ok != true) return;
                                           try {
-                                            await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(c.settings.cwd)}');
+                                            await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd.isEmpty ? c.settings.cwd : s.cwd)}');
                                             ErrorLog.add('已删除会话: ${s.name}');
                                             setSheet(() => sessions.remove(s));
                                             if (cur) {
@@ -179,8 +185,8 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                               if (selecting) return setSheet(() => picked.contains(s.id) ? picked.remove(s.id) : picked.add(s.id));
                               Navigator.pop(context);
                               try {
-                                final r = await c.api!.post('/api/sessions', {'cwd': c.settings.cwd, 'path': s.path});
-                                await c.useSession(r['id'] as String, s.name, temp: false, running: r['running'] == true); // 历史会话都是正式目录的
+                                final r = await c.api!.post('/api/sessions', {'cwd': s.cwd.isEmpty ? c.settings.cwd : s.cwd, 'path': s.path});
+                                await c.useSession(r['id'] as String, s.name, temp: s.isTemp, running: r['running'] == true);
                               } catch (e) {
                                 c.error('$e');
                               }
