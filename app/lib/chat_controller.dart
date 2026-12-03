@@ -389,9 +389,10 @@ TextFormField(
       return;
     }
     if (t == 'hello') {
-      // 重连时服务端告知任务仍在跑 → 按钮切为可终止态
-      if (ev['busy'] == true) {
-        busy = true;
+      // 重连时以服务端为准双向对齐:任务已结束(如断线期间完成)则解锁,仍在跑则切终止态
+      final b = ev['busy'] == true;
+      if (b != busy) {
+        busy = b;
         _notify();
       }
     } else if (t == 'model') {
@@ -475,22 +476,7 @@ TextFormField(
         ..running = false;
       _notify();
     } else if (t == 'done') {
-      busy = false;
-      status = '';
-      for (final it in items) {
-        if (it is AssistantMsg) {
-          for (final t2 in it.tools) {
-            t2.running = false;
-          }
-          if (it.streaming) {
-            it.streaming = false;
-            if (it.text.isEmpty && it.thinking.isEmpty && it.tools.isEmpty) it.stopNote = '已中止';
-          }
-        }
-      }
-      // drop assistant turns that carry nothing at all (no dot)
-      items.removeWhere((it) => it is AssistantMsg && it.text.isEmpty && it.thinking.isEmpty && it.stopNote.isEmpty && it.tools.isEmpty);
-      _notify();
+      _finishTurn();
       Notifier.notifyIfHidden('${sessionName == '新会话' ? '任务' : sessionName} · 回复完成');
     } else if (t == 'error') {
       busy = false;
@@ -568,7 +554,27 @@ TextFormField(
   Future<void> stop() async {
     try {
       await api!.post('/api/sessions/$sessionId/abort');
+      _finishTurn(); // 服务端已停:立即收敛 UI(done 事件若再到达也幂等)
     } catch (_) {}
+  }
+
+  /// 收敛一轮对话的收尾状态:解锁、停流、去掉空轮次
+  void _finishTurn() {
+    busy = false;
+    status = '';
+    for (final it in items) {
+      if (it is AssistantMsg) {
+        for (final t2 in it.tools) {
+          t2.running = false;
+        }
+        if (it.streaming) {
+          it.streaming = false;
+          if (it.text.isEmpty && it.thinking.isEmpty && it.tools.isEmpty) it.stopNote = '已中止';
+        }
+      }
+    }
+    items.removeWhere((it) => it is AssistantMsg && it.text.isEmpty && it.thinking.isEmpty && it.stopNote.isEmpty && it.tools.isEmpty);
+    _notify();
   }
 
   // ---- model / thinking ----
