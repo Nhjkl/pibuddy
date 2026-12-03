@@ -118,15 +118,20 @@ class TranscriptView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    final blocks = _blocks();
+    return ListView.builder(
       controller: scroll,
       padding: const EdgeInsets.all(12),
-      children: _blocks(context),
+      addAutomaticKeepAlives: false, // 静态块离屏即卸载:滚动/流式期间只物化视口内的块
+      itemCount: blocks.length,
+      itemBuilder: (context, i) => _buildBlock(context, blocks[i]),
     );
   }
 
-  List<Widget> _blocks(BuildContext context) {
-    final out = <Widget>[];
+  /// 分块描述:轻量对象(只存消息引用与合并标志),每条通知重建它很便宜;
+  /// widget 在 itemBuilder 里按需物化,屏外的几百条历史不再跟着每条 SSE 重建
+  List<_Block> _blocks() {
+    final out = <_Block>[];
     final compact = c.settings.compact; // 简洁模式:不渲染折叠条与中间过程时间轴
     var run = <AssistantMsg>[];
     UserMsg? curUser;
@@ -139,13 +144,12 @@ class TranscriptView extends StatelessWidget {
       if (inter.isNotEmpty && !compact) {
         // 末轮的思考/工具也并入中间过程时间轴,答案气泡前不再单挂一条思考
         final all = [...inter, last];
-        out.add(_runStrip(context, curUser, all, last.ts));
-        // 展开:整段运行平铺成时间轴,思考/工具/文本各行其道,不再层层包卡片;末轮文本由下方气泡展示,不重复
+        out.add(_StripBlock(curUser, all, last.ts));
         if (curUser?.runOpen == true)
-          out.add(_timeline(context, all, skipLastText: true));
-        out.add(_assistantTurn(context, last, merged: true));
+          out.add(_TimelineBlock(curUser, all));
+        out.add(_TurnBlock(last, merged: true));
       } else {
-        out.add(_assistantTurn(context, last));
+        out.add(_TurnBlock(last));
       }
       run = [];
     }
@@ -154,15 +158,25 @@ class TranscriptView extends StatelessWidget {
       if (it is UserMsg) {
         flush();
         curUser = it;
-        out.add(_userBubble(context, it));
+        out.add(_UserBlock(it));
       } else if (it is AssistantMsg) {
         run.add(it);
       } else if (it is ErrorMsg) {
-        out.add(_errorBubble(context, it));
+        out.add(_ErrorBlock(it));
       }
     }
     flush();
     return out;
+  }
+
+  Widget _buildBlock(BuildContext context, _Block b) {
+    if (b is _UserBlock) return _userBubble(context, b.m);
+    if (b is _ErrorBlock) return _errorBubble(context, b.m);
+    if (b is _StripBlock) return _runStrip(context, b.user, b.turns, b.lastTs);
+    if (b is _TimelineBlock)
+      return _timeline(context, b.turns, skipLastText: true);
+    if (b is _TurnBlock) return _assistantTurn(context, b.m, merged: b.merged);
+    throw StateError('unknown block: $b');
   }
 
   /// 折叠条:轮数·耗时 · 动作图标 chips(思考/分工具计数,icon 代替文字)· 失败数(红,永不折叠)
@@ -315,9 +329,12 @@ class TranscriptView extends StatelessWidget {
 
   Widget _userBubble(BuildContext context, UserMsg m) {
     final cs = Theme.of(context).colorScheme;
-    final words = m.text.split(RegExp(r'\s+'));
-    final imgs = words.where((w) => _imgPathRe.hasMatch(w)).toList();
-    final rest = words.where((w) => !_imgPathRe.hasMatch(w)).join(' ').trim();
+    final imgs = <String>[];
+    final restWords = <String>[];
+    for (final w in m.text.split(RegExp(r'\s+'))) {
+      (_imgPathRe.hasMatch(w) ? imgs : restWords).add(w);
+    }
+    final rest = restWords.join(' ').trim();
     final ts = fmtTs(m.ts);
     final tag = m.steered ? '已插入当前轮' : null;
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
@@ -416,6 +433,64 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
+  /// 答案气泡的 markdown 样式(每次 build 重建 sheet 很便宜;markdown 解析由 _MemoMarkdown 挡)
+  MarkdownStyleSheet _answerSheet(BuildContext context, ColorScheme cs) {
+    return MarkdownStyleSheet.fromTheme(
+      Theme.of(context),
+    ).copyWith(
+      p: const TextStyle(fontSize: 15, height: 1.4),
+      a: TextStyle(
+        color: cs.primary,
+        decoration: TextDecoration.underline,
+        decorationColor: cs.primary.withValues(alpha: 0.5),
+      ),
+      code: TextStyle(
+        fontSize: 13,
+        color: cs.primary,
+        backgroundColor: cs.surfaceContainerLow,
+      ),
+      codeblockPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      codeblockDecoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(T.rCode),
+      ),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(left: BorderSide(color: cs.outlineVariant, width: 3)),
+      ),
+      listBullet: const TextStyle(fontSize: 15, height: 1.4),
+      tableHead: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+      tableBody: const TextStyle(fontSize: 13),
+    );
+  }
+
+  /// 中间轮文本的 markdown 样式
+  MarkdownStyleSheet _tlSheet(BuildContext context, ColorScheme cs) {
+    return MarkdownStyleSheet.fromTheme(
+      Theme.of(context),
+    ).copyWith(
+      p: const TextStyle(fontSize: 13.5, height: 1.4),
+      a: TextStyle(
+        color: cs.primary,
+        decoration: TextDecoration.underline,
+        decorationColor: cs.primary.withValues(alpha: 0.5),
+      ),
+      code: TextStyle(
+        fontSize: 12,
+        color: cs.primary,
+        backgroundColor: cs.surfaceContainer,
+      ),
+      codeblockPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      codeblockDecoration: BoxDecoration(
+        color: cs.surfaceContainer,
+        borderRadius: BorderRadius.circular(T.rCode),
+      ),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(left: BorderSide(color: cs.outlineVariant, width: 3)),
+      ),
+      listBullet: const TextStyle(fontSize: 13.5, height: 1.4),
+    );
+  }
+
   /// One assistant turn: collapsible meta (thinking + tool cards), then the text bubble.
   Widget _assistantTurn(
     BuildContext context,
@@ -501,54 +576,10 @@ class TranscriptView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (m.text.isNotEmpty)
-                        MarkdownBody(
+                        _MemoMarkdown(
                           data: m.text,
-                          selectable: true,
-                          onTapLink: (_, href, __) => openLink(context, href),
-                          builders: {'pre': CodeBlockBuilder()},
-                          styleSheet:
-                              MarkdownStyleSheet.fromTheme(
-                                Theme.of(context),
-                              ).copyWith(
-                                p: const TextStyle(fontSize: 15, height: 1.4),
-                                a: TextStyle(
-                                  color: cs.primary,
-                                  decoration: TextDecoration.underline,
-                                  decorationColor: cs.primary.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                                code: TextStyle(
-                                  fontSize: 13,
-                                  color: cs.primary,
-                                  backgroundColor: cs.surfaceContainerLow,
-                                ),
-                                codeblockPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                                codeblockDecoration: BoxDecoration(
-                                  color: cs.surfaceContainerLow,
-                                  borderRadius: BorderRadius.circular(T.rCode),
-                                ),
-                                blockquoteDecoration: BoxDecoration(
-                                  border: Border(
-                                    left: BorderSide(
-                                      color: cs.outlineVariant,
-                                      width: 3,
-                                    ),
-                                  ),
-                                ),
-                                listBullet: const TextStyle(
-                                  fontSize: 15,
-                                  height: 1.4,
-                                ),
-                                tableHead: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                tableBody: const TextStyle(fontSize: 13),
-                              ),
+                          sheet: _answerSheet(context, cs),
+                          onTapLink: (href) => openLink(context, href),
                         ),
                       if (m.text.isEmpty && m.streaming)
                         compact
@@ -863,41 +894,107 @@ class TranscriptView extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onLongPress: () => copyText(context, m.text),
-      child: MarkdownBody(
+      child: _MemoMarkdown(
         data: m.text,
-        selectable: true,
-        onTapLink: (_, href, __) => openLink(context, href),
-        builders: {'pre': CodeBlockBuilder()},
-        styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-          p: const TextStyle(fontSize: 13.5, height: 1.4),
-          a: TextStyle(
-            color: cs.primary,
-            decoration: TextDecoration.underline,
-            decorationColor: cs.primary.withValues(alpha: 0.5),
-          ),
-          code: TextStyle(
-            fontSize: 12,
-            color: cs.primary,
-            backgroundColor: cs.surfaceContainer,
-          ),
-          codeblockPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 10,
-          ),
-          codeblockDecoration: BoxDecoration(
-            color: cs.surfaceContainer,
-            borderRadius: BorderRadius.circular(T.rCode),
-          ),
-          blockquoteDecoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(color: cs.outlineVariant, width: 3),
-            ),
-          ),
-          listBullet: const TextStyle(fontSize: 13.5, height: 1.4),
-        ),
+        sheet: _tlSheet(context, cs),
+        onTapLink: (href) => openLink(context, href),
       ),
     );
   }
+}
+
+/// 已完成轮次的 markdown 缓存:内容不变时复用同一 MarkdownBody 实例。
+/// 父级每条 SSE 通知都重建,但返回同一实例时 Flutter 按“相同 widget 短路”直接跳过
+/// 整个子树,不再重复解析 markdown;流式中的轮次 data 每次都变,缓存自然失效重建。
+/// 注意:只按 data 判新旧,主题配色变化不触发重建(本应用主题固定,可接受)。
+class _MemoMarkdown extends StatefulWidget {
+  final String data;
+  final MarkdownStyleSheet sheet;
+  final void Function(String? href)? onTapLink;
+  const _MemoMarkdown({
+    required this.data,
+    required this.sheet,
+    this.onTapLink,
+  });
+
+  @override
+  State<_MemoMarkdown> createState() => _MemoMarkdownState();
+}
+
+class _MemoMarkdownState extends State<_MemoMarkdown> {
+  String? _data;
+  Widget? _cached;
+
+  @override
+  void didUpdateWidget(_MemoMarkdown old) {
+    super.didUpdateWidget(old);
+    if (widget.data != _data) _cached = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_cached == null) {
+      _data = widget.data;
+      _cached = MarkdownBody(
+        data: widget.data,
+        selectable: true,
+        onTapLink: (_, href, __) => widget.onTapLink?.call(href),
+        builders: {'pre': CodeBlockBuilder()},
+        styleSheet: widget.sheet,
+      );
+    }
+    return _cached!;
+  }
+}
+
+// ---------------- 分块描述(ListView.builder 用) ----------------
+
+abstract class _Block {
+  const _Block();
+
+  Key get key;
+}
+
+class _UserBlock extends _Block {
+  final UserMsg m;
+  const _UserBlock(this.m);
+  @override
+  Key get key => ValueKey('u#${identityHashCode(m)}');
+}
+
+class _ErrorBlock extends _Block {
+  final ErrorMsg m;
+  const _ErrorBlock(this.m);
+  @override
+  Key get key => ValueKey('e#${identityHashCode(m)}');
+}
+
+/// 折叠条(某轮用户消息的全部中间过程摘要)
+class _StripBlock extends _Block {
+  final UserMsg? user; // 锚点/开合态载体
+  final List<AssistantMsg> turns; // 含末轮(末轮文本由 merged 气泡展示)
+  final int? lastTs;
+  const _StripBlock(this.user, this.turns, this.lastTs);
+  @override
+  Key get key => ValueKey('s#${identityHashCode(user)}');
+}
+
+/// 展开的中间过程时间轴(仅在 runOpen 时存在)
+class _TimelineBlock extends _Block {
+  final UserMsg? user;
+  final List<AssistantMsg> turns;
+  const _TimelineBlock(this.user, this.turns);
+  @override
+  Key get key => ValueKey('t#${identityHashCode(user)}');
+}
+
+/// 一轮 assistant:胶囊+可选时间轴+答案气泡(merged=true 时只有气泡)
+class _TurnBlock extends _Block {
+  final AssistantMsg m;
+  final bool merged;
+  const _TurnBlock(this.m, {this.merged = false});
+  @override
+  Key get key => ValueKey('a#$merged#${identityHashCode(m)}');
 }
 
 /// 简洁模式的"处理中"动画:三点依次明暗呼吸,无文字

@@ -36,6 +36,7 @@ class ChatController extends ChangeNotifier {
   int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
   final List<String> pendingQ = []; // 排队消息原文:不进气泡,轮到开跑才落盘 UI
   final Map<UserMsg, RunStripAnchor> strips = {}; // 折叠条定位:缓存列表坐标,滑远卸载后仍可判断
+  final Map<String, ToolItem> _toolIdx = {}; // id→工具项:SSE tool_end/长历史装载 O(1) 查找
   String status = ''; // "思考中…" / "工具: xxx"
   List<Map<String, String>> models = []; // {id, name, provider}
   final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
@@ -79,8 +80,17 @@ class ChatController extends ChangeNotifier {
   /// 供 UI 在直接改字段(如 items 里的展开态)后触发刷新
   void refresh() => notifyListeners();
 
+  bool _notifPending = false;
+
+  /// SSE 事件常一批到达多条;微任务里合并成一次通知,
+  /// 避免一帧内整屏 setState/重建多次(合并后 UI 至少每事件批刷一次)
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed || _notifPending) return;
+    _notifPending = true;
+    scheduleMicrotask(() {
+      _notifPending = false;
+      if (!_disposed) notifyListeners();
+    });
   }
 
   // ---- startup ----
@@ -258,15 +268,20 @@ TextFormField(
     return a;
   }
 
-  ToolItem? findTool(String id) {
-    for (final it in items.reversed) {
-      if (it is AssistantMsg) {
-        for (final t in it.tools.reversed) {
-          if (t.id == id) return t;
-        }
-      }
-    }
-    return null;
+  ToolItem? findTool(String id) => _toolIdx[id];
+
+  /// 添加工具项并登记索引(items 里只经此入口加工具,保证索引完整)
+  void _addTool(AssistantMsg host, ToolItem t) {
+    host.tools.add(t);
+    _toolIdx[t.id] = t;
+  }
+
+  /// 清空当前会话内容(消息/队列/锚点/工具索引),换会话/重置统一走这里
+  void _clearTranscript() {
+    items.clear();
+    pendingQ.clear();
+    strips.clear();
+    _toolIdx.clear();
   }
 
   void loadHistory(List<dynamic> messages) {
@@ -289,7 +304,8 @@ TextFormField(
           a.stopNote = (m['errorMessage'] as String);
         for (final tc in ((m['toolCalls'] ?? []) as List)) {
           final c = tc as Map<String, dynamic>;
-          a.tools.add(
+          _addTool(
+            a,
             ToolItem(
               id: c['id'] as String,
               name: c['name'] as String,
@@ -316,7 +332,7 @@ TextFormField(
             host = AssistantMsg()..streaming = false;
             items.add(host);
           }
-          host.tools.add(tool);
+          _addTool(host, tool);
         }
         tool
           ..result = (m['text'] ?? '') as String
@@ -366,10 +382,8 @@ TextFormField(
     curModel = null;
     curThink = null;
     thinkLevels = [];
-    items.clear();
+    _clearTranscript();
     pendingImages.clear();
-    pendingQ.clear();
-    strips.clear();
     status = '';
     busy = false;
     connected = false;
@@ -395,9 +409,7 @@ TextFormField(
     // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
     pendingModel = null;
     pendingThink = null;
-    items.clear();
-    pendingQ.clear();
-    strips.clear();
+    _clearTranscript();
     status = '';
     busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
     connected = false;
@@ -513,9 +525,7 @@ TextFormField(
         sessionName = '新会话';
         connected = false;
         busy = false;
-        items.clear();
-        pendingQ.clear();
-        strips.clear();
+        _clearTranscript();
         _notify();
         return true;
       }
@@ -556,7 +566,7 @@ TextFormField(
     try {
       final r = await api!.get('/api/sessions/$sessionId/messages');
       if (_disposed) return;
-      items.clear();
+      _clearTranscript();
       loadHistory(r['messages'] as List);
       _notify();
     } catch (_) {}
@@ -622,7 +632,8 @@ TextFormField(
       _notify();
     } else if (t == 'tool_begin') {
       final a = streamMsg()..thinkOpen = false;
-      a.tools.add(
+      _addTool(
+        a,
         ToolItem(
           id: ev['id'] as String,
           name: (ev['name'] ?? '') as String,
@@ -663,7 +674,8 @@ TextFormField(
       for (final tc in ((m['toolCalls'] ?? []) as List)) {
         final c = tc as Map<String, dynamic>;
         if (findTool(c['id'] as String) == null) {
-          a.tools.add(
+          _addTool(
+            a,
             ToolItem(
               id: c['id'] as String,
               name: c['name'] as String,
@@ -696,7 +708,7 @@ TextFormField(
                     items.add(h);
                     return h;
                   }());
-        host.tools.add(tool);
+        _addTool(host, tool);
       }
       tool
         ..result = (m['text'] ?? '') as String
@@ -994,9 +1006,7 @@ TextFormField(
     sessionName = '新会话';
     connected = false;
     busy = false;
-    items.clear();
-    pendingQ.clear();
-    strips.clear();
+    _clearTranscript();
     _notify();
   }
 }

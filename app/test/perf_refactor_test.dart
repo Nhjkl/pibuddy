@@ -1,0 +1,75 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/api.dart';
+import 'package:pibuddy_app/chat_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+
+  // 工具索引:toolResult 结果落到对应工具(findTool O(1),长历史装载不再 O(n²))
+  test('loadHistory:toolResult 挂回对应工具,乱序也能对上', () {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.loadHistory([
+      {'role': 'user', 'text': 'hi', 'ts': 1},
+      {
+        'role': 'assistant',
+        'text': '',
+        'thinking': '',
+        'ts': 2,
+        'toolCalls': [
+          {'id': 't1', 'name': 'bash', 'preview': 'ls'},
+          {'id': 't2', 'name': 'read', 'preview': 'a.dart'},
+        ],
+      },
+      // 故意乱序:t2 先回
+      {'role': 'toolResult', 'toolCallId': 't2', 'text': 'file content', 'isError': false},
+      {'role': 'toolResult', 'toolCallId': 't1', 'text': 'ok', 'isError': false},
+    ]);
+    expect(c.findTool('t2')?.result, 'file content');
+    expect(c.findTool('t1')?.result, 'ok');
+    expect(c.findTool('t2')?.running, false);
+    expect(c.findTool('t1')?.name, 'bash');
+  });
+
+  test('newSession 清空工具索引,旧 id 查不到', () async {
+    final c = ChatController();
+    c.api = Api(c.settings);
+    addTearDown(c.dispose);
+    c.loadHistory([
+      {'role': 'user', 'text': 'hi', 'ts': 1},
+      {
+        'role': 'assistant',
+        'text': 'done',
+        'thinking': '',
+        'ts': 2,
+        'toolCalls': [
+          {'id': 't1', 'name': 'bash', 'preview': 'ls'},
+        ],
+      },
+    ]);
+    expect(c.findTool('t1'), isNotNull);
+    await c.newSession();
+    expect(c.findTool('t1'), isNull);
+    expect(c.items, isEmpty);
+  });
+
+  // SSE 路径同样走索引:tool_begin 入索引,tool_end 找得到并停转
+  test('onEvent:tool_begin 入索引,tool_end 停转', () {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.onEvent({'t': 'busy'});
+    c.onEvent({
+      't': 'tool_begin',
+      'id': 'x1',
+      'name': 'bash',
+      'title': 'bash ls',
+      'preview': 'ls -la',
+    });
+    expect(c.findTool('x1')?.running, true);
+    expect(c.findTool('x1')?.preview, 'ls -la');
+    c.onEvent({'t': 'tool_end', 'id': 'x1'});
+    expect(c.findTool('x1')?.running, false);
+  });
+}
