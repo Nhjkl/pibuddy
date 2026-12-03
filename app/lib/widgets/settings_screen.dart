@@ -20,6 +20,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final token = TextEditingController(text: widget.settings.token);
   late final cwd = TextEditingController(text: widget.settings.cwd);
   String probe = '';
+  bool obscure = true; // 令牌默认打码,可切换明文
 
   @override
   void dispose() {
@@ -42,85 +43,149 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    // 分组卡片容器:与模型面板/时间轴同一套语言
+    Widget card(Widget child) => Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(T.rPanel), border: Border.all(color: cs.outlineVariant, width: 0.5)),
+      child: child,
+    );
+    Widget section(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Text(t, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: cs.onSurfaceVariant)),
+    );
+    InputDecoration deco(String label, {String? hint, Widget? suffix}) => InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: cs.surfaceContainer,
+      suffixIcon: suffix,
+      isDense: true,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(T.rSheet), borderSide: BorderSide(color: cs.outlineVariant)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(T.rSheet), borderSide: BorderSide(color: cs.outlineVariant)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(T.rSheet), borderSide: BorderSide(color: cs.primary, width: 1.2)),
+    );
+    Widget entryRow(IconData icon, Color color, String title, String subtitle, VoidCallback onTap) => InkWell(
+      borderRadius: BorderRadius.circular(T.rInner),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+        child: Row(children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, size: 18, color: color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 1),
+            Text(subtitle, style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+          ])),
+          Icon(Icons.chevron_right, size: 18, color: cs.onSurfaceVariant),
+        ]),
+      ),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        TextField(controller: url, decoration: const InputDecoration(labelText: '服务器地址', hintText: 'http://192.168.1.5:8788', border: OutlineInputBorder())),
-        const SizedBox(height: 12),
-        TextField(controller: token, decoration: const InputDecoration(labelText: '访问令牌 (Token)', border: OutlineInputBorder())),
-        const SizedBox(height: 12),
-        TextField(
-          controller: cwd,
-          decoration: InputDecoration(
-            labelText: '服务器上的工作目录',
-            hintText: '/home/user/project',
-            border: const OutlineInputBorder(),
-            suffixIcon: IconButton(
-              tooltip: '浏览目录',
-              icon: const Icon(Icons.folder_open),
-              onPressed: () async {
-                final picked = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => CwdPicker(settings: widget.settings, initial: cwd.text.trim())));
-                if (picked != null) cwd.text = picked;
-              },
-            ),
+      body: Container(
+        decoration: const BoxDecoration(gradient: T.bgGradient),
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              section('服务器'),
+              card(Column(children: [
+                TextField(controller: url, style: const TextStyle(fontSize: 14), decoration: deco('服务器地址', hint: 'http://192.168.1.5:8788')),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: token,
+                  obscureText: obscure,
+                  style: const TextStyle(fontSize: 14),
+                  decoration: deco('访问令牌 (Token)', suffix: IconButton(
+                    tooltip: obscure ? '显示' : '隐藏',
+                    icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 19, color: cs.onSurfaceVariant),
+                    onPressed: () => setState(() => obscure = !obscure),
+                  )),
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14), visualDensity: VisualDensity.compact),
+                    onPressed: _test,
+                    icon: const Icon(Icons.wifi_tethering, size: 17),
+                    label: const Text('测试连接'),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: probe.isEmpty
+                        ? const SizedBox.shrink()
+                        : Text(
+                            probe,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: probe.startsWith('✅') ? T.success : probe.startsWith('❌') ? cs.error : cs.onSurfaceVariant),
+                          ),
+                  ),
+                ]),
+              ])),
+              section('工作目录'),
+              card(TextField(
+                controller: cwd,
+                style: const TextStyle(fontSize: 14),
+                decoration: deco('服务器上的工作目录', hint: '/home/user/project', suffix: IconButton(
+                  tooltip: '浏览目录',
+                  icon: Icon(Icons.folder_open, size: 19, color: cs.tertiary),
+                  onPressed: () async {
+                    final picked = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => CwdPicker(settings: widget.settings, initial: cwd.text.trim())));
+                    if (picked != null) cwd.text = picked;
+                  },
+                )),
+              )),
+              section('能力与诊断'),
+              card(Column(children: [
+                entryRow(Icons.report_outlined, cs.error, '错误日志', '最近的连接与运行报错', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LogScreen()))),
+                Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                entryRow(Icons.extension_outlined, cs.primary, 'MCP 列表', '模型可调用的外部工具服务器', () => _openMcp(context)),
+                Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                entryRow(Icons.auto_awesome_outlined, cs.secondary, 'Skill 列表', '已安装的技能与说明', () => _openSkills(context)),
+              ])),
+              const SizedBox(height: 4),
+              SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rSheet))),
+                  onPressed: () {
+                    widget.settings
+                      ..serverUrl = url.text.trim()
+                      ..token = token.text.trim()
+                      ..cwd = cwd.text.trim();
+                    Navigator.pop(context);
+                  },
+                  icon: const Icon(Icons.check_rounded, size: 19),
+                  label: const Text('保存', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Center(child: Text('配置仅存本机 · 服务端于 pibuddy/server 运行 npm start', style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.7), fontSize: 11))),
+            ],
           ),
         ),
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: () {
-            widget.settings
-              ..serverUrl = url.text.trim()
-              ..token = token.text.trim()
-              ..cwd = cwd.text.trim();
-            Navigator.pop(context);
-          },
-          child: const Text('保存'),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton(onPressed: _test, child: const Text('测试连接')),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            OutlinedButton(
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LogScreen())),
-              child: const Text('错误日志'),
-            ),
-            OutlinedButton(
-              onPressed: () => _openList(
-                context,
-                'MCP 服务器',
-                (api) async {
-                  final r = await api.get('/api/mcp');
-                  return [for (final s in (r['servers'] ?? []) as List) (s['name'] as String, '${s['type']} · ${s['detail'] ?? ''}')];
-                },
-              ),
-              child: const Text('MCP 列表'),
-            ),
-            OutlinedButton(
-              onPressed: () => _openList(
-                context,
-                'Skills',
-                (api) async {
-                  final r = await api.get('/api/skills');
-                  return [for (final s in (r['skills'] ?? []) as List) (s['name'] as String, s['desc'] as String? ?? '')];
-                },
-              ),
-              child: const Text('Skill 列表'),
-            ),
-          ],
-        ),
-        if (probe.isNotEmpty)
-          Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(probe, style: TextStyle(fontSize: 13, color: probe.startsWith('✅') ? T.success : probe.startsWith('❌') ? Theme.of(context).colorScheme.error : null))),
-        Padding(
-            padding: const EdgeInsets.only(top: 24),
-            child: Text('服务端启动: pibuddy/server 目录运行 npm start', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12))),
-      ]),
+      ),
     );
   }
+
+  void _openMcp(BuildContext context) => _openList(context, 'MCP 服务器', (api) async {
+        final r = await api.get('/api/mcp');
+        return [for (final s in (r['servers'] ?? []) as List) (s['name'] as String, '${s['type']} · ${s['detail'] ?? ''}')];
+      });
+
+  void _openSkills(BuildContext context) => _openList(context, 'Skills', (api) async {
+        final r = await api.get('/api/skills');
+        return [for (final s in (r['skills'] ?? []) as List) (s['name'] as String, s['desc'] as String? ?? '')];
+      });
   void _openList(BuildContext context, String title, Future<List<(String, String)>> Function(Api api) fetch) {
     Navigator.push(context, MaterialPageRoute(builder: (_) => _AssetListPage(settings: widget.settings, title: title, fetch: fetch)));
   }
