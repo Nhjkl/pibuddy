@@ -8,5 +8,6 @@ void main() {
     expect(isNewer('0.18.0', '0.19.0'), false);
     expect(isNewer('0.18.0', '0.18.0'), false); // 相等不算新
     expect(isNewer('1.0.0', '1.0'), false); // 缺位补 0:1.0 = 1.0.0
+    expect(isNewer('1.0.1', '1.0.0'), true); // 旧默认版本可收到修复包
   });
 }
