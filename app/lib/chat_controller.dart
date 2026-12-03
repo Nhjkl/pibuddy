@@ -359,6 +359,13 @@ TextFormField(
     sessionId = null;
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
+    // 会话态的模型/思考随会话结束;最近选择暂存到 pending,否则残留的 curModel
+    // 会遮住新选择(chip 与弹层高亮都读 curModel ?? pending),看起来像点了没反应
+    pendingModel ??= curModel;
+    pendingThink ??= (curThink?.isNotEmpty == true ? curThink : null);
+    curModel = null;
+    curThink = null;
+    thinkLevels = [];
     items.clear();
     pendingImages.clear();
     pendingQ.clear();
@@ -385,6 +392,9 @@ TextFormField(
     cancelSse?.call();
     sessionId = id;
     sessionName = name;
+    // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
+    pendingModel = null;
+    pendingThink = null;
     items.clear();
     pendingQ.clear();
     strips.clear();
