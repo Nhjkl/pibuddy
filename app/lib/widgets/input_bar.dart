@@ -500,41 +500,50 @@ class InputBar extends StatelessWidget {
                           separatorBuilder: (_, __) => const SizedBox(width: 8),
                           itemBuilder: (_, i) {
                             final q = c.pendingQ[i].replaceAll('\n', ' ');
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(T.rChip),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.hourglass_top,
-                                    size: 13,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 170,
+                            return GestureDetector(
+                              onTap: () => c.unqueue(i), // 点按撤回,文本放回输入框
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: cs.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(T.rChip),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.hourglass_top,
+                                      size: 13,
+                                      color: cs.onSurfaceVariant,
                                     ),
-                                    child: Text(
-                                      q.length > 24
-                                          ? '排队${i + 1}: ${q.substring(0, 24)}…'
-                                          : '排队${i + 1}: $q',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: cs.onSurfaceVariant,
+                                    const SizedBox(width: 5),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 170,
+                                      ),
+                                      child: Text(
+                                        q.length > 24
+                                            ? '排队${i + 1}: ${q.substring(0, 24)}…'
+                                            : '排队${i + 1}: $q',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: cs.onSurfaceVariant,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.close,
+                                      size: 13,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           },

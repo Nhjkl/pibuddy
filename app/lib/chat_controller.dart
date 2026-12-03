@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show TextEditingController, GlobalKey;
+import 'package:flutter/material.dart' show TextSelection, TextEditingController, GlobalKey;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -845,6 +845,26 @@ TextFormField(
       await api!.post('/api/sessions/$sessionId/abort');
       _finishTurn(); // 队列还有活时它只换状态;真结束才收敛(done 再到也幂等)
     } catch (_) {}
+  }
+
+  /// 撤回第 i 条排队消息:从服务端 followUp 队列摘除,文本放回输入框(可编辑重发)
+  /// 先摘本地再调接口:期间到达的 queue 事件按 FIFO 头对齐,不会把后面的消息误弹进气泡;
+  /// 接口失败则回填原 index(恢复与服务端队列对齐)并报错
+  Future<void> unqueue(int i) async {
+    if (sessionId == null || i < 0 || i >= pendingQ.length) return;
+    final text = pendingQ.removeAt(i);
+    _notify();
+    try {
+      await api!.delete('/api/sessions/$sessionId/queue?index=$i');
+    } catch (e) {
+      pendingQ.insert(i > pendingQ.length ? pendingQ.length : i, text);
+      _notify();
+      error('$e');
+      return;
+    }
+    input.text = input.text.isEmpty ? text : '${input.text}\n$text';
+    input.selection = TextSelection.collapsed(offset: input.text.length);
+    _notify();
   }
 
   /// 收敛一轮对话的收尾状态:解锁、停流、去掉空轮次

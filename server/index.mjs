@@ -517,6 +517,28 @@ const server = http.createServer(async (req, res) => {
           for (const t of q.followUp) runPrompt(id, t);
           return send(res, 200, { ok: true, requeued: q.followUp.length });
         }
+
+        if (sub === "queue" && req.method === "DELETE") {
+          // 撤回第 index 条排队消息:整体摘下→剔除→剩余原样重排(不动当前流式轮)
+          const idx = Number(url.searchParams.get("index") ?? -1);
+          const q = entry.s.clearQueue();
+          const requeue = () => {
+            if (entry.s.isStreaming) {
+              for (const t of q.steering) entry.s.steer(t);
+              for (const t of q.followUp) entry.s.followUp(t);
+            } else {
+              for (const t of [...q.steering, ...q.followUp]) runPrompt(id, t); // 竞态:已空闲则逐条重跑
+            }
+          };
+          if (idx < 0 || idx >= q.followUp.length) {
+            requeue(); // 越界:不丢消息,原样放回
+            return send(res, 400, { error: "index out of range" });
+          }
+          const removed = q.followUp[idx];
+          q.followUp = q.followUp.filter((_, i) => i !== idx);
+          requeue();
+          return send(res, 200, { ok: true, removed });
+        }
       }
     }
 

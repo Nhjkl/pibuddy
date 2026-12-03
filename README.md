@@ -40,6 +40,7 @@ npm install        # 首次
 | GET | `/api/sessions/:id/events` | SSE 流(delta/thinking/tool/assistant/done/error) |
 | POST | `/api/sessions/:id/message` `{text}` | 发消息;忙时返回 `queued:true` 并排队(当前轮后接着跑) |
 | POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑 |
+| DELETE | `/api/sessions/:id/queue?index=i` | 撤回第 i 条排队消息;不动当前轮,剩余原样重排 |
 | DELETE | `/api/sessions/:id` | 从内存卸载(文件保留) |
 
 ## 客户端(APK)
