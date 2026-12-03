@@ -19,6 +19,8 @@ class ChatController extends ChangeNotifier {
   Api? api;
   String? sessionId;
   String sessionName = '新会话';
+  bool temp = false; // 临时会话:根目录切到 /tmp,不进历史列表
+  String get _cwd => temp ? '/tmp' : settings.cwd;
   final List<ChatItem> items = [];
   final List<PendingImage> pendingImages = []; // 待发送图片缩略图区
   final input = TextEditingController();
@@ -215,7 +217,7 @@ TextFormField(
   Timer? _draftTimer;
   void _onDraftChanged() {
     _draftTimer?.cancel();
-    final key = 'draft.${sessionId ?? 'new'}'; // 捕获当下的 key,避免延迟写入串会话
+    final key = 'draft.${temp ? 'temp' : (sessionId ?? 'new')}'; // 捕获当下的 key,避免延迟写入串会话
     final txt = input.text;
     _draftTimer = Timer(const Duration(milliseconds: 600), () async {
       (await SharedPreferences.getInstance()).setString(key, txt);
@@ -225,13 +227,13 @@ TextFormField(
   Future<void> restoreDraft() async {
     final p = await SharedPreferences.getInstance();
     if (_disposed) return;
-    final d = p.getString('draft.${sessionId ?? 'new'}') ?? '';
+    final d = p.getString('draft.${temp ? 'temp' : (sessionId ?? 'new')}') ?? '';
     if (input.text != d) input.text = d;
   }
 
   // ---- session lifecycle ----
 
-  Future<void> newSession() async {
+  Future<void> newSession({bool temp = false}) async {
     if (api == null) return;
     // 不预创建服务端会话:回到空态即可,首条消息发送时才懒创建,避免空会话污染历史列表
     rTimer?.cancel();
@@ -239,7 +241,8 @@ TextFormField(
     sseSub?.cancel();
     cancelSse?.call();
     sessionId = null;
-    sessionName = '新会话';
+    sessionName = temp ? '临时会话' : '新会话';
+    this.temp = temp;
     items.clear();
     pendingImages.clear();
     status = '';
@@ -247,10 +250,11 @@ TextFormField(
     connected = false;
     seenOpen = false;
     _notify();
-    await restoreDraft(); // 新会话草稿键为 draft.new
+    await restoreDraft(); // 新会话草稿键为 draft.new;临时会话为 draft.temp
   }
 
-  Future<void> useSession(String id, String name) async {
+  Future<void> useSession(String id, String name, {bool? temp}) async {
+    if (temp != null) this.temp = temp;
     rTimer?.cancel();
     rTimer = null;
     rTries = 0;
@@ -312,7 +316,7 @@ TextFormField(
 
   Future<bool> _tryRevive() async {
     try {
-      final r = await api!.get('/api/sessions', {'cwd': settings.cwd});
+      final r = await api!.get('/api/sessions', {'cwd': _cwd});
       Map<String, dynamic>? hit;
       for (final s in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
         if (s['id'] == sessionId) {
@@ -331,7 +335,7 @@ TextFormField(
         _notify();
         return true;
       }
-      final nr = await api!.post('/api/sessions', {'cwd': settings.cwd, 'path': hit['path']});
+      final nr = await api!.post('/api/sessions', {'cwd': _cwd, 'path': hit['path']});
       ErrorLog.add('服务端重启，已按文件恢复会话');
       await useSession(nr['id'] as String, sessionName);
       return true;
@@ -530,8 +534,8 @@ TextFormField(
     _notify();
     try {
       if (sessionId == null) {
-        final r = await api!.post('/api/sessions', {'cwd': settings.cwd});
-        await useSession(r['id'] as String, text.length > 20 ? '${text.substring(0, 20)}…' : text);
+        final r = await api!.post('/api/sessions', {'cwd': _cwd});
+        await useSession(r['id'] as String, temp ? '临时会话' : (text.length > 20 ? '${text.substring(0, 20)}…' : text));
         if (pendingModel != null) {
           final pm = pendingModel;
           pendingModel = null;

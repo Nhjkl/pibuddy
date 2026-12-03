@@ -99,7 +99,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                       Navigator.pop(context);
                       try {
                         final r = await c.api!.post('/api/sessions', {'cwd': c.settings.cwd, 'path': s.path});
-                        await c.useSession(r['id'] as String, s.name);
+                        await c.useSession(r['id'] as String, s.name, temp: false); // 历史会话都是正式目录的
                       } catch (e) {
                         c.error('$e');
                       }
