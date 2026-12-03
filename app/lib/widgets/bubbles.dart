@@ -73,6 +73,43 @@ final _imgPathRe = RegExp(
   caseSensitive: false,
 );
 
+/// 工具名 → 专属图标:折叠条/时间轴统一,识别不了的回退通用工具图标
+IconData toolIcon(String n) {
+  final s = n.toLowerCase();
+  if (s.contains('bash') ||
+      s.contains('shell') ||
+      s.contains('terminal') ||
+      s.contains('exec')) return Icons.terminal;
+  if (s.contains('web') ||
+      s.contains('browser') ||
+      s.contains('http') ||
+      s.contains('url')) return Icons.public;
+  if (s.contains('figma') || s.contains('design')) return Icons.design_services;
+  if (s.contains('screenshot') ||
+      s.contains('image') ||
+      s.contains('photo') ||
+      s.contains('vision')) return Icons.image_outlined;
+  if (s.contains('delegate') || s.contains('agent')) return Icons.groups;
+  if (s.contains('edit') ||
+      s.contains('patch') ||
+      s.contains('modify')) return Icons.edit_outlined;
+  if (s.contains('write') ||
+      s.contains('save') ||
+      s.contains('create')) return Icons.save_outlined;
+  if (s.contains('compress')) return Icons.compress;
+  if (s.contains('read') ||
+      s.contains('view') ||
+      s.contains('cat')) return Icons.description_outlined;
+  if (s.contains('grep') || s.contains('search') || s == 'rg') {
+    return Icons.search;
+  }
+  if (s == 'fd' ||
+      s.contains('find') ||
+      s.contains('glob') ||
+      s.contains('folder')) return Icons.folder_open;
+  return Icons.build_circle_outlined;
+}
+
 /// 消息列表:按"用户消息开一轮,中间过程折叠成条,末轮答案展开"分组渲染
 class TranscriptView extends StatelessWidget {
   final ChatController c;
@@ -127,7 +164,7 @@ class TranscriptView extends StatelessWidget {
     return out;
   }
 
-  /// 折叠条:轮数·耗时 · 思考段数/字数 · 分工具计数 · 失败数(红,永不折叠)
+  /// 折叠条:轮数·耗时 · 动作图标 chips(思考/分工具计数,icon 代替文字)· 失败数(红,永不折叠)
   Widget _runStrip(
     BuildContext context,
     UserMsg? user,
@@ -139,24 +176,9 @@ class TranscriptView extends StatelessWidget {
     final segs = inter.fold<int>(0, (s, a) => s + a.thinkSegs);
     final chars = inter.fold<int>(0, (s, a) => s + a.thinking.length);
     final tools = inter.expand((a) => a.tools).toList();
-    final fails = tools.where((t) => t.isError).length;
-    final busy = tools.any((t) => t.running);
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
         ? fmtDur(lastTs - user.ts!)
         : null;
-    final byName = <String, int>{};
-    for (final t in tools) {
-      final n = prettyTool(t.name.isNotEmpty ? t.name : t.id);
-      byName[n] = (byName[n] ?? 0) + 1;
-    }
-    final names = byName.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final toolTxt =
-        names
-            .take(3)
-            .map((e) => e.value > 1 ? '${e.key}×${e.value}' : e.key)
-            .join(' ') +
-        (names.length > 3 ? ' …' : '');
     final k = user != null
         ? (c.strips[user] ??= RunStripAnchor()).key
         : null; // 浮动收起胶囊靠它定位
@@ -176,7 +198,7 @@ class TranscriptView extends StatelessWidget {
           ),
           child: Wrap(
             spacing: 8,
-            runSpacing: 2,
+            runSpacing: 3,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Icon(
@@ -184,54 +206,110 @@ class TranscriptView extends StatelessWidget {
                 size: 16,
                 color: cs.onSurfaceVariant,
               ),
-              const SizedBox(width: 2),
               Text(
-                '中间过程 · ${inter.length}轮${dur != null ? ' · $dur' : ''}',
+                '${inter.length}轮${dur != null ? ' · $dur' : ''}',
                 style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
               ),
-              if (segs > 0) ...[
-                const Icon(Icons.psychology_alt, size: 13, color: T.thinking),
-                const SizedBox(width: 3),
-                Text(
-                  '思考 ×$segs段${chars > 0 ? ' · ${fmtNum(chars)}字' : ''}',
-                  style: const TextStyle(fontSize: 12, color: T.thinking),
-                ),
-              ],
-              if (tools.isNotEmpty) ...[
-                const Icon(
-                  Icons.build_circle_outlined,
-                  size: 13,
-                  color: T.tool,
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  toolTxt.isEmpty ? '工具 ×${tools.length}' : toolTxt,
-                  style: const TextStyle(fontSize: 12, color: T.tool),
-                ),
-              ],
-              if (fails > 0) ...[
-                Icon(Icons.cancel_outlined, size: 13, color: cs.error),
-                const SizedBox(width: 3),
-                Text(
-                  '$fails 失败',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: cs.error,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-              if (busy)
-                const SizedBox(
-                  width: 13,
-                  height: 13,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+              ..._actChips(cs, segs: segs, chars: chars, tools: tools),
             ],
           ),
         ),
       ),
     );
+  }
+
+  /// 单个动作 chip:彩色图标 + 计数(次数>1 才显示 ×N,失败恒显)· 可带尾注(字数)
+  Widget _actChip(
+    ColorScheme cs,
+    IconData icon,
+    Color color,
+    int count, {
+    String? trailing,
+    bool strong = false,
+  }) {
+    final showCount = count > 1 || strong;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: color),
+        if (showCount) ...[
+          const SizedBox(width: 2),
+          Text(
+            '×$count',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: strong ? color : cs.onSurfaceVariant,
+              fontWeight: strong ? FontWeight.w600 : FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+        if (trailing != null && trailing.isNotEmpty) ...[
+          const SizedBox(width: 2),
+          Text(
+            trailing,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: cs.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 折叠条/单轮 meta 通用的动作图标 chips:思考×N段+字数 · 分工具 icon×计数 · 失败(红) · 进行中
+  List<Widget> _actChips(
+    ColorScheme cs, {
+    required int segs,
+    required int chars,
+    required List<ToolItem> tools,
+    String? live,
+  }) {
+    final fails = tools.where((t) => t.isError).length;
+    final busy = tools.any((t) => t.running);
+    final byName = <String, int>{};
+    for (final t in tools) {
+      final n = prettyTool(t.name.isNotEmpty ? t.name : t.id);
+      byName[n] = (byName[n] ?? 0) + 1;
+    }
+    final names = byName.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return [
+      if (live != null) ...[
+        const Icon(Icons.psychology_alt, size: 13, color: T.thinking),
+        const SizedBox(width: 3),
+        Text(live, style: const TextStyle(fontSize: 12, color: T.thinking)),
+      ] else if (segs > 0)
+        _actChip(
+          cs,
+          Icons.psychology_alt,
+          T.thinking,
+          segs,
+          trailing: chars > 0 ? '${fmtNum(chars)}字' : null,
+        ),
+      for (final e in names.take(4))
+        _actChip(cs, toolIcon(e.key), T.tool, e.value),
+      if (names.length > 4)
+        Text(
+          '+${names.length - 4}',
+          style: TextStyle(
+            fontSize: 11.5,
+            color: cs.onSurfaceVariant,
+            fontWeight: FontWeight.w500,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      if (fails > 0)
+        _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
+      if (busy)
+        const SizedBox(
+          width: 13,
+          height: 13,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+    ];
   }
 
   Widget _userBubble(BuildContext context, UserMsg m) {
@@ -344,8 +422,6 @@ class TranscriptView extends StatelessWidget {
     bool merged = false,
   }) {
     final hasMeta = m.thinking.isNotEmpty || m.tools.isNotEmpty;
-    final anyRunning = m.tools.any((t) => t.running);
-    final fails = m.tools.where((t) => t.isError).length;
     final cs = Theme.of(context).colorScheme;
     // merged:末轮过程已并入中间过程时间轴,这里只出答案气泡
     return Align(
@@ -374,74 +450,28 @@ class TranscriptView extends StatelessWidget {
                       borderRadius: BorderRadius.circular(T.rInner),
                       border: Border.all(color: cs.outlineVariant, width: 0.5),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Icon(
                           m.metaOpen ? Icons.expand_less : Icons.expand_more,
                           size: 16,
                           color: cs.onSurfaceVariant,
                         ),
-                        if (m.thinking.isNotEmpty) ...[
-                          const Icon(
-                            Icons.psychology_alt,
-                            size: 14,
-                            color: T.thinking,
-                          ),
-                          const SizedBox(width: 3),
-                          // 流式期间不跳字数,静态"思考中";完成后才给精确计数
-                          if (m.streaming)
-                            const Text(
-                              '思考中…',
-                              style: TextStyle(fontSize: 12, color: T.thinking),
-                            )
-                          else
-                            Text(
-                              '思考 ×${m.thinkSegs}段 · ${fmtNum(m.thinking.length)}字',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: T.thinking,
-                              ),
-                            ),
-                          if (m.tools.isNotEmpty) const SizedBox(width: 10),
-                        ],
-                        if (m.tools.isNotEmpty) ...[
-                          const Icon(
-                            Icons.build_circle_outlined,
-                            size: 14,
-                            color: T.tool,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '工具 ×${m.tools.length}',
-                            style: const TextStyle(fontSize: 12, color: T.tool),
-                          ),
-                        ],
-                        if (fails > 0) ...[
-                          const SizedBox(width: 8),
-                          Icon(
-                            Icons.cancel_outlined,
-                            size: 13,
-                            color: cs.error,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '$fails 失败',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: cs.error,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                        if (anyRunning) ...[
-                          const SizedBox(width: 8),
-                          const SizedBox(
-                            width: 13,
-                            height: 13,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ],
+                        // 流式期间不跳字数,静态"思考中";有工具/完成后给精确计数
+                        ..._actChips(
+                          cs,
+                          segs: m.thinkSegs,
+                          chars: m.thinking.length,
+                          tools: m.tools,
+                          live: (m.streaming &&
+                                  m.thinking.isNotEmpty &&
+                                  m.tools.isEmpty)
+                              ? '思考中…'
+                              : null,
+                        ),
                       ],
                     ),
                   ),
@@ -591,10 +621,11 @@ class TranscriptView extends StatelessWidget {
         ));
       }
       for (final t in m.tools) {
+        final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
         rows.add((
           _tlNode(
             cs,
-            Icons.build_circle_outlined,
+            toolIcon(label),
             t.isError ? cs.error : T.tool,
           ),
           _tlTool(context, t),

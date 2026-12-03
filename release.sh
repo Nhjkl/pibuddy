@@ -12,7 +12,7 @@ N=$(( $(grep -m1 '^version:' app/pubspec.yaml | awk '{print $2}' | cut -d+ -f2) 
 NEW="${1:-}"
 [ -z "$NEW" ] && NEW="$(echo "$CUR" | awk -F. '{$3++; printf "%d.%d.%d", $1,$2,$3}')"
 [[ "$NEW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "版本号格式错: $NEW"; exit 1; }
-NEWER=$(python3 -c "from packaging.version import Version; print(Version('$NEW')>Version('$CUR'))" 2>/dev/null \
+NEWER=$(python3 -c "from packaging.version import Version; print(1 if Version('$NEW')>Version('$CUR') else 0)" 2>/dev/null \
   || awk -v a="$NEW" -v b="$CUR" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1;i<=3;i++){if(x[i]+0>y[i]+0){print 1;exit};if(x[i]+0<y[i]+0){print 0;exit}}print 0}')
 [ "$NEWER" = "1" ] || { echo "$NEW 不比当前 $CUR 新"; exit 1; }
 echo "== 发版 $CUR -> $NEW (+$N) =="
