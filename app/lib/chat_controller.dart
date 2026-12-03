@@ -397,6 +397,7 @@ TextFormField(
     String name, {
     bool? temp,
     bool running = false,
+    bool keepLocal = false, // 懒创建首发场景:保留本地 transcript/pending,不拉空历史
   }) async {
     if (temp != null) this.temp = temp;
     rTimer?.cancel();
@@ -406,22 +407,26 @@ TextFormField(
     cancelSse?.call();
     sessionId = id;
     sessionName = name;
-    // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
-    pendingModel = null;
-    pendingThink = null;
-    _clearTranscript();
-    status = '';
+    if (!keepLocal) {
+      // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
+      pendingModel = null;
+      pendingThink = null;
+      _clearTranscript();
+      status = '';
+    }
     busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
     connected = false;
     seenOpen = false;
     _notify();
-    try {
-      final r = await api!.get('/api/sessions/$id/messages');
-      loadHistory(r['messages'] as List);
-      _notify();
-    } catch (_) {}
+    if (!keepLocal) {
+      try {
+        final r = await api!.get('/api/sessions/$id/messages');
+        loadHistory(r['messages'] as List);
+        _notify();
+      } catch (_) {}
+    }
     _subscribeSse();
-    await restoreDraft();
+    if (!keepLocal) await restoreDraft();
     try {
       final r = await api!.get('/api/sessions/$id/model');
       if (!_disposed && r['id'] != null) {
@@ -783,17 +788,22 @@ TextFormField(
     _notify();
     try {
       if (sessionId == null) {
+        // 先快照用户选择(useSession 普通路径会清 pending;keepLocal 下也统一由这里接管)
+        final pm = pendingModel;
+        final pt = pendingThink;
         final r = await api!.post('/api/sessions', {'cwd': _cwd});
+        // keepLocal:不清本地 transcript(刚加的用户气泡不闪没),不拉空历史,不 restoreDraft
         await useSession(
           r['id'] as String,
           temp
               ? '临时会话'
               : (text.length > 20 ? '${text.substring(0, 20)}…' : text),
           running: true,
+          keepLocal: true,
         );
-        if (pendingModel != null) {
-          final pm = pendingModel;
-          pendingModel = null;
+        pendingModel = null;
+        pendingThink = null;
+        if (pm != null) {
           try {
             await api!.post('/api/sessions/$sessionId/model', {'id': pm});
             if (!_disposed) {
@@ -802,19 +812,13 @@ TextFormField(
             }
           } catch (_) {}
         }
-        if (pendingThink != null) {
-          final pt = pendingThink;
-          pendingThink = null;
+        if (pt != null) {
           try {
-            await api!.post('/api/sessions/$sessionId/thinking', {'level': pt});
+            await api!.post('/api/sessions/$sessionId/thinking', {
+              'level': pt,
+            });
           } catch (_) {}
         }
-        // re-add user msg since useSession cleared msgs (history is empty on server too)
-        items.add(
-          UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)
-            ..steered = steer,
-        );
-        _notify();
       }
       final r = await api!.post('/api/sessions/$sessionId/message', {
         'text': full,
