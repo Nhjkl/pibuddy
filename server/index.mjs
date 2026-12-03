@@ -249,12 +249,13 @@ async function openSession({ cwd, path }) {
   return { id, cwd: workdir, sessionFile: session.sessionFile, running: false };
 }
 
-async function runPrompt(id, text) {
+async function runPrompt(id, text, steer = false) {
   const entry = live.get(id);
   if (!entry) throw new Error("session not loaded");
   broadcast(id, { t: "busy", v: true }); // 轮次真开始:不依赖 hello 时序,客户端终止键靠它
+  const mode = steer && entry.s.isStreaming ? "steer" : "followUp"; // 空闲时插话降级为普通发送
   try {
-    await entry.s.prompt(text, { streamingBehavior: "followUp" }); // 忙时排队,当前轮结束后接着跑
+    await entry.s.prompt(text, { streamingBehavior: mode }); // 忙时排队/插话,当前轮结束后接着跑
   } catch (err) {
     broadcast(id, { t: "error", message: String(err?.message || err) });
   }
@@ -309,6 +310,25 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/models" && req.method === "GET") {
     return send(res, 200, { models: await chatModels() });
+  }
+
+  // 最新版本:扫 dl 目录文件名取最大 semver,发新版只需 cp 新 APK 进来
+  const DL_DIR = path.join(import.meta.dirname, "dl");
+  if (url.pathname === "/api/version" && req.method === "GET") {
+    try {
+      const fsMod = fs.promises;
+      const files = (await fsMod.readdir(DL_DIR)).filter((f) => /^PiBuddy-v(\d+\.\d+\.\d+)\.apk$/.test(f));
+      let best = null;
+      for (const f of files) {
+        const v = f.match(/^PiBuddy-v(\d+\.\d+\.\d+)\.apk$/)[1].split(".").map(Number);
+        if (!best || v[0] * 1e6 + v[1] * 1e3 + v[2] > best.k) best = { v, k: v[0] * 1e6 + v[1] * 1e3 + v[2], f };
+      }
+      if (!best) return send(res, 200, { latest: null });
+      const size = (await fsMod.stat(path.join(DL_DIR, best.f))).size;
+      return send(res, 200, { latest: best.v.join("."), apk: best.f, size });
+    } catch {
+      return send(res, 200, { latest: null });
+    }
   }
 
   // MCP 服务器列表(设置页展示):直接读 ~/.pi/agent/mcp.json
@@ -454,8 +474,9 @@ const server = http.createServer(async (req, res) => {
         if (sub === "message" && req.method === "POST") {
           const body = await readBody(req);
           if (!body.text?.trim()) return send(res, 400, { error: "text required" });
-          const queued = entry.s.isStreaming; // 发送时正在跑→这条会排队(followUp)
-          runPrompt(id, body.text); // async; results arrive via SSE
+          const steer = body.steer === true;
+          const queued = !steer && entry.s.isStreaming; // 发送时正在跑→这条会排队(followUp);插话不排队
+          runPrompt(id, body.text, steer); // async; results arrive via SSE
           return send(res, 200, { ok: true, queued });
         }
 

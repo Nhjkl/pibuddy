@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../models.dart';
 import '../tokens.dart';
+import '../util.dart';
 import 'log_screen.dart';
 
 // ---------------- 设置页 ----------------
@@ -169,6 +173,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 18),
+              // 版本与更新(Android):server /api/version 扫 dl 目录自动推导
+              if (!kIsWeb)
+                card(
+                  FutureBuilder(
+                    future: Future.wait([PackageInfo.fromPlatform(), Api(widget.settings).get('/api/version').catchError((_) => <String, dynamic>{})]),
+                    builder: (_, snap) {
+                      if (!snap.hasData) return const SizedBox(height: 20, child: Center(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))));
+                      final cur = (snap.data![0] as PackageInfo).version;
+                      final r = snap.data![1] as Map<String, dynamic>;
+                      final lat = r['latest'] as String?;
+                      final apk = r['apk'] as String?;
+                      final newer = lat != null && isNewer(lat, cur);
+                      return Row(children: [
+                        Icon(Icons.system_update, size: 18, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            lat == null ? '当前 v$cur · 无法获取最新版本' : newer ? '当前 v$cur · 最新 v$lat' : 'v$cur · 已是最新',
+                            style: const TextStyle(fontSize: 13.5),
+                          ),
+                        ),
+                        if (newer && apk != null)
+                          FilledButton.tonalIcon(
+                            onPressed: () => launchUrl(Uri.parse('${widget.settings.serverUrl}/dl/$apk'), mode: LaunchMode.externalApplication),
+                            icon: const Icon(Icons.download, size: 16),
+                            label: const Text('下载新版', style: TextStyle(fontSize: 12.5)),
+                            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                          ),
+                      ]);
+                    },
+                  ),
+                ),
+              const SizedBox(height: 4),
               Center(child: Text('配置仅存本机 · 服务端于 pibuddy/server 运行 npm start', style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.7), fontSize: 11))),
             ],
           ),

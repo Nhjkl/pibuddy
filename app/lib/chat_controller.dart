@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show TextEditingController;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'error_log.dart';
 import 'models.dart';
 import 'notify.dart';
+import 'util.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
 /// UI 层(chat_screen 等)通过 ListenableBuilder 监听 rebuild。
@@ -88,6 +90,22 @@ class ChatController extends ChangeNotifier {
     } else {
       applySettings();
     }
+    if (!kIsWeb) unawaited(checkVersion()); // Android 启动静默查新版(web 永远是最新)
+  }
+
+  // ---- 版本更新检查(/api/version 由 dl 目录文件名自动推导) ----
+  String? latestVer; // 服务端最新版,设置页展示
+  String? latestApk; // 下载文件名
+  bool updateAvail = false; // 齿轮红点
+  Future<void> checkVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final r = await api!.get('/api/version');
+      latestVer = r['latest'] as String?;
+      latestApk = r['apk'] as String?;
+      updateAvail = latestVer != null && isNewer(latestVer!, info.version);
+      if (!_disposed) _notify();
+    } catch (_) {} // 查不到就静默
   }
 
   /// 设置页保存后调用:重建 Api 并拉取模型列表
@@ -579,7 +597,7 @@ TextFormField(
   // ---- sending ----
 
   /// 返回 false 表示缺服务器配置,UI 应回退到设置页
-  Future<bool> send() async {
+  Future<bool> send({bool steer = false}) async {
     final text = input.text.trim();
     final imgs = List<PendingImage>.of(pendingImages);
     if (text.isEmpty && imgs.isEmpty) return true; // 忙时不拦:发送=排队插队
@@ -595,7 +613,7 @@ TextFormField(
     // 发出即清草稿
     unawaited(SharedPreferences.getInstance().then((p) => p.remove('draft.${sessionId ?? 'new'}')));
     pendingImages.clear();
-    items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch));
+    items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)..steered = steer);
     if (!busy) {
       busy = true;
       status = '思考中…';
@@ -624,10 +642,10 @@ TextFormField(
           } catch (_) {}
         }
         // re-add user msg since useSession cleared msgs (history is empty on server too)
-        items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch));
+        items.add(UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)..steered = steer);
         _notify();
       }
-      final r = await api!.post('/api/sessions/$sessionId/message', {'text': full});
+      final r = await api!.post('/api/sessions/$sessionId/message', {'text': full, if (steer) 'steer': true});
       if (r['queued'] == true && items.isNotEmpty && items.last is UserMsg) {
         (items.last as UserMsg).queued = true; // 轮到它之前显示"排队中"
         _notify();

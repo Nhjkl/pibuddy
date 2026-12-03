@@ -143,7 +143,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 onPressed: () => c.newSession(temp: true)),
             IconButton(icon: const Icon(Icons.add_comment_outlined), tooltip: '新会话', onPressed: c.newSession),
             IconButton(icon: const Icon(Icons.history), tooltip: '历史会话', onPressed: () => showSessionsSheet(context, c)),
-            IconButton(icon: const Icon(Icons.settings_outlined), tooltip: '设置', onPressed: _openSettings),
+            IconButton(
+              icon: Stack(clipBehavior: Clip.none, children: [
+                const Icon(Icons.settings_outlined),
+                if (c.updateAvail)
+                  Positioned(top: -3, right: -3, child: Container(width: 8, height: 8, decoration: BoxDecoration(color: cs.error, shape: BoxShape.circle, border: Border.all(color: cs.surface, width: 1.5)))),
+              ]),
+              tooltip: '设置',
+              onPressed: _openSettings,
+            ),
           ],
         ),
         body: Column(children: [

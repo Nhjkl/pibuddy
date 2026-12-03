@@ -24,6 +24,16 @@ String fmtTok(int n) => n < 1000 ? '$n' : n < 1000000 ? '${(n / 1000).toStringAs
 
 String fmtNum(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
 
+// semver 比较:a 严格大于 b 才 true("1.2.10" > "1.2.9")
+bool isNewer(String a, String b) {
+  final x = a.split('.').map((s) => int.tryParse(s) ?? 0).toList();
+  final y = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();
+  for (var i = 0; i < 3; i++) {
+    if ((x.length > i ? x[i] : 0) != (y.length > i ? y[i] : 0)) return (x.length > i ? x[i] : 0) > (y.length > i ? y[i] : 0);
+  }
+  return false;
+}
+
 // MCP 工具名 mcp__server__tool → 「server · tool」,内置工具原名返回(时间轴/折叠条显示用)
 String prettyTool(String n) => n.startsWith('mcp__') ? n.substring(5).replaceAll('__', ' · ') : n;
 

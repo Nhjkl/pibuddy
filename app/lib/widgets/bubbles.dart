@@ -170,7 +170,8 @@ class TranscriptView extends StatelessWidget {
     final imgs = words.where((w) => _imgPathRe.hasMatch(w)).toList();
     final rest = words.where((w) => !_imgPathRe.hasMatch(w)).join(' ').trim();
     final ts = fmtTs(m.ts);
-    final meta = m.queued ? '排队中${ts.isEmpty ? '' : ' · $ts'}' : ts;
+    final tag = m.steered ? '已插入当前轮' : m.queued ? '排队中' : null;
+    final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
     return Align(
       alignment: Alignment.centerRight,
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [

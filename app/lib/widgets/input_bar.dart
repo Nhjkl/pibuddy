@@ -305,13 +305,22 @@ class InputBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // 忙时:独立终止键(停当前轮+清空排队);发送键恒可发,忙时发=排队插队
+            // 忙时按钮组:■停当前轮 · ⚡插话(注入运行中的轮) · ↑发送(忙时=排队)
             if (c.busy) ...[
               IconButton.filled(
                 tooltip: '终止任务(含排队)',
                 style: IconButton.styleFrom(backgroundColor: cs.errorContainer, foregroundColor: cs.onErrorContainer),
                 icon: const Icon(Icons.stop),
                 onPressed: c.stop,
+              ),
+              const SizedBox(width: 8),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: T.brandGradient,
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: cs.secondary.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 2))],
+                ),
+                child: IconButton(tooltip: '插话:立即注入当前运行轮', icon: const Icon(Icons.bolt, color: T.textOnGradient), onPressed: () => c.send(steer: true)),
               ),
               const SizedBox(width: 8),
             ],
