@@ -21,13 +21,14 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
 }
 
 /// 通用代码块:完整内容不丢失 · 等宽 · 横向滚动 · 复制/全屏用全文
-/// inlineLimit:行内展示截断字数(普通展示省略,全屏与复制仍是完整内容);null = 不省略
+/// inlineLines/inlineChars:行内展示省略(先按行截,再按字数截;全屏与复制仍是完整内容);null = 不省略
 class CodeBlockView extends StatefulWidget {
   final String code;
   final String title; // 全屏页标题
   final double fontSize;
   final double? maxHeight; // 行内最大高度,超出内部滚动;null = 不限
-  final int? inlineLimit;
+  final int? inlineLines;
+  final int? inlineChars;
   final Color? color; // 文本色(如错误红)
   const CodeBlockView(
     this.code, {
@@ -35,7 +36,8 @@ class CodeBlockView extends StatefulWidget {
     this.title = '代码',
     this.fontSize = 13,
     this.maxHeight,
-    this.inlineLimit,
+    this.inlineLines,
+    this.inlineChars,
     this.color,
   });
 
@@ -82,12 +84,29 @@ class _CodeBlockViewState extends State<CodeBlockView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final truncated =
-        widget.inlineLimit != null &&
-        widget.code.length > widget.inlineLimit!;
-    final shown = truncated
-        ? widget.code.substring(0, widget.inlineLimit!)
-        : widget.code;
+    // 省略策略:先按行数截(多行日志的行高才是占屏大头),再按字数截(长单行);
+    // 全屏与复制始终用完整 code
+    var shown = widget.code;
+    if (widget.inlineLines != null || widget.inlineChars != null) {
+      final lines = widget.code.split('\n');
+      var cut = false;
+      if (widget.inlineLines != null && lines.length > widget.inlineLines!) {
+        lines.removeRange(widget.inlineLines!, lines.length);
+        cut = true;
+      }
+      var s = lines.join('\n');
+      if (widget.inlineChars != null && s.length > widget.inlineChars!) {
+        s = s.substring(0, widget.inlineChars!);
+        cut = true;
+      }
+      if (cut) shown = s;
+    }
+    final truncated = shown.length < widget.code.length;
+    final omittedLines =
+        truncated
+            ? '\n'.allMatches(widget.code).length + 1 -
+                  ('\n'.allMatches(shown).length + 1)
+            : 0;
     Widget content = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.fromLTRB(12, 10, 40, truncated ? 2 : 10),
@@ -122,7 +141,9 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                   Icon(Icons.more_horiz, size: 14, color: cs.onSurfaceVariant),
                   const SizedBox(width: 4),
                   Text(
-                    '已省略 · 全文 ${fmtNum(widget.code.length)} 字,点击全屏查看',
+                    omittedLines > 0
+                        ? '已省略 $omittedLines 行 · 全屏查看完整'
+                        : '已省略 · 全文 ${fmtNum(widget.code.length)} 字 · 全屏查看',
                     style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                   ),
                 ],
