@@ -245,7 +245,11 @@ class TranscriptView extends StatelessWidget {
                     if (m.thinking.isNotEmpty) ...[
                       const Icon(Icons.psychology_alt, size: 14, color: T.thinking),
                       const SizedBox(width: 3),
-                      Text('思考 ×${m.thinkSegs}段 · ${fmtNum(m.thinking.length)}字', style: const TextStyle(fontSize: 12, color: T.thinking)),
+                      // 流式期间不跳字数,静态"思考中";完成后才给精确计数
+                      if (m.streaming)
+                        const Text('思考中…', style: TextStyle(fontSize: 12, color: T.thinking))
+                      else
+                        Text('思考 ×${m.thinkSegs}段 · ${fmtNum(m.thinking.length)}字', style: const TextStyle(fontSize: 12, color: T.thinking)),
                       if (m.tools.isNotEmpty) const SizedBox(width: 10),
                     ],
                     if (m.tools.isNotEmpty) ...[
@@ -265,17 +269,6 @@ class TranscriptView extends StatelessWidget {
                     ],
                   ]),
                 ),
-              ),
-            ),
-          // 流式思考滑动窗口:只露最后一行最新内容,点开才看全文
-          if (m.streaming && m.thinking.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4, left: 4),
-              child: Text(
-                m.thinking.length > 90 ? '… ${m.thinking.substring(m.thinking.length - 90)}' : m.thinking,
-                maxLines: 1,
-                overflow: TextOverflow.fade,
-                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: 0.75)),
               ),
             ),
           if (hasMeta && m.metaOpen) _timeline(context, [m]),
@@ -401,7 +394,7 @@ class TranscriptView extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(
-              '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
+              m.streaming ? '思考中…' : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
               style: const TextStyle(fontSize: 12.5, color: T.thinking, fontWeight: FontWeight.w600),
             ),
             Icon(m.metaOpen ? Icons.expand_less : Icons.expand_more, size: 15, color: cs.onSurfaceVariant),
