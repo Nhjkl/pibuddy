@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# PiBuddy 发版脚本:版本号→检查→测试→构建→发布 APK→提交→验证
+# 用法: ./release.sh <X.Y.Z> ["备注"]   (无参数时自动 patch +1)
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH=/home/sean/.local/share/mise/installs/flutter/3.50.1/bin:$PATH
+TOKEN=pibuddy-7f3a9c2e1d
+
+# ---- 版本号 ----
+CUR=$(grep -m1 '^version:' app/pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+N=$(( $(grep -m1 '^version:' app/pubspec.yaml | awk '{print $2}' | cut -d+ -f2) + 1 ))
+NEW="${1:-}"
+[ -z "$NEW" ] && NEW="$(echo "$CUR" | awk -F. '{$3++; printf "%d.%d.%d", $1,$2,$3}')"
+[[ "$NEW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "版本号格式错: $NEW"; exit 1; }
+NEWER=$(python3 -c "from packaging.version import Version; print(Version('$NEW')>Version('$CUR'))" 2>/dev/null \
+  || awk -v a="$NEW" -v b="$CUR" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1;i<=3;i++){if(x[i]+0>y[i]+0){print 1;exit};if(x[i]+0<y[i]+0){print 0;exit}}print 0}')
+[ "$NEWER" = "1" ] || { echo "$NEW 不比当前 $CUR 新"; exit 1; }
+echo "== 发版 $CUR -> $NEW (+$N) =="
+
+# ---- 质量门 ----
+cd app
+flutter analyze --no-fatal-warnings --no-fatal-infos | grep -E "^\s+error\s" && { echo "analyze 有 error"; exit 1; } || true
+flutter test 2>&1 | tail -1 | grep -q "All tests passed" || { echo "测试未全过"; exit 1; }
+flutter build web 2>&1 | tail -1
+flutter build apk --release 2>&1 | tail -1
+cd ..
+
+# ---- 发布 + 提交 ----
+sed -i "s/^version: .*/version: $NEW+$N/" app/pubspec.yaml
+git add -A
+git commit -q -m "release: v$NEW${2:+ — $2}" || true
+cp app/build/app/outputs/flutter-apk/app-release.apk "server/dl/PiBuddy-v$NEW.apk"
+
+# ---- 验证 ----
+sleep 1
+V=$(curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8788/api/version)
+echo "$V" | grep -q "\"latest\":\"$NEW\"" || { echo "版本接口异常: $V"; exit 1; }
+echo "== 完成 =="; git log --oneline -1; echo "$V"
+echo "APK: server/dl/PiBuddy-v$NEW.apk ($(du -h "server/dl/PiBuddy-v$NEW.apk" | cut -f1))"
