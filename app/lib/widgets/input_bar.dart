@@ -7,6 +7,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
+import 'sessions_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
 
@@ -367,49 +368,105 @@ class InputBar extends StatelessWidget {
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: Tooltip(
-                            message: c.temp ? '/tmp' : c.settings.cwd,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHigh.withValues(
-                                  alpha: 0.55,
-                                ),
-                                borderRadius: BorderRadius.circular(T.rChip),
-                                border: Border.all(color: cs.outlineVariant),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    c.temp
-                                        ? Icons.bolt
-                                        : Icons.folder_open_outlined,
-                                    size: 15,
-                                    color: c.temp ? cs.primary : cs.tertiary,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // 工作区 chip:点击切到同目录的历史会话
+                              Tooltip(
+                                message: c.temp ? '/tmp' : c.settings.cwd,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      (c.temp ? '/tmp' : c.settings.cwd)
-                                              .split('/')
-                                              .where((s) => s.isNotEmpty)
-                                              .lastOrNull ??
-                                          '工作区',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                  decoration: BoxDecoration(
+                                    color: cs.surfaceContainerHigh.withValues(
+                                      alpha: 0.55,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      T.rChip,
+                                    ),
+                                    border: Border.all(
+                                      color: cs.outlineVariant,
                                     ),
                                   ),
-                                ],
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        c.temp
+                                            ? Icons.bolt
+                                            : Icons.folder_open_outlined,
+                                        size: 15,
+                                        color: c.temp
+                                            ? cs.primary
+                                            : cs.tertiary,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          (c.temp ? '/tmp' : c.settings.cwd)
+                                                  .split('/')
+                                                  .where((s) => s.isNotEmpty)
+                                                  .lastOrNull ??
+                                              '工作区',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              Tooltip(
+                                message: '历史会话(切换/恢复)',
+                                child: InkWell(
+                                  onTap: () => showSessionsSheet(context, c),
+                                  borderRadius: BorderRadius.circular(T.rChip),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: cs.surfaceContainerHigh.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        T.rChip,
+                                      ),
+                                      border: Border.all(
+                                        color: cs.outlineVariant,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.history,
+                                          size: 15,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '历史',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
