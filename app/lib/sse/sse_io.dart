@@ -5,8 +5,8 @@ import 'dart:io';
 /// SSE over dart:io HttpClient (Android/iOS/desktop).
 /// Emits {'t':'_open'} once connected; a dropped/closed stream surfaces as an
 /// error so the caller can reconnect.
-({Stream<Map<String, dynamic>> events, Future<void> Function() cancel}) connectSse(
-    String url, String token) {
+({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
+connectSse(String url, String token) {
   final c = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   final ctrl = StreamController<Map<String, dynamic>>();
   var cancelled = false;

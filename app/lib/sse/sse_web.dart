@@ -6,8 +6,8 @@ import 'dart:html' show EventSource;
 /// EventSource cannot set headers; server accepts ?token= for this.
 /// Emits {'t':'_open'} on open. Native auto-retry is disabled (es.close on
 /// error) so the caller's backoff owns reconnection.
-({Stream<Map<String, dynamic>> events, Future<void> Function() cancel}) connectSse(
-    String url, String token) {
+({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
+connectSse(String url, String token) {
   final ctrl = StreamController<Map<String, dynamic>>();
   final es = EventSource('$url?token=$token');
   var errored = false;

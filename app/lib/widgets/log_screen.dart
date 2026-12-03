@@ -24,7 +24,9 @@ class _LogScreenState extends State<LogScreen> {
           IconButton(
             tooltip: '复制全部',
             icon: const Icon(Icons.copy_all_outlined),
-            onPressed: () => Clipboard.setData(ClipboardData(text: list.reversed.join('\n'))),
+            onPressed: () => Clipboard.setData(
+              ClipboardData(text: list.reversed.join('\n')),
+            ),
           ),
           IconButton(
             tooltip: '清空',
@@ -37,12 +39,25 @@ class _LogScreenState extends State<LogScreen> {
         ],
       ),
       body: list.isEmpty
-          ? Center(child: Text('暂无错误记录', style: TextStyle(color: cs.onSurfaceVariant)))
+          ? Center(
+              child: Text(
+                '暂无错误记录',
+                style: TextStyle(color: cs.onSurfaceVariant),
+              ),
+            )
           : ListView.separated(
               padding: const EdgeInsets.all(12),
               itemCount: list.length,
-              itemBuilder: (_, i) => SelectableText(list[i], style: TextStyle(fontSize: 13, color: cs.onSurface, fontFamily: 'monospace')),
-              separatorBuilder: (_, _) => Divider(height: 1, color: cs.outlineVariant),
+              itemBuilder: (_, i) => SelectableText(
+                list[i],
+                style: TextStyle(
+                  fontSize: 13,
+                  color: cs.onSurface,
+                  fontFamily: 'monospace',
+                ),
+              ),
+              separatorBuilder: (_, _) =>
+                  Divider(height: 1, color: cs.outlineVariant),
             ),
     );
   }

@@ -11,6 +11,66 @@ import 'sessions_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
 
+/// 输入卡内的无边框胶囊按钮(工作区 / 历史 / 模型 / 思考等级):
+/// 淡底 + ink 反馈,统一字号字重;图标色区分语义,文字色区分层级
+class _Chip extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final Color labelColor;
+  final VoidCallback? onTap;
+  final String? tooltip;
+  final Widget? trailing;
+
+  const _Chip({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.labelColor,
+    this.onTap,
+    this.tooltip,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(T.rChip);
+    final w = Material(
+      color: T.fillSubtle,
+      borderRadius: r,
+      child: InkWell(
+        borderRadius: r,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: iconColor),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    color: labelColor,
+                  ),
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 2), trailing!],
+            ],
+          ),
+        ),
+      ),
+    );
+    return tooltip == null ? w : Tooltip(message: tooltip, child: w);
+  }
+}
+
 class InputBar extends StatelessWidget {
   final ChatController c;
   const InputBar(this.c, {super.key});
@@ -20,103 +80,98 @@ class InputBar extends StatelessWidget {
     if (!LayerGuard.begin('ctxSheet')) return; // 连点防重
     try {
       final cs = Theme.of(context).colorScheme;
-    final win = c.modelCw[c.curModel];
-    final last = c.lastUsage();
-    final (turns, tin, tout) = c.usageTotals();
-    Widget row(String label, String v) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 88,
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              v,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    await showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Token 用量',
+      final win = c.modelCw[c.curModel];
+      final last = c.lastUsage();
+      final (turns, tin, tout) = c.usageTotals();
+      final muted = TextStyle(
+        fontSize: T.fsBody,
+        height: 1.4,
+        color: cs.onSurfaceVariant,
+      );
+      final section = TextStyle(
+        fontSize: T.fsLabel,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+        color: cs.primary,
+      );
+      Widget row(String label, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            SizedBox(width: 96, child: Text(label, style: muted)),
+            Expanded(
+              child: Text(
+                v,
                 style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
+                  fontSize: T.fsBody,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(height: 8),
-              if (win != null)
+            ),
+          ],
+        ),
+      );
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  '上下文窗口 ${fmtTok(win)} · 已用 ${fmtTok(c.ctxUsed() ?? 0)}',
-                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                ),
-              const Divider(height: 22),
-              if (last == null)
-                Text(
-                  '当前模型未报告用量',
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                )
-              else ...[
-                Text(
-                  '本轮',
+                  'Token 用量',
                   style: TextStyle(
-                    fontSize: 12,
-                    color: cs.primary,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    height: 1.3,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
                   ),
                 ),
-                row(
-                  '输入(含缓存)',
-                  fmtTok(
-                    ((last['input'] ?? 0) as num).toInt() +
-                        ((last['cacheRead'] ?? 0) as num).toInt() +
-                        ((last['cacheWrite'] ?? 0) as num).toInt(),
+                if (win != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '上下文窗口 ${fmtTok(win)} · 已用 ${fmtTok(c.ctxUsed() ?? 0)}',
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      height: 1.4,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
-                ),
-                row(
-                  '其中缓存命中',
-                  fmtTok(((last['cacheRead'] ?? 0) as num).toInt()),
-                ),
-                row('输出', fmtTok(((last['output'] ?? 0) as num).toInt())),
-                const SizedBox(height: 4),
-                Text(
-                  '累计 $turns 轮',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: cs.primary,
-                    fontWeight: FontWeight.w600,
+                ],
+                const SizedBox(height: 12),
+                if (last == null)
+                  Text('当前模型未报告用量', style: muted)
+                else ...[
+                  Text('本轮', style: section),
+                  row(
+                    '输入(含缓存)',
+                    fmtTok(
+                      ((last['input'] ?? 0) as num).toInt() +
+                          ((last['cacheRead'] ?? 0) as num).toInt() +
+                          ((last['cacheWrite'] ?? 0) as num).toInt(),
+                    ),
                   ),
-                ),
-                row('输入合计', fmtTok(tin)),
-                row('输出合计', fmtTok(tout)),
-                row('总计', fmtTok(tin + tout)),
+                  row(
+                    '其中缓存命中',
+                    fmtTok(((last['cacheRead'] ?? 0) as num).toInt()),
+                  ),
+                  row('输出', fmtTok(((last['output'] ?? 0) as num).toInt())),
+                  const SizedBox(height: 10),
+                  Text('累计 $turns 轮', style: section),
+                  row('输入合计', fmtTok(tin)),
+                  row('输出合计', fmtTok(tout)),
+                  row('总计', fmtTok(tin + tout)),
+                ],
               ],
-            ],
+            ),
           ),
         ),
-      ),
-    );
+      );
     } finally {
       LayerGuard.end('ctxSheet');
     }
@@ -130,6 +185,7 @@ class InputBar extends StatelessWidget {
       if (api == null) return;
       final src = await showModalBottomSheet<ImageSource>(
         context: context,
+        showDragHandle: true,
         builder: (ctx) => SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -144,6 +200,7 @@ class InputBar extends StatelessWidget {
                 title: const Text('拍照'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
+              const SizedBox(height: T.sp2),
             ],
           ),
         ),
@@ -179,14 +236,14 @@ class InputBar extends StatelessWidget {
       await showModalBottomSheet(
         context: context,
         showDragHandle: true,
-        constraints: const BoxConstraints(maxHeight: 440),
+        constraints: const BoxConstraints(maxHeight: 460),
         // 弹层内容监听 controller:模型列表/当前模型变化时弹层自身刷新,
         // 不依赖底层聊天页的 setState(弹层是独立路由,收不到)
         builder: (ctx) => ListenableBuilder(
           listenable: c,
           builder: (_, __) => SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: _modelSheetBody(ctx),
             ),
           ),
@@ -205,18 +262,26 @@ class InputBar extends StatelessWidget {
           sel ?? '',
         ]).first ??
         '';
+    final headerStyle = TextStyle(
+      fontSize: 15,
+      height: 1.3,
+      fontWeight: FontWeight.w700,
+      color: cs.onSurface,
+    );
+    final tailStyle = TextStyle(
+      fontSize: T.fsMicro,
+      height: 1.3,
+      color: cs.onSurfaceVariant,
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Icon(Icons.auto_awesome, size: 15, color: cs.primary),
-            const SizedBox(width: 6),
-            const Text(
-              '切换模型',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-            ),
+            Icon(Icons.auto_awesome_outlined, size: 16, color: cs.primary),
+            const SizedBox(width: 8),
+            Text('切换模型', style: headerStyle),
             const Spacer(),
             Flexible(
               child: Text(
@@ -227,12 +292,12 @@ class InputBar extends StatelessWidget {
                 textAlign: TextAlign.right,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, color: cs.tertiary),
+                style: tailStyle.copyWith(color: cs.tertiary),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Flexible(
           child: SingleChildScrollView(
             child: Column(
@@ -247,18 +312,12 @@ class InputBar extends StatelessWidget {
                   ],
                 ),
                 if (c.thinkLevels.length > 1) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: T.sp5),
                   Row(
                     children: [
-                      Icon(Icons.psychology_alt, size: 15, color: cs.secondary),
-                      const SizedBox(width: 6),
-                      const Text(
-                        '思考等级',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      Icon(Icons.psychology_alt, size: 16, color: cs.secondary),
+                      const SizedBox(width: 8),
+                      Text('思考等级', style: headerStyle),
                       const Spacer(),
                       Flexible(
                         child: Text(
@@ -266,15 +325,12 @@ class InputBar extends StatelessWidget {
                           textAlign: TextAlign.right,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: cs.onSurfaceVariant,
-                          ),
+                          style: tailStyle,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -302,6 +358,17 @@ class InputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final ws = c.temp
+        ? '/tmp'
+        : (c.settings.cwd.split('/').where((s) => s.isNotEmpty).lastOrNull ??
+              '工作区');
+    final modelName =
+        (c.sessionId != null || c.pendingModel != null
+                ? (c.curModel ?? c.pendingModel)
+                : null)
+            ?.split('/')
+            .last ??
+        '模型';
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
@@ -311,7 +378,7 @@ class InputBar extends StatelessWidget {
           children: [
             if (c.pendingImages.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(2, 2, 2, 4),
+                padding: const EdgeInsets.fromLTRB(2, 2, 2, 6),
                 child: SizedBox(
                   height: 66,
                   child: ListView.separated(
@@ -329,7 +396,7 @@ class InputBar extends StatelessWidget {
                               Image.memory(img.thumb, fit: BoxFit.contain),
                             ),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(T.rInner),
+                              borderRadius: BorderRadius.circular(T.rCard),
                               child: Image.memory(
                                 img.thumb,
                                 width: 66,
@@ -344,16 +411,22 @@ class InputBar extends StatelessWidget {
                             ),
                           ),
                           Positioned(
-                            top: -7,
-                            right: -7,
+                            top: -6,
+                            right: -6,
                             child: GestureDetector(
                               onTap: () => c.removePendingImage(i),
                               child: Container(
-                                padding: const EdgeInsets.all(3),
+                                width: 20,
+                                height: 20,
                                 decoration: BoxDecoration(
                                   color: cs.surfaceContainerHighest,
                                   shape: BoxShape.circle,
-                                  border: Border.all(color: cs.outlineVariant),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x66000000),
+                                      blurRadius: 6,
+                                    ),
+                                  ],
                                 ),
                                 child: Icon(
                                   Icons.close,
@@ -370,131 +443,55 @@ class InputBar extends StatelessWidget {
                 ),
               ),
             Container(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               decoration: BoxDecoration(
-                color: cs.surfaceContainerLow.withValues(alpha: 0.94),
+                color: cs.surfaceContainerLow.withValues(alpha: 0.96),
                 borderRadius: BorderRadius.circular(T.rSheet),
-                border: Border.all(color: cs.outlineVariant),
-                boxShadow: [
-                  BoxShadow(
-                    color: cs.shadow.withValues(alpha: 0.18),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
+                border: Border.all(color: T.hairline),
+                boxShadow: T.shadowLift,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // 顶部工作区与环境信息;输入区/操作区收进同一张卡片
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // 工作区 chip:点击切到同目录的历史会话
-                              Tooltip(
-                                message: c.temp ? '/tmp' : c.settings.cwd,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: cs.surfaceContainerHigh.withValues(
-                                      alpha: 0.55,
-                                    ),
-                                    borderRadius: BorderRadius.circular(
-                                      T.rChip,
-                                    ),
-                                    border: Border.all(
-                                      color: cs.outlineVariant,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        c.temp
-                                            ? Icons.bolt
-                                            : Icons.folder_open_outlined,
-                                        size: 15,
-                                        color: c.temp
-                                            ? cs.primary
-                                            : cs.tertiary,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          (c.temp ? '/tmp' : c.settings.cwd)
-                                                  .split('/')
-                                                  .where((s) => s.isNotEmpty)
-                                                  .lastOrNull ??
-                                              '工作区',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                      Flexible(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // 工作区 chip:点击切到同目录的历史会话
+                            Flexible(
+                              child: _Chip(
+                                icon: c.temp
+                                    ? Icons.bolt_outlined
+                                    : Icons.folder_open_outlined,
+                                iconColor: c.temp
+                                    ? cs.primary
+                                    : cs.onSurfaceVariant,
+                                label: ws,
+                                labelColor: cs.onSurface,
+                                tooltip: c.temp ? '/tmp' : c.settings.cwd,
+                                onTap: () => showSessionsSheet(context, c),
                               ),
-                              const SizedBox(width: 6),
-                              Tooltip(
-                                message: '历史会话(切换/恢复)',
-                                child: InkWell(
-                                  onTap: () => showSessionsSheet(context, c),
-                                  borderRadius: BorderRadius.circular(T.rChip),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: cs.surfaceContainerHigh.withValues(
-                                        alpha: 0.55,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        T.rChip,
-                                      ),
-                                      border: Border.all(
-                                        color: cs.outlineVariant,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.history,
-                                          size: 15,
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '历史',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 8),
+                            _Chip(
+                              icon: Icons.history_outlined,
+                              iconColor: cs.onSurfaceVariant,
+                              label: '历史',
+                              labelColor: cs.onSurfaceVariant,
+                              tooltip: '历史会话(切换/恢复)',
+                              onTap: () => showSessionsSheet(context, c),
+                            ),
+                          ],
                         ),
                       ),
-                      if (c.sessionId != null) _ctxMeter(context),
+                      if (c.sessionId != null) ...[
+                        const SizedBox(width: 8),
+                        _ctxMeter(context),
+                      ],
                     ],
                   ),
                   // 排队待发:不进消息体,轮到开跑才落进气泡
@@ -509,49 +506,54 @@ class InputBar extends StatelessWidget {
                           separatorBuilder: (_, __) => const SizedBox(width: 8),
                           itemBuilder: (_, i) {
                             final q = c.pendingQ[i].replaceAll('\n', ' ');
-                            return GestureDetector(
-                              onTap: () => c.unqueue(i), // 点按撤回,文本放回输入框
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: cs.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(T.rChip),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.hourglass_top,
-                                      size: 13,
-                                      color: cs.onSurfaceVariant,
+                            final r = BorderRadius.circular(T.rChip);
+                            return Material(
+                              color: T.fillHover,
+                              borderRadius: r,
+                              child: InkWell(
+                                borderRadius: r,
+                                onTap: () => c.unqueue(i), // 点按撤回,文本放回输入框
+                                child: SizedBox(
+                                  height: 30,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
                                     ),
-                                    const SizedBox(width: 5),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 170,
-                                      ),
-                                      child: Text(
-                                        q.length > 24
-                                            ? '排队${i + 1}: ${q.substring(0, 24)}…'
-                                            : '排队${i + 1}: $q',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.hourglass_top,
+                                          size: 13,
                                           color: cs.onSurfaceVariant,
                                         ),
-                                      ),
+                                        const SizedBox(width: 5),
+                                        ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 170,
+                                          ),
+                                          child: Text(
+                                            q.length > 24
+                                                ? '排队${i + 1}: ${q.substring(0, 24)}…'
+                                                : '排队${i + 1}: $q',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: T.fsMicro,
+                                              height: 1.2,
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.close,
+                                          size: 13,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.close,
-                                      size: 13,
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             );
@@ -563,81 +565,55 @@ class InputBar extends StatelessWidget {
                     controller: c.input,
                     minLines: 1,
                     maxLines: 5,
-                    textInputAction: TextInputAction.send, // maxLines>1 默认是换行,永不触发 onSubmitted
+                    textInputAction: TextInputAction
+                        .send, // maxLines>1 默认是换行,永不触发 onSubmitted
                     onSubmitted: (_) => c.send(),
+                    style: TextStyle(
+                      fontSize: T.fsRead,
+                      height: 1.45,
+                      color: cs.onSurface,
+                    ),
                     decoration: InputDecoration(
-                      hintText: c.sessionId == null ? '连接服务器后开始对话…' : '输入消息',
+                      hintText: c.api == null ? '连接服务器后开始对话…' : '输入消息',
+                      hintStyle: TextStyle(
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                      ),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       filled: false,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 13,
+                        vertical: 14,
                       ),
                     ),
                   ),
                   Row(
                     children: [
                       if (c.thinkLevels.length > 1 && c.curThink != null) ...[
-                        _thinkChipInline(context, cs),
-                        const SizedBox(width: 6),
+                        _Chip(
+                          icon: Icons.psychology_alt,
+                          iconColor: cs.secondary,
+                          label: '思:${thinkZh[c.curThink] ?? c.curThink}',
+                          labelColor: cs.onSurface,
+                          onTap: () => _modelSheet(context),
+                        ),
+                        const SizedBox(width: 8),
                       ],
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(T.rChip),
+                          child: _Chip(
+                            icon: Icons.auto_awesome_outlined,
+                            iconColor: cs.primary,
+                            label: modelName,
+                            labelColor: cs.onSurface,
+                            tooltip: '切换模型 / 思考等级',
                             onTap: () => _modelSheet(context),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHigh.withValues(
-                                  alpha: 0.55,
-                                ),
-                                borderRadius: BorderRadius.circular(T.rChip),
-                                border: Border.all(
-                                  color: cs.outlineVariant,
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.auto_awesome,
-                                    size: 15,
-                                    color: cs.primary,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      (c.sessionId != null ||
-                                                      c.pendingModel != null
-                                                  ? (c.curModel ??
-                                                        c.pendingModel)
-                                                  : null)
-                                              ?.split('/')
-                                              .last ??
-                                          '模型',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.keyboard_arrow_down,
-                                    size: 17,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ],
-                              ),
+                            trailing: Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
                         ),
@@ -645,11 +621,7 @@ class InputBar extends StatelessWidget {
                       IconButton(
                         tooltip: '添加图片',
                         visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          Icons.attach_file,
-                          color: cs.onSurfaceVariant,
-                          size: 22,
-                        ),
+                        icon: const Icon(Icons.image_outlined, size: 22),
                         onPressed: () => _attach(context),
                       ),
                       const SizedBox(width: 4),
@@ -681,70 +653,45 @@ class InputBar extends StatelessWidget {
         : ratio > 0.7
         ? T.warn
         : cs.onSurfaceVariant;
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () => _ctxSheet(context),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              win != null ? '${fmtTok(used)}/${fmtTok(win)}' : fmtTok(used),
-              style: TextStyle(
-                fontSize: 10.5,
-                color: col,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (ratio != null) ...[
-              const SizedBox(width: 5),
-              SizedBox(
-                width: 38,
-                height: 3,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: ratio,
-                    minHeight: 3,
-                    backgroundColor: cs.surfaceContainerHighest,
-                    valueColor: AlwaysStoppedAnimation(col),
-                  ),
+    final r = BorderRadius.circular(8);
+    return Material(
+      color: Colors.transparent,
+      borderRadius: r,
+      child: InkWell(
+        borderRadius: r,
+        onTap: () => _ctxSheet(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                win != null ? '${fmtTok(used)}/${fmtTok(win)}' : fmtTok(used),
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  height: 1.2,
+                  color: col,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              if (ratio != null) ...[
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 40,
+                  height: 3,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: ratio,
+                      minHeight: 3,
+                      backgroundColor: T.stroke,
+                      valueColor: AlwaysStoppedAnimation(col),
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 输入栏旁的思考等级胶囊(点击开模型底部弹层)
-  Widget _thinkChipInline(BuildContext context, ColorScheme cs) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(T.rChip),
-      onTap: () => _modelSheet(context),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(T.rChip),
-          border: Border.all(color: cs.outlineVariant, width: 0.8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.psychology_alt, size: 14, color: cs.secondary),
-            const SizedBox(width: 3),
-            Text(
-              '思:${thinkZh[c.curThink] ?? c.curThink}',
-              style: TextStyle(
-                fontSize: 12,
-                color: cs.onSurface,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -753,46 +700,68 @@ class InputBar extends StatelessWidget {
   Widget _modelChip(BuildContext context, Map<String, String> m, bool on) {
     final cs = Theme.of(context).colorScheme;
     final cw = c.modelCw[m['id']]; // 与底部 token 用量同源同格式(fmtTok)
-    return InkWell(
-      borderRadius: BorderRadius.circular(T.rChip),
-      onTap: () {
-        Navigator.pop(context); // 选完即收弹层,切换在后台生效
-        c.pickModel(m['id']!);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: on ? cs.primary.withValues(alpha: 0.14) : cs.surfaceContainer,
-          borderRadius: BorderRadius.circular(T.rChip),
-          border: Border.all(
-            color: on ? cs.primary : cs.outlineVariant,
-            width: on ? 1.2 : 0.5,
+    final r = BorderRadius.circular(T.rChip);
+    return Material(
+      color: Colors.transparent,
+      borderRadius: r,
+      child: InkWell(
+        borderRadius: r,
+        onTap: () {
+          Navigator.pop(context); // 选完即收弹层,切换在后台生效
+          c.pickModel(m['id']!);
+        },
+        child: AnimatedContainer(
+          duration: T.durFast,
+          curve: T.curve,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: on ? cs.primary.withValues(alpha: 0.14) : T.fillSubtle,
+            borderRadius: r,
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              m['name']!.isEmpty ? m['id']! : m['name']!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                color: on ? cs.tertiary : cs.onSurface,
-                fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 选中态:勾号 + 加粗,不靠描边
+              AnimatedSize(
+                duration: T.durFast,
+                curve: T.curve,
+                alignment: Alignment.centerRight,
+                child: on
+                    ? const Padding(
+                        padding: EdgeInsets.only(right: 6),
+                        child: Icon(Icons.check, size: 14, color: T.accent),
+                      )
+                    : const SizedBox(width: 0, height: 14),
               ),
-            ),
-            if (m['provider']!.isNotEmpty || cw != null) ...[
-              const SizedBox(width: 6),
               Text(
-                [
-                  if (m['provider']!.isNotEmpty) m['provider']!,
-                  if (cw != null) fmtTok(cw),
-                ].join(' · '),
-                style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                m['name']!.isEmpty ? m['id']! : m['name']!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.2,
+                  color: on
+                      ? cs.onSurface
+                      : cs.onSurface.withValues(alpha: 0.85),
+                  fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                ),
               ),
+              if (m['provider']!.isNotEmpty || cw != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  [
+                    if (m['provider']!.isNotEmpty) m['provider']!,
+                    if (cw != null) fmtTok(cw),
+                  ].join(' · '),
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    height: 1.2,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -800,32 +769,34 @@ class InputBar extends StatelessWidget {
 
   Widget _thinkChip(BuildContext context, String level, bool on) {
     final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(T.rChip),
-      onTap: () {
-        Navigator.pop(context);
-        c.pickThink(level);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: on
-              ? cs.secondary.withValues(alpha: 0.16)
-              : cs.surfaceContainer,
-          borderRadius: BorderRadius.circular(T.rChip),
-          border: Border.all(
-            color: on ? cs.secondary : cs.outlineVariant,
-            width: on ? 1.2 : 0.5,
+    final r = BorderRadius.circular(T.rChip);
+    return Material(
+      color: Colors.transparent,
+      borderRadius: r,
+      child: InkWell(
+        borderRadius: r,
+        onTap: () {
+          Navigator.pop(context);
+          c.pickThink(level);
+        },
+        child: AnimatedContainer(
+          duration: T.durFast,
+          curve: T.curve,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: on ? cs.secondary.withValues(alpha: 0.18) : T.fillSubtle,
+            borderRadius: r,
           ),
-        ),
-        child: Text(
-          thinkZh[level] ?? level,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12.5,
-            color: on ? T.accentPurpleLight : cs.onSurface,
-            fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+          child: Text(
+            thinkZh[level] ?? level,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              height: 1.2,
+              color: on ? T.accentPurpleLight : cs.onSurface,
+              fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+            ),
           ),
         ),
       ),

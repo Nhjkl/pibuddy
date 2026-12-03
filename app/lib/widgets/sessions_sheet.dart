@@ -45,45 +45,45 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
     if (!context.mounted) return;
     await showModalBottomSheet(
       context: context,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(T.rSheet)),
-      ),
+      showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => StatefulBuilder(
         builder: (context, setSheet) {
           final cs = Theme.of(context).colorScheme;
           final sheetH =
               MediaQuery.of(context).size.height * 0.72; // 固定高度,不随会话数伸缩
+          // 删除确认弹窗(单个/批量共用),危险操作用 error 实色
+          Future<bool> confirmDelete(String body) async =>
+              await showDialog<bool>(
+                context: context,
+                builder: (dctx) => AlertDialog(
+                  title: const Text('删除会话'),
+                  content: Text(body),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dctx, false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: cs.error,
+                        foregroundColor: const Color(0xFF2A0A0A),
+                      ),
+                      onPressed: () => Navigator.pop(dctx, true),
+                      child: const Text('删除'),
+                    ),
+                  ],
+                ),
+              ) ==
+              true;
           Future<void> doDelete() async {
             final targets = all.where((s) => picked.contains(s.id)).toList();
             final anyRunning = targets.any((s) => s.running);
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (dctx) => AlertDialog(
-                title: const Text('删除会话', style: TextStyle(fontSize: 16)),
-                content: Text(
-                  '删除选中的 ${targets.length} 个会话？聊天记录文件将被删除，不可恢复。'
-                  '${anyRunning ? '\n\n注意：其中有正在运行的会话，任务将被中止。' : ''}',
-                  style: const TextStyle(fontSize: 13),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dctx, false),
-                    child: const Text('取消'),
-                  ),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: cs.errorContainer,
-                      foregroundColor: cs.onErrorContainer,
-                    ),
-                    onPressed: () => Navigator.pop(dctx, true),
-                    child: const Text('删除'),
-                  ),
-                ],
-              ),
+            final ok = await confirmDelete(
+              '删除选中的 ${targets.length} 个会话？聊天记录文件将被删除，不可恢复。'
+              '${anyRunning ? '\n\n注意：其中有正在运行的会话，任务将被中止。' : ''}',
             );
-            if (ok != true) return;
+            if (!ok) return;
             for (final s in targets) {
               try {
                 await c.api!.delete(
@@ -120,21 +120,28 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
             }
           }
 
+          final muted = TextStyle(
+            fontSize: T.fsMicro,
+            height: 1.3,
+            color: cs.onSurfaceVariant,
+          );
           return SizedBox(
             height: sheetH,
             child: SafeArea(
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
+                    padding: const EdgeInsets.fromLTRB(20, 6, 8, 2),
                     child: Row(
                       children: [
                         Expanded(
                           child: Text(
                             '历史会话 (${all.length})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
+                            style: TextStyle(
                               fontSize: 15,
+                              height: 1.3,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurface,
                             ),
                           ),
                         ),
@@ -154,7 +161,6 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                   )
                                   ? '取消全选'
                                   : '全选',
-                              style: const TextStyle(fontSize: 13),
                             ),
                           ),
                         TextButton(
@@ -162,27 +168,24 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                             selecting = !selecting;
                             picked.clear();
                           }),
-                          child: Text(
-                            selecting ? '取消' : '选择',
-                            style: const TextStyle(fontSize: 13),
-                          ),
+                          child: Text(selecting ? '取消' : '选择'),
                         ),
                       ],
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
                     child: Row(
                       children: [
                         _tabPill(
-                          cs,
+                          context,
                           '正式 (${formal.length})',
                           tab == 0,
                           () => setSheet(() => tab = 0),
                         ),
                         const SizedBox(width: 8),
                         _tabPill(
-                          cs,
+                          context,
                           '临时 (${temp.length})',
                           tab == 1,
                           () => setSheet(() => tab = 1),
@@ -192,7 +195,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                   ),
                   Expanded(
                     child: ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       itemCount: (tab == 0 ? formal : temp).isEmpty
                           ? 1
                           : (tab == 0 ? formal : temp).length,
@@ -200,12 +203,12 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                         final curTab = tab == 0 ? formal : temp;
                         if (curTab.isEmpty) {
                           return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 28),
+                            padding: const EdgeInsets.symmetric(vertical: 40),
                             child: Center(
                               child: Text(
                                 tab == 0 ? '暂无会话' : '还没有临时会话',
                                 style: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: T.fsBody,
                                   color: cs.onSurfaceVariant,
                                 ),
                               ),
@@ -214,234 +217,204 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                         }
                         final s = curTab[i];
                         final cur = s.id == c.sessionId;
-                        return Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(T.rBubble),
-                                border: Border.all(
-                                  color: cur ? cs.primary : cs.outlineVariant,
-                                  width: cur ? 1.2 : 0.5,
+                        final r = BorderRadius.circular(T.rBubble);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Material(
+                            // 当前会话用主色淡底标记,不靠描边
+                            color: cur
+                                ? cs.primary.withValues(alpha: 0.10)
+                                : T.fillSubtle,
+                            borderRadius: r,
+                            child: ListTile(
+                              shape: RoundedRectangleBorder(borderRadius: r),
+                              leading: selecting
+                                  ? SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: Checkbox(
+                                        value: picked.contains(s.id),
+                                        onChanged: (_) => setSheet(
+                                          () => picked.contains(s.id)
+                                              ? picked.remove(s.id)
+                                              : picked.add(s.id),
+                                        ),
+                                      ),
+                                    )
+                                  : CircleAvatar(
+                                      radius: 17,
+                                      backgroundColor: T.stroke,
+                                      child: Icon(
+                                        cur
+                                            ? Icons.chat_bubble
+                                            : Icons.chat_bubble_outline_rounded,
+                                        size: 17,
+                                        color: cur
+                                            ? cs.primary
+                                            : cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                              title: Text(
+                                s.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  height: 1.3,
+                                  color: cs.onSurface,
+                                  fontWeight: cur
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
                                 ),
                               ),
-                              child: ListTile(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    T.rBubble,
-                                  ),
-                                ),
-                                leading: selecting
-                                    ? SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: Checkbox(
-                                          value: picked.contains(s.id),
-                                          onChanged: (_) => setSheet(
-                                            () => picked.contains(s.id)
-                                                ? picked.remove(s.id)
-                                                : picked.add(s.id),
-                                          ),
-                                        ),
-                                      )
-                                    : CircleAvatar(
-                                        radius: 17,
-                                        backgroundColor:
-                                            cs.surfaceContainerHigh,
+                              subtitle: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    if (s.running) ...[
+                                      WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
                                         child: Icon(
-                                          cur
-                                              ? Icons.chat_bubble
-                                              : Icons.chat_bubble_outline,
-                                          size: 17,
-                                          color: cs.tertiary,
+                                          Icons.play_circle,
+                                          size: 12,
+                                          color: cs.primary,
                                         ),
                                       ),
-                                title: Text(
-                                  s.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: cur
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
-                                  ),
-                                ),
-                                subtitle: Text.rich(
-                                  TextSpan(
-                                    children: [
-                                      if (s.running) ...[
-                                        WidgetSpan(
-                                          alignment:
-                                              PlaceholderAlignment.middle,
-                                          child: Icon(
-                                            Icons.play_circle,
-                                            size: 12,
-                                            color: cs.primary,
-                                          ),
-                                        ),
-                                        TextSpan(
-                                          text: ' 运行中 · ',
-                                          style: TextStyle(color: cs.primary),
-                                        ),
-                                      ],
                                       TextSpan(
-                                        text:
-                                            '${relTime(s.modified)} · ${s.messageCount}条',
+                                        text: ' 运行中 · ',
+                                        style: TextStyle(color: cs.primary),
                                       ),
                                     ],
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: cs.onSurfaceVariant,
-                                  ),
+                                    TextSpan(
+                                      text:
+                                          '${relTime(s.modified)} · ${s.messageCount}条',
+                                    ),
+                                  ],
                                 ),
-                                trailing: selecting
-                                    ? null
-                                    : Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (cur)
-                                            Text(
+                                style: muted,
+                              ),
+                              trailing: selecting
+                                  ? null
+                                  : Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (cur)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: cs.primary.withValues(
+                                                alpha: 0.14,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    T.rInner,
+                                                  ),
+                                            ),
+                                            child: Text(
                                               '当前',
                                               style: TextStyle(
-                                                fontSize: 11,
+                                                fontSize: T.fsMicro,
+                                                height: 1.3,
+                                                fontWeight: FontWeight.w600,
                                                 color: cs.primary,
                                               ),
                                             ),
-                                          IconButton(
-                                            icon: Icon(
-                                              Icons.delete_outline,
-                                              size: 18,
-                                              color: cs.onSurfaceVariant,
-                                            ),
-                                            tooltip: '删除',
-                                            onPressed: () async {
-                                              final ok = await showDialog<bool>(
-                                                context: context,
-                                                builder: (dctx) => AlertDialog(
-                                                  title: const Text(
-                                                    '删除会话',
-                                                    style: TextStyle(
-                                                      fontSize: 16,
-                                                    ),
-                                                  ),
-                                                  content: Text(
-                                                    '删除「${s.name}」？聊天记录文件将被删除，不可恢复。',
-                                                    style: const TextStyle(
-                                                      fontSize: 13,
-                                                    ),
-                                                  ),
-                                                  actions: [
-                                                    TextButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            dctx,
-                                                            false,
-                                                          ),
-                                                      child: const Text('取消'),
-                                                    ),
-                                                    FilledButton(
-                                                      style:
-                                                          FilledButton.styleFrom(
-                                                            backgroundColor: cs
-                                                                .errorContainer,
-                                                            foregroundColor: cs
-                                                                .onErrorContainer,
-                                                          ),
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            dctx,
-                                                            true,
-                                                          ),
-                                                      child: const Text('删除'),
-                                                    ),
-                                                  ],
-                                                ),
-                                              );
-                                              if (ok != true) return;
-                                              try {
-                                                await c.api!.delete(
-                                                  '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd.isEmpty ? c.settings.cwd : s.cwd)}',
-                                                );
-                                                ErrorLog.add(
-                                                  '已删除会话: ${s.name}',
-                                                );
-                                                if (!context.mounted) return;
-                                                setSheet(() {
-                                                  all.remove(s);
-                                                  formal.remove(s);
-                                                  temp.remove(s);
-                                                });
-                                                if (cur) {
-                                                  c.clearAfterDelete();
-                                                  Navigator.pop(context);
-                                                }
-                                              } catch (e) {
-                                                ErrorLog.add(
-                                                  '删除会话失败: $e',
-                                                );
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(
-                                                    context,
-                                                  ).showSnackBar(
-                                                    SnackBar(
-                                                      content: Text(
-                                                        '删除「${s.name}」失败',
-                                                      ),
-                                                      duration: const Duration(
-                                                        seconds: 3,
-                                                      ),
-                                                    ),
-                                                  );
-                                                }
-                                              }
-                                            },
                                           ),
-                                        ],
-                                      ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 2,
-                                ),
-                                onTap: () async {
-                                  if (selecting)
-                                    return setSheet(
-                                      () => picked.contains(s.id)
-                                          ? picked.remove(s.id)
-                                          : picked.add(s.id),
-                                    );
-                                  Navigator.pop(context);
-                                  try {
-                                    final r = await c.api!.post(
-                                      '/api/sessions',
-                                      {
-                                        'cwd': s.cwd.isEmpty
-                                            ? c.settings.cwd
-                                            : s.cwd,
-                                        'path': s.path,
-                                      },
-                                    );
-                                    await c.useSession(
-                                      r['id'] as String,
-                                      s.name,
-                                      temp: s.isTemp,
-                                      running: r['running'] == true,
-                                    );
-                                  } catch (e) {
-                                    c.error('$e');
-                                  }
-                                },
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.delete_outline,
+                                            size: 18,
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                          tooltip: '删除',
+                                          onPressed: () async {
+                                            final ok = await confirmDelete(
+                                              '删除「${s.name}」？聊天记录文件将被删除，不可恢复。',
+                                            );
+                                            if (!ok) return;
+                                            try {
+                                              await c.api!.delete(
+                                                '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd.isEmpty ? c.settings.cwd : s.cwd)}',
+                                              );
+                                              ErrorLog.add('已删除会话: ${s.name}');
+                                              if (!context.mounted) return;
+                                              setSheet(() {
+                                                all.remove(s);
+                                                formal.remove(s);
+                                                temp.remove(s);
+                                              });
+                                              if (cur) {
+                                                c.clearAfterDelete();
+                                                Navigator.pop(context);
+                                              }
+                                            } catch (e) {
+                                              ErrorLog.add('删除会话失败: $e');
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(
+                                                  context,
+                                                ).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      '删除「${s.name}」失败',
+                                                    ),
+                                                    duration: const Duration(
+                                                      seconds: 3,
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 4,
                               ),
-                            );
-                          },
-                        ),
-                      ),
+                              onTap: () async {
+                                if (selecting)
+                                  return setSheet(
+                                    () => picked.contains(s.id)
+                                        ? picked.remove(s.id)
+                                        : picked.add(s.id),
+                                  );
+                                Navigator.pop(context);
+                                try {
+                                  final r = await c.api!.post('/api/sessions', {
+                                    'cwd': s.cwd.isEmpty
+                                        ? c.settings.cwd
+                                        : s.cwd,
+                                    'path': s.path,
+                                  });
+                                  await c.useSession(
+                                    r['id'] as String,
+                                    s.name,
+                                    temp: s.isTemp,
+                                    running: r['running'] == true,
+                                  );
+                                } catch (e) {
+                                  c.error('$e');
+                                }
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                   if (selecting)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                       child: SizedBox(
                         width: double.infinity,
                         child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: cs.error,
+                            foregroundColor: const Color(0xFF2A0A0A),
+                          ),
                           onPressed: picked.isEmpty ? null : doDelete,
                           child: Text('删除 (${picked.length})'),
                         ),
@@ -461,27 +434,42 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
   }
 }
 
-// 历史 tab 胶囊(正式/临时切换)
-Widget _tabPill(ColorScheme cs, String label, bool sel, VoidCallback onTap) =>
-    Expanded(
-      child: GestureDetector(
+// 历史 tab 胶囊(正式/临时切换):选中 = 主色淡底 + 主色加粗,不描边
+Widget _tabPill(
+  BuildContext context,
+  String label,
+  bool sel,
+  VoidCallback onTap,
+) {
+  final cs = Theme.of(context).colorScheme;
+  final r = BorderRadius.circular(T.rChip);
+  return Expanded(
+    child: Material(
+      color: Colors.transparent,
+      borderRadius: r,
+      child: InkWell(
+        borderRadius: r,
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 7),
+        child: AnimatedContainer(
+          duration: T.durFast,
+          curve: T.curve,
+          padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: sel ? cs.primary.withValues(alpha: .15) : Colors.transparent,
-            borderRadius: BorderRadius.circular(T.rChip),
-            border: Border.all(color: sel ? cs.primary : cs.outlineVariant),
+            color: sel ? cs.primary.withValues(alpha: 0.14) : T.fillSubtle,
+            borderRadius: r,
           ),
           child: Text(
             label,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: T.fsLabel,
+              height: 1.3,
               color: sel ? cs.primary : cs.onSurfaceVariant,
-              fontWeight: sel ? FontWeight.w600 : FontWeight.normal,
+              fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
         ),
       ),
-    );
+    ),
+  );
+}

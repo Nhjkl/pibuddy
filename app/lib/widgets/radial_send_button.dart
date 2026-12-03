@@ -4,6 +4,7 @@ import '../chat_controller.dart';
 import '../tokens.dart';
 
 /// 忙时发送键:点击沿左上弧线展开插话/排队/终止,点空白或中心关闭。
+/// 空闲时是主操作键:按下有 0.94 的"咔嗒"缩放,输入为空时整体变淡。
 class RadialSendButton extends StatefulWidget {
   final ChatController c;
   const RadialSendButton(this.c, {super.key});
@@ -14,6 +15,7 @@ class RadialSendButton extends StatefulWidget {
 
 class _RadialSendButtonState extends State<RadialSendButton> {
   OverlayEntry? _entry;
+  bool _pressed = false;
 
   void _close() {
     _entry?.remove();
@@ -49,6 +51,8 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _close,
+                // 轻微压暗底层,让三个动作成为唯一焦点
+                child: const ColoredBox(color: Color(0x3D000000)),
               ),
             ),
             _action(
@@ -89,8 +93,8 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               },
             ),
             Positioned(
-              left: center.dx - 24,
-              top: center.dy - 24,
+              left: center.dx - 22,
+              top: center.dy - 22,
               child: _mainButton(Icons.close, '关闭发送选项', _close),
             ),
           ],
@@ -108,13 +112,15 @@ class _RadialSendButtonState extends State<RadialSendButton> {
     Color color,
     VoidCallback? onTap,
   ) {
+    final cs = Theme.of(context).colorScheme;
+    final disabled = onTap == null;
     return Positioned(
       left: center.dx + offset.dx - 20,
       top: center.dy + offset.dy - 20,
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutBack,
+        duration: T.durBase,
+        curve: T.curveSpring,
         builder: (_, v, child) => Transform.translate(
           offset: -offset * (1 - v),
           child: Transform.scale(
@@ -122,49 +128,82 @@ class _RadialSendButtonState extends State<RadialSendButton> {
             child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
           ),
         ),
-        child: Opacity(
-          opacity: onTap == null ? 0.35 : 1,
-          child: FloatingActionButton.small(
-            heroTag: null,
-            tooltip: label,
-            backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-            foregroundColor: color,
-            onPressed: onTap,
-            child: Icon(icon, size: 20),
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Opacity(
+              opacity: disabled ? 0.35 : 1,
+              child: FloatingActionButton.small(
+                heroTag: null,
+                tooltip: label,
+                backgroundColor: cs.surfaceContainerHighest,
+                foregroundColor: color,
+                elevation: 4,
+                onPressed: onTap,
+                child: Icon(icon, size: 20),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: T.fsMicro,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface.withValues(alpha: disabled ? 0.5 : 0.9),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _mainButton(IconData icon, String tooltip, VoidCallback onPressed) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        gradient: T.bubbleGradient,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: cs.primary.withValues(alpha: 0.35),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: onPressed,
+        child: AnimatedScale(
+          scale: _pressed ? 0.94 : 1,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              gradient: T.bubbleGradient,
+              shape: BoxShape.circle,
+              boxShadow: T.shadowBrand,
+            ),
+            child: Icon(icon, color: T.textOnGradient, size: 22),
           ),
-        ],
-      ),
-      child: IconButton(
-        tooltip: tooltip,
-        icon: Icon(icon, color: T.textOnGradient),
-        onPressed: onPressed,
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return _mainButton(
-      widget.c.busy ? Icons.unfold_more : Icons.arrow_upward,
-      widget.c.busy ? '发送选项' : '发送',
-      () => widget.c.busy ? _open() : widget.c.send(),
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: widget.c.input,
+      builder: (_, v, _) {
+        // 忙时始终可点(展开选项);空闲时输入为空则变淡
+        final ready = widget.c.busy || v.text.trim().isNotEmpty;
+        return Opacity(
+          opacity: ready ? 1 : 0.55,
+          child: _mainButton(
+            widget.c.busy
+                ? Icons.unfold_more_rounded
+                : Icons.arrow_upward_rounded,
+            widget.c.busy ? '发送选项' : '发送',
+            () => widget.c.busy ? _open() : widget.c.send(),
+          ),
+        );
+      },
     );
   }
 }

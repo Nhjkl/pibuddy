@@ -10,6 +10,111 @@ import '../tokens.dart';
 import '../util.dart';
 import 'log_screen.dart';
 
+// ---------------- 设置页(两个页面共用的小部件) ----------------
+
+/// 分组标题:小号、略加字距、弱化色
+Widget _section(BuildContext context, String t) => Padding(
+  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+  child: Text(
+    t,
+    style: TextStyle(
+      fontSize: T.fsMicro,
+      height: 1.3,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.8,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+  ),
+);
+
+/// 分组卡片:淡底无边框,组内靠留白与单条分隔线分层
+Widget _card(Widget child) => Container(
+  margin: const EdgeInsets.only(bottom: 14),
+  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+  decoration: BoxDecoration(
+    color: T.fillSubtle,
+    borderRadius: BorderRadius.circular(T.rPanel),
+  ),
+  child: child,
+);
+
+Widget _hairline() => const Divider(height: 1, color: T.hairline);
+
+/// 图标 + 标题 + 副标题 + 箭头的入口行
+Widget _entryRow(
+  BuildContext context,
+  IconData icon,
+  Color color,
+  String title,
+  String subtitle,
+  VoidCallback onTap,
+) {
+  final cs = Theme.of(context).colorScheme;
+  return InkWell(
+    borderRadius: BorderRadius.circular(T.rInner),
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.13),
+              borderRadius: BorderRadius.circular(T.rInner),
+            ),
+            child: Icon(icon, size: 18, color: color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    height: 1.3,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: cs.onSurfaceVariant,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _footer(BuildContext context, String text) => Center(
+  child: Text(
+    text,
+    style: TextStyle(
+      color: Theme.of(context).colorScheme.onSurfaceVariant
+          .withValues(alpha: 0.7),
+      fontSize: T.fsMicro,
+      height: 1.4,
+    ),
+  ),
+);
+
 // ---------------- 设置页 ----------------
 
 class SettingsScreen extends StatefulWidget {
@@ -28,7 +133,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final Future<List<dynamic>> _verFuture = !kIsWeb
       ? Future.wait([
           PackageInfo.fromPlatform(),
-          Api(widget.settings).get('/api/version').catchError((_) => <String, dynamic>{}),
+          Api(widget.settings)
+              .get('/api/version')
+              .catchError((_) => <String, dynamic>{}),
         ])
       : Future.value(<dynamic>[null, <String, dynamic>{}]);
 
@@ -49,7 +156,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  ServerProfile? get _active => _servers.where((s) => s.id == _activeId).firstOrNull;
+  ServerProfile? get _active =>
+      _servers.where((s) => s.id == _activeId).firstOrNull;
 
   /// 保存:持久化服务器列表与启用项,并把运行时 Settings 指向启用服务器
   Future<void> _save() async {
@@ -65,7 +173,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _edit(ServerProfile s, {bool isNew = false}) async {
-    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => ServerEditPage(profile: s, isNew: isNew)));
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ServerEditPage(profile: s, isNew: isNew),
+      ),
+    );
     // 编辑页保存时已写回同一 profile 对象;新增则入列
     if (ok == true && mounted) {
       setState(() {
@@ -75,15 +188,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _delete(ServerProfile s) async {
+    final cs = Theme.of(context).colorScheme;
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('删除服务器「${s.name.isEmpty ? s.serverUrl : s.name}」?'),
         content: const Text('仅删除本机保存的配置,不影响服务器本身。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error, foregroundColor: Theme.of(ctx).colorScheme.onError),
+            style: FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: const Color(0xFF2A0A0A),
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('删除'),
           ),
@@ -106,52 +226,93 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onTap: () => setState(() => _activeId = s.id),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-        child: Row(children: [
-          Radio<String>(value: s.id, visualDensity: VisualDensity.compact),
-          const SizedBox(width: 2),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(
-                  child: Text(
-                    s.name.isEmpty ? s.serverUrl : s.name,
+        child: Row(
+          children: [
+            Radio<String>(value: s.id, visualDensity: VisualDensity.compact),
+            const SizedBox(width: 2),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          s.name.isEmpty ? s.serverUrl : s.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: on ? cs.primary : cs.onSurface,
+                          ),
+                        ),
+                      ),
+                      if (on) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(T.rInner),
+                          ),
+                          child: Text(
+                            '使用中',
+                            style: TextStyle(
+                              fontSize: T.fsMicro,
+                              height: 1.3,
+                              fontWeight: FontWeight.w600,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (s.name.isNotEmpty) s.serverUrl,
+                      s.cwd,
+                    ].where((t) => t.isNotEmpty).join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: on ? cs.primary : cs.onSurface),
-                  ),
-                ),
-                if (on) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                    decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(T.rInner)),
-                    child: Text('使用中', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: cs.primary)),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.3,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ],
-              ]),
-              const SizedBox(height: 1),
-              Text(
-                [if (s.name.isNotEmpty) s.serverUrl, s.cwd].where((t) => t.isNotEmpty).join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
               ),
-            ]),
-          ),
-          IconButton(
-            tooltip: '编辑',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.edit_outlined, size: 18, color: cs.onSurfaceVariant),
-            onPressed: () => _edit(s),
-          ),
-          if (_servers.length > 1)
-            IconButton(
-              tooltip: '删除',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.delete_outline, size: 18, color: cs.onSurfaceVariant),
-              onPressed: () => _delete(s),
             ),
-        ]),
+            IconButton(
+              tooltip: '编辑',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.edit_outlined,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              ),
+              onPressed: () => _edit(s),
+            ),
+            if (_servers.length > 1)
+              IconButton(
+                tooltip: '删除',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  Icons.delete_outline,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
+                onPressed: () => _delete(s),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -159,39 +320,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    // 分组卡片容器:与模型面板/时间轴同一套语言
-    Widget card(Widget child) => Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(T.rPanel), border: Border.all(color: cs.outlineVariant, width: 0.5)),
-      child: child,
-    );
-    Widget section(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Text(t, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: cs.onSurfaceVariant)),
-    );
-    Widget entryRow(IconData icon, Color color, String title, String subtitle, VoidCallback onTap) => InkWell(
-      borderRadius: BorderRadius.circular(T.rInner),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-        child: Row(children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: color.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, size: 18, color: color),
-          ),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 1),
-            Text(subtitle, style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
-          ])),
-          Icon(Icons.chevron_right, size: 18, color: cs.onSurfaceVariant),
-        ]),
-      ),
-    );
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: Container(
@@ -200,81 +328,174 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              section(_loaded ? '服务器 · ${_servers.length} 台,启用 1 台' : '服务器'),
-              card(
+              _section(
+                context,
+                _loaded ? '服务器 · ${_servers.length} 台,启用 1 台' : '服务器',
+              ),
+              _card(
                 _loaded
                     ? RadioGroup<String>(
                         groupValue: _activeId,
                         onChanged: (v) {
                           if (v != null) setState(() => _activeId = v);
                         },
-                        child: Column(children: [
-                          for (final s in _servers) _serverTile(s),
-                          Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
-                          entryRow(Icons.add_circle_outline, cs.primary, '添加服务器', '配置一台新的 Pi 服务器', () {
-                            _edit(ServerProfile(
-                              id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
-                              token: Settings.defToken,
-                              cwd: Settings.defCwd,
-                            ), isNew: true);
-                          }),
-                        ]),
+                        child: Column(
+                          children: [
+                            for (final s in _servers) ...[
+                              _serverTile(s),
+                              _hairline(),
+                            ],
+                            _entryRow(
+                              context,
+                              Icons.add_circle_outline,
+                              cs.primary,
+                              '添加服务器',
+                              '配置一台新的 Pi 服务器',
+                              () {
+                                _edit(
+                                  ServerProfile(
+                                    id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
+                                    token: Settings.defToken,
+                                    cwd: Settings.defCwd,
+                                  ),
+                                  isNew: true,
+                                );
+                              },
+                            ),
+                          ],
+                        ),
                       )
-                    : const Padding(padding: EdgeInsets.symmetric(vertical: 18), child: Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))),
+                    : const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 18),
+                        child: Center(
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      ),
               ),
-              section('能力与诊断'),
-              card(Column(children: [
-                entryRow(Icons.report_outlined, cs.error, '错误日志', '最近的连接与运行报错', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LogScreen()))),
-                Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
-                entryRow(Icons.extension_outlined, cs.primary, 'MCP 列表', '模型可调用的外部工具服务器', () => _openMcp(context)),
-                Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
-                entryRow(Icons.auto_awesome_outlined, cs.secondary, 'Skill 列表', '已安装的技能与说明', () => _openSkills(context)),
-              ])),
-              const SizedBox(height: 4),
+              _section(context, '能力与诊断'),
+              _card(
+                Column(
+                  children: [
+                    _entryRow(
+                      context,
+                      Icons.report_outlined,
+                      cs.error,
+                      '错误日志',
+                      '最近的连接与运行报错',
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LogScreen()),
+                      ),
+                    ),
+                    _hairline(),
+                    _entryRow(
+                      context,
+                      Icons.extension_outlined,
+                      cs.primary,
+                      'MCP 列表',
+                      '模型可调用的外部工具服务器',
+                      () => _openMcp(context),
+                    ),
+                    _hairline(),
+                    _entryRow(
+                      context,
+                      Icons.auto_awesome_outlined,
+                      cs.secondary,
+                      'Skill 列表',
+                      '已安装的技能与说明',
+                      () => _openSkills(context),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
               SizedBox(
                 height: 48,
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rSheet))),
                   onPressed: _save,
                   icon: const Icon(Icons.check_rounded, size: 19),
-                  label: const Text('保存', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  label: const Text('保存'),
                 ),
               ),
               const SizedBox(height: 18),
               // 版本与更新(Android):server /api/version 扫 dl 目录自动推导
               if (!kIsWeb)
-                card(
-                  FutureBuilder(
-                    future: _verFuture,
-                    builder: (_, snap) {
-                      if (!snap.hasData) return const SizedBox(height: 20, child: Center(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))));
-                      final cur = (snap.data![0] as PackageInfo).version;
-                      final r = snap.data![1] as Map<String, dynamic>;
-                      final lat = r['latest'] as String?;
-                      final apk = r['apk'] as String?;
-                      final newer = lat != null && isNewer(lat, cur);
-                      return Row(children: [
-                        Icon(Icons.system_update, size: 18, color: cs.onSurfaceVariant),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            lat == null ? '当前 v$cur · 无法获取最新版本' : newer ? '当前 v$cur · 最新 v$lat' : 'v$cur · 已是最新',
-                            style: const TextStyle(fontSize: 13.5),
-                          ),
-                        ),
-                        if (newer && apk != null)
-                          FilledButton.tonalIcon(
-                            onPressed: () => launchUrl(Uri.parse('${widget.settings.serverUrl}/dl/$apk'), mode: LaunchMode.externalApplication),
-                            icon: const Icon(Icons.download, size: 16),
-                            label: const Text('下载新版', style: TextStyle(fontSize: 12.5)),
-                            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                          ),
-                      ]);
-                    },
+                _card(
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: FutureBuilder(
+                      future: _verFuture,
+                      builder: (_, snap) {
+                        if (!snap.hasData) {
+                          return const SizedBox(
+                            height: 20,
+                            child: Center(
+                              child: SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        final cur = (snap.data![0] as PackageInfo).version;
+                        final r = snap.data![1] as Map<String, dynamic>;
+                        final lat = r['latest'] as String?;
+                        final apk = r['apk'] as String?;
+                        final newer = lat != null && isNewer(lat, cur);
+                        return Row(
+                          children: [
+                            Icon(
+                              Icons.system_update_alt_outlined,
+                              size: 18,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                lat == null
+                                    ? '当前 v$cur · 无法获取最新版本'
+                                    : newer
+                                    ? '当前 v$cur · 最新 v$lat'
+                                    : 'v$cur · 已是最新',
+                                style: TextStyle(
+                                  fontSize: T.fsBody,
+                                  height: 1.3,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                            ),
+                            if (newer && apk != null)
+                              FilledButton.tonalIcon(
+                                onPressed: () => launchUrl(
+                                  Uri.parse(
+                                    '${widget.settings.serverUrl}/dl/$apk',
+                                  ),
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                                icon: const Icon(
+                                  Icons.download_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('下载新版'),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
               const SizedBox(height: 4),
-              Center(child: Text('配置仅存本机 · 服务端于 pibuddy/server 运行 npm start', style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.7), fontSize: 11))),
+              _footer(context, '配置仅存本机 · 服务端于 pibuddy/server 运行 npm start'),
             ],
           ),
         ),
@@ -282,17 +503,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _openMcp(BuildContext context) => _openList(context, 'MCP 服务器', (api) async {
+  void _openMcp(BuildContext context) =>
+      _openList(context, 'MCP 服务器', (api) async {
         final r = await api.get('/api/mcp');
-        return [for (final s in (r['servers'] ?? []) as List) (s['name'] as String, '${s['type']} · ${s['detail'] ?? ''}')];
+        return [
+          for (final s in (r['servers'] ?? []) as List)
+            (s['name'] as String, '${s['type']} · ${s['detail'] ?? ''}'),
+        ];
       });
 
-  void _openSkills(BuildContext context) => _openList(context, 'Skills', (api) async {
+  void _openSkills(BuildContext context) =>
+      _openList(context, 'Skills', (api) async {
         final r = await api.get('/api/skills');
-        return [for (final s in (r['skills'] ?? []) as List) (s['name'] as String, s['desc'] as String? ?? '')];
+        return [
+          for (final s in (r['skills'] ?? []) as List)
+            (s['name'] as String, s['desc'] as String? ?? ''),
+        ];
       });
-  void _openList(BuildContext context, String title, Future<List<(String, String)>> Function(Api api) fetch) {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => _AssetListPage(settings: widget.settings, title: title, fetch: fetch)));
+  void _openList(
+    BuildContext context,
+    String title,
+    Future<List<(String, String)>> Function(Api api) fetch,
+  ) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _AssetListPage(
+          settings: widget.settings,
+          title: title,
+          fetch: fetch,
+        ),
+      ),
+    );
   }
 }
 
@@ -314,6 +556,9 @@ class _ServerEditPageState extends State<ServerEditPage> {
   late final url = TextEditingController(text: widget.profile.serverUrl);
   late final token = TextEditingController(text: widget.profile.token);
   late final cwd = TextEditingController(text: widget.profile.cwd);
+  static const _testing = '测试中…';
+  static const _okPrefix = '✅ ';
+  static const _failPrefix = '❌ ';
   String probe = '';
   bool obscure = true; // 令牌默认打码,可切换明文
 
@@ -327,22 +572,28 @@ class _ServerEditPageState extends State<ServerEditPage> {
   }
 
   /// 用当前填写的地址/令牌即时拼一个临时配置:测试与目录浏览都指向它
-  Settings _tmp() => Settings(serverUrl: url.text.trim(), token: token.text.trim());
+  Settings _tmp() =>
+      Settings(serverUrl: url.text.trim(), token: token.text.trim());
 
   Future<void> _test() async {
-    setState(() => probe = '测试中…');
+    setState(() => probe = _testing);
     try {
       await Api(_tmp()).get('/api/health');
-      setState(() => probe = '✅ 连接成功');
+      setState(() => probe = '$_okPrefix连接成功');
     } catch (e) {
-      setState(() => probe = '❌ $e');
+      setState(() => probe = '$_failPrefix$e');
     }
   }
 
   void _save() {
     final u = url.text.trim();
     if (u.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请填写服务器地址'), duration: Duration(seconds: 2)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('请填写服务器地址'),
+          duration: Duration(seconds: 2),
+        ),
+      );
       return;
     }
     var n = name.text.trim();
@@ -358,29 +609,62 @@ class _ServerEditPageState extends State<ServerEditPage> {
     Navigator.pop(context, true);
   }
 
+  Widget _probeView(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    if (probe.isEmpty) return const SizedBox.shrink();
+    final ok = probe.startsWith(_okPrefix);
+    final testing = probe == _testing;
+    final text = testing ? probe : probe.substring(2);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (testing)
+          const SizedBox(
+            width: 13,
+            height: 13,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        else
+          Icon(
+            ok ? Icons.check_circle_rounded : Icons.error_outline,
+            size: 14,
+            color: ok ? T.success : T.danger,
+          ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              height: 1.3,
+              color: ok
+                  ? T.success
+                  : testing
+                  ? cs.onSurfaceVariant
+                  : T.danger,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    Widget card(Widget child) => Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(T.rPanel), border: Border.all(color: cs.outlineVariant, width: 0.5)),
-      child: child,
-    );
-    Widget section(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Text(t, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: cs.onSurfaceVariant)),
-    );
-    InputDecoration deco(String label, {String? hint, Widget? suffix}) => InputDecoration(
-      labelText: label,
-      hintText: hint,
-      filled: true,
-      fillColor: cs.surfaceContainer,
-      suffixIcon: suffix,
-      isDense: true,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(T.rSheet), borderSide: BorderSide(color: cs.outlineVariant)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(T.rSheet), borderSide: BorderSide(color: cs.outlineVariant)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(T.rSheet), borderSide: BorderSide(color: cs.primary, width: 1.2)),
+    InputDecoration deco(String label, {String? hint, Widget? suffix}) =>
+        InputDecoration(
+          labelText: label,
+          hintText: hint,
+          suffixIcon: suffix,
+          isDense: true,
+        );
+    final field = TextStyle(
+      fontSize: T.fsBody,
+      height: 1.4,
+      color: cs.onSurface,
     );
     return Scaffold(
       appBar: AppBar(
@@ -389,9 +673,9 @@ class _ServerEditPageState extends State<ServerEditPage> {
           TextButton.icon(
             onPressed: _save,
             icon: const Icon(Icons.check_rounded, size: 18),
-            label: const Text('保存', style: TextStyle(fontWeight: FontWeight.w600)),
+            label: const Text('保存'),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
         ],
       ),
       body: Container(
@@ -400,58 +684,109 @@ class _ServerEditPageState extends State<ServerEditPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              section('基本信息'),
-              card(Column(children: [
-                TextField(controller: name, style: const TextStyle(fontSize: 14), decoration: deco('名称', hint: '如:公司电脑 / 家里的 Pi')),
-                const SizedBox(height: 12),
-                TextField(controller: url, style: const TextStyle(fontSize: 14), decoration: deco('服务器地址', hint: 'http://192.168.1.5:8788')),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: token,
-                  obscureText: obscure,
-                  style: const TextStyle(fontSize: 14),
-                  decoration: deco('访问令牌 (Token)', suffix: IconButton(
-                    tooltip: obscure ? '显示' : '隐藏',
-                    icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 19, color: cs.onSurfaceVariant),
-                    onPressed: () => setState(() => obscure = !obscure),
-                  )),
-                ),
-                const SizedBox(height: 12),
-                Row(children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14), visualDensity: VisualDensity.compact),
-                    onPressed: _test,
-                    icon: const Icon(Icons.wifi_tethering, size: 17),
-                    label: const Text('测试连接'),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: probe.isEmpty
-                        ? const SizedBox.shrink()
-                        : Text(
-                            probe,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: probe.startsWith('✅') ? T.success : probe.startsWith('❌') ? cs.error : cs.onSurfaceVariant),
+              _section(context, '基本信息'),
+              _card(
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: name,
+                        style: field,
+                        decoration: deco('名称', hint: '如:公司电脑 / 家里的 Pi'),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: url,
+                        style: field,
+                        decoration: deco(
+                          '服务器地址',
+                          hint: 'http://192.168.1.5:8788',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: token,
+                        obscureText: obscure,
+                        style: field,
+                        decoration: deco(
+                          '访问令牌 (Token)',
+                          suffix: IconButton(
+                            tooltip: obscure ? '显示' : '隐藏',
+                            icon: Icon(
+                              obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 19,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            onPressed: () => setState(() => obscure = !obscure),
                           ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: _test,
+                            icon: const Icon(
+                              Icons.wifi_tethering_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('测试连接'),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _probeView(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ]),
-              ])),
-              section('工作目录'),
-              card(TextField(
-                controller: cwd,
-                style: const TextStyle(fontSize: 14),
-                decoration: deco('服务器上的工作目录', hint: '/home/user/project', suffix: IconButton(
-                  tooltip: '浏览目录',
-                  icon: Icon(Icons.folder_open, size: 19, color: cs.tertiary),
-                  onPressed: () async {
-                    final picked = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => CwdPicker(settings: _tmp(), initial: cwd.text.trim())));
-                    if (picked != null) cwd.text = picked;
-                  },
-                )),
-              )),
+                ),
+              ),
+              _section(context, '工作目录'),
+              _card(
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: TextField(
+                    controller: cwd,
+                    style: field,
+                    decoration: deco(
+                      '服务器上的工作目录',
+                      hint: '/home/user/project',
+                      suffix: IconButton(
+                        tooltip: '浏览目录',
+                        icon: Icon(
+                          Icons.folder_open_rounded,
+                          size: 19,
+                          color: cs.primary,
+                        ),
+                        onPressed: () async {
+                          final picked = await Navigator.push<String>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => CwdPicker(
+                                settings: _tmp(),
+                                initial: cwd.text.trim(),
+                              ),
+                            ),
+                          );
+                          if (picked != null) cwd.text = picked;
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               const SizedBox(height: 4),
-              Center(child: Text('每台服务器独立保存令牌与工作目录', style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.7), fontSize: 11))),
+              _footer(context, '每台服务器独立保存令牌与工作目录'),
             ],
           ),
         ),
@@ -466,32 +801,99 @@ class _AssetListPage extends StatelessWidget {
   final Settings settings;
   final String title;
   final Future<List<(String, String)>> Function(Api api) fetch;
-  const _AssetListPage({required this.settings, required this.title, required this.fetch});
+  const _AssetListPage({
+    required this.settings,
+    required this.title,
+    required this.fetch,
+  });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: Text(title)),
-      body: FutureBuilder<List<(String, String)>> (
+      body: FutureBuilder<List<(String, String)>>(
         future: fetch(Api(settings)),
         builder: (_, snap) {
-          if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (snap.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('加载失败:${snap.error}', style: TextStyle(color: cs.error, fontSize: 13), textAlign: TextAlign.center)));
+          if (snap.connectionState != ConnectionState.done)
+            return const Center(child: CircularProgressIndicator());
+          if (snap.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  '加载失败:${snap.error}',
+                  style: TextStyle(
+                    color: cs.error,
+                    fontSize: T.fsBody,
+                    height: 1.4,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
+          }
           final items = snap.data ?? const [];
-          if (items.isEmpty) return Center(child: Text('暂无$title配置', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)));
+          if (items.isEmpty)
+            return Center(
+              child: Text(
+                '暂无$title配置',
+                style: TextStyle(
+                  color: cs.onSurfaceVariant,
+                  fontSize: T.fsBody,
+                ),
+              ),
+            );
+          final isSkill = title.contains('Skill');
           return ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 8),
             itemCount: items.length,
-            separatorBuilder: (_, __) => Divider(height: 1, indent: 56, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+            separatorBuilder: (_, __) => const Divider(
+              height: 1,
+              indent: 60,
+              endIndent: 16,
+              color: T.hairline,
+            ),
             itemBuilder: (_, i) {
               final (name, desc) = items[i];
-              final isSkill = title.contains('Skill');
+              final color = isSkill ? cs.secondary : cs.primary;
               return ListTile(
-                dense: true,
-                leading: Icon(isSkill ? Icons.auto_awesome_outlined : Icons.extension_outlined, size: 22, color: isSkill ? cs.secondary : cs.primary),
-                title: Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                subtitle: desc.isEmpty ? null : Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(T.rInner),
+                  ),
+                  child: Icon(
+                    isSkill
+                        ? Icons.auto_awesome_outlined
+                        : Icons.extension_outlined,
+                    size: 19,
+                    color: color,
+                  ),
+                ),
+                title: Text(
+                  name,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+                subtitle: desc.isEmpty
+                    ? null
+                    : Text(
+                        desc,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsLabel,
+                          height: 1.35,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
               );
             },
           );
@@ -563,58 +965,101 @@ class _CwdPickerState extends State<CwdPicker> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Column(children: [
-        // 面包屑:当前路径 + 返回上级
-        Material(
-          color: cs.surfaceContainerLow,
-          child: InkWell(
-            onTap: parent != null ? () => _load(parent!) : null,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-              child: Row(children: [
-                Icon(parent != null ? Icons.arrow_upward : Icons.folder, size: 16, color: parent != null ? cs.primary : cs.onSurfaceVariant),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    cur,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: cs.onSurface, fontFeatures: [FontFeature.tabularFigures()]),
-                  ),
+      body: Column(
+        children: [
+          // 面包屑:当前路径 + 返回上级(整条可点返回上一级)
+          Material(
+            color: cs.surfaceContainer,
+            child: InkWell(
+              onTap: parent != null ? () => _load(parent!) : null,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Row(
+                  children: [
+                    Icon(
+                      parent != null
+                          ? Icons.arrow_upward_rounded
+                          : Icons.folder_rounded,
+                      size: 16,
+                      color: parent != null ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        cur,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsLabel,
+                          height: 1.3,
+                          color: cs.onSurface,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    if (parent != null)
+                      Text(
+                        '上一级',
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
                 ),
-                if (parent != null) Text('上一级', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-              ]),
+              ),
             ),
           ),
-        ),
-        Expanded(
-          child: err != null
-              ? _placeholder(Icons.error_outline, '无法读取:$err')
-              : dirs == null
-                  ? const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
-                  : dirs!.isEmpty
-                      ? _placeholder(Icons.folder_off_outlined, '此目录下没有子目录\n可直接使用当前目录')
-                      : ListView.builder(
-                          itemCount: dirs!.length,
-                          itemBuilder: (_, i) {
-                            final d = dirs![i];
-                            return ListTile(
-                              dense: true,
-                              leading: Icon(d.startsWith('.') ? Icons.folder_special_outlined : Icons.folder_outlined, size: 20, color: d.startsWith('.') ? cs.tertiary : cs.secondary),
-                              title: Text(d, style: const TextStyle(fontSize: 14)),
-                              trailing: const Icon(Icons.chevron_right, size: 18),
-                              onTap: () => _load('$cur/${d}'.replaceAll('/+', '/')),
-                            );
-                          },
+          Expanded(
+            child: err != null
+                ? _placeholder(Icons.error_outline, '无法读取:$err')
+                : dirs == null
+                ? const Center(child: CircularProgressIndicator())
+                : dirs!.isEmpty
+                ? _placeholder(
+                    Icons.folder_off_outlined,
+                    '此目录下没有子目录\n可直接使用当前目录',
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    itemCount: dirs!.length,
+                    itemBuilder: (_, i) {
+                      final d = dirs![i];
+                      final hidden = d.startsWith('.');
+                      return ListTile(
+                        leading: Icon(
+                          hidden
+                              ? Icons.folder_special_outlined
+                              : Icons.folder_outlined,
+                          size: 20,
+                          color: hidden ? cs.onSurfaceVariant : cs.tertiary,
                         ),
-        ),
-      ]),
+                        title: Text(
+                          d,
+                          style: TextStyle(
+                            fontSize: T.fsBody,
+                            height: 1.3,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        onTap: () => _load('$cur/${d}'.replaceAll('/+', '/')),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton.icon(
-            icon: const Icon(Icons.check),
-            label: Text('使用此目录'),
+            icon: const Icon(Icons.check_rounded, size: 19),
+            label: const Text('使用此目录'),
             onPressed: () => Navigator.pop(context, cur),
           ),
         ),
@@ -623,16 +1068,42 @@ class _CwdPickerState extends State<CwdPicker> {
   }
 
   Widget _placeholder(IconData icon, String text) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 44, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(height: 10),
-            Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(height: 14),
-            if (cur != '/')
-              OutlinedButton(onPressed: () => _load('/'), child: const Text('回根目录')),
-          ]),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: T.fillSubtle,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              icon,
+              size: 28,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: T.fsBody,
+              height: 1.45,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (cur != '/')
+            OutlinedButton(
+              onPressed: () => _load('/'),
+              child: const Text('回根目录'),
+            ),
+        ],
+      ),
+    ),
+  );
 }

@@ -20,7 +20,9 @@ class ErrorLog {
     await (_ready ??= _doInit()); // 保证历史已加载,再追加
     final n = DateTime.now();
     final two = (int v) => v.toString().padLeft(2, '0');
-    entries.add('${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}:${two(n.second)} $text');
+    entries.add(
+      '${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}:${two(n.second)} $text',
+    );
     if (entries.length > 200) entries.removeRange(0, entries.length - 200);
     final p = await SharedPreferences.getInstance();
     await p.setStringList('errorLog', entries);

@@ -16,11 +16,18 @@ String fmtTs(int? ts) {
   final d = DateTime.fromMillisecondsSinceEpoch(ts);
   final two = (int v) => v.toString().padLeft(2, '0');
   final now = DateTime.now();
-  final sameDay = d.year == now.year && d.month == now.month && d.day == now.day;
-  return sameDay ? '${two(d.hour)}:${two(d.minute)}' : '${d.month}/${d.day} ${two(d.hour)}:${two(d.minute)}';
+  final sameDay =
+      d.year == now.year && d.month == now.month && d.day == now.day;
+  return sameDay
+      ? '${two(d.hour)}:${two(d.minute)}'
+      : '${d.month}/${d.day} ${two(d.hour)}:${two(d.minute)}';
 }
 
-String fmtTok(int n) => n < 1000 ? '$n' : n < 1000000 ? '${(n / 1000).toStringAsFixed(n < 10000 ? 1 : 0)}k' : '${(n / 1000000).toStringAsFixed(1)}M';
+String fmtTok(int n) => n < 1000
+    ? '$n'
+    : n < 1000000
+    ? '${(n / 1000).toStringAsFixed(n < 10000 ? 1 : 0)}k'
+    : '${(n / 1000000).toStringAsFixed(1)}M';
 
 String fmtNum(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
 
@@ -29,13 +36,15 @@ bool isNewer(String a, String b) {
   final x = a.split('.').map((s) => int.tryParse(s) ?? 0).toList();
   final y = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();
   for (var i = 0; i < 3; i++) {
-    if ((x.length > i ? x[i] : 0) != (y.length > i ? y[i] : 0)) return (x.length > i ? x[i] : 0) > (y.length > i ? y[i] : 0);
+    if ((x.length > i ? x[i] : 0) != (y.length > i ? y[i] : 0))
+      return (x.length > i ? x[i] : 0) > (y.length > i ? y[i] : 0);
   }
   return false;
 }
 
 // MCP 工具名 mcp__server__tool → 「server · tool」,内置工具原名返回(时间轴/折叠条显示用)
-String prettyTool(String n) => n.startsWith('mcp__') ? n.substring(5).replaceAll('__', ' · ') : n;
+String prettyTool(String n) =>
+    n.startsWith('mcp__') ? n.substring(5).replaceAll('__', ' · ') : n;
 
 String fmtDur(int ms) {
   final s = (ms / 1000).round();
@@ -44,7 +53,15 @@ String fmtDur(int ms) {
   return '${s ~/ 3600}h${((s % 3600) ~/ 60).toString().padLeft(2, '0')}m';
 }
 
-const thinkZh = {'off': '关', 'minimal': '极低', 'low': '低', 'medium': '中', 'high': '高', 'xhigh': '超高', 'max': '最高'};
+const thinkZh = {
+  'off': '关',
+  'minimal': '极低',
+  'low': '低',
+  'medium': '中',
+  'high': '高',
+  'xhigh': '超高',
+  'max': '最高',
+};
 
 // ---------------- 悬浮层防重入 ----------------
 
@@ -63,4 +80,3 @@ class LayerGuard {
 
   static void end(String key) => _open.remove(key);
 }
-

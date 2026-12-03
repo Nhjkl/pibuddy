@@ -12,6 +12,27 @@ import 'remote_image.dart';
 
 // ---------------- 消息气泡区 ----------------
 
+/// 气泡圆角语法:靠"尾巴"的一角收小,左右各一侧;其余三角同一半径
+const _botRadius = BorderRadius.only(
+  topLeft: Radius.circular(T.rBubble),
+  topRight: Radius.circular(T.rBubble),
+  bottomLeft: Radius.circular(6),
+  bottomRight: Radius.circular(T.rBubble),
+);
+const _userRadius = BorderRadius.only(
+  topLeft: Radius.circular(T.rBubble),
+  topRight: Radius.circular(T.rBubble),
+  bottomLeft: Radius.circular(T.rBubble),
+  bottomRight: Radius.circular(6),
+);
+
+/// 时间戳 / 计数等辅助小字
+TextStyle _micro(ColorScheme cs, {double alpha = 0.75}) => TextStyle(
+  fontSize: T.fsMicro,
+  height: 1.2,
+  color: cs.onSurfaceVariant.withValues(alpha: alpha),
+);
+
 void openLink(BuildContext context, String? href) async {
   if (href == null) return;
   final u = Uri.tryParse(href);
@@ -34,20 +55,16 @@ void copyText(BuildContext context, String text) {
 
 /// 长按用户气泡:复制 / 编辑重发
 void userActions(BuildContext context, ChatController c, UserMsg m) {
-  final cs = Theme.of(context).colorScheme;
   showModalBottomSheet(
     context: context,
-    backgroundColor: cs.surfaceContainerLow,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(T.rPanel)),
-    ),
+    showDragHandle: true,
     builder: (bctx) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
-            leading: const Icon(Icons.copy),
-            title: const Text('复制内容', style: TextStyle(fontSize: 14)),
+            leading: const Icon(Icons.copy_outlined),
+            title: const Text('复制内容'),
             onTap: () {
               Navigator.pop(bctx);
               copyText(bctx, m.text);
@@ -55,12 +72,13 @@ void userActions(BuildContext context, ChatController c, UserMsg m) {
           ),
           ListTile(
             leading: const Icon(Icons.edit_outlined),
-            title: const Text('编辑重发(放回输入框)', style: TextStyle(fontSize: 14)),
+            title: const Text('编辑重发(放回输入框)'),
             onTap: () {
               Navigator.pop(bctx);
               c.input.text = m.text;
             },
           ),
+          const SizedBox(height: T.sp2),
         ],
       ),
     ),
@@ -80,34 +98,35 @@ IconData toolIcon(String n) {
   if (s.contains('bash') ||
       s.contains('shell') ||
       s.contains('terminal') ||
-      s.contains('exec')) return Icons.terminal;
+      s.contains('exec'))
+    return Icons.terminal;
   if (s.contains('web') ||
       s.contains('browser') ||
       s.contains('http') ||
-      s.contains('url')) return Icons.public;
+      s.contains('url'))
+    return Icons.public;
   if (s.contains('figma') || s.contains('design')) return Icons.design_services;
   if (s.contains('screenshot') ||
       s.contains('image') ||
       s.contains('photo') ||
-      s.contains('vision')) return Icons.image_outlined;
+      s.contains('vision'))
+    return Icons.image_outlined;
   if (s.contains('delegate') || s.contains('agent')) return Icons.groups;
-  if (s.contains('edit') ||
-      s.contains('patch') ||
-      s.contains('modify')) return Icons.edit_outlined;
-  if (s.contains('write') ||
-      s.contains('save') ||
-      s.contains('create')) return Icons.save_outlined;
+  if (s.contains('edit') || s.contains('patch') || s.contains('modify'))
+    return Icons.edit_outlined;
+  if (s.contains('write') || s.contains('save') || s.contains('create'))
+    return Icons.save_outlined;
   if (s.contains('compress')) return Icons.compress;
-  if (s.contains('read') ||
-      s.contains('view') ||
-      s.contains('cat')) return Icons.description_outlined;
+  if (s.contains('read') || s.contains('view') || s.contains('cat'))
+    return Icons.description_outlined;
   if (s.contains('grep') || s.contains('search') || s == 'rg') {
     return Icons.search;
   }
   if (s == 'fd' ||
       s.contains('find') ||
       s.contains('glob') ||
-      s.contains('folder')) return Icons.folder_open;
+      s.contains('folder'))
+    return Icons.folder_open;
   return Icons.build_circle_outlined;
 }
 
@@ -122,12 +141,14 @@ class TranscriptView extends StatelessWidget {
     final blocks = _blocks();
     return ListView.builder(
       controller: scroll,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       addAutomaticKeepAlives: false, // 静态块离屏即卸载:滚动/流式期间只物化视口内的块
       itemCount: blocks.length,
       // 块级 key:块顺序增删/合并态切换时只重排 diff,不整列表重建
-      itemBuilder: (context, i) =>
-          KeyedSubtree(key: blocks[i].key, child: _buildBlock(context, blocks[i])),
+      itemBuilder: (context, i) => KeyedSubtree(
+        key: blocks[i].key,
+        child: _buildBlock(context, blocks[i]),
+      ),
     );
   }
 
@@ -148,8 +169,7 @@ class TranscriptView extends StatelessWidget {
         // 末轮的思考/工具也并入中间过程时间轴,答案气泡前不再单挂一条思考
         final all = [...inter, last];
         out.add(_StripBlock(curUser, all, last.ts));
-        if (curUser?.runOpen == true)
-          out.add(_TimelineBlock(curUser, all));
+        if (curUser?.runOpen == true) out.add(_TimelineBlock(curUser, all));
         out.add(_TurnBlock(last, merged: true));
       } else {
         out.add(_TurnBlock(last));
@@ -182,6 +202,23 @@ class TranscriptView extends StatelessWidget {
     throw StateError('unknown block: $b');
   }
 
+  /// 无边框的可点胶囊底:折叠条 / 单轮 meta 共用,ink 波纹裁在圆角内
+  Widget _chipSurface(Widget child, {VoidCallback? onTap}) {
+    final r = BorderRadius.circular(T.rInner);
+    return Material(
+      color: T.fillSubtle,
+      borderRadius: r,
+      child: InkWell(
+        borderRadius: r,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: child,
+        ),
+      ),
+    );
+  }
+
   /// 折叠条:轮数·耗时 · 动作图标 chips(思考/分工具计数,icon 代替文字)· 失败数(红,永不折叠)
   Widget _runStrip(
     BuildContext context,
@@ -203,20 +240,12 @@ class TranscriptView extends StatelessWidget {
     return Align(
       key: k,
       alignment: Alignment.centerLeft,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => user != null ? c.toggleRun(user) : null,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(T.rInner),
-            border: Border.all(color: cs.outlineVariant, width: 0.5),
-          ),
-          child: Wrap(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: _chipSurface(
+          Wrap(
             spacing: 8,
-            runSpacing: 3,
+            runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Icon(
@@ -226,11 +255,17 @@ class TranscriptView extends StatelessWidget {
               ),
               Text(
                 '${inter.length}轮${dur != null ? ' · $dur' : ''}',
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                style: TextStyle(
+                  fontSize: T.fsLabel,
+                  height: 1.2,
+                  fontWeight: FontWeight.w500,
+                  color: cs.onSurfaceVariant,
+                ),
               ),
               ..._actChips(cs, segs: segs, chars: chars, tools: tools),
             ],
           ),
+          onTap: () => user != null ? c.toggleRun(user) : null,
         ),
       ),
     );
@@ -246,30 +281,28 @@ class TranscriptView extends StatelessWidget {
     bool strong = false,
   }) {
     final showCount = count > 1 || strong;
+    final num = TextStyle(
+      fontSize: T.fsMicro,
+      height: 1.2,
+      color: strong ? color : cs.onSurfaceVariant,
+      fontWeight: strong ? FontWeight.w600 : FontWeight.w500,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 13, color: color),
         if (showCount) ...[
-          const SizedBox(width: 2),
-          Text(
-            '×$count',
-            style: TextStyle(
-              fontSize: 11.5,
-              color: strong ? color : cs.onSurfaceVariant,
-              fontWeight: strong ? FontWeight.w600 : FontWeight.w500,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          const SizedBox(width: 3),
+          Text('×$count', style: num),
         ],
         if (trailing != null && trailing.isNotEmpty) ...[
-          const SizedBox(width: 2),
+          const SizedBox(width: 3),
           Text(
             trailing,
-            style: TextStyle(
-              fontSize: 11.5,
+            style: num.copyWith(
               color: cs.onSurfaceVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
@@ -298,7 +331,15 @@ class TranscriptView extends StatelessWidget {
       if (live != null) ...[
         const Icon(Icons.psychology_alt, size: 13, color: T.thinking),
         const SizedBox(width: 3),
-        Text(live, style: const TextStyle(fontSize: 12, color: T.thinking)),
+        Text(
+          live,
+          style: const TextStyle(
+            fontSize: T.fsLabel,
+            height: 1.2,
+            fontWeight: FontWeight.w500,
+            color: T.thinking,
+          ),
+        ),
       ] else if (segs > 0)
         _actChip(
           cs,
@@ -313,7 +354,8 @@ class TranscriptView extends StatelessWidget {
         Text(
           '+${names.length - 4}',
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: T.fsMicro,
+            height: 1.2,
             color: cs.onSurfaceVariant,
             fontWeight: FontWeight.w500,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -351,20 +393,14 @@ class TranscriptView extends StatelessWidget {
             onLongPress: () => userActions(context, c, m),
             child: Container(
               margin: const EdgeInsets.symmetric(vertical: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.of(context).size.width - 24,
               ),
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 gradient: T.bubbleGradient,
-                borderRadius: BorderRadius.circular(T.rBubble),
-                boxShadow: [
-                  BoxShadow(
-                    color: cs.primary.withValues(alpha: 0.25),
-                    blurRadius: 12,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
+                borderRadius: _userRadius,
+                boxShadow: T.shadowBrand,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -380,8 +416,8 @@ class TranscriptView extends StatelessWidget {
                       rest,
                       style: const TextStyle(
                         color: T.textOnGradient,
-                        fontSize: 15,
-                        height: 1.4,
+                        fontSize: T.fsRead,
+                        height: 1.45,
                       ),
                     ),
                 ],
@@ -390,14 +426,8 @@ class TranscriptView extends StatelessWidget {
           ),
           if (meta.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(right: 6, bottom: 2),
-              child: Text(
-                meta,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-                ),
-              ),
+              padding: const EdgeInsets.only(right: 8, top: 2, bottom: 2),
+              child: Text(meta, style: _micro(cs)),
             ),
         ],
       ),
@@ -410,24 +440,31 @@ class TranscriptView extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         constraints: BoxConstraints(
           maxWidth: MediaQuery.of(context).size.width - 24,
         ),
         decoration: BoxDecoration(
-          color: cs.error.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(T.rBubble),
+          color: cs.error.withValues(alpha: 0.12),
+          borderRadius: _botRadius,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.error_outline, color: cs.error, size: 18),
-            const SizedBox(width: 8),
+            const Padding(
+              padding: EdgeInsets.only(top: 1.5),
+              child: Icon(Icons.error_outline, color: T.danger, size: 18),
+            ),
+            const SizedBox(width: 10),
             Flexible(
               child: SelectableText(
                 m.text,
-                style: TextStyle(color: cs.error, fontSize: 14, height: 1.4),
+                style: const TextStyle(
+                  color: T.danger,
+                  fontSize: T.fsBody,
+                  height: T.lhRead,
+                ),
               ),
             ),
           ],
@@ -438,10 +475,8 @@ class TranscriptView extends StatelessWidget {
 
   /// 答案气泡的 markdown 样式(每次 build 重建 sheet 很便宜;markdown 解析由 _MemoMarkdown 挡)
   MarkdownStyleSheet _answerSheet(BuildContext context, ColorScheme cs) {
-    return MarkdownStyleSheet.fromTheme(
-      Theme.of(context),
-    ).copyWith(
-      p: const TextStyle(fontSize: 15, height: 1.4),
+    return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+      p: const TextStyle(fontSize: T.fsRead, height: T.lhRead),
       a: TextStyle(
         color: cs.primary,
         decoration: TextDecoration.underline,
@@ -449,29 +484,31 @@ class TranscriptView extends StatelessWidget {
       ),
       code: TextStyle(
         fontSize: 13,
+        height: 1.4,
         color: cs.primary,
-        backgroundColor: cs.surfaceContainerLow,
+        backgroundColor: cs.onSurface.withValues(alpha: 0.08),
       ),
-      codeblockPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      codeblockPadding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: 12,
+      ),
       codeblockDecoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
+        color: T.codeBg,
         borderRadius: BorderRadius.circular(T.rCode),
       ),
-      blockquoteDecoration: BoxDecoration(
-        border: Border(left: BorderSide(color: cs.outlineVariant, width: 3)),
+      blockquoteDecoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: T.stroke, width: 3)),
       ),
-      listBullet: const TextStyle(fontSize: 15, height: 1.4),
+      listBullet: const TextStyle(fontSize: T.fsRead, height: T.lhRead),
       tableHead: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-      tableBody: const TextStyle(fontSize: 13),
+      tableBody: const TextStyle(fontSize: 13, height: 1.4),
     );
   }
 
   /// 中间轮文本的 markdown 样式
   MarkdownStyleSheet _tlSheet(BuildContext context, ColorScheme cs) {
-    return MarkdownStyleSheet.fromTheme(
-      Theme.of(context),
-    ).copyWith(
-      p: const TextStyle(fontSize: 13.5, height: 1.4),
+    return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+      p: const TextStyle(fontSize: T.fsLabel, height: T.lhRead),
       a: TextStyle(
         color: cs.primary,
         decoration: TextDecoration.underline,
@@ -479,18 +516,22 @@ class TranscriptView extends StatelessWidget {
       ),
       code: TextStyle(
         fontSize: 12,
+        height: 1.4,
         color: cs.primary,
-        backgroundColor: cs.surfaceContainer,
+        backgroundColor: cs.onSurface.withValues(alpha: 0.08),
       ),
-      codeblockPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      codeblockPadding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 10,
+      ),
       codeblockDecoration: BoxDecoration(
-        color: cs.surfaceContainer,
+        color: T.codeBg,
         borderRadius: BorderRadius.circular(T.rCode),
       ),
-      blockquoteDecoration: BoxDecoration(
-        border: Border(left: BorderSide(color: cs.outlineVariant, width: 3)),
+      blockquoteDecoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: T.stroke, width: 3)),
       ),
-      listBullet: const TextStyle(fontSize: 13.5, height: 1.4),
+      listBullet: const TextStyle(fontSize: T.fsLabel, height: T.lhRead),
     );
   }
 
@@ -516,45 +557,34 @@ class TranscriptView extends StatelessWidget {
           children: [
             if (hasMeta && !merged && !compact)
               Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => c.toggleMeta(m),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(T.rInner),
-                      border: Border.all(color: cs.outlineVariant, width: 0.5),
-                    ),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 3,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Icon(
-                          m.metaOpen ? Icons.expand_less : Icons.expand_more,
-                          size: 16,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        // 流式期间不跳字数,静态"思考中";有工具/完成后给精确计数
-                        ..._actChips(
-                          cs,
-                          segs: m.thinkSegs,
-                          chars: m.thinking.length,
-                          tools: m.tools,
-                          live: (m.streaming &&
-                                  m.thinking.isNotEmpty &&
-                                  m.tools.isEmpty)
-                              ? '思考中…'
-                              : null,
-                        ),
-                      ],
-                    ),
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _chipSurface(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        m.metaOpen ? Icons.expand_less : Icons.expand_more,
+                        size: 16,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      // 流式期间不跳字数,静态"思考中";有工具/完成后给精确计数
+                      ..._actChips(
+                        cs,
+                        segs: m.thinkSegs,
+                        chars: m.thinking.length,
+                        tools: m.tools,
+                        live:
+                            (m.streaming &&
+                                m.thinking.isNotEmpty &&
+                                m.tools.isEmpty)
+                            ? '思考中…'
+                            : null,
+                      ),
+                    ],
                   ),
+                  onTap: () => c.toggleMeta(m),
                 ),
               ),
             if (hasMeta && m.metaOpen && !merged && !compact)
@@ -567,13 +597,12 @@ class TranscriptView extends StatelessWidget {
                     m.text.isNotEmpty ? copyText(context, m.text) : null,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
+                    horizontal: 16,
+                    vertical: 14,
                   ),
                   decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(T.rBubble),
-                    border: Border.all(color: cs.outlineVariant, width: 0.5),
+                    color: cs.surfaceContainerHigh,
+                    borderRadius: _botRadius,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,47 +617,64 @@ class TranscriptView extends StatelessWidget {
                         compact
                             ? const _CompactDots() // 简洁模式:纯动画占位,不出 spinner+文字
                             : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              m.thinking.isNotEmpty || m.tools.isNotEmpty
-                                  ? '处理中…'
-                                  : '…',
-                              style: TextStyle(
-                                color: cs.onSurfaceVariant,
-                                fontSize: 13,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    m.thinking.isNotEmpty || m.tools.isNotEmpty
+                                        ? '处理中…'
+                                        : '…',
+                                    style: TextStyle(
+                                      color: cs.onSurfaceVariant,
+                                      fontSize: T.fsLabel,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
                       if (m.stopNote.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            '⚠ ${m.stopNote}',
-                            style: const TextStyle(fontSize: 12, color: T.warn),
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 1.5),
+                                child: Icon(
+                                  Icons.info_outline,
+                                  size: 14,
+                                  color: T.warn,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  m.stopNote,
+                                  style: const TextStyle(
+                                    fontSize: T.fsLabel,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w500,
+                                    color: T.warn,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       if (!m.streaming && m.ts != null)
                         Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 8),
                           child: Align(
                             alignment: Alignment.centerRight,
-                            child: Text(
-                              fmtTs(m.ts),
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: cs.onSurfaceVariant.withValues(
-                                  alpha: 0.7,
-                                ),
-                              ),
-                            ),
+                            child: Text(fmtTs(m.ts), style: _micro(cs)),
                           ),
                         ),
                     ],
@@ -643,7 +689,8 @@ class TranscriptView extends StatelessWidget {
 
   // ---------------- 中间过程时间轴 ----------------
 
-  /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿
+  /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿。
+  /// 整块包在 AnimatedSize 里:行内展开/收起时高度平滑过渡。
   Widget _timeline(
     BuildContext context,
     List<AssistantMsg> turns, {
@@ -662,11 +709,7 @@ class TranscriptView extends StatelessWidget {
       for (final t in m.tools) {
         final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
         rows.add((
-          _tlNode(
-            cs,
-            toolIcon(label),
-            t.isError ? cs.error : T.tool,
-          ),
+          _tlNode(cs, toolIcon(label), t.isError ? cs.error : T.tool),
           _tlTool(context, t),
         ));
       }
@@ -681,22 +724,26 @@ class TranscriptView extends StatelessWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 4),
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
         constraints: BoxConstraints(
           maxWidth: MediaQuery.of(context).size.width - 24,
         ),
         decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
+          color: cs.surfaceContainer,
           borderRadius: BorderRadius.circular(T.rPanel),
-          border: Border.all(color: cs.outlineVariant, width: 0.5),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < rows.length; i++)
-              _tlRow(cs, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
-          ],
+        child: AnimatedSize(
+          duration: T.durBase,
+          curve: T.curve,
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < rows.length; i++)
+                _tlRow(cs, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
+            ],
+          ),
         ),
       ),
     );
@@ -715,21 +762,21 @@ class TranscriptView extends StatelessWidget {
     return Stack(
       children: [
         if (!last)
-          Positioned(
+          const Positioned(
             left: 10,
             top: 22,
             bottom: 0,
             width: 2,
-            child: ColoredBox(color: cs.outlineVariant),
+            child: ColoredBox(color: T.stroke),
           ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             node,
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Padding(
-                padding: EdgeInsets.only(bottom: last ? 8 : 14),
+                padding: EdgeInsets.only(bottom: last ? 8 : 16),
                 child: content,
               ),
             ),
@@ -739,6 +786,7 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
+  /// 节点:彩色淡底圆 + 同色图标(不描边,靠色相区分思考/工具/回复)
   Widget _tlNode(ColorScheme cs, IconData icon, Color color) {
     return Container(
       width: 22,
@@ -747,7 +795,6 @@ class TranscriptView extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: color.withValues(alpha: 0.14),
-        border: Border.all(color: color, width: 1.2),
       ),
       child: Icon(icon, size: 12, color: color),
     );
@@ -763,7 +810,7 @@ class TranscriptView extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           onTap: () => c.toggleMeta(m),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 3),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -772,7 +819,8 @@ class TranscriptView extends StatelessWidget {
                       ? '思考中…'
                       : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: T.fsLabel,
+                    height: 1.3,
                     color: T.thinking,
                     fontWeight: FontWeight.w600,
                   ),
@@ -789,8 +837,8 @@ class TranscriptView extends StatelessWidget {
         if (m.metaOpen)
           Container(
             width: double.infinity,
-            margin: const EdgeInsets.only(top: 2),
-            padding: const EdgeInsets.all(10),
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.all(12),
             constraints: const BoxConstraints(maxHeight: 260),
             decoration: BoxDecoration(
               color: T.thinkingBg,
@@ -800,9 +848,9 @@ class TranscriptView extends StatelessWidget {
               child: SelectableText(
                 m.thinking,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: T.fsLabel,
+                  height: T.lhRead,
                   color: cs.onSurfaceVariant,
-                  height: 1.4,
                 ),
               ),
             ),
@@ -825,9 +873,9 @@ class TranscriptView extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2),
       );
     } else if (t.isError) {
-      trailing = Icon(Icons.close, size: 15, color: cs.error);
+      trailing = const Icon(Icons.close, size: 15, color: T.danger);
     } else {
-      trailing = const Icon(Icons.check, size: 15, color: T.ok);
+      trailing = const Icon(Icons.check, size: 14, color: T.success);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -836,7 +884,7 @@ class TranscriptView extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           onTap: () => c.toggleTool(t),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 3),
             child: Row(
               children: [
                 Expanded(
@@ -845,7 +893,8 @@ class TranscriptView extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: T.fsLabel,
+                      height: 1.3,
                       fontWeight: FontWeight.w500,
                       color: t.isError ? cs.error : cs.onSurface,
                     ),
@@ -866,7 +915,7 @@ class TranscriptView extends StatelessWidget {
           // preview 是完整命令/参数(不裁剪),title 只是单行标签;多行脚本也能完整展示
           if (cmd.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.only(top: 6),
               child: CodeBlockView(
                 cmd,
                 title: '$label · 命令',
@@ -877,11 +926,11 @@ class TranscriptView extends StatelessWidget {
             ),
           if (t.result.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.only(top: 6),
               child: CodeBlockView(
                 t.result,
                 title: '$label · 结果',
-                fontSize: 11.5,
+                fontSize: 12,
                 inlineLines: 8, // 普通展示省略(8行/500字),全屏看完整结果
                 inlineChars: 500,
                 color: t.isError ? cs.error : null,
@@ -904,14 +953,15 @@ class TranscriptView extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             onTap: () => c.toggleText(m),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     m.streaming ? '回复中…' : '回复 · ${fmtNum(m.text.length)}字',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: T.fsLabel,
+                      height: 1.3,
                       color: cs.tertiary,
                       fontWeight: FontWeight.w600,
                     ),
@@ -929,11 +979,11 @@ class TranscriptView extends StatelessWidget {
             // 与思考行同款气泡:淡色底+圆角包裹,超高内滚
             Container(
               width: double.infinity,
-              margin: const EdgeInsets.only(top: 2),
-              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.all(12),
               constraints: const BoxConstraints(maxHeight: 260),
               decoration: BoxDecoration(
-                color: cs.tertiary.withValues(alpha: 0.12),
+                color: cs.tertiary.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(T.rInner),
               ),
               child: SingleChildScrollView(

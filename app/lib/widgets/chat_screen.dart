@@ -126,6 +126,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     });
   }
 
+  Color get _dotColor => c.busy
+      ? T.accent
+      : c.sessionId != null
+      ? (!c.connected ? T.danger : T.success)
+      : T.offline;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -134,39 +140,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          scrolledUnderElevation: 0,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: c.busy
-                          ? cs.primary
-                          : (c.sessionId != null
-                                ? (!c.connected ? cs.error : T.success)
-                                : T.offline),
-                      boxShadow: [
-                        BoxShadow(
-                          color:
-                              (c.busy
-                                      ? cs.primary
-                                      : c.sessionId != null
-                                      ? (!c.connected ? cs.error : T.success)
-                                      : T.offline)
-                                  .withValues(alpha: c.busy ? 0.6 : 0.5),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
+                  _StatusDot(color: _dotColor, pulse: c.busy),
+                  const SizedBox(width: 10),
                   // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
                   Expanded(
                     child: ShaderMask(
@@ -178,8 +159,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                          height: 1.2,
                         ),
                       ),
                     ),
@@ -191,7 +173,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   '连接断开·重连中…',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: cs.error),
+                  style: const TextStyle(
+                    fontSize: T.fsMicro,
+                    fontWeight: FontWeight.w500,
+                    color: T.danger,
+                    height: 1.3,
+                  ),
                 )
               else if (c.status.isNotEmpty || c.queueN > 0)
                 Text(
@@ -201,7 +188,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  style: const TextStyle(
+                    fontSize: T.fsMicro,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFFA5B1CC),
+                    height: 1.3,
+                  ),
                 ),
             ],
           ),
@@ -211,13 +203,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 Icons.visibility_off_outlined,
                 color: c.settings.compact ? cs.primary : null,
               ),
-              tooltip: c.settings.compact
-                  ? '简洁模式:只看结果(点击关闭)'
-                  : '简洁模式:隐藏中间过程',
+              tooltip: c.settings.compact ? '简洁模式:只看结果(点击关闭)' : '简洁模式:隐藏中间过程',
               onPressed: _toggleCompact,
             ),
             IconButton(
-              icon: Icon(Icons.bolt, color: c.temp ? cs.primary : null),
+              icon: Icon(
+                Icons.bolt_outlined,
+                color: c.temp ? cs.primary : null,
+              ),
               tooltip: '临时会话(/tmp)',
               onPressed: () => c.newSession(temp: true),
             ),
@@ -233,15 +226,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   const Icon(Icons.settings_outlined),
                   if (c.updateAvail)
                     Positioned(
-                      top: -3,
-                      right: -3,
+                      top: -2,
+                      right: -2,
                       child: Container(
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(
                           color: cs.error,
                           shape: BoxShape.circle,
-                          border: Border.all(color: cs.surface, width: 1.5),
+                          border: Border.all(color: cs.surface, width: 2),
                         ),
                       ),
                     ),
@@ -250,6 +243,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               tooltip: '设置',
               onPressed: _openSettings,
             ),
+            const SizedBox(width: 4),
           ],
         ),
         body: Column(
@@ -258,22 +252,32 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               child: Stack(
                 children: [
                   if (c.items.isEmpty)
-                    _emptyState()
+                    _EmptyState(
+                      onPrompt: (p) {
+                        c.input.text = p;
+                        _doSend();
+                      },
+                    )
                   else
                     TranscriptView(c, scroll: scroll),
                   if (!stick)
                     Positioned(
-                      right: 14,
+                      right: 12,
                       bottom: 12,
                       child: FloatingActionButton.small(
-                        backgroundColor: cs.surfaceContainerHigh,
+                        backgroundColor: cs.surfaceContainerHighest,
                         foregroundColor: cs.onSurface,
+                        elevation: 3,
+                        highlightElevation: 6,
                         onPressed: () => scroll.animateTo(
                           scroll.position.maxScrollExtent,
-                          duration: const Duration(milliseconds: 250),
-                          curve: Curves.easeOut,
+                          duration: T.durSlow,
+                          curve: T.curve,
                         ),
-                        child: const Icon(Icons.arrow_downward, size: 18),
+                        child: const Icon(
+                          Icons.arrow_downward_rounded,
+                          size: 18,
+                        ),
                       ),
                     ),
                   CollapseRunsPill(c, scroll),
@@ -286,96 +290,253 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ),
     );
   }
+}
 
-  Widget _emptyState() {
+/// 连接状态点:8px;忙碌时呼吸(1.0→1.35,1.2s 往复),其余静态带柔光。
+class _StatusDot extends StatefulWidget {
+  final Color color;
+  final bool pulse;
+  const _StatusDot({required this.color, required this.pulse});
+
+  @override
+  State<_StatusDot> createState() => _StatusDotState();
+}
+
+class _StatusDotState extends State<_StatusDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _StatusDot old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync() {
+    if (widget.pulse && !_ctl.isAnimating) {
+      _ctl.repeat(reverse: true);
+    } else if (!widget.pulse && _ctl.isAnimating) {
+      _ctl
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 12,
+      height: 16,
+      child: Center(
+        child: ScaleTransition(
+          scale: Tween<double>(
+            begin: 1,
+            end: 1.35,
+          ).animate(CurvedAnimation(parent: _ctl, curve: Curves.easeInOut)),
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: widget.color,
+              boxShadow: [
+                BoxShadow(
+                  color: widget.color.withValues(alpha: 0.45),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 空状态:徽标 → 名称 → 副标 → 提示词,首次进入依次浮出(总长 600ms)。
+class _EmptyState extends StatefulWidget {
+  final void Function(String prompt) onPrompt;
+  const _EmptyState({required this.onPrompt});
+
+  @override
+  State<_EmptyState> createState() => _EmptyStateState();
+}
+
+class _EmptyStateState extends State<_EmptyState>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  )..forward();
+
+  static const _prompts = ['列出当前目录的文件', '用一句话介绍你自己', '帮我看看这个项目是做什么的'];
+
+  Widget _reveal(int index, Widget child) {
+    final t = CurvedAnimation(
+      parent: _ctl,
+      curve: Interval(
+        0.08 * index,
+        (0.08 * index + 0.55).clamp(0, 1),
+        curve: T.curve,
+      ),
+    );
+    return FadeTransition(
+      opacity: t,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.12),
+          end: Offset.zero,
+        ).animate(t),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 76,
-              height: 76,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: T.logoGradient,
-                boxShadow: [
-                  BoxShadow(
-                    color: cs.primary.withValues(alpha: 0.3),
-                    blurRadius: 28,
-                    spreadRadius: 2,
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: Text(
-                  'π',
-                  style: TextStyle(
-                    fontSize: 40,
-                    color: T.textOnGradient,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'PiBuddy',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 2,
-                color: cs.onSurface,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '你的 AI 编程助手 · 连接 Pi 后端',
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 26),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final p in const [
-                  '列出当前目录的文件',
-                  '用一句话介绍你自己',
-                  '帮我看看这个项目是做什么的',
-                ])
-                  InkWell(
-                    borderRadius: BorderRadius.circular(T.rPanel),
-                    onTap: () {
-                      c.input.text = p;
-                      _doSend();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(T.rPanel),
-                        border: Border.all(
-                          color: cs.outlineVariant,
-                          width: 0.5,
-                        ),
-                      ),
-                      child: Text(
-                        p,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: cs.onSurface,
-                          fontWeight: FontWeight.w500,
+            _reveal(
+              0,
+              SizedBox(
+                width: 200,
+                height: 200,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // 徽标背后的柔光晕:替代重阴影,给深色底一点纵深
+                    Container(
+                      width: 200,
+                      height: 200,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [Color(0x3A22D3EE), Color(0x0022D3EE)],
+                          stops: [0.25, 1],
                         ),
                       ),
                     ),
-                  ),
-              ],
+                    Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: T.logoGradient,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          width: 1,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x40000000),
+                            blurRadius: 20,
+                            offset: Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'π',
+                          style: TextStyle(
+                            fontSize: 38,
+                            height: 1,
+                            color: T.textOnGradient,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _reveal(
+              1,
+              Text(
+                'PiBuddy',
+                style: TextStyle(
+                  fontSize: T.fsTitle,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.2,
+                  height: 1.2,
+                  color: cs.onSurface,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _reveal(
+              2,
+              Text(
+                '你的 AI 编程助手 · 连接 Pi 后端',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: T.fsBody,
+                  height: 1.4,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(height: T.sp6),
+            _reveal(
+              3,
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final p in _prompts)
+                    Material(
+                      color: T.fillSubtle,
+                      borderRadius: BorderRadius.circular(T.rChip),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(T.rChip),
+                        onTap: () => widget.onPrompt(p),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          child: Text(
+                            p,
+                            style: TextStyle(
+                              fontSize: T.fsBody,
+                              height: 1.2,
+                              color: cs.onSurface,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -470,8 +631,8 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
       if (!mounted || !widget.scroll.hasClients) return;
       widget.scroll.animateTo(
         t.clamp(0.0, widget.scroll.position.maxScrollExtent),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
+        duration: T.durBase,
+        curve: T.curve,
       );
     });
   }
@@ -488,38 +649,44 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
         ignoring: !show,
         child: AnimatedOpacity(
           opacity: show ? 1 : 0,
-          duration: const Duration(milliseconds: 150),
-          child: Center(
-            child: Material(
-              color: cs.surfaceContainerHigh,
-              elevation: 3,
-              shape: StadiumBorder(side: BorderSide(color: cs.outlineVariant)),
-              child: InkWell(
-                customBorder: const StadiumBorder(),
-                onTap: _collapse,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.unfold_less,
-                        size: 16,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '收起中间过程',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
+          duration: T.durFast,
+          child: AnimatedSlide(
+            offset: show ? Offset.zero : const Offset(0, 0.4),
+            duration: T.durBase,
+            curve: T.curve,
+            child: Center(
+              child: Material(
+                color: cs.surfaceContainerHighest,
+                elevation: 4,
+                shadowColor: Colors.black.withValues(alpha: 0.5),
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: _collapse,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.unfold_less_rounded,
+                          size: 16,
                           color: cs.onSurfaceVariant,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          '收起中间过程',
+                          style: TextStyle(
+                            fontSize: T.fsLabel,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

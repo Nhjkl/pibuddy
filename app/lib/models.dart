@@ -28,16 +28,28 @@ class ServerProfile {
   String serverUrl;
   String token;
   String cwd;
-  ServerProfile({required this.id, this.name = '', this.serverUrl = '', this.token = '', this.cwd = ''});
+  ServerProfile({
+    required this.id,
+    this.name = '',
+    this.serverUrl = '',
+    this.token = '',
+    this.cwd = '',
+  });
 
   factory ServerProfile.fromJson(Map<String, dynamic> j) => ServerProfile(
-        id: (j['id'] ?? '') as String,
-        name: (j['name'] ?? '') as String,
-        serverUrl: (j['serverUrl'] ?? '') as String,
-        token: (j['token'] ?? '') as String,
-        cwd: (j['cwd'] ?? '') as String,
-      );
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'serverUrl': serverUrl, 'token': token, 'cwd': cwd};
+    id: (j['id'] ?? '') as String,
+    name: (j['name'] ?? '') as String,
+    serverUrl: (j['serverUrl'] ?? '') as String,
+    token: (j['token'] ?? '') as String,
+    cwd: (j['cwd'] ?? '') as String,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'serverUrl': serverUrl,
+    'token': token,
+    'cwd': cwd,
+  };
 
   static const kList = 'servers'; // JSON 数组
   static const kActive = 'activeServerId';
@@ -68,18 +80,25 @@ class ServerProfile {
         ServerProfile(
           id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
           name: '默认服务器',
-          serverUrl: p.getString('serverUrl') ?? (kIsWeb ? Settings.localUrl : Settings.vpnUrl),
+          serverUrl:
+              p.getString('serverUrl') ??
+              (kIsWeb ? Settings.localUrl : Settings.vpnUrl),
           token: p.getString('token') ?? Settings.defToken,
           cwd: p.getString('cwd') ?? Settings.defCwd,
         ),
       ];
     }
     var active = p.getString(kActive);
-    if (active == null || !list.any((s) => s.id == active)) active = list.first.id;
+    if (active == null || !list.any((s) => s.id == active))
+      active = list.first.id;
     return (list, active);
   }
 
-  static Future<void> save(SharedPreferences p, List<ServerProfile> list, String activeId) async {
+  static Future<void> save(
+    SharedPreferences p,
+    List<ServerProfile> list,
+    String activeId,
+  ) async {
     await p.setString(kList, jsonEncode(list.map((s) => s.toJson()).toList()));
     await p.setString(kActive, activeId);
   }
@@ -114,7 +133,8 @@ class AssistantMsg extends ChatItem {
   bool metaOpen = false; // thinking + tool cards collapsed by default
   bool textOpen = false; // 时间轴文本行展开态:默认只显示“回复 · N字”标签
   int? ts;
-  Map<String, dynamic>? usage; // 最后一轮 token 用量(input/cacheRead/cacheWrite/output)
+  Map<String, dynamic>?
+  usage; // 最后一轮 token 用量(input/cacheRead/cacheWrite/output)
   AssistantMsg({this.ts});
 }
 
@@ -127,7 +147,12 @@ class ToolItem {
   bool isError = false;
   bool running = true;
   bool open = false;
-  ToolItem({required this.id, this.title = '', this.name = '', this.preview = ''});
+  ToolItem({
+    required this.id,
+    this.title = '',
+    this.name = '',
+    this.preview = '',
+  });
 }
 
 class ErrorMsg extends ChatItem {
@@ -140,5 +165,14 @@ class SessionInfo {
   final String modified;
   final int messageCount;
   final bool running, isTemp;
-  SessionInfo(this.id, this.name, this.path, this.modified, this.messageCount, {this.running = false, this.cwd = '', this.isTemp = false});
+  SessionInfo(
+    this.id,
+    this.name,
+    this.path,
+    this.modified,
+    this.messageCount, {
+    this.running = false,
+    this.cwd = '',
+    this.isTemp = false,
+  });
 }

@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show TextSelection, TextEditingController, GlobalKey;
+import 'package:flutter/material.dart'
+    show TextSelection, TextEditingController, GlobalKey;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,7 +39,8 @@ class ChatController extends ChangeNotifier {
   int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
   final List<String> pendingQ = []; // 排队消息原文:不进气泡,轮到开跑才落盘 UI
   final Map<UserMsg, RunStripAnchor> strips = {}; // 折叠条定位:缓存列表坐标,滑远卸载后仍可判断
-  final Map<String, ToolItem> _toolIdx = {}; // id→工具项:SSE tool_end/长历史装载 O(1) 查找
+  final Map<String, ToolItem> _toolIdx =
+      {}; // id→工具项:SSE tool_end/长历史装载 O(1) 查找
   String status = ''; // "思考中…" / "工具: xxx"
   List<Map<String, String>> models = []; // {id, name, provider}
   final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
@@ -113,7 +115,10 @@ class ChatController extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     // 多服务器:读全部配置 + 启用项,Settings 仍只承载当前启用服务器的运行时值
     final (servers, activeId) = await ServerProfile.load(p);
-    final act = servers.firstWhere((s) => s.id == activeId, orElse: () => servers.first);
+    final act = servers.firstWhere(
+      (s) => s.id == activeId,
+      orElse: () => servers.first,
+    );
     settings
       ..serverUrl = act.serverUrl
       ..token = act.token
@@ -153,7 +158,8 @@ class ChatController extends ChangeNotifier {
     if (switched) {
       // 切换服务器:旧 sessionId 在新后端不存在;顺手让旧服务器停掉正在跑的任务
       try {
-        if (busy && sessionId != null) unawaited(api!.post('/api/sessions/$sessionId/abort'));
+        if (busy && sessionId != null)
+          unawaited(api!.post('/api/sessions/$sessionId/abort'));
       } catch (_) {}
       await newSession();
     }
@@ -811,7 +817,8 @@ TextFormField(
       pendingQ.add(full);
     } else {
       items.add(
-        UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)..steered = steer,
+        UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)
+          ..steered = steer,
       );
     }
     if (!busy) {
@@ -847,9 +854,7 @@ TextFormField(
         }
         if (pt != null) {
           try {
-            await api!.post('/api/sessions/$sessionId/thinking', {
-              'level': pt,
-            });
+            await api!.post('/api/sessions/$sessionId/thinking', {'level': pt});
           } catch (_) {}
         }
       }

@@ -15,7 +15,12 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
   bool isBlockElement() => true;
 
   @override
-  Widget? visitElementAfterWithContext(BuildContext context, md.Element element, TextStyle? preferredStyle, TextStyle? parentStyle) {
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
     return CodeBlockView(element.textContent);
   }
 }
@@ -76,7 +81,8 @@ class _CodeBlockViewState extends State<CodeBlockView> {
     Navigator.of(context).push(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => FullScreenCodePage(title: widget.title, code: widget.code),
+        builder: (_) =>
+            FullScreenCodePage(title: widget.title, code: widget.code),
       ),
     );
   }
@@ -102,11 +108,11 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       if (cut) shown = s;
     }
     final truncated = shown.length < widget.code.length;
-    final omittedLines =
-        truncated
-            ? '\n'.allMatches(widget.code).length + 1 -
-                  ('\n'.allMatches(shown).length + 1)
-            : 0;
+    final omittedLines = truncated
+        ? '\n'.allMatches(widget.code).length +
+              1 -
+              ('\n'.allMatches(shown).length + 1)
+        : 0;
     Widget content = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.fromLTRB(12, 10, 40, truncated ? 2 : 10),
@@ -138,13 +144,21 @@ class _CodeBlockViewState extends State<CodeBlockView> {
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: Row(
                 children: [
-                  Icon(Icons.more_horiz, size: 14, color: cs.onSurfaceVariant),
+                  Icon(
+                    Icons.more_horiz_rounded,
+                    size: 14,
+                    color: cs.onSurfaceVariant,
+                  ),
                   const SizedBox(width: 4),
                   Text(
                     omittedLines > 0
                         ? '已省略 $omittedLines 行 · 全屏查看完整'
                         : '已省略 · 全文 ${fmtNum(widget.code.length)} 字 · 全屏查看',
-                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.3,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -159,39 +173,64 @@ class _CodeBlockViewState extends State<CodeBlockView> {
         color: T.codeBg,
         borderRadius: BorderRadius.circular(T.rCode),
       ),
-      constraints: BoxConstraints(maxHeight: widget.maxHeight ?? double.infinity),
-      child: Stack(children: [
-        content,
-        Positioned(
-          top: 0,
-          right: 0,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                tooltip: '全屏查看',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: Icon(Icons.fullscreen, size: 15, color: cs.onSurfaceVariant),
-                onPressed: _fullscreen,
-              ),
-              IconButton(
-                tooltip: '复制',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: Icon(
-                  _copied ? Icons.check : Icons.copy,
-                  size: 14,
-                  color: _copied ? T.success : cs.onSurfaceVariant,
+      constraints: BoxConstraints(
+        maxHeight: widget.maxHeight ?? double.infinity,
+      ),
+      child: Stack(
+        children: [
+          content,
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '全屏查看',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  icon: Icon(
+                    Icons.open_in_full_rounded,
+                    size: 15,
+                    color: cs.onSurfaceVariant,
+                  ),
+                  onPressed: _fullscreen,
                 ),
-                onPressed: _copy,
-              ),
-            ],
+                IconButton(
+                  tooltip: '复制',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  // 复制成功:图标交叉淡入为勾号
+                  icon: AnimatedSwitcher(
+                    duration: T.durFast,
+                    transitionBuilder: (child, anim) => ScaleTransition(
+                      scale: Tween(begin: 0.6, end: 1.0).animate(anim),
+                      child: FadeTransition(opacity: anim, child: child),
+                    ),
+                    child: Icon(
+                      _copied
+                          ? Icons.check_rounded
+                          : Icons.content_copy_rounded,
+                      key: ValueKey(_copied),
+                      size: 14,
+                      color: _copied ? T.success : cs.onSurfaceVariant,
+                    ),
+                  ),
+                  onPressed: _copy,
+                ),
+              ],
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -200,7 +239,11 @@ class _CodeBlockViewState extends State<CodeBlockView> {
 class FullScreenCodePage extends StatefulWidget {
   final String title;
   final String code;
-  const FullScreenCodePage({super.key, required this.title, required this.code});
+  const FullScreenCodePage({
+    super.key,
+    required this.title,
+    required this.code,
+  });
 
   @override
   State<FullScreenCodePage> createState() => _FullScreenCodePageState();
@@ -236,22 +279,22 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
       backgroundColor: T.codeBg,
       appBar: AppBar(
         backgroundColor: T.codeBg,
-        title: Text(
-          widget.title,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-        ),
+        title: Text(widget.title),
         actions: [
           IconButton(
             tooltip: _wrap ? '取消自动换行' : '自动换行',
             icon: Icon(
-              Icons.wrap_text,
+              Icons.wrap_text_rounded,
               color: _wrap ? cs.primary : cs.onSurfaceVariant,
             ),
             onPressed: () => setState(() => _wrap = !_wrap),
           ),
           IconButton(
             tooltip: '复制全部',
-            icon: Icon(_copied ? Icons.check : Icons.copy, color: _copied ? T.success : cs.onSurfaceVariant),
+            icon: Icon(
+              _copied ? Icons.check_rounded : Icons.content_copy_rounded,
+              color: _copied ? T.success : cs.onSurfaceVariant,
+            ),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: widget.code));
               setState(() => _copied = true);

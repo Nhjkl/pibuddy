@@ -59,18 +59,31 @@ class _RemoteImageState extends State<RemoteImage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     if (_failed) {
-      return SelectableText(widget.path, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant));
+      return SelectableText(
+        widget.path,
+        style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+      );
     }
     if (_bytes == null) {
       return Container(
         width: 140,
         height: 100,
-        decoration: BoxDecoration(color: cs.surfaceContainerHigh.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(10)),
-        child: const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHigh.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
       );
     }
     return GestureDetector(
-      onTap: () => showImageViewer(context, Image.memory(_bytes!, fit: BoxFit.contain)),
+      onTap: () =>
+          showImageViewer(context, Image.memory(_bytes!, fit: BoxFit.contain)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: ConstrainedBox(
