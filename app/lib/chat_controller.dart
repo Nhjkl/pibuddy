@@ -616,6 +616,7 @@ TextFormField(
           id: ev['id'] as String,
           name: (ev['name'] ?? '') as String,
           title: (ev['title'] ?? '') as String,
+          preview: (ev['preview'] ?? '') as String,
         ),
       );
       status = '工具: ${ev['title']}';

@@ -126,16 +126,19 @@ function toolTitle(tc) {
   return tc.name || "tool";
 }
 
-function toolCallInfo(tc) {
+function toolPreview(tc) {
   let preview = "";
   try {
     const args = tc.arguments ?? {};
     const keys = Object.keys(args);
-    // 单字符串参数(command/query/path 等)直接用值,比 JSON 包裹可读
+    // 单字符串参数(command/query/path 等)直接用值,比 JSON 包裹可读;不截断,客户端代码块完整展示
     preview = keys.length === 1 && typeof args[keys[0]] === "string" ? args[keys[0]] : JSON.stringify(args);
   } catch {}
-  if (preview.length > 200) preview = preview.slice(0, 200) + "…";
-  return { id: tc.id, name: tc.name, preview };
+  return preview;
+}
+
+function toolCallInfo(tc) {
+  return { id: tc.id, name: tc.name, preview: toolPreview(tc) };
 }
 
 function simplifyMessage(msg) {
@@ -157,8 +160,8 @@ function simplifyMessage(msg) {
     return out;
   }
   if (msg.role === "toolResult") {
-    let text = extractText(msg.content);
-    if (text.length > 1500) text = text.slice(0, 1500) + "…";
+    // 不截断:完整结果交给客户端代码块(行内滚动/全屏)展示
+    const text = extractText(msg.content);
     return { role: "toolResult", toolCallId: msg.toolCallId, toolName: msg.toolName, text, isError: !!msg.isError, ts: msg.timestamp };
   }
   return null; // system / bashExecution / custom — skipped in minimal client
@@ -224,7 +227,7 @@ async function openSession({ cwd, path }) {
       else if (e?.type === "thinking_delta" && e.delta) broadcast(id, { t: "thinking", text: e.delta });
       else if (e?.type === "toolcall_end") {
         const tc = e.toolCall || {};
-        broadcast(id, { t: "tool_begin", id: tc.id, name: tc.name || "", title: toolTitle(tc) });
+        broadcast(id, { t: "tool_begin", id: tc.id, name: tc.name || "", title: toolTitle(tc), preview: toolPreview(tc) });
       }
     } else if (event.type === "message_end") {
       const m = event.message ? simplifyMessage(event.message) : null;

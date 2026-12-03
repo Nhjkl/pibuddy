@@ -769,7 +769,8 @@ class TranscriptView extends StatelessWidget {
   Widget _tlTool(BuildContext context, ToolItem t) {
     final cs = Theme.of(context).colorScheme;
     final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
-    final cmd = t.title.isNotEmpty ? t.title : t.preview;
+    // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
+    final cmd = t.preview.isNotEmpty ? t.preview : t.title;
     Widget trailing;
     if (t.running) {
       trailing = const SizedBox(
@@ -816,37 +817,26 @@ class TranscriptView extends StatelessWidget {
           ),
         ),
         if (t.open) ...[
+          // preview 是完整命令/参数(不裁剪),title 只是单行标签;多行脚本也能完整展示
           if (cmd.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
+              padding: const EdgeInsets.only(top: 4),
+              child: CodeBlockView(
                 cmd,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: cs.onSurfaceVariant,
-                  fontFamily: 'monospace',
-                ),
+                title: '$label · 命令',
+                fontSize: 12,
+                maxHeight: 260,
               ),
             ),
           if (t.result.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: 4),
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: T.codeBg,
-                borderRadius: BorderRadius.circular(T.rCode),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  t.result,
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.35,
-                    color: t.isError ? cs.error : cs.onSurfaceVariant,
-                    fontFamily: 'monospace',
-                  ),
-                ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: CodeBlockView(
+                t.result,
+                title: '$label · 结果',
+                fontSize: 11.5,
+                maxHeight: 300,
+                color: t.isError ? cs.error : null,
               ),
             ),
         ],
