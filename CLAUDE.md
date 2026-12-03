@@ -21,11 +21,12 @@ flutter build web && flutter build apk --release
 
 ## 发版
 
-1. `app/pubspec.yaml` 改 `version: X.Y.Z+N`
-2. 四步构建(同上)全绿
-3. `cp app/build/app/outputs/flutter-apk/app-release.apk server/dl/PiBuddy-vX.Y.Z.apk`
-4. git commit
-5. 验证: `curl -s -H 'Authorization: Bearer pibuddy-7f3a9c2e1d' localhost:8788/api/version` → `latest` 应为新版本号
+```bash
+./release.sh              # 自动 patch +1(如 1.0.2 → 1.0.3)
+./release.sh 1.1.0 "说明"  # 指定版本+备注
+```
+
+脚本自动完成:版本校验(拒绝不比当前新)→ analyze/test/build web+apk → 改 pubspec → git commit → cp APK 到 `server/dl/PiBuddy-vX.Y.Z.apk` → curl 验证 `/api/version`。手动发版仍按同样顺序。
 
 ## 代码结构
 
