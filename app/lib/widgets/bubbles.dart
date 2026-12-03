@@ -16,7 +16,9 @@ void openLink(BuildContext context, String? href) async {
   if (href == null) return;
   final u = Uri.tryParse(href);
   if (u == null || !u.hasScheme || !await canLaunchUrl(u)) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开链接: $href')));
+    if (context.mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('无法打开链接: $href')));
     return;
   }
   await launchUrl(u, mode: LaunchMode.externalApplication);
@@ -25,7 +27,9 @@ void openLink(BuildContext context, String? href) async {
 void copyText(BuildContext context, String text) {
   Clipboard.setData(ClipboardData(text: text));
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
-  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已复制'), duration: Duration(milliseconds: 900)));
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('已复制'), duration: Duration(milliseconds: 900)),
+  );
 }
 
 /// 长按用户气泡:复制 / 编辑重发
@@ -34,32 +38,40 @@ void userActions(BuildContext context, ChatController c, UserMsg m) {
   showModalBottomSheet(
     context: context,
     backgroundColor: cs.surfaceContainerLow,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(T.rPanel))),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(T.rPanel)),
+    ),
     builder: (bctx) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(
-          leading: const Icon(Icons.copy),
-          title: const Text('复制内容', style: TextStyle(fontSize: 14)),
-          onTap: () {
-            Navigator.pop(bctx);
-            copyText(bctx, m.text);
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.edit_outlined),
-          title: const Text('编辑重发(放回输入框)', style: TextStyle(fontSize: 14)),
-          onTap: () {
-            Navigator.pop(bctx);
-            c.input.text = m.text;
-          },
-        ),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.copy),
+            title: const Text('复制内容', style: TextStyle(fontSize: 14)),
+            onTap: () {
+              Navigator.pop(bctx);
+              copyText(bctx, m.text);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('编辑重发(放回输入框)', style: TextStyle(fontSize: 14)),
+            onTap: () {
+              Navigator.pop(bctx);
+              c.input.text = m.text;
+            },
+          ),
+        ],
+      ),
     ),
   );
 }
 
 // 独立成行的绝对路径且以图片扩展名结尾 → 视为上传图片,气泡内回显
-final _imgPathRe = RegExp(r'^/\S+\.(?:jpe?g|png|gif|webp|bmp)$', caseSensitive: false);
+final _imgPathRe = RegExp(
+  r'^/\S+\.(?:jpe?g|png|gif|webp|bmp)$',
+  caseSensitive: false,
+);
 
 /// 消息列表:按"用户消息开一轮,中间过程折叠成条,末轮答案展开"分组渲染
 class TranscriptView extends StatelessWidget {
@@ -82,14 +94,17 @@ class TranscriptView extends StatelessWidget {
     UserMsg? curUser;
     void flush() {
       if (run.isEmpty) return;
-      final inter = run.length > 1 ? run.sublist(0, run.length - 1) : <AssistantMsg>[];
+      final inter = run.length > 1
+          ? run.sublist(0, run.length - 1)
+          : <AssistantMsg>[];
       final last = run.last;
       if (inter.isNotEmpty) {
         // 末轮的思考/工具也并入中间过程时间轴,答案气泡前不再单挂一条思考
         final all = [...inter, last];
         out.add(_runStrip(context, curUser, all, last.ts));
         // 展开:整段运行平铺成时间轴,思考/工具/文本各行其道,不再层层包卡片;末轮文本由下方气泡展示,不重复
-        if (curUser?.runOpen == true) out.add(_timeline(context, all, skipLastText: true));
+        if (curUser?.runOpen == true)
+          out.add(_timeline(context, all, skipLastText: true));
         out.add(_assistantTurn(context, last, merged: true));
       } else {
         out.add(_assistantTurn(context, last));
@@ -113,7 +128,12 @@ class TranscriptView extends StatelessWidget {
   }
 
   /// 折叠条:轮数·耗时 · 思考段数/字数 · 分工具计数 · 失败数(红,永不折叠)
-  Widget _runStrip(BuildContext context, UserMsg? user, List<AssistantMsg> inter, int? lastTs) {
+  Widget _runStrip(
+    BuildContext context,
+    UserMsg? user,
+    List<AssistantMsg> inter,
+    int? lastTs,
+  ) {
     final cs = Theme.of(context).colorScheme;
     final open = user?.runOpen == true;
     final segs = inter.fold<int>(0, (s, a) => s + a.thinkSegs);
@@ -121,15 +141,27 @@ class TranscriptView extends StatelessWidget {
     final tools = inter.expand((a) => a.tools).toList();
     final fails = tools.where((t) => t.isError).length;
     final busy = tools.any((t) => t.running);
-    final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!) ? fmtDur(lastTs - user.ts!) : null;
+    final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
+        ? fmtDur(lastTs - user.ts!)
+        : null;
     final byName = <String, int>{};
     for (final t in tools) {
       final n = prettyTool(t.name.isNotEmpty ? t.name : t.id);
       byName[n] = (byName[n] ?? 0) + 1;
     }
-    final names = byName.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    final toolTxt = names.take(3).map((e) => e.value > 1 ? '${e.key}×${e.value}' : e.key).join(' ') + (names.length > 3 ? ' …' : '');
+    final names = byName.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final toolTxt =
+        names
+            .take(3)
+            .map((e) => e.value > 1 ? '${e.key}×${e.value}' : e.key)
+            .join(' ') +
+        (names.length > 3 ? ' …' : '');
+    final k = user != null
+        ? (c.strips[user] ??= RunStripAnchor()).key
+        : null; // 浮动收起胶囊靠它定位
     return Align(
+      key: k,
       alignment: Alignment.centerLeft,
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -137,28 +169,66 @@ class TranscriptView extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(T.rInner), border: Border.all(color: cs.outlineVariant, width: 0.5)),
-          child: Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Icon(open ? Icons.expand_less : Icons.expand_more, size: 16, color: cs.onSurfaceVariant),
-            const SizedBox(width: 2),
-            Text('中间过程 · ${inter.length}轮${dur != null ? ' · $dur' : ''}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-            if (segs > 0) ...[
-              const Icon(Icons.psychology_alt, size: 13, color: T.thinking),
-              const SizedBox(width: 3),
-              Text('思考 ×$segs段${chars > 0 ? ' · ${fmtNum(chars)}字' : ''}', style: const TextStyle(fontSize: 12, color: T.thinking)),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(T.rInner),
+            border: Border.all(color: cs.outlineVariant, width: 0.5),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(
+                open ? Icons.expand_less : Icons.expand_more,
+                size: 16,
+                color: cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 2),
+              Text(
+                '中间过程 · ${inter.length}轮${dur != null ? ' · $dur' : ''}',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              if (segs > 0) ...[
+                const Icon(Icons.psychology_alt, size: 13, color: T.thinking),
+                const SizedBox(width: 3),
+                Text(
+                  '思考 ×$segs段${chars > 0 ? ' · ${fmtNum(chars)}字' : ''}',
+                  style: const TextStyle(fontSize: 12, color: T.thinking),
+                ),
+              ],
+              if (tools.isNotEmpty) ...[
+                const Icon(
+                  Icons.build_circle_outlined,
+                  size: 13,
+                  color: T.tool,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  toolTxt.isEmpty ? '工具 ×${tools.length}' : toolTxt,
+                  style: const TextStyle(fontSize: 12, color: T.tool),
+                ),
+              ],
+              if (fails > 0) ...[
+                Icon(Icons.cancel_outlined, size: 13, color: cs.error),
+                const SizedBox(width: 3),
+                Text(
+                  '$fails 失败',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              if (busy)
+                const SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
             ],
-            if (tools.isNotEmpty) ...[
-              const Icon(Icons.build_circle_outlined, size: 13, color: T.tool),
-              const SizedBox(width: 3),
-              Text(toolTxt.isEmpty ? '工具 ×${tools.length}' : toolTxt, style: const TextStyle(fontSize: 12, color: T.tool)),
-            ],
-            if (fails > 0) ...[
-              Icon(Icons.cancel_outlined, size: 13, color: cs.error),
-              const SizedBox(width: 3),
-              Text('$fails 失败', style: TextStyle(fontSize: 12, color: cs.error, fontWeight: FontWeight.w600)),
-            ],
-            if (busy) const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
-          ]),
+          ),
         ),
       ),
     );
@@ -174,35 +244,64 @@ class TranscriptView extends StatelessWidget {
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
     return Align(
       alignment: Alignment.centerRight,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        GestureDetector(
-          onLongPress: () => userActions(context, c, m),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 24),
-            decoration: BoxDecoration(
-              gradient: T.bubbleGradient,
-              borderRadius: BorderRadius.circular(T.rBubble),
-              boxShadow: [BoxShadow(color: cs.primary.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 3))],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            onLongPress: () => userActions(context, c, m),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width - 24,
+              ),
+              decoration: BoxDecoration(
+                gradient: T.bubbleGradient,
+                borderRadius: BorderRadius.circular(T.rBubble),
+                boxShadow: [
+                  BoxShadow(
+                    color: cs.primary.withValues(alpha: 0.25),
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final p in imgs)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: RemoteImage(c.api, p, key: ValueKey(p)),
+                    ),
+                  if (rest.isNotEmpty)
+                    SelectableText(
+                      rest,
+                      style: const TextStyle(
+                        color: T.textOnGradient,
+                        fontSize: 15,
+                        height: 1.4,
+                      ),
+                    ),
+                ],
+              ),
             ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-              for (final p in imgs)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: RemoteImage(c.api, p, key: ValueKey(p)),
+          ),
+          if (meta.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 6, bottom: 2),
+              child: Text(
+                meta,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.7),
                 ),
-              if (rest.isNotEmpty)
-                SelectableText(rest, style: const TextStyle(color: T.textOnGradient, fontSize: 15, height: 1.4)),
-            ]),
-          ),
-        ),
-        if (meta.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(right: 6, bottom: 2),
-            child: Text(meta, style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
-          ),
-      ]),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -213,19 +312,37 @@ class TranscriptView extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 24),
-        decoration: BoxDecoration(color: cs.error.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(T.rBubble)),
-        child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.error_outline, color: cs.error, size: 18),
-          const SizedBox(width: 8),
-          Flexible(child: SelectableText(m.text, style: TextStyle(color: cs.error, fontSize: 14, height: 1.4))),
-        ]),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width - 24,
+        ),
+        decoration: BoxDecoration(
+          color: cs.error.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(T.rBubble),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.error_outline, color: cs.error, size: 18),
+            const SizedBox(width: 8),
+            Flexible(
+              child: SelectableText(
+                m.text,
+                style: TextStyle(color: cs.error, fontSize: 14, height: 1.4),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   /// One assistant turn: collapsible meta (thinking + tool cards), then the text bubble.
-  Widget _assistantTurn(BuildContext context, AssistantMsg m, {bool merged = false}) {
+  Widget _assistantTurn(
+    BuildContext context,
+    AssistantMsg m, {
+    bool merged = false,
+  }) {
     final hasMeta = m.thinking.isNotEmpty || m.tools.isNotEmpty;
     final anyRunning = m.tools.any((t) => t.running);
     final fails = m.tools.where((t) => t.isError).length;
@@ -235,97 +352,222 @@ class TranscriptView extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 24),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (hasMeta && !merged)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => c.toggleMeta(m),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(T.rInner), border: Border.all(color: cs.outlineVariant, width: 0.5)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(m.metaOpen ? Icons.expand_less : Icons.expand_more, size: 16, color: cs.onSurfaceVariant),
-                    if (m.thinking.isNotEmpty) ...[
-                      const Icon(Icons.psychology_alt, size: 14, color: T.thinking),
-                      const SizedBox(width: 3),
-                      // 流式期间不跳字数,静态"思考中";完成后才给精确计数
-                      if (m.streaming)
-                        const Text('思考中…', style: TextStyle(fontSize: 12, color: T.thinking))
-                      else
-                        Text('思考 ×${m.thinkSegs}段 · ${fmtNum(m.thinking.length)}字', style: const TextStyle(fontSize: 12, color: T.thinking)),
-                      if (m.tools.isNotEmpty) const SizedBox(width: 10),
-                    ],
-                    if (m.tools.isNotEmpty) ...[
-                      const Icon(Icons.build_circle_outlined, size: 14, color: T.tool),
-                      const SizedBox(width: 3),
-                      Text('工具 ×${m.tools.length}', style: const TextStyle(fontSize: 12, color: T.tool)),
-                    ],
-                    if (fails > 0) ...[
-                      const SizedBox(width: 8),
-                      Icon(Icons.cancel_outlined, size: 13, color: cs.error),
-                      const SizedBox(width: 3),
-                      Text('$fails 失败', style: TextStyle(fontSize: 12, color: cs.error, fontWeight: FontWeight.w600)),
-                    ],
-                    if (anyRunning) ...[
-                      const SizedBox(width: 8),
-                      const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
-                    ],
-                  ]),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width - 24,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (hasMeta && !merged)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => c.toggleMeta(m),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(T.rInner),
+                      border: Border.all(color: cs.outlineVariant, width: 0.5),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          m.metaOpen ? Icons.expand_less : Icons.expand_more,
+                          size: 16,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        if (m.thinking.isNotEmpty) ...[
+                          const Icon(
+                            Icons.psychology_alt,
+                            size: 14,
+                            color: T.thinking,
+                          ),
+                          const SizedBox(width: 3),
+                          // 流式期间不跳字数,静态"思考中";完成后才给精确计数
+                          if (m.streaming)
+                            const Text(
+                              '思考中…',
+                              style: TextStyle(fontSize: 12, color: T.thinking),
+                            )
+                          else
+                            Text(
+                              '思考 ×${m.thinkSegs}段 · ${fmtNum(m.thinking.length)}字',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: T.thinking,
+                              ),
+                            ),
+                          if (m.tools.isNotEmpty) const SizedBox(width: 10),
+                        ],
+                        if (m.tools.isNotEmpty) ...[
+                          const Icon(
+                            Icons.build_circle_outlined,
+                            size: 14,
+                            color: T.tool,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '工具 ×${m.tools.length}',
+                            style: const TextStyle(fontSize: 12, color: T.tool),
+                          ),
+                        ],
+                        if (fails > 0) ...[
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.cancel_outlined,
+                            size: 13,
+                            color: cs.error,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '$fails 失败',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: cs.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        if (anyRunning) ...[
+                          const SizedBox(width: 8),
+                          const SizedBox(
+                            width: 13,
+                            height: 13,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          if (hasMeta && m.metaOpen && !merged) _timeline(context, [m]),
-          if (m.text.isNotEmpty || (!m.streaming && m.stopNote.isNotEmpty) || m.streaming)
-            GestureDetector(
-              onLongPress: () => m.text.isNotEmpty ? copyText(context, m.text) : null,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(T.rBubble), border: Border.all(color: cs.outlineVariant, width: 0.5)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (m.text.isNotEmpty)
-                    MarkdownBody(
-                      data: m.text,
-                      selectable: true,
-                      onTapLink: (_, href, __) => openLink(context, href),
-                      builders: {'pre': CodeBlockBuilder()},
-                      styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-                        p: const TextStyle(fontSize: 15, height: 1.4),
-                        a: TextStyle(color: cs.primary, decoration: TextDecoration.underline, decorationColor: cs.primary.withValues(alpha: 0.5)),
-                        code: TextStyle(fontSize: 13, color: cs.primary, backgroundColor: cs.surfaceContainerLow),
-                        codeblockPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                        codeblockDecoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(T.rCode)),
-                        blockquoteDecoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant, width: 3))),
-                        listBullet: const TextStyle(fontSize: 15, height: 1.4),
-                        tableHead: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                        tableBody: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  if (m.text.isEmpty && m.streaming)
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                      const SizedBox(width: 8),
-                      Text(m.thinking.isNotEmpty || m.tools.isNotEmpty ? '处理中…' : '…', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
-                    ]),
-                  if (m.stopNote.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('⚠ ${m.stopNote}', style: const TextStyle(fontSize: 12, color: T.warn)),
-                    ),
-                  if (!m.streaming && m.ts != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(fmtTs(m.ts), style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
-                      ),
-                    ),
-                ]),
+            if (hasMeta && m.metaOpen && !merged) _timeline(context, [m]),
+            if (m.text.isNotEmpty ||
+                (!m.streaming && m.stopNote.isNotEmpty) ||
+                m.streaming)
+              GestureDetector(
+                onLongPress: () =>
+                    m.text.isNotEmpty ? copyText(context, m.text) : null,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(T.rBubble),
+                    border: Border.all(color: cs.outlineVariant, width: 0.5),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (m.text.isNotEmpty)
+                        MarkdownBody(
+                          data: m.text,
+                          selectable: true,
+                          onTapLink: (_, href, __) => openLink(context, href),
+                          builders: {'pre': CodeBlockBuilder()},
+                          styleSheet:
+                              MarkdownStyleSheet.fromTheme(
+                                Theme.of(context),
+                              ).copyWith(
+                                p: const TextStyle(fontSize: 15, height: 1.4),
+                                a: TextStyle(
+                                  color: cs.primary,
+                                  decoration: TextDecoration.underline,
+                                  decorationColor: cs.primary.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                ),
+                                code: TextStyle(
+                                  fontSize: 13,
+                                  color: cs.primary,
+                                  backgroundColor: cs.surfaceContainerLow,
+                                ),
+                                codeblockPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                codeblockDecoration: BoxDecoration(
+                                  color: cs.surfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(T.rCode),
+                                ),
+                                blockquoteDecoration: BoxDecoration(
+                                  border: Border(
+                                    left: BorderSide(
+                                      color: cs.outlineVariant,
+                                      width: 3,
+                                    ),
+                                  ),
+                                ),
+                                listBullet: const TextStyle(
+                                  fontSize: 15,
+                                  height: 1.4,
+                                ),
+                                tableHead: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                tableBody: const TextStyle(fontSize: 13),
+                              ),
+                        ),
+                      if (m.text.isEmpty && m.streaming)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              m.thinking.isNotEmpty || m.tools.isNotEmpty
+                                  ? '处理中…'
+                                  : '…',
+                              style: TextStyle(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (m.stopNote.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            '⚠ ${m.stopNote}',
+                            style: const TextStyle(fontSize: 12, color: T.warn),
+                          ),
+                        ),
+                      if (!m.streaming && m.ts != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              fmtTs(m.ts),
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: cs.onSurfaceVariant.withValues(
+                                  alpha: 0.7,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -333,19 +575,37 @@ class TranscriptView extends StatelessWidget {
   // ---------------- 中间过程时间轴 ----------------
 
   /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿
-  Widget _timeline(BuildContext context, List<AssistantMsg> turns, {bool skipLastText = false}) {
+  Widget _timeline(
+    BuildContext context,
+    List<AssistantMsg> turns, {
+    bool skipLastText = false,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final rows = <(Widget, Widget)>[];
     for (var ti = 0; ti < turns.length; ti++) {
       final m = turns[ti];
       if (m.thinking.isNotEmpty) {
-        rows.add((_tlNode(cs, Icons.psychology_alt, T.thinking), _tlThinking(context, m)));
+        rows.add((
+          _tlNode(cs, Icons.psychology_alt, T.thinking),
+          _tlThinking(context, m),
+        ));
       }
       for (final t in m.tools) {
-        rows.add((_tlNode(cs, Icons.build_circle_outlined, t.isError ? cs.error : T.tool), _tlTool(context, t)));
+        rows.add((
+          _tlNode(
+            cs,
+            Icons.build_circle_outlined,
+            t.isError ? cs.error : T.tool,
+          ),
+          _tlTool(context, t),
+        ));
       }
       final isLast = ti == turns.length - 1;
-      if (m.text.isNotEmpty && !(isLast && skipLastText)) rows.add((_tlNode(cs, Icons.chat_bubble_outline, cs.tertiary), _tlText(context, m)));
+      if (m.text.isNotEmpty && !(isLast && skipLastText))
+        rows.add((
+          _tlNode(cs, Icons.chat_bubble_outline, cs.tertiary),
+          _tlText(context, m),
+        ));
     }
     if (rows.isEmpty) return const SizedBox.shrink();
     return Align(
@@ -353,7 +613,9 @@ class TranscriptView extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(bottom: 4),
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 24),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width - 24,
+        ),
         decoration: BoxDecoration(
           color: cs.surfaceContainerLow,
           borderRadius: BorderRadius.circular(T.rPanel),
@@ -361,23 +623,42 @@ class TranscriptView extends StatelessWidget {
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [for (var i = 0; i < rows.length; i++) _tlRow(cs, rows[i].$1, rows[i].$2, last: i == rows.length - 1)],
+          children: [
+            for (var i = 0; i < rows.length; i++)
+              _tlRow(cs, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
+          ],
         ),
       ),
     );
   }
 
   /// 轨道行:左侧节点圆 + 向下竖线(末行无),右侧内容
-  Widget _tlRow(ColorScheme cs, Widget node, Widget content, {bool last = false}) {
+  Widget _tlRow(
+    ColorScheme cs,
+    Widget node,
+    Widget content, {
+    bool last = false,
+  }) {
     return IntrinsicHeight(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Column(children: [
-          node,
-          if (!last) Expanded(child: Container(width: 2, color: cs.outlineVariant)),
-        ]),
-        const SizedBox(width: 10),
-        Expanded(child: Padding(padding: EdgeInsets.only(bottom: last ? 8 : 14), child: content)),
-      ]),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Column(
+            children: [
+              node,
+              if (!last)
+                Expanded(child: Container(width: 2, color: cs.outlineVariant)),
+            ],
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: last ? 8 : 14),
+              child: content,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -386,7 +667,11 @@ class TranscriptView extends StatelessWidget {
       width: 22,
       height: 22,
       alignment: Alignment.center,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.14), border: Border.all(color: color, width: 1.2)),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color.withValues(alpha: 0.14),
+        border: Border.all(color: color, width: 1.2),
+      ),
       child: Icon(icon, size: 12, color: color),
     );
   }
@@ -394,33 +679,59 @@ class TranscriptView extends StatelessWidget {
   /// 思考行:标题可点开全文
   Widget _tlThinking(BuildContext context, AssistantMsg m) {
     final cs = Theme.of(context).colorScheme;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => c.toggleMeta(m),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(
-              m.streaming ? '思考中…' : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
-              style: const TextStyle(fontSize: 12.5, color: T.thinking, fontWeight: FontWeight.w600),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => c.toggleMeta(m),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  m.streaming
+                      ? '思考中…'
+                      : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: T.thinking,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Icon(
+                  m.metaOpen ? Icons.expand_less : Icons.expand_more,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
             ),
-            Icon(m.metaOpen ? Icons.expand_less : Icons.expand_more, size: 15, color: cs.onSurfaceVariant),
-          ]),
-        ),
-      ),
-      if (m.metaOpen)
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.only(top: 2),
-          padding: const EdgeInsets.all(10),
-          constraints: const BoxConstraints(maxHeight: 260),
-          decoration: BoxDecoration(color: T.thinkingBg, borderRadius: BorderRadius.circular(T.rInner)),
-          child: SingleChildScrollView(
-            child: SelectableText(m.thinking, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4)),
           ),
         ),
-    ]);
+        if (m.metaOpen)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.all(10),
+            constraints: const BoxConstraints(maxHeight: 260),
+            decoration: BoxDecoration(
+              color: T.thinkingBg,
+              borderRadius: BorderRadius.circular(T.rInner),
+            ),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                m.thinking,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: cs.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果
@@ -430,49 +741,86 @@ class TranscriptView extends StatelessWidget {
     final cmd = t.title.isNotEmpty ? t.title : t.preview;
     Widget trailing;
     if (t.running) {
-      trailing = const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2));
+      trailing = const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
     } else if (t.isError) {
       trailing = Icon(Icons.close, size: 15, color: cs.error);
     } else {
       trailing = const Icon(Icons.check, size: 15, color: T.ok);
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => c.toggleTool(t),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(children: [
-            Expanded(
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: t.isError ? cs.error : cs.onSurface)),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => c.toggleTool(t),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: t.isError ? cs.error : cs.onSurface,
+                    ),
+                  ),
+                ),
+                trailing,
+                const SizedBox(width: 4),
+                Icon(
+                  t.open ? Icons.expand_less : Icons.expand_more,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
             ),
-            trailing,
-            const SizedBox(width: 4),
-            Icon(t.open ? Icons.expand_less : Icons.expand_more, size: 15, color: cs.onSurfaceVariant),
-          ]),
-        ),
-      ),
-      if (t.open) ...[
-        if (cmd.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(cmd, style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant, fontFamily: 'monospace')),
           ),
-        if (t.result.isNotEmpty)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(top: 4),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: T.codeBg, borderRadius: BorderRadius.circular(T.rCode)),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                t.result,
-                style: TextStyle(fontSize: 11, height: 1.35, color: t.isError ? cs.error : cs.onSurfaceVariant, fontFamily: 'monospace'),
+        ),
+        if (t.open) ...[
+          if (cmd.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                cmd,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: cs.onSurfaceVariant,
+                  fontFamily: 'monospace',
+                ),
               ),
             ),
-          ),
+          if (t.result.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: T.codeBg,
+                borderRadius: BorderRadius.circular(T.rCode),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  t.result,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.35,
+                    color: t.isError ? cs.error : cs.onSurfaceVariant,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+            ),
+        ],
       ],
-    ]);
+    );
   }
 
   /// 文本轮:中间轮的正文(一般较短),markdown 渲染,长按复制
@@ -487,11 +835,29 @@ class TranscriptView extends StatelessWidget {
         builders: {'pre': CodeBlockBuilder()},
         styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
           p: const TextStyle(fontSize: 13.5, height: 1.4),
-          a: TextStyle(color: cs.primary, decoration: TextDecoration.underline, decorationColor: cs.primary.withValues(alpha: 0.5)),
-          code: TextStyle(fontSize: 12, color: cs.primary, backgroundColor: cs.surfaceContainer),
-          codeblockPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          codeblockDecoration: BoxDecoration(color: cs.surfaceContainer, borderRadius: BorderRadius.circular(T.rCode)),
-          blockquoteDecoration: BoxDecoration(border: Border(left: BorderSide(color: cs.outlineVariant, width: 3))),
+          a: TextStyle(
+            color: cs.primary,
+            decoration: TextDecoration.underline,
+            decorationColor: cs.primary.withValues(alpha: 0.5),
+          ),
+          code: TextStyle(
+            fontSize: 12,
+            color: cs.primary,
+            backgroundColor: cs.surfaceContainer,
+          ),
+          codeblockPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+          codeblockDecoration: BoxDecoration(
+            color: cs.surfaceContainer,
+            borderRadius: BorderRadius.circular(T.rCode),
+          ),
+          blockquoteDecoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: cs.outlineVariant, width: 3),
+            ),
+          ),
           listBullet: const TextStyle(fontSize: 13.5, height: 1.4),
         ),
       ),

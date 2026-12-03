@@ -241,6 +241,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         child: const Icon(Icons.arrow_downward, size: 18),
                       ),
                     ),
+                  CollapseRunsPill(c, scroll),
                 ],
               ),
             ),
@@ -342,6 +343,153 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 展开的中间过程滑出屏顶后,底部浮出"收起"胶囊:任意位置一键折叠并回到折叠条。
+class CollapseRunsPill extends StatefulWidget {
+  final ChatController c;
+  final ScrollController scroll;
+  const CollapseRunsPill(this.c, this.scroll, {super.key});
+
+  @override
+  State<CollapseRunsPill> createState() => _CollapseRunsPillState();
+}
+
+class _CollapseRunsPillState extends State<CollapseRunsPill> {
+  bool show = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.c.addListener(_update);
+    widget.scroll.addListener(_update);
+  }
+
+  @override
+  void dispose() {
+    widget.c.removeListener(_update);
+    widget.scroll.removeListener(_update);
+    super.dispose();
+  }
+
+  // 滚动/数据回调发生在本帧布局之前,localToGlobal 还是旧几何 → 帧后再算;
+  // 顺带把仍在视口附近的折叠条位置刷进 anchor(列表懒加载,滑远卸载后只能靠缓存值)
+  void _update() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.scroll.hasClients) return;
+      final vpTop =
+          (widget.scroll.position.context.storageContext.findRenderObject()
+                  as RenderBox?)
+              ?.localToGlobal(Offset.zero)
+              .dy ??
+          0.0;
+      for (final a in widget.c.strips.values) {
+        final b = a.key.currentContext?.findRenderObject() as RenderBox?;
+        if (b == null || !b.attached || !b.hasSize) continue;
+        a.top =
+            widget.scroll.position.pixels -
+            (b.localToGlobal(Offset.zero).dy - vpTop);
+        a.height = b.size.height;
+      }
+      final v = _past() != null;
+      if (v != show) setState(() => show = v);
+    });
+  }
+
+  // 展开且折叠条已整体滚过视口顶部(列表坐标:scroll.pixels ≥ top + height)
+  MapEntry<UserMsg, RunStripAnchor>? _past({bool nearest = false}) {
+    MapEntry<UserMsg, RunStripAnchor>? hit;
+    var best = -double.infinity;
+    final px = widget.scroll.hasClients ? widget.scroll.position.pixels : 0.0;
+    for (final e in widget.c.strips.entries) {
+      if (!e.key.runOpen) continue;
+      final top = e.value.top;
+      if (top == null) continue;
+      final bottom = top + e.value.height;
+      if (px < bottom) continue;
+      if (nearest) {
+        if (bottom > best) {
+          best = bottom;
+          hit = e;
+        }
+      } else {
+        return e;
+      }
+    }
+    return hit;
+  }
+
+  void _collapse() {
+    final target = _past(nearest: true); // 离视口最近的那条,收起后滚回它
+    if (target == null) return;
+    for (final u in widget.c.strips.keys.where((u) => u.runOpen).toList()) {
+      widget.c.toggleRun(u);
+    }
+    final t = target.value.top ?? 0.0; // 折叠不改变其列表坐标
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.scroll.hasClients) return;
+      widget.scroll.animateTo(
+        t.clamp(0.0, widget.scroll.position.maxScrollExtent),
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _update();
+    final cs = Theme.of(context).colorScheme;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 12,
+      child: IgnorePointer(
+        ignoring: !show,
+        child: AnimatedOpacity(
+          opacity: show ? 1 : 0,
+          duration: const Duration(milliseconds: 150),
+          child: Center(
+            child: Material(
+              color: cs.surfaceContainerHigh,
+              elevation: 3,
+              shape: StadiumBorder(side: BorderSide(color: cs.outlineVariant)),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: _collapse,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.unfold_less,
+                        size: 16,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '收起中间过程',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
