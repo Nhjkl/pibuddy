@@ -17,7 +17,9 @@ class InputBar extends StatelessWidget {
 
   /// 上下文表点击 → 用量明细(本轮 + 累计)
   Future<void> _ctxSheet(BuildContext context) async {
-    final cs = Theme.of(context).colorScheme;
+    if (!LayerGuard.begin('ctxSheet')) return; // 连点防重
+    try {
+      final cs = Theme.of(context).colorScheme;
     final win = c.modelCw[c.curModel];
     final last = c.lastUsage();
     final (turns, tin, tout) = c.usageTotals();
@@ -115,66 +117,79 @@ class InputBar extends StatelessWidget {
         ),
       ),
     );
+    } finally {
+      LayerGuard.end('ctxSheet');
+    }
   }
 
   // 拍照/选图 → 上传到服务器临时目录 → 缩略图挂在输入框上方,发送时路径随消息带给 AI
   Future<void> _attach(BuildContext context) async {
-    final api = c.api;
-    if (api == null) return;
-    final src = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_outlined),
-              title: const Text('相册'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('拍照'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (src == null) return;
+    if (!LayerGuard.begin('attach')) return; // 连点防重:选图/上传期间忽略再次点击
     try {
-      final f = await ImagePicker().pickImage(
-        source: src,
-        maxWidth: 2048,
-        imageQuality: 85,
+      final api = c.api;
+      if (api == null) return;
+      final src = await showModalBottomSheet<ImageSource>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_outlined),
+                title: const Text('相册'),
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('拍照'),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
       );
-      if (f == null) return;
-      c.status = '上传图片…';
-      c.refresh();
-      final bytes = await f.readAsBytes();
-      final p = await api.upload(f.name, bytes);
-      c.status = '';
-      c.pendingImages.add(PendingImage(p, bytes));
-      c.refresh();
-    } catch (e) {
-      c.error('上传失败: $e');
+      if (src == null) return;
+      try {
+        final f = await ImagePicker().pickImage(
+          source: src,
+          maxWidth: 2048,
+          imageQuality: 85,
+        );
+        if (f == null) return;
+        c.status = '上传图片…';
+        c.refresh();
+        final bytes = await f.readAsBytes();
+        final p = await api.upload(f.name, bytes);
+        c.status = '';
+        c.pendingImages.add(PendingImage(p, bytes));
+        c.refresh();
+      } catch (e) {
+        c.error('上传失败: $e');
+      }
+    } finally {
+      LayerGuard.end('attach');
     }
   }
 
   // 模型/思考等级切换:底部弹层,点空白处关闭(与上下文用量弹层一致)
   Future<void> _modelSheet(BuildContext context) async {
-    if (c.models.isEmpty) c.loadModels();
-    await showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      constraints: const BoxConstraints(maxHeight: 440),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: _modelSheetBody(ctx),
+    if (!LayerGuard.begin('modelSheet')) return; // 连点防重
+    try {
+      if (c.models.isEmpty) c.loadModels();
+      await showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        constraints: const BoxConstraints(maxHeight: 440),
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: _modelSheetBody(ctx),
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      LayerGuard.end('modelSheet');
+    }
   }
 
   Widget _modelSheetBody(BuildContext context) {

@@ -45,3 +45,22 @@ String fmtDur(int ms) {
 }
 
 const thinkZh = {'off': '关', 'minimal': '极低', 'low': '低', 'medium': '中', 'high': '高', 'xhigh': '超高', 'max': '最高'};
+
+// ---------------- 悬浮层防重入 ----------------
+
+/// 底部弹层/全屏页入口防重入:同名层已打开(或正在打开)时返回 false,调用方直接忽略本次点击。
+/// 用法:
+///   if (!LayerGuard.begin('x')) return;
+///   try { ...showModal... } finally { LayerGuard.end('x'); }
+/// 覆盖“打开前有异步加载”与“点击后弹层动画未完成”两个叠层窗口。
+class LayerGuard {
+  static final Set<String> _open = {};
+  static bool begin(String key) {
+    if (_open.contains(key)) return false;
+    _open.add(key);
+    return true;
+  }
+
+  static void end(String key) => _open.remove(key);
+}
+

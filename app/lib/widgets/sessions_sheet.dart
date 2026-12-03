@@ -10,6 +10,7 @@ import '../util.dart';
 
 Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
   if (c.api == null) return;
+  if (!LayerGuard.begin('sessions')) return; // 连点防重:已有历史悬浮层(或加载中)时忽略
   try {
     SessionInfo mk(Map r, {bool temp = false}) => SessionInfo(
       r['id'] as String,
@@ -422,6 +423,8 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
     );
   } catch (e) {
     c.error('获取会话列表失败: $e');
+  } finally {
+    LayerGuard.end('sessions');
   }
 }
 

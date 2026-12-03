@@ -4,6 +4,7 @@ import '../chat_controller.dart';
 import '../models.dart';
 import '../error_log.dart';
 import '../tokens.dart';
+import '../util.dart';
 import 'bubbles.dart';
 import 'input_bar.dart';
 import 'settings_screen.dart';
@@ -74,12 +75,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openSettings() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => SettingsScreen(settings: c.settings)),
-    );
-    // 服务器列表与启用项由设置页写入 prefs;这里只需让 controller 生效新配置
-    await c.applySettings();
+    if (!LayerGuard.begin('settings')) return; // 连点防重:设置页已在栈顶时忽略
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SettingsScreen(settings: c.settings)),
+      );
+      // 服务器列表与启用项由设置页写入 prefs;这里只需让 controller 生效新配置
+      await c.applySettings();
+    } finally {
+      LayerGuard.end('settings');
+    }
   }
 
   Future<void> _doSend() async {
