@@ -24,4 +24,11 @@ String fmtTok(int n) => n < 1000 ? '$n' : n < 1000000 ? '${(n / 1000).toStringAs
 
 String fmtNum(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
 
+String fmtDur(int ms) {
+  final s = (ms / 1000).round();
+  if (s < 60) return '${s}s';
+  if (s < 3600) return '${s ~/ 60}m${s % 60 == 0 ? '' : '${s % 60}s'}';
+  return '${s ~/ 3600}h${((s % 3600) ~/ 60).toString().padLeft(2, '0')}m';
+}
+
 const thinkZh = {'off': '关', 'minimal': '极低', 'low': '低', 'medium': '中', 'high': '高', 'xhigh': '超高', 'max': '最高'};

@@ -85,10 +85,7 @@ class TranscriptView extends StatelessWidget {
       final inter = run.length > 1 ? run.sublist(0, run.length - 1) : <AssistantMsg>[];
       final last = run.last;
       if (inter.isNotEmpty) {
-        final th = inter.fold<int>(0, (s, a) => s + a.thinking.length);
-        final nTools = inter.fold<int>(0, (s, a) => s + a.tools.length);
-        final busyTools = inter.any((a) => a.tools.any((t) => t.running));
-        out.add(_runStrip(context, curUser, turns: inter.length, thinkingChars: th, tools: nTools, busyTools: busyTools));
+        out.add(_runStrip(context, curUser, inter, last.ts));
         if (curUser?.runOpen == true) out.addAll(inter.map((m) => _assistantTurn(context, m)));
       }
       out.add(_assistantTurn(context, last));
@@ -110,9 +107,23 @@ class TranscriptView extends StatelessWidget {
     return out;
   }
 
-  Widget _runStrip(BuildContext context, UserMsg? user, {required int turns, required int thinkingChars, required int tools, required bool busyTools}) {
+  /// 折叠条:轮数·耗时 · 思考段数/字数 · 分工具计数 · 失败数(红,永不折叠)
+  Widget _runStrip(BuildContext context, UserMsg? user, List<AssistantMsg> inter, int? lastTs) {
     final cs = Theme.of(context).colorScheme;
     final open = user?.runOpen == true;
+    final segs = inter.fold<int>(0, (s, a) => s + a.thinkSegs);
+    final chars = inter.fold<int>(0, (s, a) => s + a.thinking.length);
+    final tools = inter.expand((a) => a.tools).toList();
+    final fails = tools.where((t) => t.isError).length;
+    final busy = tools.any((t) => t.running);
+    final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!) ? fmtDur(lastTs - user.ts!) : null;
+    final byName = <String, int>{};
+    for (final t in tools) {
+      final n = t.title.isNotEmpty ? t.title : t.name;
+      if (n.isNotEmpty) byName[n] = (byName[n] ?? 0) + 1;
+    }
+    final names = byName.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final toolTxt = names.take(3).map((e) => e.value > 1 ? '${e.key}×${e.value}' : e.key).join(' ') + (names.length > 3 ? ' …' : '');
     return Align(
       alignment: Alignment.centerLeft,
       child: InkWell(
@@ -122,26 +133,26 @@ class TranscriptView extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(T.rInner), border: Border.all(color: cs.outlineVariant, width: 0.5)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
+          child: Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Icon(open ? Icons.expand_less : Icons.expand_more, size: 16, color: cs.onSurfaceVariant),
             const SizedBox(width: 2),
-            Text('中间过程 · ${turns}轮', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-            const SizedBox(width: 10),
-            if (thinkingChars > 0) ...[
+            Text('中间过程 · ${inter.length}轮${dur != null ? ' · $dur' : ''}', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            if (segs > 0) ...[
               const Icon(Icons.psychology_alt, size: 13, color: T.thinking),
               const SizedBox(width: 3),
-              Text('思考 ${fmtNum(thinkingChars)}字', style: const TextStyle(fontSize: 12, color: T.thinking)),
-              const SizedBox(width: 8),
+              Text('思考 ×$segs段${chars > 0 ? ' · ${fmtNum(chars)}字' : ''}', style: const TextStyle(fontSize: 12, color: T.thinking)),
             ],
-            if (tools > 0) ...[
+            if (tools.isNotEmpty) ...[
               const Icon(Icons.build_circle_outlined, size: 13, color: T.tool),
               const SizedBox(width: 3),
-              Text('工具 ×$tools', style: const TextStyle(fontSize: 12, color: T.tool)),
+              Text(toolTxt.isEmpty ? '工具 ×${tools.length}' : toolTxt, style: const TextStyle(fontSize: 12, color: T.tool)),
             ],
-            if (busyTools) ...[
-              const SizedBox(width: 8),
-              const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
+            if (fails > 0) ...[
+              Icon(Icons.cancel_outlined, size: 13, color: cs.error),
+              const SizedBox(width: 3),
+              Text('$fails 失败', style: TextStyle(fontSize: 12, color: cs.error, fontWeight: FontWeight.w600)),
             ],
+            if (busy) const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
           ]),
         ),
       ),
@@ -211,6 +222,7 @@ class TranscriptView extends StatelessWidget {
   Widget _assistantTurn(BuildContext context, AssistantMsg m) {
     final hasMeta = m.thinking.isNotEmpty || m.tools.isNotEmpty;
     final anyRunning = m.tools.any((t) => t.running);
+    final fails = m.tools.where((t) => t.isError).length;
     final cs = Theme.of(context).colorScheme;
     return Align(
       alignment: Alignment.centerLeft,
@@ -232,7 +244,7 @@ class TranscriptView extends StatelessWidget {
                     if (m.thinking.isNotEmpty) ...[
                       const Icon(Icons.psychology_alt, size: 14, color: T.thinking),
                       const SizedBox(width: 3),
-                      Text('思考 ${m.thinking.length}字', style: const TextStyle(fontSize: 12, color: T.thinking)),
+                      Text('思考 ×${m.thinkSegs}段 · ${fmtNum(m.thinking.length)}字', style: const TextStyle(fontSize: 12, color: T.thinking)),
                       if (m.tools.isNotEmpty) const SizedBox(width: 10),
                     ],
                     if (m.tools.isNotEmpty) ...[
@@ -240,12 +252,29 @@ class TranscriptView extends StatelessWidget {
                       const SizedBox(width: 3),
                       Text('工具 ×${m.tools.length}', style: const TextStyle(fontSize: 12, color: T.tool)),
                     ],
+                    if (fails > 0) ...[
+                      const SizedBox(width: 8),
+                      Icon(Icons.cancel_outlined, size: 13, color: cs.error),
+                      const SizedBox(width: 3),
+                      Text('$fails 失败', style: TextStyle(fontSize: 12, color: cs.error, fontWeight: FontWeight.w600)),
+                    ],
                     if (anyRunning) ...[
                       const SizedBox(width: 8),
                       const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2)),
                     ],
                   ]),
                 ),
+              ),
+            ),
+          // 流式思考滑动窗口:只露最后一行最新内容,点开才看全文
+          if (m.streaming && m.thinking.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4, left: 4),
+              child: Text(
+                m.thinking.length > 90 ? '… ${m.thinking.substring(m.thinking.length - 90)}' : m.thinking,
+                maxLines: 1,
+                overflow: TextOverflow.fade,
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: 0.75)),
               ),
             ),
           if (hasMeta && m.metaOpen) ...[
@@ -260,7 +289,8 @@ class TranscriptView extends StatelessWidget {
                   child: SelectableText(m.thinking, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4)),
                 ),
               ),
-            for (final t in m.tools) _toolCard(context, t),
+            // 失败的卡片排前面(tidy:失败永远最显眼)
+            for (final t in [...m.tools]..sort((a, b) => (b.isError ? 1 : 0).compareTo(a.isError ? 1 : 0))) _toolCard(context, t),
           ],
           if (m.text.isNotEmpty || (!m.streaming && m.stopNote.isNotEmpty) || m.streaming)
             GestureDetector(

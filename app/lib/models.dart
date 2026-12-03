@@ -39,6 +39,8 @@ class PendingImage {
 class AssistantMsg extends ChatItem {
   String text = '';
   String thinking = ''; // reasoning content
+  int thinkSegs = 0; // 思考段数(被工具/文本打断过几次)
+  bool thinkOpen = false; // live:当前是否处在思考流中,用于分段计数
   bool streaming = true;
   String stopNote = ''; // e.g. 已中止 / 出错原因
   final List<ToolItem> tools = []; // tool calls made this turn

@@ -202,6 +202,7 @@ TextFormField(
           ..thinking = (m['thinking'] ?? '') as String
           ..usage = m['usage'] as Map<String, dynamic>?
           ..streaming = false;
+        if (a.thinking.isNotEmpty) a.thinkSegs = 1; // 历史每条 assistant 消息即一段
         final sr = (m['stopReason'] ?? '') as String;
         if (sr == 'aborted') a.stopNote = '已中止';
         if (sr == 'length') a.stopNote = '达到长度上限';
@@ -227,7 +228,8 @@ TextFormField(
         tool
           ..result = (m['text'] ?? '') as String
           ..isError = m['isError'] == true
-          ..running = false;
+          ..running = false
+          ..open = m['isError'] == true;
       }
     }
   }
@@ -460,16 +462,24 @@ TextFormField(
         if (lv.isNotEmpty) thinkLevels = lv.cast<String>();
         _notify();
       } else {
-        streamMsg().thinking += ev['text'] as String;
+        final a = streamMsg();
+        if (!a.thinkOpen) {
+          a.thinkOpen = true;
+          a.thinkSegs++;
+        }
+        a.thinking += ev['text'] as String;
         status = '思考中…';
         _notify();
       }
     } else if (t == 'delta') {
-      streamMsg().text += ev['text'] as String;
+      final a = streamMsg();
+      a.thinkOpen = false;
+      a.text += ev['text'] as String;
       status = '';
       _notify();
     } else if (t == 'tool_begin') {
-      streamMsg().tools.add(ToolItem(id: ev['id'] as String, title: (ev['title'] ?? '') as String));
+      final a = streamMsg()..thinkOpen = false;
+      a.tools.add(ToolItem(id: ev['id'] as String, title: (ev['title'] ?? '') as String));
       status = '工具: ${ev['title']}';
       _notify();
     } else if (t == 'tool_end') {
@@ -491,6 +501,7 @@ TextFormField(
       a
         ..text = text
         ..thinking = thinking
+        ..thinkOpen = false
         ..usage = (ev['usage'] ?? m['usage']) as Map<String, dynamic>?
         ..streaming = false;
       final sr = (m['stopReason'] ?? '') as String;
@@ -525,7 +536,8 @@ TextFormField(
       tool
         ..result = (m['text'] ?? '') as String
         ..isError = m['isError'] == true
-        ..running = false;
+        ..running = false
+        ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
       _notify();
     } else if (t == 'queue') {
       // followUp 队列变化:每减 1 = 最早的"排队中"气泡开始跑
