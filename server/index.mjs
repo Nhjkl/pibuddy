@@ -233,18 +233,6 @@ async function runPrompt(id, text) {
 }
 
 // ---------- HTTP ----------
-
-// 临时会话定期清理:保留 7 天(会话文件在 SDK sessions 目录的 --tmp-- slug 下)
-async function cleanTempSessions() {
-  try {
-    const cut = Date.now() - 7 * 86400e3;
-    for (const s of await SessionManager.list("/tmp"))
-      if (Date.parse(s.modified) < cut) await fs.promises.rm(s.path, { force: true }).catch(() => {});
-  } catch {}
-}
-setInterval(cleanTempSessions, 6 * 3600e3).unref?.();
-cleanTempSessions();
-
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const parts = url.pathname.split("/").filter(Boolean); // ["api","sessions",id,...]

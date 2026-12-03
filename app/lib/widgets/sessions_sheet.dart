@@ -21,14 +21,13 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
           cwd: (r['cwd'] ?? c.settings.cwd) as String,
           isTemp: temp,
         );
-    final formal = await c.api!.get('/api/sessions', {'cwd': c.settings.cwd});
-    // 临时会话 cwd=/tmp,文件在 SDK 的 --tmp-- 目录;一并列出、统一排序
-    final temp = await c.api!.get('/api/sessions', {'cwd': '/tmp'}).catchError((_) => <String, dynamic>{});
-    var sessions = [
-      ...(formal['sessions'] as List).map((s) => mk(s as Map<String, dynamic>)),
-      ...((temp['sessions'] as List?) ?? const []).map((s) => mk(s as Map<String, dynamic>, temp: true)),
-    ];
-    sessions.sort((a, b) => DateTime.parse(b.modified).compareTo(DateTime.parse(a.modified)));
+    final fResp = await c.api!.get('/api/sessions', {'cwd': c.settings.cwd});
+    // 临时会话 cwd=/tmp,文件在 SDK 的 --tmp-- 目录;分 tab 展示,不做自动清理
+    final tResp = await c.api!.get('/api/sessions', {'cwd': '/tmp'}).catchError((_) => <String, dynamic>{});
+    var formal = ((fResp['sessions'] as List?) ?? const []).map((s) => mk(s as Map<String, dynamic>)).toList();
+    var temp = ((tResp['sessions'] as List?) ?? const []).map((s) => mk(s as Map<String, dynamic>, temp: true)).toList();
+    final all = [...formal, ...temp];
+    var tab = 0; // 0=正式 1=临时
     var selecting = false;
     final picked = <String>{};
     if (!context.mounted) return;
@@ -41,7 +40,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
         builder: (context, setSheet) {
           final cs = Theme.of(context).colorScheme;
           Future<void> doDelete() async {
-            final targets = sessions.where((s) => picked.contains(s.id)).toList();
+            final targets = all.where((s) => picked.contains(s.id)).toList();
             final anyRunning = targets.any((s) => s.running);
             final ok = await showDialog<bool>(
               context: context,
@@ -74,7 +73,11 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
             if (!context.mounted) return;
             final deletedCur = targets.any((s) => s.id == c.sessionId);
             setSheet(() {
-              sessions.removeWhere((s) => picked.contains(s.id));
+              for (final t in targets) {
+                all.remove(t);
+                formal.remove(t);
+                temp.remove(t);
+              }
               picked.clear();
               selecting = false;
             });
@@ -91,7 +94,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
                   child: Row(children: [
-                    Expanded(child: Text('历史会话 (${sessions.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+                    Expanded(child: Text('历史会话 (${all.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
                     TextButton(
                       onPressed: () => setSheet(() {
                         selecting = !selecting;
@@ -101,12 +104,26 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                     ),
                   ]),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                  child: Row(children: [
+                    _tabPill(cs, '正式 (${formal.length})', tab == 0, () => setSheet(() => tab = 0)),
+                    const SizedBox(width: 8),
+                    _tabPill(cs, '临时 (${temp.length})', tab == 1, () => setSheet(() => tab = 1)),
+                  ]),
+                ),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                     children: [
-                      ...sessions.map((s) {
+                      if ((tab == 0 ? formal : temp).isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 28),
+                          child: Center(child: Text(tab == 0 ? '暂无会话' : '还没有临时会话', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant))),
+                        )
+                      else
+                        ...(tab == 0 ? formal : temp).map((s) {
                         final cur = s.id == c.sessionId;
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
@@ -135,7 +152,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                   WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(Icons.play_circle, size: 12, color: cs.primary)),
                                   TextSpan(text: ' 运行中 · ', style: TextStyle(color: cs.primary)),
                                 ],
-                                TextSpan(text: '${s.isTemp ? '临时 · ' : ''}${relTime(s.modified)} · ${s.messageCount}条'),
+                                TextSpan(text: '${relTime(s.modified)} · ${s.messageCount}条'),
                               ]),
                               style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                             ),
@@ -168,7 +185,11 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                           try {
                                             await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd.isEmpty ? c.settings.cwd : s.cwd)}');
                                             ErrorLog.add('已删除会话: ${s.name}');
-                                            setSheet(() => sessions.remove(s));
+                                            setSheet(() {
+                                              all.remove(s);
+                                              formal.remove(s);
+                                              temp.remove(s);
+                                            });
                                             if (cur) {
                                               c.clearAfterDelete();
                                               if (context.mounted) Navigator.pop(context);
@@ -218,3 +239,19 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
     c.error('获取会话列表失败: $e');
   }
 }
+
+// 历史 tab 胶囊(正式/临时切换)
+Widget _tabPill(ColorScheme cs, String label, bool sel, VoidCallback onTap) => Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          decoration: BoxDecoration(
+            color: sel ? cs.primary.withOpacity(.15) : Colors.transparent,
+            borderRadius: BorderRadius.circular(T.rChip),
+            border: Border.all(color: sel ? cs.primary : cs.outlineVariant),
+          ),
+          child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: sel ? cs.primary : cs.onSurfaceVariant, fontWeight: sel ? FontWeight.w600 : FontWeight.normal)),
+        ),
+      ),
+    );
