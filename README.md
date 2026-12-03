@@ -26,6 +26,7 @@ npm install        # 首次
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
+| GET | `/api/version` | 最新 APK 版本(扫 dl 目录文件名推导) |
 | GET | `/api/fs?path=...` | 列目录子文件夹(设置页选 cwd 用),返回 `{path,parent,dirs[],error}` |
 | GET | `/api/mcp` | MCP 服务器列表(读 `~/.pi/agent/mcp.json`),返回 `{servers:[{name,type,detail}]}` |
 | GET | `/api/skills` | Skill 列表(启动时扫描缓存),返回 `{skills:[{name,desc,source}]}` |
