@@ -85,11 +85,15 @@ class TranscriptView extends StatelessWidget {
       final inter = run.length > 1 ? run.sublist(0, run.length - 1) : <AssistantMsg>[];
       final last = run.last;
       if (inter.isNotEmpty) {
-        out.add(_runStrip(context, curUser, inter, last.ts));
-        // 展开:整段运行平铺成时间轴,思考/工具/文本各行其道,不再层层包卡片
-        if (curUser?.runOpen == true) out.add(_timeline(context, inter));
+        // 末轮的思考/工具也并入中间过程时间轴,答案气泡前不再单挂一条思考
+        final all = [...inter, last];
+        out.add(_runStrip(context, curUser, all, last.ts));
+        // 展开:整段运行平铺成时间轴,思考/工具/文本各行其道,不再层层包卡片;末轮文本由下方气泡展示,不重复
+        if (curUser?.runOpen == true) out.add(_timeline(context, all, skipLastText: true));
+        out.add(_assistantTurn(context, last, merged: true));
+      } else {
+        out.add(_assistantTurn(context, last));
       }
-      out.add(_assistantTurn(context, last));
       run = [];
     }
 
@@ -220,18 +224,19 @@ class TranscriptView extends StatelessWidget {
   }
 
   /// One assistant turn: collapsible meta (thinking + tool cards), then the text bubble.
-  Widget _assistantTurn(BuildContext context, AssistantMsg m) {
+  Widget _assistantTurn(BuildContext context, AssistantMsg m, {bool merged = false}) {
     final hasMeta = m.thinking.isNotEmpty || m.tools.isNotEmpty;
     final anyRunning = m.tools.any((t) => t.running);
     final fails = m.tools.where((t) => t.isError).length;
     final cs = Theme.of(context).colorScheme;
+    // merged:末轮过程已并入中间过程时间轴,这里只出答案气泡
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width - 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (hasMeta)
+          if (hasMeta && !merged)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: InkWell(
@@ -271,7 +276,7 @@ class TranscriptView extends StatelessWidget {
                 ),
               ),
             ),
-          if (hasMeta && m.metaOpen) _timeline(context, [m]),
+          if (hasMeta && m.metaOpen && !merged) _timeline(context, [m]),
           if (m.text.isNotEmpty || (!m.streaming && m.stopNote.isNotEmpty) || m.streaming)
             GestureDetector(
               onLongPress: () => m.text.isNotEmpty ? copyText(context, m.text) : null,
@@ -327,17 +332,19 @@ class TranscriptView extends StatelessWidget {
   // ---------------- 中间过程时间轴 ----------------
 
   /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿
-  Widget _timeline(BuildContext context, List<AssistantMsg> turns) {
+  Widget _timeline(BuildContext context, List<AssistantMsg> turns, {bool skipLastText = false}) {
     final cs = Theme.of(context).colorScheme;
     final rows = <(Widget, Widget)>[];
-    for (final m in turns) {
+    for (var ti = 0; ti < turns.length; ti++) {
+      final m = turns[ti];
       if (m.thinking.isNotEmpty) {
         rows.add((_tlNode(cs, Icons.psychology_alt, T.thinking), _tlThinking(context, m)));
       }
       for (final t in m.tools) {
         rows.add((_tlNode(cs, Icons.build_circle_outlined, t.isError ? cs.error : T.tool), _tlTool(context, t)));
       }
-      if (m.text.isNotEmpty) rows.add((_tlNode(cs, Icons.chat_bubble_outline, cs.tertiary), _tlText(context, m)));
+      final isLast = ti == turns.length - 1;
+      if (m.text.isNotEmpty && !(isLast && skipLastText)) rows.add((_tlNode(cs, Icons.chat_bubble_outline, cs.tertiary), _tlText(context, m)));
     }
     if (rows.isEmpty) return const SizedBox.shrink();
     return Align(
