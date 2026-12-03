@@ -670,26 +670,33 @@ class TranscriptView extends StatelessWidget {
     Widget content, {
     bool last = false,
   }) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Column(
-            children: [
-              node,
-              if (!last)
-                Expanded(child: Container(width: 2, color: cs.outlineVariant)),
-            ],
+    // 不用 IntrinsicHeight:内部代码块的横向滚动文本在 intrinsic 查询下会按
+    // “换行后”的高度虚报(布局实际是不换行横向滚动),导致行被撑高、底部留白。
+    // 改用 Stack:行高完全由内容自然决定,竖线用 Positioned 拉满剩余高度。
+    return Stack(
+      children: [
+        if (!last)
+          Positioned(
+            left: 10,
+            top: 22,
+            bottom: 0,
+            width: 2,
+            child: ColoredBox(color: cs.outlineVariant),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: last ? 8 : 14),
-              child: content,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            node,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: last ? 8 : 14),
+                child: content,
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 
