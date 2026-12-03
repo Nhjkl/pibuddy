@@ -64,11 +64,13 @@ final _imgPathRe = RegExp(r'^/\S+\.(?:jpe?g|png|gif|webp|bmp)$', caseSensitive: 
 /// 消息列表:按"用户消息开一轮,中间过程折叠成条,末轮答案展开"分组渲染
 class TranscriptView extends StatelessWidget {
   final ChatController c;
-  const TranscriptView(this.c, {super.key});
+  final ScrollController? scroll;
+  const TranscriptView(this.c, {super.key, this.scroll});
 
   @override
   Widget build(BuildContext context) {
     return ListView(
+      controller: scroll,
       padding: const EdgeInsets.all(12),
       children: _blocks(context),
     );

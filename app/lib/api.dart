@@ -75,4 +75,9 @@ class Api {
   ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel}) events(String sessionId) {
     return connectSse(uri('/api/sessions/$sessionId/events').toString(), s.token);
   }
+
+  /// 全局事件流(后台会话完成通知等,与具体会话无关)
+  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel}) globalEvents() {
+    return connectSse(uri('/api/events').toString(), s.token);
+  }
 }

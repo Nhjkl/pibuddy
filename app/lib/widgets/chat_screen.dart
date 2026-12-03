@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat_controller.dart';
+import '../models.dart';
 import '../error_log.dart';
 import '../tokens.dart';
 import 'bubbles.dart';
@@ -45,7 +46,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _onData() {
     if (!mounted) return;
+    // 新用户消息入列 → 强制回到底部,保证用户看到自己刚发的内容
+    if (c.items.isNotEmpty && c.items.last is UserMsg) stick = true;
     setState(() {});
+    final n = c.notice; // 后台会话完成等轻提示
+    if (n != null) {
+      c.notice = null;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n), duration: const Duration(seconds: 3)));
+    }
     _scrollDown();
   }
 
@@ -138,7 +146,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         body: Column(children: [
           Expanded(
             child: Stack(children: [
-              if (c.items.isEmpty) _emptyState() else TranscriptView(c),
+              if (c.items.isEmpty) _emptyState() else TranscriptView(c, scroll: scroll),
               if (!stick)
                 Positioned(
                   right: 14,

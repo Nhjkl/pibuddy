@@ -19,97 +19,193 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
               s['path'] as String,
               s['modified'] as String,
               (s['messageCount'] ?? 0) as int,
+              running: s['running'] == true,
             ))
         .toList();
     var sessions = list; // 可变副本：删除后就地移除
+    var selecting = false;
+    final picked = <String>{};
     if (!context.mounted) return;
     await showModalBottomSheet(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(T.rSheet))),
+      isScrollControlled: true,
       builder: (_) => StatefulBuilder(
-        builder: (context, setSheet) => SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(10),
-                child: Text('历史会话', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+        builder: (context, setSheet) {
+          final cs = Theme.of(context).colorScheme;
+          Future<void> doDelete() async {
+            final targets = sessions.where((s) => picked.contains(s.id)).toList();
+            final anyRunning = targets.any((s) => s.running);
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (dctx) => AlertDialog(
+                title: const Text('删除会话', style: TextStyle(fontSize: 16)),
+                content: Text(
+                  '删除选中的 ${targets.length} 个会话？聊天记录文件将被删除，不可恢复。'
+                  '${anyRunning ? '\n\n注意：其中有正在运行的会话，任务将被中止。' : ''}',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('取消')),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: cs.errorContainer, foregroundColor: cs.onErrorContainer),
+                    onPressed: () => Navigator.pop(dctx, true),
+                    child: const Text('删除'),
+                  ),
+                ],
               ),
-              ...sessions.map((s) {
-                final cur = s.id == c.sessionId;
-                final cs = Theme.of(context).colorScheme;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(T.rBubble),
-                    border: Border.all(color: cur ? cs.primary : cs.outlineVariant, width: cur ? 1.2 : 0.5),
-                  ),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBubble)),
-                    leading: CircleAvatar(
-                      radius: 17,
-                      backgroundColor: cs.surfaceContainerHigh,
-                      child: Icon(cur ? Icons.chat_bubble : Icons.chat_bubble_outline, size: 17, color: cs.tertiary),
+            );
+            if (ok != true) return;
+            for (final s in targets) {
+              try {
+                await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(c.settings.cwd)}');
+                ErrorLog.add('已删除会话: ${s.name}');
+              } catch (e) {
+                c.error('删除「${s.name}」失败: $e');
+              }
+            }
+            if (!context.mounted) return;
+            final deletedCur = targets.any((s) => s.id == c.sessionId);
+            setSheet(() {
+              sessions.removeWhere((s) => picked.contains(s.id));
+              picked.clear();
+              selecting = false;
+            });
+            if (deletedCur) {
+              c.clearAfterDelete();
+              Navigator.pop(context);
+            }
+          }
+
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
+                  child: Row(children: [
+                    const Expanded(child: Text('历史会话', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
+                    TextButton(
+                      onPressed: () => setSheet(() {
+                        selecting = !selecting;
+                        picked.clear();
+                      }),
+                      child: Text(selecting ? '取消' : '选择', style: const TextStyle(fontSize: 13)),
                     ),
-                    title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: cur ? FontWeight.w600 : FontWeight.w500)),
-                    subtitle: Text('${relTime(s.modified)} · ${s.messageCount}条', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (cur) Text('当前', style: TextStyle(fontSize: 11, color: cs.primary)),
-                        IconButton(
-                          icon: Icon(Icons.delete_outline, size: 18, color: cs.onSurfaceVariant),
-                          tooltip: '删除',
-                          onPressed: () async {
-                            final ok = await showDialog<bool>(
-                              context: context,
-                              builder: (dctx) => AlertDialog(
-                                title: const Text('删除会话', style: TextStyle(fontSize: 16)),
-                                content: Text('删除「${s.name}」？聊天记录文件将被删除，不可恢复。', style: const TextStyle(fontSize: 13)),
-                                actions: [
-                                  TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('取消')),
-                                  FilledButton(
-                                    style: FilledButton.styleFrom(backgroundColor: cs.errorContainer, foregroundColor: cs.onErrorContainer),
-                                    onPressed: () => Navigator.pop(dctx, true),
-                                    child: const Text('删除'),
+                  ]),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                    children: [
+                      ...sessions.map((s) {
+                        final cur = s.id == c.sessionId;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(T.rBubble),
+                            border: Border.all(color: cur ? cs.primary : cs.outlineVariant, width: cur ? 1.2 : 0.5),
+                          ),
+                          child: ListTile(
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBubble)),
+                            leading: selecting
+                                ? SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: Checkbox(value: picked.contains(s.id), onChanged: (_) => setSheet(() => picked.contains(s.id) ? picked.remove(s.id) : picked.add(s.id))),
+                                  )
+                                : CircleAvatar(
+                                    radius: 17,
+                                    backgroundColor: cs.surfaceContainerHigh,
+                                    child: Icon(cur ? Icons.chat_bubble : Icons.chat_bubble_outline, size: 17, color: cs.tertiary),
                                   ),
+                            title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: cur ? FontWeight.w600 : FontWeight.w500)),
+                            subtitle: Text.rich(
+                              TextSpan(children: [
+                                if (s.running) ...[
+                                  WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(Icons.play_circle, size: 12, color: cs.primary)),
+                                  TextSpan(text: ' 运行中 · ', style: TextStyle(color: cs.primary)),
                                 ],
-                              ),
-                            );
-                            if (ok != true) return;
-                            try {
-                              await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(c.settings.cwd)}');
-                              ErrorLog.add('已删除会话: ${s.name}');
-                              setSheet(() => sessions.remove(s));
-                              if (cur) {
-                                c.clearAfterDelete();
-                                if (context.mounted) Navigator.pop(context);
+                                TextSpan(text: '${relTime(s.modified)} · ${s.messageCount}条'),
+                              ]),
+                              style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                            ),
+                            trailing: selecting
+                                ? null
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (cur) Text('当前', style: TextStyle(fontSize: 11, color: cs.primary)),
+                                      IconButton(
+                                        icon: Icon(Icons.delete_outline, size: 18, color: cs.onSurfaceVariant),
+                                        tooltip: '删除',
+                                        onPressed: () async {
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (dctx) => AlertDialog(
+                                              title: const Text('删除会话', style: TextStyle(fontSize: 16)),
+                                              content: Text('删除「${s.name}」？聊天记录文件将被删除，不可恢复。', style: const TextStyle(fontSize: 13)),
+                                              actions: [
+                                                TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('取消')),
+                                                FilledButton(
+                                                  style: FilledButton.styleFrom(backgroundColor: cs.errorContainer, foregroundColor: cs.onErrorContainer),
+                                                  onPressed: () => Navigator.pop(dctx, true),
+                                                  child: const Text('删除'),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                          if (ok != true) return;
+                                          try {
+                                            await c.api!.delete('/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(c.settings.cwd)}');
+                                            ErrorLog.add('已删除会话: ${s.name}');
+                                            setSheet(() => sessions.remove(s));
+                                            if (cur) {
+                                              c.clearAfterDelete();
+                                              if (context.mounted) Navigator.pop(context);
+                                            }
+                                          } catch (e) {
+                                            c.error('删除会话失败: $e');
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                            onTap: () async {
+                              if (selecting) return setSheet(() => picked.contains(s.id) ? picked.remove(s.id) : picked.add(s.id));
+                              Navigator.pop(context);
+                              try {
+                                final r = await c.api!.post('/api/sessions', {'cwd': c.settings.cwd, 'path': s.path});
+                                await c.useSession(r['id'] as String, s.name, temp: false, running: r['running'] == true); // 历史会话都是正式目录的
+                              } catch (e) {
+                                c.error('$e');
                               }
-                            } catch (e) {
-                              c.error('删除会话失败: $e');
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                    onTap: () async {
-                      Navigator.pop(context);
-                      try {
-                        final r = await c.api!.post('/api/sessions', {'cwd': c.settings.cwd, 'path': s.path});
-                        await c.useSession(r['id'] as String, s.name, temp: false); // 历史会话都是正式目录的
-                      } catch (e) {
-                        c.error('$e');
-                      }
-                    },
+                            },
+                          ),
+                        );
+                      }),
+                    ],
                   ),
-                );
-              }),
-            ],
-          ),
-        ),
+                ),
+                if (selecting)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: picked.isEmpty ? null : doDelete,
+                        child: Text('删除 (${picked.length})'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   } catch (e) {

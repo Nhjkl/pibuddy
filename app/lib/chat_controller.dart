@@ -42,6 +42,11 @@ class ChatController extends ChangeNotifier {
   Timer? rTimer; // 重连退避定时器
   int rTries = 0;
   bool _disposed = false;
+  // 全局事件流(后台会话完成通知)
+  StreamSubscription? gSub;
+  void Function()? gCancel;
+  Timer? gRetry;
+  String? notice; // 前台轻提示,由 ChatScreen 消费后置 null
 
   ChatController() {
     input.addListener(_onDraftChanged);
@@ -54,6 +59,9 @@ class ChatController extends ChangeNotifier {
     _draftTimer?.cancel();
     sseSub?.cancel();
     cancelSse?.call();
+    gSub?.cancel();
+    gCancel?.call();
+    gRetry?.cancel();
     input.dispose();
     super.dispose();
   }
@@ -86,6 +94,7 @@ class ChatController extends ChangeNotifier {
   /// 设置页保存后调用:重建 Api 并拉取模型列表
   Future<void> applySettings() async {
     api = Api(settings);
+    _watchGlobal();
     _notify();
     await loadModels();
     await Notifier.init();
@@ -253,7 +262,7 @@ TextFormField(
     await restoreDraft(); // 新会话草稿键为 draft.new;临时会话为 draft.temp
   }
 
-  Future<void> useSession(String id, String name, {bool? temp}) async {
+  Future<void> useSession(String id, String name, {bool? temp, bool running = false}) async {
     if (temp != null) this.temp = temp;
     rTimer?.cancel();
     rTimer = null;
@@ -264,7 +273,7 @@ TextFormField(
     sessionName = name;
     items.clear();
     status = '';
-    busy = false;
+    busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
     connected = false;
     seenOpen = false;
     _notify();
@@ -290,6 +299,39 @@ TextFormField(
         _notify();
       }
     } catch (_) {}
+  }
+
+  /// 全局事件流:别的会话完成任务时提醒(当前会话由自身 done 事件处理)
+  void _watchGlobal() {
+    gSub?.cancel();
+    gCancel?.call();
+    gRetry?.cancel();
+    final g = api!.globalEvents();
+    gCancel = g.cancel;
+    gSub = g.events.listen((ev) {
+      if (ev['t'] == 'task_done' && ev['id'] is String && ev['id'] != sessionId) _notifyBgDone(ev['id'] as String);
+    }, onError: (_) => _retryGlobal(), onDone: _retryGlobal);
+  }
+
+  void _retryGlobal() {
+    if (_disposed) return;
+    gSub?.cancel();
+    gCancel?.call();
+    gRetry?.cancel();
+    gRetry = Timer(const Duration(seconds: 10), _watchGlobal);
+  }
+
+  Future<void> _notifyBgDone(String id) async {
+    var name = '后台会话';
+    try {
+      final r = await api!.get('/api/sessions', {'cwd': _cwd});
+      final hit = ((r['sessions'] ?? []) as List).where((s) => s['id'] == id).firstOrNull;
+      if (hit?['name'] != null) name = hit!['name'] as String;
+    } catch (_) {}
+    if (_disposed) return;
+    notice = '「$name」已完成';
+    _notify();
+    Notifier.notifyIfHidden('「$name」已完成');
   }
 
   void _subscribeSse() {
@@ -337,7 +379,7 @@ TextFormField(
       }
       final nr = await api!.post('/api/sessions', {'cwd': _cwd, 'path': hit['path']});
       ErrorLog.add('服务端重启，已按文件恢复会话');
-      await useSession(nr['id'] as String, sessionName);
+      await useSession(nr['id'] as String, sessionName, running: nr['running'] == true);
       return true;
     } catch (_) {
       return false; // 服务端仍不可达，继续退避重连

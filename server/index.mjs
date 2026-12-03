@@ -32,6 +32,13 @@ const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
 
 // id -> { s: AgentSession, clients: Set<ServerResponse>, cwd }
 const live = new Map();
+// 全局事件流客户端(后台会话完成通知等,与具体会话无关)
+const gClients = new Set();
+
+function gSend(obj) {
+  const line = `data: ${JSON.stringify(obj)}\n\n`;
+  for (const res of gClients) res.write(line);
+}
 
 let modelRuntime = null; // loaded at listen() below
 
@@ -168,7 +175,7 @@ async function openSession({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
   if (path) {
     for (const [id, e] of live) {
-      if (e.s.sessionFile === path) return { id, cwd: e.cwd, sessionFile: path };
+      if (e.s.sessionFile === path) return { id, cwd: e.cwd, sessionFile: path, running: !!e.running };
     }
   }
   const workdir = cwd || DEFAULT_CWD;
@@ -203,10 +210,11 @@ async function openSession({ cwd, path }) {
       broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
     } else if (event.type === "agent_settled") {
       broadcast(id, { t: "done" });
+      gSend({ t: "task_done", id }); // 全局通道:让不在看这个会话的客户端也知道
     }
   });
 
-  return { id, cwd: workdir, sessionFile: session.sessionFile };
+  return { id, cwd: workdir, sessionFile: session.sessionFile, running: false };
 }
 
 async function runPrompt(id, text) {
@@ -251,6 +259,24 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (!authorized(req, url)) return send(res, 401, { error: "unauthorized" });
+
+  // 全局事件流(需 ?token= 或 header,与其它 /api 一致)
+  if (url.pathname === "/api/events" && req.method === "GET") {
+    res.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+      "access-control-allow-origin": "*",
+    });
+    res.write(`data: ${JSON.stringify({ t: "hello" })}\n\n`);
+    gClients.add(res);
+    const hb = setInterval(() => res.write(": hb\n\n"), 15000);
+    req.on("close", () => {
+      clearInterval(hb);
+      gClients.delete(res);
+    });
+    return;
+  }
 
   if (url.pathname === "/api/models" && req.method === "GET") {
     return send(res, 200, { models: await chatModels() });
@@ -306,6 +332,7 @@ const server = http.createServer(async (req, res) => {
       if (!id && req.method === "GET") {
         const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
         const list = await SessionManager.list(cwd);
+        const runningPaths = new Set([...live.values()].filter((e) => e.running).map((e) => e.s.sessionFile));
         return send(res, 200, {
           sessions: list
             .sort((a, b) => b.modified - a.modified)
@@ -317,6 +344,7 @@ const server = http.createServer(async (req, res) => {
               cwd: s.cwd,
               modified: s.modified,
               messageCount: s.messageCount,
+              running: runningPaths.has(s.path),
             })),
         });
       }

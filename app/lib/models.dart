@@ -68,5 +68,6 @@ class SessionInfo {
   final String id, name, path;
   final String modified;
   final int messageCount;
-  SessionInfo(this.id, this.name, this.path, this.modified, this.messageCount);
+  final bool running;
+  SessionInfo(this.id, this.name, this.path, this.modified, this.messageCount, {this.running = false});
 }
