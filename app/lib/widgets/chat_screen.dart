@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat_controller.dart';
 import '../models.dart';
@@ -72,6 +73,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     c.dispose();
     scroll.dispose();
     super.dispose();
+  }
+
+  /// 简洁模式开关:隐藏中间过程,只看最终回答;持久化到 prefs
+  Future<void> _toggleCompact() async {
+    final v = !c.settings.compact;
+    c.settings.compact = v;
+    c.refresh();
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('compact', v);
   }
 
   Future<void> _openSettings() async {
@@ -183,6 +193,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ],
           ),
           actions: [
+            IconButton(
+              icon: Icon(
+                Icons.visibility_off_outlined,
+                color: c.settings.compact ? cs.primary : null,
+              ),
+              tooltip: c.settings.compact
+                  ? '简洁模式:只看结果(点击关闭)'
+                  : '简洁模式:隐藏中间过程',
+              onPressed: _toggleCompact,
+            ),
             IconButton(
               icon: Icon(Icons.bolt, color: c.temp ? cs.primary : null),
               tooltip: '临时会话(/tmp)',

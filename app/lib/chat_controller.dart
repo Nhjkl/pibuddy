@@ -95,7 +95,8 @@ class ChatController extends ChangeNotifier {
     settings
       ..serverUrl = act.serverUrl
       ..token = act.token
-      ..cwd = act.cwd;
+      ..cwd = act.cwd
+      ..compact = p.getBool('compact') ?? false;
     if (_disposed) return;
     if (settings.serverUrl.isEmpty || settings.token.isEmpty) {
       needsSetup = true;

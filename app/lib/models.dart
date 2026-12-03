@@ -9,6 +9,7 @@ class Settings {
   String serverUrl; // e.g. http://192.168.1.5:8788
   String token;
   String cwd; // workspace path on the server
+  bool compact = false; // 简洁模式:隐藏中间过程(思考/工具/轮次),只看最终回答+跳动动画
   Settings({this.serverUrl = '', this.token = '', this.cwd = ''});
 
   // Pre-configured defaults: Android talks to the VPN/ZeroTier address,

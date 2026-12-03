@@ -127,6 +127,7 @@ class TranscriptView extends StatelessWidget {
 
   List<Widget> _blocks(BuildContext context) {
     final out = <Widget>[];
+    final compact = c.settings.compact; // 简洁模式:不渲染折叠条与中间过程时间轴
     var run = <AssistantMsg>[];
     UserMsg? curUser;
     void flush() {
@@ -135,7 +136,7 @@ class TranscriptView extends StatelessWidget {
           ? run.sublist(0, run.length - 1)
           : <AssistantMsg>[];
       final last = run.last;
-      if (inter.isNotEmpty) {
+      if (inter.isNotEmpty && !compact) {
         // 末轮的思考/工具也并入中间过程时间轴,答案气泡前不再单挂一条思考
         final all = [...inter, last];
         out.add(_runStrip(context, curUser, all, last.ts));
@@ -422,6 +423,7 @@ class TranscriptView extends StatelessWidget {
     bool merged = false,
   }) {
     final hasMeta = m.thinking.isNotEmpty || m.tools.isNotEmpty;
+    final compact = c.settings.compact; // 简洁模式:元信息胶囊与时间轴全部隐藏
     final cs = Theme.of(context).colorScheme;
     // merged:末轮过程已并入中间过程时间轴,这里只出答案气泡
     return Align(
@@ -434,7 +436,7 @@ class TranscriptView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (hasMeta && !merged)
+            if (hasMeta && !merged && !compact)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: InkWell(
@@ -477,7 +479,8 @@ class TranscriptView extends StatelessWidget {
                   ),
                 ),
               ),
-            if (hasMeta && m.metaOpen && !merged) _timeline(context, [m]),
+            if (hasMeta && m.metaOpen && !merged && !compact)
+              _timeline(context, [m]),
             if (m.text.isNotEmpty ||
                 (!m.streaming && m.stopNote.isNotEmpty) ||
                 m.streaming)
@@ -548,7 +551,9 @@ class TranscriptView extends StatelessWidget {
                               ),
                         ),
                       if (m.text.isEmpty && m.streaming)
-                        Row(
+                        compact
+                            ? const _CompactDots() // 简洁模式:纯动画占位,不出 spinner+文字
+                            : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const SizedBox(
@@ -890,6 +895,62 @@ class TranscriptView extends StatelessWidget {
           ),
           listBullet: const TextStyle(fontSize: 13.5, height: 1.4),
         ),
+      ),
+    );
+  }
+}
+
+/// 简洁模式的"处理中"动画:三点依次明暗呼吸,无文字
+class _CompactDots extends StatefulWidget {
+  const _CompactDots();
+
+  @override
+  State<_CompactDots> createState() => _CompactDotsState();
+}
+
+class _CompactDotsState extends State<_CompactDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ac = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ac.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < 3; i++)
+            AnimatedBuilder(
+              animation: _ac,
+              builder: (_, _) {
+                // 三角波呼吸,三点相位错开 0.18
+                final t = ((_ac.value - i * 0.18) % 1.0 + 1.0) % 1.0;
+                final o = 0.25 + 0.75 * (1 - (2 * t - 1).abs());
+                return Opacity(
+                  opacity: o,
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    margin: const EdgeInsets.only(right: 5),
+                    decoration: BoxDecoration(
+                      color: cs.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
       ),
     );
   }
