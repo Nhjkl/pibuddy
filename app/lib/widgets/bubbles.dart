@@ -825,7 +825,7 @@ class TranscriptView extends StatelessWidget {
                 cmd,
                 title: '$label · 命令',
                 fontSize: 12,
-                maxHeight: 260,
+                inlineLimit: 220, // 普通展示省略,全屏看完整命令
               ),
             ),
           if (t.result.isNotEmpty)
@@ -835,7 +835,7 @@ class TranscriptView extends StatelessWidget {
                 t.result,
                 title: '$label · 结果',
                 fontSize: 11.5,
-                maxHeight: 300,
+                inlineLimit: 600, // 普通展示省略,全屏看完整结果
                 color: t.isError ? cs.error : null,
               ),
             ),

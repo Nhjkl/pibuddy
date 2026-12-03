@@ -6,6 +6,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../tokens.dart';
+import '../util.dart';
 
 // ---------------- markdown code block with copy ----------------
 
@@ -19,13 +20,14 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
   }
 }
 
-/// 通用代码块:完整内容(不裁剪)· 等宽 · 横向滚动 · 复制 · 全屏查看
-/// markdown 代码块与工具行(命令/结果)共用。
+/// 通用代码块:完整内容不丢失 · 等宽 · 横向滚动 · 复制/全屏用全文
+/// inlineLimit:行内展示截断字数(普通展示省略,全屏与复制仍是完整内容);null = 不省略
 class CodeBlockView extends StatefulWidget {
   final String code;
   final String title; // 全屏页标题
   final double fontSize;
   final double? maxHeight; // 行内最大高度,超出内部滚动;null = 不限
+  final int? inlineLimit;
   final Color? color; // 文本色(如错误红)
   const CodeBlockView(
     this.code, {
@@ -33,6 +35,7 @@ class CodeBlockView extends StatefulWidget {
     this.title = '代码',
     this.fontSize = 13,
     this.maxHeight,
+    this.inlineLimit,
     this.color,
   });
 
@@ -79,11 +82,17 @@ class _CodeBlockViewState extends State<CodeBlockView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final truncated =
+        widget.inlineLimit != null &&
+        widget.code.length > widget.inlineLimit!;
+    final shown = truncated
+        ? widget.code.substring(0, widget.inlineLimit!)
+        : widget.code;
     Widget content = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(12, 10, 40, 10),
+      padding: EdgeInsets.fromLTRB(12, 10, 40, truncated ? 2 : 10),
       child: SelectableText(
-        widget.code,
+        shown,
         style: TextStyle(
           fontSize: widget.fontSize,
           height: 1.4,
@@ -92,10 +101,35 @@ class _CodeBlockViewState extends State<CodeBlockView> {
         ),
       ),
     );
-    if (widget.maxHeight != null) {
+    if (!truncated && widget.maxHeight != null) {
       content = Scrollbar(
         controller: _vScroll,
         child: SingleChildScrollView(controller: _vScroll, child: content),
+      );
+    }
+    if (truncated) {
+      // 省略脚注:点它即全屏看完整内容(比右上角小图标更大更好点)
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          content,
+          InkWell(
+            onTap: _fullscreen,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Row(
+                children: [
+                  Icon(Icons.more_horiz, size: 14, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Text(
+                    '已省略 · 全文 ${fmtNum(widget.code.length)} 字,点击全屏查看',
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
     return Container(
