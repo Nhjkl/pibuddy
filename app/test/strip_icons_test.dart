@@ -72,7 +72,7 @@ void main() {
     expect(find.text('+1'), findsNothing);
     // 收敛态没有呼吸
     expect(
-      find.descendant(of: strip(), matching: find.byType(FadeTransition)),
+      find.descendant(of: strip(), matching: find.byType(Opacity)),
       findsNothing,
     );
   });
@@ -95,7 +95,7 @@ void main() {
       matching: find.byType(Material),
     ).first;
     Finder breaths() =>
-        find.descendant(of: strip(), matching: find.byType(FadeTransition));
+        find.descendant(of: strip(), matching: find.byType(Opacity));
 
     expect(find.text('思考中…'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -103,13 +103,12 @@ void main() {
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget); // 1 次请求
     expect(find.byIcon(Icons.build), findsOneWidget); // 所有工具一个 ⚧,工作态变实
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
-    // 正在工作的只有 write:它的图标是呼吸(FadeTransition),🧠/☁ 静止
+    // 正在工作的只有 write:它的图标在弹跳(Opacity 包弹跳变换),🧠/☁ 静止
     expect(breaths(), findsOneWidget);
-    final breath = tester.widget<FadeTransition>(breaths());
-    expect(
-      ((breath.child as ScaleTransition).child as Icon).icon,
-      Icons.build,
-    );
+    final breath = tester.widget<Opacity>(breaths());
+    final bounce = breath.child as Transform; // 平移层
+    final squash = bounce.child as Transform; // 压扁/挤宽层
+    expect((squash.child as Icon).icon, Icons.build);
   });
 
   testWidgets('单轮收敛:过程并进折叠条不再常驻,开合时间轴可回看', (tester) async {
@@ -191,18 +190,19 @@ void main() {
       await tester.pump();
     }
 
-    // 折叠条 = chevron 所在的 Material 面;呼吸中的图标 = FadeTransition.child
+    // 折叠条 = chevron 所在的 Material 面;弹跳中的图标 = Opacity 的后代
     Finder strip() => find.ancestor(
       of: find.byIcon(Icons.expand_more),
       matching: find.byType(Material),
     ).first;
-    // 条内呼吸中的图标(FadeTransition 直接包着 Icon)
+    // 条内弹跳中的图标(工作中 _Breath 是 Opacity 包弹跳变换,静止时只有裸 Icon)
     Set<IconData?> breathing() => tester
-        .widgetList<FadeTransition>(
-          find.descendant(of: strip(), matching: find.byType(FadeTransition)),
+        .widgetList<Icon>(
+          find.descendant(
+            of: find.descendant(of: strip(), matching: find.byType(Opacity)),
+            matching: find.byType(Icon),
+          ),
         )
-        .map((f) => (f.child as ScaleTransition).child)
-        .whereType<Icon>()
         .map((i) => i.icon)
         .toSet();
 
@@ -230,11 +230,14 @@ void main() {
     expect(find.byIcon(Icons.build), findsOneWidget);
     expect(breathing(), {Icons.build});
 
-    // 对齐:条里 chevron / 各 chip 图标 / 耗时文本 必须同顶(13px 行内亚像素差)
+    // 对齐:条里 chevron / 静止 chip 图标 / 耗时文本 必须同顶(13px 行内亚像素差);
+    // 弹跳中的图标带动画位移(绘制层平移+压扁),不参与同顶校验
+    final active = breathing();
     final tops = <double>[];
     for (final w in tester.widgetList(
       find.descendant(of: strip(), matching: find.byType(Icon)),
     )) {
+      if (active.contains((w as Icon).icon)) continue;
       tops.add(tester.getRect(find.byWidget(w)).top);
     }
     final textTop = tester.getRect(find.text('8s')).top;
@@ -289,13 +292,14 @@ void main() {
       of: find.byIcon(Icons.expand_more),
       matching: find.byType(Material),
     ).first;
-    // 条内呼吸中的图标(FadeTransition 直接包着 Icon)
+    // 条内弹跳中的图标(工作中 _Breath 是 Opacity 包弹跳变换,静止时只有裸 Icon)
     Set<IconData?> breathing() => tester
-        .widgetList<FadeTransition>(
-          find.descendant(of: strip(), matching: find.byType(FadeTransition)),
+        .widgetList<Icon>(
+          find.descendant(
+            of: find.descendant(of: strip(), matching: find.byType(Opacity)),
+            matching: find.byType(Icon),
+          ),
         )
-        .map((f) => (f.child as ScaleTransition).child)
-        .whereType<Icon>()
         .map((i) => i.icon)
         .toSet();
 

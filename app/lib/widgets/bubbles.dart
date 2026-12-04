@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -373,7 +375,7 @@ class TranscriptView extends StatelessWidget {
   }
 
   /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,耗时右对齐收尾。
-  /// 谁在工作谁的图标变实+放大脉冲(同尺寸原地替换,宽度不变,零抖动);
+  /// 谁在工作谁的图标变实+皮球弹跳(同尺寸原地替换,宽度不变,零抖动);
   /// chips 贴左单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小;耗时贴右不缩。
   /// 次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   Widget _runStrip(
@@ -1390,8 +1392,9 @@ class _CompactDotsState extends State<_CompactDots>
 }
 
 
-/// 工作中的图标呼吸:透明度 0.3↔1 正反向循环;active=false 时静态图标。
-/// 图标尺寸位置不变,只动 opacity 图层——宽度零变化,不引入布局抖动。
+/// 工作中的图标弹跳:小皮球原地上下蹦,落地压扁、空中拉伸,active=false 时静态图标。
+/// 弹跳高度走真抛物线 hop=4t(1-t)(离地快、顶点飘,像受重力),落地瞬间 scaleX 挤宽/
+/// scaleY 压扁模拟碰撞。全部 Transform 绘制层,宽度零变化,不引入布局抖动。
 /// 独立 StatefulWidget 自驱动 AnimationController,不依赖外部 setState
 class _Breath extends StatefulWidget {
   final IconData icon;
@@ -1406,20 +1409,20 @@ class _Breath extends StatefulWidget {
 class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
   late final AnimationController _ctl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 700),
+    duration: const Duration(milliseconds: 620),
   );
 
   @override
   void initState() {
     super.initState();
-    if (widget.active) _ctl.repeat(reverse: true);
+    if (widget.active) _ctl.repeat();
   }
 
   @override
   void didUpdateWidget(_Breath old) {
     super.didUpdateWidget(old);
     if (widget.active && !_ctl.isAnimating) {
-      _ctl.repeat(reverse: true);
+      _ctl.repeat();
     } else if (!widget.active && _ctl.isAnimating) {
       _ctl
         ..stop()
@@ -1433,21 +1436,41 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  // 弹跳几何(13px 图标实测顺眼值):最高升 3.5px,落地压扁 20%、挤宽 18%,
+  // 挤压按 (1-hop)^4 收窄——只在触地瞬间一闪,空中完全不变形。
+  static const _hopHeight = 3.5;
+  static const _squashY = 0.20;
+  static const _stretchX = 0.18;
+
   @override
   Widget build(BuildContext context) {
     final icon = Icon(widget.icon, size: 13, color: widget.color);
     if (!widget.active) return icon;
-    // 工作中:轮廓变实心 + 放大脉冲(1.0→1.16) + 微透明呼吸;
-    // 纯透明度呼吸在小图标上太弱,实心/轮廓的形状差远比亮度差醒目。
-    // Transform 不参与布局,宽度不变零抖动。
-    return FadeTransition(
-      opacity: Tween(begin: 0.7, end: 1.0).animate(_ctl),
-      child: ScaleTransition(
-        scale: Tween(begin: 1.0, end: 1.16).animate(
-          CurvedAnimation(parent: _ctl, curve: Curves.easeInOut),
-        ),
-        child: Icon(_filledOf(widget.icon), size: 13, color: widget.color),
-      ),
+    // 工作中:轮廓变实心(实心/轮廓的形状差远比亮度差醒目)+ 皮球弹跳。
+    // t 每周期 0→1:hop 抛物线 0→1→0,起跳/落地都在周期首尾,repeat() 无缝循环。
+    return AnimatedBuilder(
+      animation: _ctl,
+      builder: (context, child) {
+        final t = _ctl.value;
+        final hop = 4 * t * (1 - t); // 真抛物线:重力感,离地加速、顶点飘
+        final squash = math.pow(1 - hop, 4).toDouble();
+        return Opacity(
+          opacity: 0.75 + 0.25 * hop,
+          child: Transform.translate(
+            offset: Offset(0, -_hopHeight * hop),
+            child: Transform(
+              alignment: Alignment.bottomCenter, // 压扁锚在地面,像球着地
+              transform: Matrix4.diagonal3Values(
+                1 + _stretchX * squash,
+                1 - _squashY * squash,
+                1,
+              ),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Icon(_filledOf(widget.icon), size: 13, color: widget.color),
     );
   }
 
