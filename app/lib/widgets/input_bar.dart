@@ -225,11 +225,8 @@ class InputBar extends StatelessWidget {
           imageQuality: 85,
         );
         if (f == null) return;
-        c.status = '上传图片…';
-        c.refresh();
         final bytes = await f.readAsBytes();
         final p = await api.upload(f.name, bytes);
-        if (c.status == '上传图片…') c.status = ''; // 不覆盖流式期间的状态行
         c.pendingImages.add(PendingImage(p, bytes));
         c.refresh();
       } catch (e) {
@@ -469,13 +466,6 @@ class InputBar extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // 发送中:卡片顶缘一条品牌渐变进度线(indeterminate),
-                  // 不占布局高度(用 Stack 叠加),动画 2.2s 一轮,与忙碌状态点呼应
-                  if (c.busy)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 6),
-                      child: _BusyProgressLine(),
-                    ),
                   // 顶部工作区与环境信息;输入区/操作区收进同一张卡片
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -889,29 +879,3 @@ class InputBar extends StatelessWidget {
   }
 }
 
-/// 发送中:输入卡顶缘的品牌渐变细进度线(2px)。
-/// 用 LinearProgressIndicator 的 indeterminate 动画,圆角裁切 + 渐变着色;
-/// 与顶栏忙碌状态点的呼吸同节奏感,明确"正在处理"而不打断阅读。
-class _BusyProgressLine extends StatelessWidget {
-  const _BusyProgressLine();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(1),
-      child: SizedBox(
-        height: 2,
-        child: ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (r) => p.brandGradient.createShader(r),
-          child: LinearProgressIndicator(
-            backgroundColor: p.fillSubtle,
-            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-            minHeight: 2,
-          ),
-        ),
-      ),
-    );
-  }
-}

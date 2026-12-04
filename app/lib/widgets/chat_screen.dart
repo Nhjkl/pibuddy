@@ -277,21 +277,6 @@ class _ChatScreenState extends State<ChatScreen>
                     color: cs.error,
                     height: 1.3,
                   ),
-                )
-              else if (c.status.isNotEmpty || c.queueN > 0)
-                Text(
-                  [
-                    if (c.status.isNotEmpty) c.status,
-                    if (c.queueN > 0) '排队 ${c.queueN}',
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    fontWeight: FontWeight.w500,
-                    color: cs.onSurfaceVariant,
-                    height: 1.3,
-                  ),
                 ),
             ],
           ),

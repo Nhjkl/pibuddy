@@ -75,7 +75,6 @@ class ChatController extends ChangeNotifier {
   final Map<UserMsg, RunStripAnchor> strips = {}; // 折叠条定位:缓存列表坐标,滑远卸载后仍可判断
   final Map<String, ToolItem> _toolIdx =
       {}; // id→工具项:SSE tool_end/长历史装载 O(1) 查找
-  String status = ''; // "思考中…" / "工具: xxx"
   List<Map<String, String>> models = []; // {id, name, provider}
   final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
   String? curModel; // active session's model
@@ -144,7 +143,6 @@ class ChatController extends ChangeNotifier {
   void error(String text) {
     ErrorLog.add(text);
     busy = false;
-    status = '';
     items.add(ErrorMsg(text));
     _notify();
   }
@@ -535,7 +533,6 @@ TextFormField(
     thinkLevels = [];
     _clearTranscript();
     pendingImages.clear();
-    status = '';
     busy = false;
     connected = false;
     seenOpen = false;
@@ -575,7 +572,6 @@ TextFormField(
     connected = false;
     seenOpen = false;
     busy = false;
-    status = '';
     _appliedCwd = cwd;
     _touchCwd(cwd);
     _notify();
@@ -685,7 +681,6 @@ TextFormField(
       pendingModel = null;
       pendingThink = null;
       _clearTranscript();
-      status = '';
     }
     busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
     connected = false;
@@ -878,7 +873,6 @@ TextFormField(
       rTries = 0;
       rTimer?.cancel();
       rTimer = null;
-      if (wasDown) status = '';
       _notify();
       if (wasDown) {
         ErrorLog.add('已重连');
@@ -899,7 +893,6 @@ TextFormField(
       // 轮次真开始(服务端 runPrompt):修新会话首条消息 busy 被 useSession/hello 冲掉的窗口
       if (!busy) {
         busy = true;
-        if (status.isEmpty) status = '思考中…';
         _notify();
       }
     } else if (t == 'model') {
@@ -919,14 +912,12 @@ TextFormField(
           a.thinkSegs++;
         }
         a.thinking += ev['text'] as String;
-        status = '思考中…';
         _notify();
       }
     } else if (t == 'delta') {
       final a = streamMsg();
       a.thinkOpen = false;
       a.text += ev['text'] as String;
-      status = '';
       _notify();
     } else if (t == 'tool_begin') {
       final a = streamMsg()..thinkOpen = false;
@@ -939,11 +930,9 @@ TextFormField(
           preview: (ev['preview'] ?? '') as String,
         ),
       );
-      status = '工具: ${ev['title']}';
       _notify();
     } else if (t == 'tool_end') {
       findTool(ev['id'] as String)?.running = false;
-      status = '';
       _notify();
     } else if (t == 'assistant') {
       final m = ev['message'] as Map<String, dynamic>;
@@ -1026,7 +1015,6 @@ TextFormField(
       );
     } else if (t == 'error') {
       busy = false;
-      status = '';
       items.add(ErrorMsg('${ev['message']}'));
       _notify();
       Notifier.notifyIfHidden('${sessionName} · 出错');
@@ -1088,7 +1076,6 @@ TextFormField(
     }
     if (!busy) {
       busy = true;
-      status = '思考中…';
     }
     _notify();
     try {
@@ -1210,13 +1197,11 @@ TextFormField(
   void _finishTurn() {
     if (queueN > 0) {
       // 队列还有活:下一轮马上开始,保持运行态
-      status = '思考中…';
       _notify();
       return;
     }
     _syncQueue(0); // 防御:漏掉最后一次 queue 事件也不留挂起尾巴
     busy = false;
-    status = '';
     for (final it in items) {
       if (it is AssistantMsg) {
         for (final t2 in it.tools) {

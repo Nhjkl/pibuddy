@@ -63,32 +63,4 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.input.text, '帮我看看登录页');
   });
-
-  testWidgets('busy 时输入卡顶部出现渐变进度线,空闲时没有', (tester) async {
-    final c = await pumpChat(tester, busy: true);
-    bool hasLine() => tester
-        .widgetList(
-          find.byWidgetPredicate(
-            (w) => w.runtimeType.toString() == '_BusyProgressLine',
-          ),
-        )
-        .isNotEmpty;
-    expect(hasLine(), true, reason: 'busy 时应显示进度线');
-    // 空闲:用新 controller 重建整个树(InputBar 不监听 controller,靠父级 setState 重建)
-    c.busy = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Column(
-            children: [
-              Expanded(child: TranscriptView(c)),
-              InputBar(c),
-            ],
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(hasLine(), false, reason: '空闲时不应显示进度线');
-  });
 }
