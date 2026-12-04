@@ -297,8 +297,12 @@ class _WorkspaceSheet extends StatelessWidget {
               color: cs.onSurfaceVariant,
             ),
           ),
-          trailing: isCur
-              ? Container(
+          // 图钉所有行都可点(否则已置顶的当前工作区无法取消置顶);当前行额外加胶囊
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (isCur) ...[
+                Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,
                     vertical: 2,
@@ -316,16 +320,20 @@ class _WorkspaceSheet extends StatelessWidget {
                       color: cs.primary,
                     ),
                   ),
-                )
-              : IconButton(
-                  icon: Icon(
-                    isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                    size: 18,
-                    color: isPinned ? cs.primary : cs.onSurfaceVariant,
-                  ),
-                  tooltip: isPinned ? '取消置顶' : '置顶',
-                  onPressed: () => _togglePin(w),
                 ),
+                const SizedBox(width: 4),
+              ],
+              IconButton(
+                icon: Icon(
+                  isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                  size: 18,
+                  color: isPinned ? cs.primary : cs.onSurfaceVariant,
+                ),
+                tooltip: isPinned ? '取消置顶' : '置顶',
+                onPressed: () => _togglePin(w),
+              ),
+            ],
+          ),
           onTap: () {
             Navigator.pop(context);
             c.switchWorkspace(w.cwd);

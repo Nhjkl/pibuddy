@@ -137,7 +137,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.tap(find.byTooltip('置顶')); // new-cwd 行的图钉
+    await tester.tap(find.byTooltip('置顶').last); // 末行 new-cwd 的图钉(非置顶行都有「置顶」tooltip)
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(fake.pinCalls, 1);
