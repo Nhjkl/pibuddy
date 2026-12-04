@@ -287,40 +287,6 @@ function makeUiContext(entry, id) {
   );
 }
 
-// ---------- inline 审批扩展:三档 off(放手)/safe(稳妥=拦非只读)/always(每次都问) ----------
-// 进程内存态,重启回 safe;GET/POST /api/approval 读写。做在服务端而非文件扩展:不污染 ~/.pi 全局目录
-let approvalMode = "safe";
-
-function toolCallSummary(ev) {
-  const inp = ev.input ?? {};
-  if (typeof inp.command === "string") return inp.command; // bash/powershell
-  const p = inp.path ?? inp.file_path ?? "";
-  if (p) {
-    const lines = typeof inp.content === "string" ? inp.content.split("\n").length : null;
-    return lines == null ? String(p) : `${p}  (+${lines} 行)`;
-  }
-  const j = JSON.stringify(inp);
-  return j.length > 200 ? `${j.slice(0, 200)}…` : j;
-}
-
-function makeApprovalExtension() {
-  return {
-    name: "pibuddy-remote-approval",
-    factory: (pi) => {
-      pi.on("tool_call", async (event, ctx) => {
-        if (approvalMode === "off") return;
-        const ann = pi.getAllTools().find((t) => t.name === event.toolName)?.annotations;
-        if (approvalMode === "safe" && ann?.readOnlyHint === true) return; // 稳妥档:只读工具直接放行
-        const ok = await ctx.ui.confirm(
-          event.toolName,
-          `${toolCallSummary(event)}\n工作目录 ${ctx.cwd}`,
-        );
-        if (!ok) return { block: true, reason: "已在远程确认卡片上拒绝" };
-      });
-    },
-  };
-}
-
 // ---------- session lifecycle ----------
 async function openSession({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
@@ -340,8 +306,7 @@ async function openSession({ cwd, path }) {
   opts.resourceLoader = new DefaultResourceLoader({
     cwd: workdir,
     agentDir: getAgentDir(),
-    // 审批扩展放最前:先问人再放行,后注册的 codemode 等处理器不会先斩后奏
-    extensionFactories: [makeApprovalExtension(), createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
+    extensionFactories: [createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
   });
   await opts.resourceLoader.reload();
 
@@ -524,18 +489,6 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/models" && req.method === "GET") {
     return send(res, 200, { models: await chatModels() });
-  }
-
-  // 工具审批档位:off(放手)/safe(稳妥=拦非只读)/always(每次都问);内存态,重启回 safe
-  if (url.pathname === "/api/approval" && req.method === "GET") {
-    return send(res, 200, { mode: approvalMode, modes: ["off", "safe", "always"] });
-  }
-  if (url.pathname === "/api/approval" && req.method === "POST") {
-    const body = await readBody(req);
-    if (!["off", "safe", "always"].includes(body.mode)) return send(res, 400, { error: "mode must be off|safe|always" });
-    approvalMode = body.mode;
-    gSend({ t: "approval", mode: approvalMode }); // 全局流:所有端同步档位变化
-    return send(res, 200, { mode: approvalMode });
   }
 
   // skill 列表(输入框 / 联想用):全局 + 项目两目录纯文件扫描,不起 agent、零模型调用。
