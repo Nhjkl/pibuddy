@@ -363,7 +363,7 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → 工具图标×N → 💬回复,耗时收尾。
+  /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,耗时收尾。
   /// 谁在工作谁的图标呼吸(同尺寸原地替换,宽度不变,零抖动);
   /// 次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   Widget _runStrip(
@@ -386,13 +386,7 @@ class TranscriptView extends StatelessWidget {
     final requests = turns.length + (waiting ? 1 : 0);
     final segs = turns.fold<int>(0, (s, a) => s + a.thinkSegs);
     final replies = turns.where((a) => a.text.isNotEmpty).length;
-    String toolName(ToolItem t) => prettyTool(t.name.isNotEmpty ? t.name : t.id);
-    final byName = <String, int>{};
-    for (final t in tools) {
-      byName[toolName(t)] = (byName[toolName(t)] ?? 0) + 1;
-    }
-    final names = byName.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    // 工具不分类:bash/读写/搜索/MCP 全算一个 ⚧,条上只看"调了几次、有没有在跑"
     final fails = tools.where((t) => t.isError).length;
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
         ? fmtDur(lastTs - user.ts!)
@@ -438,26 +432,13 @@ class TranscriptView extends StatelessWidget {
                         segs,
                         running: thinking,
                       ),
-                    for (final e in names.take(4))
+                    if (tools.isNotEmpty)
                       _actChip(
                         cs,
-                        toolIcon(e.key),
+                        Icons.build_outlined,
                         p.tool,
-                        e.value,
-                        running: tools.any(
-                          (t) => t.running && toolName(t) == e.key,
-                        ),
-                      ),
-                    if (names.length > 4)
-                      Text(
-                        '+${names.length - 4}',
-                        style: TextStyle(
-                          fontSize: T.fsMicro,
-                          height: 1.2,
-                          color: cs.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                        tools.length,
+                        running: toolRunning,
                       ),
                     if (fails > 0)
                       _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),

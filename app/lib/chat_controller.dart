@@ -174,7 +174,7 @@ class ChatController extends ChangeNotifier {
       needsSetup = true;
       _notify();
     } else {
-      applySettings();
+      applySettings(restoreLast: true);
     }
     if (!kIsWeb) unawaited(checkVersion()); // Android 启动静默查新版(web 永远是最新)
   }
@@ -194,10 +194,11 @@ class ChatController extends ChangeNotifier {
     } catch (_) {} // 查不到就静默
   }
 
-  /// 设置页保存后调用:重建 Api 并拉取模型列表
+  /// 设置页保存后调用:重建 Api 并拉取模型列表。
+  /// restoreLast:启动进入当前工作区时默认恢复最近活跃会话(设置页保存不走这分支)
   String? _apiIdent; // 已应用的 url|token,用于识别“换了服务器”
   String? _appliedCwd; // 已应用的工作目录:识别「只改了 cwd」的场景
-  Future<void> applySettings() async {
+  Future<void> applySettings({bool restoreLast = false}) async {
     final ident = '${settings.serverUrl}|${settings.token}';
     final switched = _apiIdent != null && _apiIdent != ident;
     final cwdChanged =
@@ -216,6 +217,10 @@ class ChatController extends ChangeNotifier {
     if (cwdChanged) {
       // 只改了工作目录:当前会话还属于旧目录,按新目录恢复现场(设置页已保存)
       await switchWorkspace(settings.cwd, persist: false);
+    } else if (restoreLast) {
+      // 启动进当前工作区:默认恢复最近活跃会话(上次打开的 > 修改时间最新的);
+      // 目录没会话/列表拉不到才落回新会话空态
+      await _restoreLastSession(settings.cwd);
     }
     _appliedCwd = settings.cwd;
     _notify();

@@ -166,4 +166,37 @@ void main() {
     expect(c.sessionId, isNull); // /b 目录空 → 新会话
     expect(c.recentCwds, contains('/b'));
   });
+
+  test('启动进当前工作区:applySettings(restoreLast) 默认恢复最近活跃会话', () async {
+    final server = await stubServer({
+      '/a': [rowB],
+    });
+    final c = await controller(server);
+
+    c.lastSession['/a'] = '/p/sB.jsonl'; // 上次打开过该会话
+    await c.applySettings(restoreLast: true);
+
+    expect(c.sessionId, 'sB');
+    expect(c.openCwd, '/a');
+    expect(c.busy, isTrue); // running 态对齐
+    expect(c.items, hasLength(1)); // 历史已装载
+  });
+
+  test('启动目录无会话:restoreLast 落回新会话空态', () async {
+    final server = await stubServer({});
+    final c = await controller(server);
+
+    await c.applySettings(restoreLast: true);
+    expect(c.sessionId, isNull); // 与旧行为一致:发首条消息时懒创建
+  });
+
+  test('设置页保存(不带 restoreLast):不触发恢复', () async {
+    final server = await stubServer({
+      '/a': [rowB],
+    });
+    final c = await controller(server);
+
+    await c.applySettings(); // 默认 restoreLast=false
+    expect(c.sessionId, isNull);
+  });
 }

@@ -56,19 +56,20 @@ void main() {
     // ☁ 请求 = 轮数(2 轮 = 2 次 API 调用);💬 回复 = 出过正文的轮数(2)
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
     expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
-    // 🧠 思考段数 2msg×2段=4;bash 4 次;read/edit 各 2 次
+    // 🧠 思考段数 2msg×2段=4
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
-    expect(find.text('×4'), findsNWidgets(2)); // 🧠×4 与 bash×4
-    expect(find.text('×2'), findsNWidgets(4)); // ☁×2、read×2、edit×2、💬×2
+    expect(find.text('×4'), findsOneWidget);
+    expect(find.text('×2'), findsNWidgets(2)); // ☁×2、💬×2
     expect(find.text('×1'), findsOneWidget); // 失败恒显计数
 
-    // 工具 chips:bash(terminal) + read + edit + 失败;write 第 5 种收进 +1
-    expect(find.byIcon(Icons.terminal), findsOneWidget);
-    expect(find.byIcon(Icons.description_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    // 工具不分类:bash/read/edit/rg/write 全算一个 ⚧×10;失败单独 ✕×1;没有 +N
+    expect(find.byIcon(Icons.build_outlined), findsOneWidget);
+    expect(find.text('×10'), findsOneWidget);
     expect(find.byIcon(Icons.cancel_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.terminal), findsNothing);
+    expect(find.byIcon(Icons.description_outlined), findsNothing);
     expect(find.byIcon(Icons.save_outlined), findsNothing);
-    expect(find.text('+1'), findsOneWidget);
+    expect(find.text('+1'), findsNothing);
     // 收敛态没有呼吸
     expect(
       find.descendant(of: strip(), matching: find.byType(FadeTransition)),
@@ -76,7 +77,7 @@ void main() {
     );
   });
 
-  testWidgets('单轮流式:工具在跑时只有它的图标呼吸,没有 loading/字数', (tester) async {
+  testWidgets('单轮流式:工具在跑只有 ⚧ 呼吸,没有 loading/字数', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     c.items.add(UserMsg('q'));
@@ -100,12 +101,12 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.textContaining('字'), findsNothing);
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget); // 1 次请求
-    expect(find.byIcon(Icons.save_outlined), findsOneWidget); // write → save 图标
+    expect(find.byIcon(Icons.build_outlined), findsOneWidget); // 所有工具一个 ⚧
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
     // 正在工作的只有 write:它的图标是呼吸(FadeTransition),🧠/☁ 静止
     expect(breaths(), findsOneWidget);
     final breath = tester.widget<FadeTransition>(breaths());
-    expect((breath.child as Icon).icon, Icons.save_outlined);
+    expect((breath.child as Icon).icon, Icons.build_outlined);
   });
 
   testWidgets('单轮收敛:过程并进折叠条不再常驻,开合时间轴可回看', (tester) async {
@@ -223,8 +224,8 @@ void main() {
     a.tools.add(ToolItem(id: 'b0', name: 'bash')..running = true);
     c.refresh();
     await tester.pump();
-    expect(find.byIcon(Icons.terminal), findsOneWidget);
-    expect(breathing(), {Icons.terminal});
+    expect(find.byIcon(Icons.build_outlined), findsOneWidget);
+    expect(breathing(), {Icons.build_outlined});
 
     // 对齐:条里 chevron / 各 chip 图标 / 耗时文本 必须同顶(13px 行内亚像素差)
     final tops = <double>[];
