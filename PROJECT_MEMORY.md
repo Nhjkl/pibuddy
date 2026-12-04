@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-03, 当前版本 v1.0.2 (commit 832e9ef4)
+> 最后更新: 2026-12-04, 当前版本 v1.2.12 (commit e88ead28)
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -16,7 +16,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
   - 版本: GET `/api/version` 扫 `server/dl/PiBuddy-vX.Y.Z.apk`
   - **终止须 clearQueue→abort→逐条 runPrompt 重排**(abort 会吞 followUp)
 - `app/lib/`: `models.dart`(Msg/UserMsg/T 部分在 tokens.dart), `api.dart`, `chat_controller.dart`(ChangeNotifier,SSE 解析/pendingQ/strips), `util.dart`(notify/relTime), `error_log.dart`, `tokens.dart`(T.* 设计令牌), `widgets/`(chat_screen, bubbles, input_bar, radial_send_button, sessions_sheet, settings, cwd_picker, mdl_sheet)
-- `app/test/`: 4 个测试(collapse_pill/util/…),全部通过
+- `app/test/`: 19 个文件 74 个测试,全部通过
 
 ## 核心机制(易忘)
 - **忙时交互**: 发送键=RadialSendButton,忙时点击弧线展开 排队/插话/终止(OverlayEntry,180ms);空闲直接发送
@@ -34,9 +34,12 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - 截图分析(当前模型看不了图)可用 zai MCP `analyze_image` 带明确问题清单
 
 ## 近期已交付
-v0.19.x 排队/插话/径向菜单/输入卡重做;v1.0.1 版本检测修复(pubspec 原 1.0.0+1 导致永远 1.0.0)+历史入口搬到输入栏;v1.0.2 历史弹层固定高度(屏高72%)+全选。
+- v1.1.x: 多服务器管理;工具命令/结果代码块化(全屏查看/按行截断 8行500字);时间轴文本折叠标签;一批健壮性修复(会话代际防抢写/队列重连/ApiException+GET重试/图片LRU降采样)
+- v1.2.0–1.2.2: 工作区切换器(输入栏弹层:服务端派生最近目录+置顶持久化+运行中标记;行侧滑移除/隐藏、管理态批量操作,切换即恢复该目录上次会话)
+- v1.2.12: ①工作区进入默认恢复最近活跃会话——load→applySettings(restoreLast:true),lastSession[cwd] 优先→/api/sessions 按修改时间取首条→空/失败落回空态(首条消息懒创建) ②折叠条重做:工作中图标轮廓变实+1.16放大脉冲(_Breath 700ms,FadeTransition>ScaleTransition>实心Icon,Transform 不参与布局零抖动;_filledOf 映射 outlined→filled);chips 紧凑(间距7/6/2)单行不换行(Wrap→FittedBox scaleDown,chevron/尾注同盒整行等比缩,窄屏不折行)
 
 ## 已知未做/可改进
-- 临时 tab 全选未实测;浏览器长列表滚动未深测
-- MCP/Skill 内页、CwdPicker 仍是旧样式(有意控制范围)
+- 折叠条 ☁/💬 计数语义用户觉得"不对"但未说明预期(☁=API调用次数=轮数,💬=出过正文轮数;链路已核查无重复计数),等用户澄清
+- 浏览器长列表滚动未深测;工具结果里的图片不回显到手机
+- MCP/Skill 内页、设置页目录浏览器仍是旧样式(有意控制范围)
 - README.md 的功能清单随版本更新滞后,发版时顺手补
