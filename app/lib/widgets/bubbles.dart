@@ -655,10 +655,9 @@ class TranscriptView extends StatelessWidget {
                             onTapLink: (href) => openLink(context, href),
                           ),
                         ),
-                      // 流式占位:尚未出字 → 骨架 shimmer(简洁模式用三点呼吸);
+                      // 流式占位:尚未出字 → 三点呼吸(与简洁模式同一套);
                       // 已出字 → 文末跟随呼吸光标,读起来像"正在打字"
-                      if (m.text.isEmpty && m.streaming)
-                        compact ? const _CompactDots() : const _Skeleton(),
+                      if (m.text.isEmpty && m.streaming) const _CompactDots(),
                       if (m.text.isNotEmpty && m.streaming)
                         const Padding(
                           padding: EdgeInsets.only(top: 6),
@@ -1070,78 +1069,6 @@ class _MemoMarkdownState extends State<_MemoMarkdown> {
       );
     }
     return _cached!;
-  }
-}
-
-// ---------------- 流式占位动画 ----------------
-
-/// 流式尚未出字时的骨架:三条圆角灰条,一道高光自左向右扫过(1200ms 循环)。
-/// 比 spinner 安静,且形状预告了"这里将出现一段文字"。
-class _Skeleton extends StatefulWidget {
-  const _Skeleton();
-
-  @override
-  State<_Skeleton> createState() => _SkeletonState();
-}
-
-class _SkeletonState extends State<_Skeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ac = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _ac.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final bar = cs.onSurface.withValues(alpha: 0.08);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: AnimatedBuilder(
-        animation: _ac,
-        builder: (_, _) {
-          final x = _ac.value; // 0 → 1
-          return ShaderMask(
-            blendMode: BlendMode.srcATop,
-            shaderCallback: (r) => LinearGradient(
-              begin: Alignment(-1.6 + 3.2 * x, 0),
-              end: Alignment(-0.6 + 3.2 * x, 0),
-              colors: [
-                Colors.transparent,
-                cs.onSurface.withValues(alpha: 0.10),
-                Colors.transparent,
-              ],
-            ).createShader(r),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final w in const [1.0, 0.92, 0.58])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: FractionallySizedBox(
-                      widthFactor: w,
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        height: 12,
-                        decoration: BoxDecoration(
-                          color: bar,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
   }
 }
 

@@ -28,19 +28,19 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('流式中无文本:答案卡显示骨架屏,不出光标', (tester) async {
+  testWidgets('流式中无文本:答案卡显示三点呼吸,不出光标', (tester) async {
     final m = AssistantMsg()
       ..streaming = true
       ..thinking = 't';
     await pumpTurn(tester, m);
     expect(
-      find.byWidgetPredicate((w) => isType(w, '_Skeleton')),
+      find.byWidgetPredicate((w) => isType(w, '_CompactDots')),
       findsOneWidget,
     );
     expect(find.byWidgetPredicate((w) => isType(w, '_Caret')), findsNothing);
   });
 
-  testWidgets('流式中有文本:文末带呼吸光标,不出骨架屏', (tester) async {
+  testWidgets('流式中有文本:文末带呼吸光标,不出三点', (tester) async {
     final m = AssistantMsg()
       ..streaming = true
       ..text = '部分回答';
@@ -50,7 +50,10 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('部分回答'), findsWidgets);
     expect(find.byWidgetPredicate((w) => isType(w, '_Caret')), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => isType(w, '_Skeleton')), findsNothing);
+    expect(
+      find.byWidgetPredicate((w) => isType(w, '_CompactDots')),
+      findsNothing,
+    );
   });
 
   testWidgets('打字机:中途回调拿到的是前缀,且逐帧单调增长到全文', (tester) async {
@@ -77,14 +80,14 @@ void main() {
     }
   });
 
-  testWidgets('流式结束:骨架与光标都消失', (tester) async {
+  testWidgets('流式结束:三点与光标都消失', (tester) async {
     final m = AssistantMsg()
       ..streaming = false
       ..text = '完整回答';
     await pumpTurn(tester, m);
     expect(
       find.byWidgetPredicate(
-        (w) => isType(w, '_Skeleton') || isType(w, '_Caret'),
+        (w) => isType(w, '_CompactDots') || isType(w, '_Caret'),
       ),
       findsNothing,
     );
