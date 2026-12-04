@@ -822,56 +822,53 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
     super.dispose();
   }
 
+  // 显示与滚动位置解耦:只要还有展开中的折叠条就常驻,点它或条全部折叠才消失。
+  // (滚动不隐藏;简洁模式本就看不到过程,不出胶囊)
+  bool get _shouldShow =>
+      !widget.c.settings.compact &&
+      widget.c.strips.keys.any((u) => u.runOpen);
+
   // 滚动/数据回调发生在本帧布局之前,localToGlobal 还是旧几何 → 帧后再算;
-  // 顺带把仍在视口附近的折叠条位置刷进 anchor(列表懒加载,滑远卸载后只能靠缓存值)
+  // 顺带把仍在视口附近的折叠条位置刷进 anchor(列表懒加载,滑远卸载后只能靠缓存值)。
+  // 注意不能因 scroll 无 clients 提前 return:新会话切空态后 TranscriptView 卸载,
+  // 但胶囊还挂在 Stack 里,必须照常重算 show 才能消失。
   void _update() {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.scroll.hasClients) return;
-      final vpTop =
-          (widget.scroll.position.context.storageContext.findRenderObject()
-                  as RenderBox?)
-              ?.localToGlobal(Offset.zero)
-              .dy ??
-          0.0;
-      for (final a in widget.c.strips.values) {
-        final b = a.key.currentContext?.findRenderObject() as RenderBox?;
-        if (b == null || !b.attached || !b.hasSize) continue;
-        a.top =
-            widget.scroll.position.pixels -
-            (b.localToGlobal(Offset.zero).dy - vpTop);
-        a.height = b.size.height;
+      if (!mounted) return;
+      if (widget.scroll.hasClients) {
+        final vpTop =
+            (widget.scroll.position.context.storageContext.findRenderObject()
+                    as RenderBox?)
+                ?.localToGlobal(Offset.zero)
+                .dy ??
+            0.0;
+        for (final a in widget.c.strips.values) {
+          final b = a.key.currentContext?.findRenderObject() as RenderBox?;
+          if (b == null || !b.attached || !b.hasSize) continue;
+          a.top =
+              widget.scroll.position.pixels -
+              (b.localToGlobal(Offset.zero).dy - vpTop);
+          a.height = b.size.height;
+        }
       }
-      final v = _past() != null;
+      final v = _shouldShow;
       if (v != show) setState(() => show = v);
     });
   }
 
-  // 展开且折叠条已整体滚过视口顶部(列表坐标:scroll.pixels ≥ top + height)
-  MapEntry<UserMsg, RunStripAnchor>? _past({bool nearest = false}) {
-    MapEntry<UserMsg, RunStripAnchor>? hit;
+  void _collapse() {
+    // 离视口最近的那条(列表坐标 bottom 最大),收起后滚回它;top 缺省按 0 兜底
+    MapEntry<UserMsg, RunStripAnchor>? target;
     var best = -double.infinity;
-    final px = widget.scroll.hasClients ? widget.scroll.position.pixels : 0.0;
     for (final e in widget.c.strips.entries) {
       if (!e.key.runOpen) continue;
-      final top = e.value.top;
-      if (top == null) continue;
-      final bottom = top + e.value.height;
-      if (px < bottom) continue;
-      if (nearest) {
-        if (bottom > best) {
-          best = bottom;
-          hit = e;
-        }
-      } else {
-        return e;
+      final bottom = (e.value.top ?? 0.0) + e.value.height;
+      if (bottom > best) {
+        best = bottom;
+        target = e;
       }
     }
-    return hit;
-  }
-
-  void _collapse() {
-    final target = _past(nearest: true); // 离视口最近的那条,收起后滚回它
     if (target == null) return;
     for (final u in widget.c.strips.keys.where((u) => u.runOpen).toList()) {
       widget.c.toggleRun(u);
