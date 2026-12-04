@@ -935,23 +935,63 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 思考行:仅出标签(思考中…/×N段·N字),不再点开原文——流式展开会随逐字增长
-  /// 带动整页贴底频繁跳动;回看走文本行/长按菜单
+  /// 思考行:标题可点开全文
   Widget _tlThinking(BuildContext context, AssistantMsg m) {
+    final cs = Theme.of(context).colorScheme;
     final p = context.palette;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Text(
-        m.streaming
-            ? '思考中…'
-            : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
-        style: TextStyle(
-          fontSize: T.fsLabel,
-          height: 1.3,
-          color: p.thinking,
-          fontWeight: FontWeight.w600,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => c.toggleMeta(m),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  m.streaming
+                      ? '思考中…'
+                      : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.3,
+                    color: p.thinking,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Icon(
+                  m.metaOpen ? Icons.expand_less : Icons.expand_more,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
         ),
-      ),
+        if (m.metaOpen)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.all(12),
+            constraints: const BoxConstraints(maxHeight: 260),
+            decoration: BoxDecoration(
+              color: p.thinkingBg,
+              borderRadius: BorderRadius.circular(T.rInner),
+            ),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                m.thinking,
+                style: TextStyle(
+                  fontSize: T.fsLabel,
+                  height: T.lhRead,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
