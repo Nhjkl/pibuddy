@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-05, 当前版本 v1.2.27 (commit 5c555e67,4/5a/5b 已提交未发版)
+> 最后更新: 2026-12-05, 当前版本 v1.2.28 (commit 44be9610,已发版+服务已重启)
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -47,6 +47,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - v1.2.12: ①工作区进入默认恢复最近活跃会话——load→applySettings(restoreLast:true),lastSession[cwd] 优先→/api/sessions 按修改时间取首条→空/失败落回空态(首条消息懒创建) ②折叠条重做:工作中图标轮廓变实+1.16放大脉冲(_Breath 700ms,FadeTransition>ScaleTransition>实心Icon,Transform 不参与布局零抖动;_filledOf 映射 outlined→filled);chips 紧凑(间距7/6/2)单行不换行(Wrap→FittedBox scaleDown,chevron/尾注同盒整行等比缩,窄屏不折行)
 
 ## 已知未做/可改进
+- ⚠️ pi SDK 的 AgentSession.dispose() 返回 undefined(非 promise),绝不能在返回值上链 .catch——TTL 回收器曾因此把进程崩死(2026-12-05 07:11 实崩,44be9610 修复);静态回归测试在 lib.test.mjs 扫描 index.mjs 禁止 dispose() 后直接链任何方法
 - 服务端 `/api/workspaces` 已有 30s TTL 缓存+失效(index.mjs wsCache);GET messages 已做 simplify 增量缓存(createSimplifyCache,温路径 0.032ms/GET vs 全量 1.23ms),但仍是全历史扫描——真正的分页/分段加载未做
 - 折叠条 ☁/💬 计数语义:用户已拍板不改(m00820「3. 不用改」)。
 - 浏览器长列表已深测(5a,2026-12-05):真实 900+ 条会话渲染/展开/流式/粘底全部 OK,无控制台错误,CLS 0.00;顺带修了两个 bug——①stick=false(翻过历史)时切会话不重置贴底(chat_screen _lastSid 检测,v1.2.27 起就存在),②恢复期快照拉取失败(实测:跑 flutter test 饿死 Node 事件循环 ~58s,两次快照 10s 超时)后静默空 transcript 永不自愈——现带退避重试(chat_controller _scheduleResync,2/4/8…s,上限 6 次,snapshot_retry_test)。已知限制:合成滚轮/键盘事件进不了 CanvasKit,滚动流畅度仍靠人工验证+widget test。恢复期本机 CPU 饥饿仍可能让快照慢十几秒(重试自愈),属环境现象非代码缺陷
