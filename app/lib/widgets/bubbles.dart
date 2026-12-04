@@ -401,7 +401,13 @@ class TranscriptView extends StatelessWidget {
                   color: cs.onSurfaceVariant,
                 ),
               ),
-              ..._actChips(context, segs: segs, chars: chars, tools: tools),
+              ..._actChips(
+                context,
+                segs: segs,
+                chars: chars,
+                tools: tools,
+                thinking: thinking,
+              ),
             ],
           ),
           onTap: () => user != null ? c.toggleRun(user) : null,
@@ -411,6 +417,8 @@ class TranscriptView extends StatelessWidget {
   }
 
   /// 单个动作 chip:彩色图标 + 计数(次数>1 才显示 ×N,失败恒显)· 可带尾注(字数)
+  /// 底部固定 6px 高的圆点槽:该工具/思考正在跑时显示呼吸圆点(谁在工作一目了然),
+  /// 非工作状态留空——槽高恒定,圆点出现/消失不改变布局,不占横向空间
   Widget _actChip(
     ColorScheme cs,
     IconData icon,
@@ -418,6 +426,7 @@ class TranscriptView extends StatelessWidget {
     int count, {
     String? trailing,
     bool strong = false,
+    bool running = false,
   }) {
     final showCount = count > 1 || strong;
     final num = TextStyle(
@@ -427,27 +436,40 @@ class TranscriptView extends StatelessWidget {
       fontWeight: strong ? FontWeight.w600 : FontWeight.w500,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 13, color: color),
-        if (showCount) ...[
-          const SizedBox(width: 3),
-          Text('×$count', style: num),
-        ],
-        if (trailing != null && trailing.isNotEmpty) ...[
-          const SizedBox(width: 3),
-          Text(
-            trailing,
-            style: num.copyWith(
-              color: cs.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color),
+            if (showCount) ...[
+              const SizedBox(width: 3),
+              Text('×$count', style: num),
+            ],
+            if (trailing != null && trailing.isNotEmpty) ...[
+              const SizedBox(width: 3),
+              Text(
+                trailing,
+                style: num.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ],
+        ),
+        SizedBox(
+          height: 6,
+          child: running
+              ? _BreathDot(color: color)
+              : const SizedBox.shrink(),
+        ),
       ],
     );
   }
+
+  // (工作指示圆点是文件底部的 _BreathDot StatefulWidget:AnimationController 反复正反向)
 
   /// 折叠条的动作图标 chips:思考×N段+字数 · 分工具 icon×计数 · 失败(红)
   List<Widget> _actChips(
@@ -455,6 +477,7 @@ class TranscriptView extends StatelessWidget {
     required int segs,
     required int chars,
     required List<ToolItem> tools,
+    bool thinking = false, // 末轮正在思考:思考 chip 下也出呼吸圆点
   }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
@@ -474,9 +497,20 @@ class TranscriptView extends StatelessWidget {
           p.thinking,
           segs,
           trailing: chars > 0 ? '${fmtNum(chars)}字' : null,
+          running: thinking,
         ),
       for (final e in names.take(4))
-        _actChip(cs, toolIcon(e.key), p.tool, e.value),
+        _actChip(
+          cs,
+          toolIcon(e.key),
+          p.tool,
+          e.value,
+          running: tools.any(
+            (t) =>
+                t.running &&
+                prettyTool(t.name.isNotEmpty ? t.name : t.id) == e.key,
+          ),
+        ),
       if (names.length > 4)
         Text(
           '+${names.length - 4}',
@@ -1307,6 +1341,44 @@ class _CompactDotsState extends State<_CompactDots>
               },
             ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// 工作指示圆点:6px,透明度 0.3↔1 反复呼吸,挂在正在工作的 chip 下方。
+/// 独立 StatefulWidget 自驱动 AnimationController,不依赖外部 setState。
+class _BreathDot extends StatefulWidget {
+  final Color color;
+  const _BreathDot({required this.color});
+
+  @override
+  State<_BreathDot> createState() => _BreathDotState();
+}
+
+class _BreathDotState extends State<_BreathDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true); // 正反向循环 = 呼吸
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: Tween(begin: 0.3, end: 1.0).animate(_ctl),
+      child: Container(
+        width: 4,
+        height: 4,
+        margin: const EdgeInsets.only(top: 2),
+        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
       ),
     );
   }
