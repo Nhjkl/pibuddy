@@ -1306,8 +1306,10 @@ class _StripBlock extends _Block {
   final int? lastTs;
   final bool waiting; // 正在等接口(☁ 呼吸,请求数 +1)
   const _StripBlock(this.user, this.turns, this.lastTs, {this.waiting = false});
+  // key 只锚 user:带 lastTs 会在流式期间每个新 turn 换 key,
+  // 整条连动画状态一起重建,_Breath 弹跳从头重置看起来像闪烁
   @override
-  Key get key => ValueKey('strip#${user?.hashCode}#$lastTs');
+  Key get key => ValueKey('strip#${user?.hashCode}');
 }
 
 /// 展开的中间过程时间轴(仅在 runOpen 时存在)
@@ -1454,21 +1456,19 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
         final t = _ctl.value;
         final hop = 4 * t * (1 - t); // 真抛物线:重力感,离地加速、顶点飘
         final squash = math.pow(1 - hop, 4).toDouble();
-        return Opacity(
-          opacity: 0.75 + 0.25 * hop,
-          child: Transform.translate(
-            offset: Offset(0, -_hopHeight * hop),
-            child: Transform(
-              alignment: Alignment.bottomCenter, // 压扁锚在地面,像球着地
-              transform: Matrix4.diagonal3Values(
-                1 + _stretchX * squash,
-                1 - _squashY * squash,
-                1,
-              ),
-              child: child,
-            ),
+        // 不再加 Opacity 脉动:明暗循环读起来是闪烁;跳动+压扁已足够表达工作态
+      return Transform.translate(
+        offset: Offset(0, -_hopHeight * hop),
+        child: Transform(
+          alignment: Alignment.bottomCenter, // 压扁锚在地面,像球着地
+          transform: Matrix4.diagonal3Values(
+            1 + _stretchX * squash,
+            1 - _squashY * squash,
+            1,
           ),
-        );
+          child: child,
+        ),
+      );
       },
       child: Icon(_filledOf(widget.icon), size: 13, color: widget.color),
     );

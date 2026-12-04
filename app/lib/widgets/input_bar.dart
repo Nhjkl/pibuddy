@@ -24,6 +24,7 @@ class _Chip extends StatelessWidget {
   final VoidCallback? onTap;
   final String? tooltip;
   final Widget? trailing;
+  final bool dense; // 矮版胶囊(skill tag):内边距/图标收紧,其余 chip 不受影响
 
   const _Chip({
     required this.icon,
@@ -33,6 +34,7 @@ class _Chip extends StatelessWidget {
     this.onTap,
     this.tooltip,
     this.trailing,
+    this.dense = false,
   });
 
   @override
@@ -45,11 +47,14 @@ class _Chip extends StatelessWidget {
         borderRadius: r,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: dense ? 3.5 : 6,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: iconColor),
+              Icon(icon, size: dense ? 13 : 15, color: iconColor),
               const SizedBox(width: 6),
               Flexible(
                 // 标签变化(切工作区/换模型)时淡入,不生硬跳变
@@ -538,17 +543,18 @@ class InputBar extends StatelessWidget {
                                 labelColor: cs.onSurface,
                                 tooltip: '发送时将展开为完整指令',
                                 onTap: () {},
+                                dense: true,
                                 trailing: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () => c.clearSelectedSkill(),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 4,
-                                      vertical: 8,
-                                    ), // 热区≥32px
+                                      vertical: 6,
+                                    ), // 热区≥26px
                                     child: Icon(
                                       Icons.close,
-                                      size: 16,
+                                      size: 14,
                                       color: cs.onSurfaceVariant,
                                     ),
                                   ),

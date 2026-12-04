@@ -94,8 +94,12 @@ void main() {
       of: find.byIcon(Icons.expand_more),
       matching: find.byType(Material),
     ).first;
-    Finder breaths() =>
-        find.descendant(of: strip(), matching: find.byType(Opacity));
+    Finder breaths() => find.descendant(
+      of: strip(),
+      matching: find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_Breath',
+      ),
+    );
 
     expect(find.text('思考中…'), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -103,12 +107,13 @@ void main() {
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget); // 1 次请求
     expect(find.byIcon(Icons.build), findsOneWidget); // 所有工具一个 ⚧,工作态变实
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
-    // 正在工作的只有 write:它的图标在弹跳(Opacity 包弹跳变换),🧠/☁ 静止
-    expect(breaths(), findsOneWidget);
-    final breath = tester.widget<Opacity>(breaths());
-    final bounce = breath.child as Transform; // 平移层
-    final squash = bounce.child as Transform; // 压扁/挤宽层
-    expect((squash.child as Icon).icon, Icons.build);
+    // 正在工作的只有 write:它的图标在弹跳(active _Breath:实心+弹跳压扁,已无 Opacity),🧠/☁ 静止
+    final active = tester
+        .widgetList(breaths())
+        .where((w) => (w as dynamic).active == true)
+        .toList();
+    expect(active.length, 1);
+    expect((active.single as dynamic).icon, Icons.build_outlined);
   });
 
   testWidgets('单轮收敛:过程并进折叠条不再常驻,开合时间轴可回看', (tester) async {
@@ -190,20 +195,23 @@ void main() {
       await tester.pump();
     }
 
-    // 折叠条 = chevron 所在的 Material 面;弹跳中的图标 = Opacity 的后代
+    // 折叠条 = chevron 所在的 Material 面;弹跳中的图标 = active 的 _Breath
     Finder strip() => find.ancestor(
       of: find.byIcon(Icons.expand_more),
       matching: find.byType(Material),
     ).first;
-    // 条内弹跳中的图标(工作中 _Breath 是 Opacity 包弹跳变换,静止时只有裸 Icon)
+    // 条内弹跳中的图标:工作中 _Breath active=true(实心+弹跳压扁,已无 Opacity),静止时裸 Icon
     Set<IconData?> breathing() => tester
-        .widgetList<Icon>(
+        .widgetList(
           find.descendant(
-            of: find.descendant(of: strip(), matching: find.byType(Opacity)),
-            matching: find.byType(Icon),
+            of: strip(),
+            matching: find.byWidgetPredicate(
+              (w) => w.runtimeType.toString() == '_Breath',
+            ),
           ),
         )
-        .map((i) => i.icon)
+        .where((w) => (w as dynamic).active == true)
+        .map((w) => (w as dynamic).icon as IconData)
         .toSet();
 
     await pump();
@@ -213,14 +221,14 @@ void main() {
     // 思考中:☁ 已记 1 次(静止),🧠 呼吸;没正文 → 还没有 💬
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
     expect(find.byIcon(Icons.chat_bubble_outline), findsNothing);
-    expect(breathing(), {Icons.psychology});
+    expect(breathing(), {Icons.psychology_alt});
 
     // 思考变长:没有字数,呼吸归属不变
     a.thinking = '很长的思考' * 50;
     c.refresh();
     await tester.pump();
     expect(find.textContaining('字'), findsNothing);
-    expect(breathing(), {Icons.psychology});
+    expect(breathing(), {Icons.psychology_alt});
 
     // 工具开跑:🧠 结算静止,⌨ 呼吸
     a..thinkOpen = false;
@@ -228,16 +236,31 @@ void main() {
     c.refresh();
     await tester.pump();
     expect(find.byIcon(Icons.build), findsOneWidget);
-    expect(breathing(), {Icons.build});
+    expect(breathing(), {Icons.build_outlined});
 
     // 对齐:条里 chevron / 静止 chip 图标 / 耗时文本 必须同顶(13px 行内亚像素差);
     // 弹跳中的图标带动画位移(绘制层平移+压扁),不参与同顶校验
-    final active = breathing();
+    // (active _Breath 渲染的是实心变体,按 widget 对象收集弹跳中的 Icon)
+    final bouncingIcons = <Icon>{
+      for (final b in tester.widgetList(
+        find.descendant(
+          of: strip(),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w.runtimeType.toString() == '_Breath' &&
+                (w as dynamic).active == true,
+          ),
+        ),
+      ))
+        tester.widget<Icon>(
+          find.descendant(of: find.byWidget(b), matching: find.byType(Icon)).first,
+        ),
+    };
     final tops = <double>[];
     for (final w in tester.widgetList(
       find.descendant(of: strip(), matching: find.byType(Icon)),
     )) {
-      if (active.contains((w as Icon).icon)) continue;
+      if (bouncingIcons.contains(w)) continue;
       tops.add(tester.getRect(find.byWidget(w)).top);
     }
     final textTop = tester.getRect(find.text('8s')).top;
@@ -252,7 +275,7 @@ void main() {
     c.refresh();
     await tester.pump();
     expect(find.byIcon(Icons.chat_bubble), findsOneWidget);
-    expect(breathing(), {Icons.chat_bubble});
+    expect(breathing(), {Icons.chat_bubble_outline});
 
     // 本轮收敛(答案出完):条的高度不变——没有胶囊消失带来的那一跳
     a.streaming = false;
@@ -292,15 +315,18 @@ void main() {
       of: find.byIcon(Icons.expand_more),
       matching: find.byType(Material),
     ).first;
-    // 条内弹跳中的图标(工作中 _Breath 是 Opacity 包弹跳变换,静止时只有裸 Icon)
+    // 条内弹跳中的图标:工作中 _Breath active=true(实心+弹跳压扁,已无 Opacity),静止时裸 Icon
     Set<IconData?> breathing() => tester
-        .widgetList<Icon>(
+        .widgetList(
           find.descendant(
-            of: find.descendant(of: strip(), matching: find.byType(Opacity)),
-            matching: find.byType(Icon),
+            of: strip(),
+            matching: find.byWidgetPredicate(
+              (w) => w.runtimeType.toString() == '_Breath',
+            ),
           ),
         )
-        .map((i) => i.icon)
+        .where((w) => (w as dynamic).active == true)
+        .map((w) => (w as dynamic).icon as IconData)
         .toSet();
 
     // 不在跑:☁×1 静止,没有 💬(本轮没正文)
@@ -313,7 +339,7 @@ void main() {
     c.refresh();
     await tester.pump();
     expect(find.text('×2'), findsOneWidget); // ☁×2(第 2 次请求已发出)
-    expect(breathing(), {Icons.cloud});
+    expect(breathing(), {Icons.cloud_outlined});
 
     // 下一段思考到达:新轮开始,☁ 结算 ×2 静止,🧠 呼吸
     final a2 = AssistantMsg()
@@ -326,7 +352,7 @@ void main() {
     c.refresh();
     await tester.pump();
     expect(find.text('×2'), findsNWidgets(2)); // ☁×2、🧠×2
-    expect(breathing(), {Icons.psychology});
+    expect(breathing(), {Icons.psychology_alt});
 
     // 首条消息刚发出、一轮都没开始:只有 ☁ 的空条
     c.items
@@ -336,7 +362,7 @@ void main() {
     await tester.pump();
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
     expect(find.byIcon(Icons.cloud), findsOneWidget);
-    expect(breathing(), {Icons.cloud});
+    expect(breathing(), {Icons.cloud_outlined});
     expect(find.text('×1'), findsNothing);
     expect(find.textContaining('轮'), findsNothing); // 首轮未开始:没有尾部
   });
