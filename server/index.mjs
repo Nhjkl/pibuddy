@@ -339,12 +339,13 @@ let wsCache = null; // { at, items } — 派生结果缓存 30s;openSession/删�
 
 // 置顶/偏好:~/.pi/agent/pibuddy-workspaces.json,原子写 0600;读不到或损坏视为空
 async function readWorkspacePrefs() {
+  const clean = (a) =>
+    Array.isArray(a) ? a.filter((p) => typeof p === "string" && path.isAbsolute(p)) : [];
   try {
     const j = JSON.parse(await fs.promises.readFile(WORKSPACE_PREFS, "utf8"));
-    if (Array.isArray(j.pins))
-      return { version: 1, pins: j.pins.filter((p) => typeof p === "string" && path.isAbsolute(p)) };
+    return { version: 1, pins: clean(j.pins), hidden: clean(j.hidden) };
   } catch {}
-  return { version: 1, pins: [] };
+  return { version: 1, pins: [], hidden: [] };
 }
 
 async function writeWorkspacePrefs(prefs) {
@@ -548,9 +549,11 @@ const server = http.createServer(async (req, res) => {
     } catch {}
     if (!Array.isArray(recent)) recent = [];
     recent = recent.filter((p) => typeof p === "string" && path.isAbsolute(p)).slice(0, 16);
-    const items = await deriveWorkspaces();
+    const derived = await deriveWorkspaces();
     const prefs = await readWorkspacePrefs();
     const pinSet = new Set(prefs.pins);
+    const hiddenSet = new Set(prefs.hidden);
+    const items = derived.filter((w) => !hiddenSet.has(w.cwd));
     for (const w of items) w.pinned = pinSet.has(w.cwd);
     const seen = new Set(items.map((w) => w.cwd));
     for (const r of recent) {
@@ -560,7 +563,7 @@ const server = http.createServer(async (req, res) => {
         real = await fs.promises.realpath(r);
         await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
       } catch {}
-      if (!real || seen.has(real)) continue;
+      if (!real || seen.has(real) || hiddenSet.has(real)) continue;
       seen.add(real);
       items.push({
         cwd: real,
@@ -573,7 +576,7 @@ const server = http.createServer(async (req, res) => {
         fromRecent: true,
       });
     }
-    return send(res, 200, { home: os.homedir(), pins: prefs.pins, workspaces: items });
+    return send(res, 200, { home: os.homedir(), pins: prefs.pins, hidden: prefs.hidden, workspaces: items });
   }
 
   // 置顶/取消置顶工作区(存偏好文件,手机/网页共用一台服务器即同步)
@@ -585,8 +588,68 @@ const server = http.createServer(async (req, res) => {
     const pins = prefs.pins.filter((p) => p !== cwd);
     if (body.pinned !== false) pins.unshift(cwd); // 最近置顶在前
     if (pins.length > 50) pins.length = 50;
-    await writeWorkspacePrefs({ version: 1, pins });
-    return send(res, 200, { ok: true, pins });
+    await writeWorkspacePrefs({ version: 1, pins, hidden: prefs.hidden });
+    return send(res, 200, { ok: true, pins, hidden: prefs.hidden });
+  }
+
+  // 隐藏/恢复工作区条目(不动会话文件)。cwd 单个或 cwds 数组;隐藏时顺带移出置顶
+  if (url.pathname === "/api/workspaces/hide" && req.method === "POST") {
+    const body = await readBody(req);
+    const list = (Array.isArray(body.cwds) ? body.cwds : [body.cwd])
+      .filter((p) => typeof p === "string" && path.isAbsolute(p))
+      .map((p) => path.resolve(p));
+    if (!list.length) return send(res, 400, { error: "cwd/cwds required" });
+    const prefs = await readWorkspacePrefs();
+    const set = new Set(prefs.hidden);
+    if (body.hidden === false) {
+      for (const c of list) set.delete(c);
+    } else {
+      for (const c of list) set.add(c);
+      prefs.pins = prefs.pins.filter((p) => !set.has(p)); // 隐藏即取消置顶
+    }
+    const hidden = [...set].slice(-200); // 上限防膨胀
+    await writeWorkspacePrefs({ version: 1, pins: prefs.pins, hidden });
+    return send(res, 200, { ok: true, pins: prefs.pins, hidden });
+  }
+
+  // 删除工作区(可批量)的全部本地会话文件;在内存(打开中/运行中)的会话跳过保留
+  if (url.pathname === "/api/workspaces/clear-sessions" && req.method === "POST") {
+    const body = await readBody(req);
+    const list = (Array.isArray(body.cwds) ? body.cwds : [body.cwd]).filter(
+      (p) => typeof p === "string" && path.isAbsolute(p),
+    );
+    if (!list.length) return send(res, 400, { error: "cwd/cwds required" });
+    const liveFiles = new Set(
+      [...live.values()].map((e) => e.s?.sessionFile).filter(Boolean),
+    );
+    let deleted = 0;
+    let skipped = 0;
+    for (const c of list) {
+      let real = null;
+      try {
+        real = await fs.promises.realpath(c);
+      } catch {
+        real = path.resolve(c); // 目录已删:退回字面路径,仍试一次按 slug 找
+      }
+      let sessions = [];
+      try {
+        sessions = await SessionManager.list(real);
+      } catch {}
+      for (const s of sessions) {
+        if (liveFiles.has(s.path)) {
+          skipped++;
+          continue;
+        }
+        try {
+          await fs.promises.rm(s.path, { force: true });
+          deleted++;
+        } catch {
+          skipped++;
+        }
+      }
+    }
+    wsCache = null; // 会话数变了,派生缓存失效
+    return send(res, 200, { ok: true, deleted, skipped });
   }
 
   try {
