@@ -24,7 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
-import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, createSimplifyCache } from "./lib.mjs";
+import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache } from "./lib.mjs";
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
@@ -594,6 +594,22 @@ async function route(req, res) {
     if (!mime || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
     res.writeHead(200, { "content-type": mime, "content-length": fs.statSync(file).size });
     return fs.createReadStream(file).pipe(res);
+  }
+
+  // 工具结果图片:按 toolCallId 从内存消息现抽(GET messages 只带 imgs 数量不带字节,防响应撑大)
+  if (url.pathname.startsWith("/api/toolimg/") && req.method === "GET") {
+    const [, , , sessionId, callId, idxStr] = url.pathname.split("/");
+    const entry = sessionId ? live.get(sessionId) : null;
+    if (!entry) return send(res, 404, { error: "session not loaded" });
+    const idx = Number.parseInt(idxStr || "0", 10) || 0;
+    const hit = pickToolImage(entry.s.messages, callId, idx);
+    if (!hit) return send(res, 404, { error: "image not found" });
+    res.writeHead(200, {
+      "content-type": hit.mime,
+      "content-length": hit.buffer.length,
+      "cache-control": "private, max-age=86400", // jsonl 里的图不可变,客户端可缓存
+    });
+    return void res.end(hit.buffer);
   }
 
   // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做

@@ -93,9 +93,42 @@ export function simplifyMessage(msg) {
   if (msg.role === "toolResult") {
     // 不截断:完整结果交给客户端代码块(行内滚动/全屏)展示
     const text = extractText(msg.content);
-    return { role: "toolResult", toolCallId: msg.toolCallId, toolName: msg.toolName, text, isError: !!msg.isError, ts: msg.timestamp };
+    const out = { role: "toolResult", toolCallId: msg.toolCallId, toolName: msg.toolName, text, isError: !!msg.isError, ts: msg.timestamp };
+    // 图片只报数量,字节按需走 /api/toolimg(内联 base64 会撑爆 GET messages 响应)
+    const imgs = countToolImages(msg);
+    if (imgs > 0) out.imgs = imgs;
+    return out;
   }
   return null; // system / bashExecution / custom — skipped in minimal client
+}
+
+/// toolResult 消息里 image 块的数量
+function countToolImages(msg) {
+  const blocks = Array.isArray(msg.content) ? msg.content : [];
+  return blocks.filter((c) => c?.type === "image").length;
+}
+
+/// 按 toolCallId 从消息列表抽第 idx 张工具结果图。
+/// 返回 { buffer, mime } 或 null(会话无此调用/无图/越界)。 mime: 块自带 mimeType 优先,否则魔数判定
+export function pickToolImage(messages, toolCallId, idx = 0) {
+  for (const m of messages) {
+    if (m?.role !== "toolResult" || m.toolCallId !== toolCallId) continue;
+    const blocks = Array.isArray(m.content) ? m.content : [];
+    const b = blocks.filter((c) => c?.type === "image")[idx];
+    if (!b || typeof b.data !== "string") return null;
+    const buffer = Buffer.from(b.data, "base64");
+    const mime =
+      b.mimeType ||
+      (buffer[0] === 0xff && buffer[1] === 0xd8
+        ? "image/jpeg"
+        : buffer[0] === 0x89 && buffer[1] === 0x50
+          ? "image/png"
+          : buffer[0] === 0x47 && buffer[1] === 0x49
+            ? "image/gif"
+            : "image/png");
+    return { buffer, mime };
+  }
+  return null;
 }
 
 // 增量简化缓存工厂:返回 simplify(messages) → 精简数组。

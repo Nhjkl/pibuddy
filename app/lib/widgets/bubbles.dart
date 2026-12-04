@@ -1150,6 +1150,24 @@ class _TranscriptViewState extends State<TranscriptView> {
           ),
         ),
         if (t.open) ...[
+          // 工具结果图:缩略图懒加载(64MiB 缓存),点开全屏;字节走 /api/toolimg 不随 messages 传输
+          if (t.imgs > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < t.imgs; i++)
+                    RemoteImage(
+                      c.api,
+                      '${c.sessionId}/${t.id}/$i',
+                      toolImg: true,
+                      key: ValueKey('${t.id}/$i'),
+                    ),
+                ],
+              ),
+            ),
           // preview 是完整命令/参数(不裁剪),title 只是单行标签;多行脚本也能完整展示
           if (cmd.isNotEmpty)
             Padding(

@@ -106,7 +106,7 @@ test('inflight: 失败共享给并发调用者，且清除 key 可重试', async
 
 // ---- createSimplifyCache:增量简化缓存 ----
 
-import { simplifyMessage, createSimplifyCache } from '../lib.mjs';
+import { simplifyMessage, createSimplifyCache, pickToolImage } from '../lib.mjs';
 
 const synth = (n) => {
   const msgs = [];
@@ -182,4 +182,32 @@ test("index.mjs 引用的 lib 助手都已导入/导出(toolPreview 崩溃回归
     const defined = new RegExp(`\\b(?:function|const|let)\\s+${name}\\b`).test(idx);
     if (used && !defined) assert.ok(imported.includes(name), `index.mjs 使用了 ${name} 但未导入`);
   }
+});
+
+test("simplifyMessage: toolResult 图片只报 imgs 数量,无图不带字段", () => {
+  const withImg = simplifyMessage({
+    role: "toolResult", toolCallId: "c1", toolName: "shot", isError: false,
+    content: [{ type: "text", text: "截图完成" }, { type: "image", data: "aGk=", mimeType: "image/png" }, { type: "image", data: "aGk=" }],
+  });
+  assert.equal(withImg.imgs, 2);
+  assert.ok(!("data" in withImg), "不允许内联图片字节");
+  const noImg = simplifyMessage({ role: "toolResult", toolCallId: "c2", toolName: "ls", content: [{ type: "text", text: "ok" }] });
+  assert.ok(!("imgs" in noImg), "无图不带 imgs(保持 simplify 缓存输出稳定)");
+});
+
+test("pickToolImage: 按 toolCallId+idx 抽图,mime 魔数判定,越界/无匹配回 null", () => {
+  const jpegB64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64");
+  const pngB64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
+  const msgs = [
+    { role: "assistant", content: [{ type: "toolCall", id: "c9" }] },
+    { role: "toolResult", toolCallId: "c9", toolName: "shot", content: [{ type: "image", data: jpegB64 }, { type: "image", data: pngB64 }] },
+  ];
+  const j = pickToolImage(msgs, "c9", 0);
+  assert.ok(Buffer.isBuffer(j.buffer) && j.mime === "image/jpeg");
+  const p = pickToolImage(msgs, "c9", 1);
+  assert.equal(p.mime, "image/png"); // 无 mimeType 时魔数兜底
+  assert.equal(pickToolImage(msgs, "c9", 5), null, "越界");
+  assert.equal(pickToolImage(msgs, "nope", 0), null, "无匹配");
+  const typed = pickToolImage([{ role: "toolResult", toolCallId: "x", content: [{ type: "image", data: pngB64, mimeType: "image/webp" }] }], "x", 0);
+  assert.equal(typed.mime, "image/webp", "块自带 mimeType 优先");
 });

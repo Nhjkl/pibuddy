@@ -123,6 +123,7 @@ class ChatController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     rTimer?.cancel();
+    _resyncTimer?.cancel();
     _draftTimer?.cancel();
     sseSub?.cancel();
     cancelSse?.call();
@@ -449,6 +450,7 @@ TextFormField(
         }
         tool
           ..result = (m['text'] ?? '') as String
+          ..imgs = ((m['imgs'] ?? 0) as num).toInt()
           ..isError = m['isError'] == true
           ..running = false
           ..open = m['isError'] == true;
@@ -549,6 +551,8 @@ TextFormField(
     this.temp = temp;
     openCwd = null;
     _lastSeq = 0; // 新会话 = 新序号空间,作废在途快照同步
+    _resyncTimer?.cancel();
+    _resyncTries = 0;
     _buf.clear();
     _buffering = false;
     _syncGen++;
@@ -744,6 +748,8 @@ TextFormField(
     connected = false;
     seenOpen = false;
     _lastSeq = 0; // 新会话 = 新序号空间
+    _resyncTimer?.cancel();
+    _resyncTries = 0;
     _buf.clear();
     _buffering = false;
     _syncGen++; // 作废在途的旧快照同步
@@ -910,6 +916,31 @@ TextFormField(
 
   bool _queueJustSynced = false; // 重连对齐后:首个队列事件只裁剪不落气泡(消息已在拉回的历史里)
 
+  Timer? _resyncTimer; // 快照同步失败退避重试
+  int _resyncTries = 0;
+
+  /// 退避基值(毫秒):正式 2s 起步,测试可调小
+  int resyncBackoffMs = 2000;
+
+  /// 快照拉取失败后按 2/4/8/15s… 退避重拉,直到成功;代际门保证旧尝试自动作废。
+  /// 背景:恢复期遇到本机 CPU 饥饿(如跑 flutter test)或弱网,10s 超时×重试一次
+  /// 仍失败,历史会永远空白且无任何提示 —— 这里保证最终一致。
+  void _scheduleResync() {
+    _resyncTimer?.cancel();
+    if (_disposed || sessionId == null) return;
+    if (_resyncTries >= 6) {
+      ErrorLog.add('快照同步失败,已停止重试(重新进入会话可恢复)');
+      return;
+    }
+    final d = Duration(milliseconds: resyncBackoffMs << (_resyncTries < 5 ? _resyncTries : 5));
+    _resyncTries++;
+    _resyncTimer = Timer(d, () {
+      if (_disposed || sessionId == null) return;
+      _buffering = true; // 重试拉取期间事件先暂存,拉到后按 seq 门统一应用,不丢窗口内事件
+      unawaited(_syncSnapshot());
+    });
+  }
+
   void _drainBuffer() {
     _buffering = false;
     final buf = List<Map<String, dynamic>>.of(_buf);
@@ -939,6 +970,8 @@ TextFormField(
       pendingQ.addAll(kept);
       loadHistory(r['messages'] as List);
       _lastSeq = ((r['lastSeq'] ?? 0) as num).toInt();
+      _resyncTimer?.cancel();
+      _resyncTries = 0;
       if (r['running'] == true) {
         for (final it in items.reversed) {
           if (it is AssistantMsg) {
@@ -949,8 +982,10 @@ TextFormField(
       }
       _queueJustSynced = true;
       _notify();
-    } catch (_) {
-      // 快照拉不到(网络抖动):退化为按 hello 的 lastSeq 直接放行暂存事件
+    } catch (e) {
+      // 快照拉不到(网络抖动/机器负载饿死事件循环):退化为按 hello 的 lastSeq
+      // 直接放行暂存事件,并安排退避重试 —— 否则恢复阶段会静默空 transcript 且永不自愈
+      _scheduleResync();
     }
     if (_disposed || myGen != _sessGen || gen != _syncGen) return;
     _drainBuffer();
@@ -1116,6 +1151,7 @@ TextFormField(
       }
       tool
         ..result = (m['text'] ?? '') as String
+        ..imgs = ((m['imgs'] ?? 0) as num).toInt()
         ..isError = m['isError'] == true
         ..running = false
         ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
@@ -1516,6 +1552,8 @@ TextFormField(
     _sessGen++;
     _syncGen++;
     _lastSeq = 0;
+    _resyncTimer?.cancel();
+    _resyncTries = 0;
     _buf.clear();
     _buffering = false;
     sessionId = null;

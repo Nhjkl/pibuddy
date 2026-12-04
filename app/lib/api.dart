@@ -128,6 +128,23 @@ class Api {
     return res.bodyBytes;
   }
 
+  /// 拉取工具结果图片字节(按 toolCallId 定位,服务端从会话消息现抽)
+  /// spec: `sessionId`/`toolCallId`/`idx`
+  Future<Uint8List> getToolImgSpec(String spec) async {
+    final parts = spec.split('/');
+    if (parts.length != 3) throw ArgumentError('toolimg spec: $spec');
+    final res = await http
+        .get(
+          uri(
+            '/api/toolimg/${Uri.encodeComponent(parts[0])}/${Uri.encodeComponent(parts[1])}/${Uri.encodeComponent(parts[2])}',
+          ),
+          headers: {'authorization': 'Bearer ${s.token}'},
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
+    return res.bodyBytes;
+  }
+
   /// SSE stream of session events. Returns a cancel function.
   ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
   events(String sessionId) {

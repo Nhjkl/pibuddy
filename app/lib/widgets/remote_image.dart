@@ -8,8 +8,12 @@ import 'image_viewer.dart';
 /// (如 48h 后被清理或服务端换了环境)。
 class RemoteImage extends StatefulWidget {
   final Api? api;
+
+  /// 默认: /api/file 的 path 参数(已上传图片);
+  /// toolImg=true: `sessionId`/`toolCallId`/`idx`(工具结果图,按需从会话现抽)
   final String path;
-  const RemoteImage(this.api, this.path, {super.key});
+  final bool toolImg;
+  const RemoteImage(this.api, this.path, {super.key, this.toolImg = false});
 
   @override
   State<RemoteImage> createState() => _RemoteImageState();
@@ -43,7 +47,9 @@ class _RemoteImageState extends State<RemoteImage> {
     final api = widget.api;
     if (api == null) return _fail();
     try {
-      final b = await api.getFile(widget.path);
+      final b = widget.toolImg
+          ? await api.getToolImgSpec(widget.path)
+          : await api.getFile(widget.path);
       if (!mounted) return;
       final key = _key(api, widget.path);
       _cache.remove(key);
@@ -68,7 +74,7 @@ class _RemoteImageState extends State<RemoteImage> {
     final cs = Theme.of(context).colorScheme;
     if (_failed) {
       return SelectableText(
-        widget.path,
+        widget.toolImg ? '(图片加载失败)' : widget.path,
         style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
       );
     }

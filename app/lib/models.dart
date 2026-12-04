@@ -167,6 +167,7 @@ class ToolItem {
   String name; // tool name (history)
   String preview; // args json preview
   String result = '';
+  int imgs = 0; // 结果里的图片数(字节按需经 /api/toolimg 拉,不随 messages 接口传输)
   bool isError = false;
   bool running = true;
   bool open = false;

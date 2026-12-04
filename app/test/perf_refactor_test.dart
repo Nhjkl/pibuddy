@@ -43,6 +43,31 @@ void main() {
     expect(c.findTool('t1')?.name, 'bash');
   });
 
+  // 工具结果图片:服务端只报 imgs 数量,客户端挂到 ToolItem(字节按需 /api/toolimg 拉)
+  test('loadHistory/SSE:toolResult 带 imgs 落到 ToolItem.imgs,缺省为 0', () {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.loadHistory([
+      {'role': 'user', 'text': 'hi', 'ts': 1},
+      {
+        'role': 'assistant',
+        'text': '',
+        'ts': 2,
+        'toolCalls': [
+          {'id': 'p1', 'name': 'shot', 'preview': 'screenshot'},
+        ],
+      },
+      {
+        'role': 'toolResult',
+        'toolCallId': 'p1',
+        'text': 'done',
+        'isError': false,
+        'imgs': 2,
+      },
+    ]);
+    expect(c.findTool('p1')?.imgs, 2);
+  });
+
   test('newSession 清空工具索引,旧 id 查不到', () async {
     final c = ChatController();
     c.api = Api(c.settings);
