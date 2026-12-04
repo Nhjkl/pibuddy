@@ -85,6 +85,53 @@ void main() {
     expect(find.text('3字'), findsOneWidget);
   });
 
+  testWidgets('单轮收敛:过程并进折叠条不再常驻,开合时间轴可回看', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    final u = UserMsg('q')..ts = 1000;
+    c.items.add(u);
+    final a = AssistantMsg()
+      ..thinking = 'abc'
+      ..thinkSegs = 1
+      ..streaming = false
+      ..ts = 3000
+      ..text = '答';
+    a.tools.add(ToolItem(id: 'x', name: 'write')..running = false);
+    c.items.add(a);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TranscriptView(c),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 折叠条接管过程:'1轮 · 2s' 出现,chips 在条上;答案气泡仍在
+    expect(find.textContaining('1轮'), findsOneWidget);
+    expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
+    expect(find.text('3字'), findsOneWidget);
+    expect(find.text('答'), findsOneWidget);
+    // 元信息胶囊不再常驻:时间轴默认收起,思考正文不可见
+    expect(find.text('abc'), findsNothing);
+
+    // 点折叠条 → 时间轴展开(思考行标签);点标签 → 正文可见;收起 → 全部消失
+    await tester.tap(find.textContaining('1轮'));
+    await tester.pumpAndSettle();
+    expect(find.text('思考 · 3字'), findsOneWidget);
+    expect(find.text('abc'), findsNothing); // 正文仍收着
+    await tester.tap(find.text('思考 · 3字'));
+    await tester.pumpAndSettle();
+    expect(find.text('abc'), findsOneWidget);
+    await tester.tap(find.textContaining('1轮'));
+    await tester.pumpAndSettle();
+    expect(find.text('abc'), findsNothing);
+    expect(find.text('思考 · 3字'), findsNothing);
+  });
+
   testWidgets('时间轴工具节点用专属图标', (tester) async {
     final c = buildItems();
     final u = c.items.whereType<UserMsg>().first..runOpen = true;

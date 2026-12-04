@@ -184,7 +184,7 @@ IconData toolIcon(String n) {
   return Icons.build_circle_outlined;
 }
 
-/// 消息列表:按"用户消息开一轮,中间过程折叠成条,末轮答案展开"分组渲染
+/// 消息列表:按"用户消息开一轮,收敛后的过程折叠成条,答案气泡展开"分组渲染
 class TranscriptView extends StatelessWidget {
   final ChatController c;
   final ScrollController? scroll;
@@ -244,12 +244,20 @@ class TranscriptView extends StatelessWidget {
           ? run.sublist(0, run.length - 1)
           : <AssistantMsg>[];
       final last = run.last;
-      if (inter.isNotEmpty && !compact) {
-        // 末轮的思考/工具也并入中间过程时间轴,答案气泡前不再单挂一条思考
-        final all = [...inter, last];
-        out.add(_StripBlock(curUser, all, last.ts));
-        if (curUser?.runOpen == true) out.add(_TimelineBlock(curUser, all));
-        out.add(_TurnBlock(last, merged: true));
+      // 规则只有一条:还在跑的(开着的)原地显示;一旦收敛(流式结束),
+      // 整轮过程并入折叠条——元信息不再常驻,想看就点折叠条开时间轴,收起即消失
+      final live = last.streaming;
+      final foldSet = live ? inter : [...inter, last];
+      final hasMeta = foldSet.any(
+        (a) => a.thinking.isNotEmpty || a.tools.isNotEmpty,
+      );
+      if (hasMeta && !compact) {
+        out.add(_StripBlock(curUser, foldSet, foldSet.last.ts));
+        if (curUser?.runOpen == true) {
+          // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
+          out.add(_TimelineBlock(curUser, foldSet, skipText: !live));
+        }
+        out.add(_TurnBlock(last, merged: !live));
       } else {
         out.add(_TurnBlock(last));
       }
@@ -282,7 +290,7 @@ class TranscriptView extends StatelessWidget {
     if (b is _ErrorBlock) return _errorBubble(context, b.m);
     if (b is _StripBlock) return _runStrip(context, b.user, b.turns, b.lastTs);
     if (b is _TimelineBlock)
-      return _timeline(context, b.turns, skipLastText: true);
+      return _timeline(context, b.turns, skipLastText: b.skipText);
     if (b is _TurnBlock) return _assistantTurn(context, b.m, merged: b.merged);
     if (b is _DateBlock) return _dateDivider(context, b.label);
     throw StateError('unknown block: $b');
@@ -1281,7 +1289,8 @@ class _StripBlock extends _Block {
 class _TimelineBlock extends _Block {
   final UserMsg? user;
   final List<AssistantMsg> turns;
-  const _TimelineBlock(this.user, this.turns);
+  final bool skipText; // 末轮文本行是否跳过(答案气泡已展示时 true)
+  const _TimelineBlock(this.user, this.turns, {this.skipText = false});
   @override
   Key get key => ValueKey('tl#${user?.hashCode}');
 }
