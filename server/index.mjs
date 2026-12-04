@@ -285,6 +285,7 @@ async function openSession({ cwd, path }) {
   const id = session.sessionId;
   const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false };
   live.set(id, entry);
+  wsCache = null; // 新会话文件落盘:工作区派生缓存失效
 
   session.subscribe((event) => {
     if (event.type === "message_update") {
@@ -330,6 +331,82 @@ async function runPrompt(id, text, steer = false) {
     broadcast(id, { t: "error", message: String(err?.message || err) });
   }
   // "done" is emitted by agent_settled
+}
+
+// ---------- workspaces(工作区列表:会话文件派生 + 置顶偏好) ----------
+const WORKSPACE_PREFS = path.join(getAgentDir(), "pibuddy-workspaces.json");
+let wsCache = null; // { at, items } — 派生结果缓存 30s;openSession/删会话时置 null 失效
+
+// 置顶/偏好:~/.pi/agent/pibuddy-workspaces.json,原子写 0600;读不到或损坏视为空
+async function readWorkspacePrefs() {
+  try {
+    const j = JSON.parse(await fs.promises.readFile(WORKSPACE_PREFS, "utf8"));
+    if (Array.isArray(j.pins))
+      return { version: 1, pins: j.pins.filter((p) => typeof p === "string" && path.isAbsolute(p)) };
+  } catch {}
+  return { version: 1, pins: [] };
+}
+
+async function writeWorkspacePrefs(prefs) {
+  const tmp = `${WORKSPACE_PREFS}.tmp`;
+  await fs.promises.writeFile(tmp, JSON.stringify(prefs, null, 2), { mode: 0o600 });
+  await fs.promises.rename(tmp, WORKSPACE_PREFS);
+}
+
+// 扫 sessions 目录全部会话头,按 cwd 聚合(realpath 归一并合并软链重复;
+// 目录不存在/不可进直接不返回,/tmp 与临时目录排除)。「最近用过」=「最近有会话」,不落盘
+async function deriveWorkspaces() {
+  if (wsCache && Date.now() - wsCache.at < 30e3) return wsCache.items;
+  const rootsDir = path.join(getAgentDir(), "sessions");
+  let dirs = [];
+  try {
+    dirs = (await fs.promises.readdir(rootsDir, { withFileTypes: true })).filter((d) => d.isDirectory());
+  } catch {
+    return [];
+  }
+  const excluded = new Set([path.resolve(TEMP_CWD), "/tmp"]);
+  const runningByCwd = new Map(); // realpath → 在跑会话数
+  for (const e of live.values()) {
+    if (!e.s?.isStreaming || !e.cwd) continue;
+    const real = await fs.promises.realpath(e.cwd).catch(() => null);
+    if (real) runningByCwd.set(real, (runningByCwd.get(real) || 0) + 1);
+  }
+  const realCache = new Map(); // 原始 cwd → realpath|null
+  const byReal = new Map();
+  for (const d of dirs) {
+    let sessions = [];
+    try {
+      sessions = await SessionManager.listAll(path.join(rootsDir, d.name));
+    } catch {}
+    for (const s of sessions) {
+      const raw = path.resolve(s.cwd || "");
+      if (!raw) continue;
+      let real = realCache.get(raw);
+      if (real === undefined) {
+        try {
+          real = await fs.promises.realpath(raw);
+          await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
+        } catch {
+          real = null; // 目录被删/无权限:不进列表(置顶记录留在偏好文件里)
+        }
+        realCache.set(raw, real);
+      }
+      if (!real || excluded.has(real)) continue;
+      const item =
+        byReal.get(real) ||
+        { cwd: real, name: path.basename(real), parent: path.dirname(real), sessionCount: 0, running: 0, modified: 0 };
+      item.sessionCount += 1;
+      // SessionManager.listAll 的 modified 是 ISO 字符串(如 "2026-11-09T13:31:58.392Z"),归一到 ms
+      const m = typeof s.modified === "number" ? s.modified : Date.parse(s.modified) || 0;
+      if (m > item.modified) item.modified = m;
+      byReal.set(real, item);
+    }
+  }
+  const items = [...byReal.values()];
+  for (const item of items) item.running = runningByCwd.get(item.cwd) || 0;
+  items.sort((a, b) => b.modified - a.modified);
+  wsCache = { at: Date.now(), items };
+  return items;
 }
 
 // ---------- HTTP ----------
@@ -463,6 +540,55 @@ const server = http.createServer(async (req, res) => {
     return fs.createReadStream(file).pipe(res);
   }
 
+  // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做
+  if (url.pathname === "/api/workspaces" && req.method === "GET") {
+    let recent = [];
+    try {
+      recent = JSON.parse(url.searchParams.get("recent") || "[]");
+    } catch {}
+    if (!Array.isArray(recent)) recent = [];
+    recent = recent.filter((p) => typeof p === "string" && path.isAbsolute(p)).slice(0, 16);
+    const items = await deriveWorkspaces();
+    const prefs = await readWorkspacePrefs();
+    const pinSet = new Set(prefs.pins);
+    for (const w of items) w.pinned = pinSet.has(w.cwd);
+    const seen = new Set(items.map((w) => w.cwd));
+    for (const r of recent) {
+      if (seen.has(r)) continue;
+      let real = null;
+      try {
+        real = await fs.promises.realpath(r);
+        await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
+      } catch {}
+      if (!real || seen.has(real)) continue;
+      seen.add(real);
+      items.push({
+        cwd: real,
+        name: path.basename(real),
+        parent: path.dirname(real),
+        sessionCount: 0,
+        running: 0,
+        modified: 0,
+        pinned: pinSet.has(real),
+        fromRecent: true,
+      });
+    }
+    return send(res, 200, { home: os.homedir(), pins: prefs.pins, workspaces: items });
+  }
+
+  // 置顶/取消置顶工作区(存偏好文件,手机/网页共用一台服务器即同步)
+  if (url.pathname === "/api/workspaces/pin" && req.method === "POST") {
+    const body = await readBody(req);
+    const cwd = path.resolve(typeof body.cwd === "string" ? body.cwd : "");
+    if (!path.isAbsolute(cwd)) return send(res, 400, { error: "cwd must be absolute" });
+    const prefs = await readWorkspacePrefs();
+    const pins = prefs.pins.filter((p) => p !== cwd);
+    if (body.pinned !== false) pins.unshift(cwd); // 最近置顶在前
+    if (pins.length > 50) pins.length = 50;
+    await writeWorkspacePrefs({ version: 1, pins });
+    return send(res, 200, { ok: true, pins });
+  }
+
   try {
     // /api/sessions
     if (parts[0] === "sessions" || parts[0] === "api" && parts[1] === "sessions") {
@@ -531,6 +657,7 @@ const server = http.createServer(async (req, res) => {
             const hit = (await SessionManager.list(cwd)).find((s) => s.id === id);
             if (!hit) return send(res, 404, { error: "session file not found" });
             await fs.promises.rm(hit.path, { force: true });
+            wsCache = null; // 会话文件已删:工作区派生缓存失效
           }
           return send(res, 200, { ok: true });
         }

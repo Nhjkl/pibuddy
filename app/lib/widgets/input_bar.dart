@@ -9,6 +9,7 @@ import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
 import 'sessions_sheet.dart';
+import 'workspace_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
 
@@ -50,15 +51,24 @@ class _Chip extends StatelessWidget {
               Icon(icon, size: 15, color: iconColor),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: T.fsLabel,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
-                    color: labelColor,
+                // 标签变化(切工作区/换模型)时淡入,不生硬跳变
+                child: AnimatedSwitcher(
+                  duration: T.durBase,
+                  switchInCurve: T.curve,
+                  switchOutCurve: T.curve,
+                  transitionBuilder: (child, anim) =>
+                      FadeTransition(opacity: anim, child: child),
+                  child: Text(
+                    label,
+                    key: ValueKey(label),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: labelColor,
+                    ),
                   ),
                 ),
               ),
@@ -482,9 +492,9 @@ class InputBar extends StatelessWidget {
                                 label: ws,
                                 labelColor: cs.onSurface,
                                 tooltip: c.temp
-                                    ? ChatController.tempCwd
-                                    : c.settings.cwd,
-                                onTap: () => showSessionsSheet(context, c),
+                                    ? '临时会话(点击切换工作区)'
+                                    : '${c.settings.cwd}(点击切换)',
+                                onTap: () => showWorkspaceSheet(context, c),
                               ),
                             ),
                             const SizedBox(width: 8),

@@ -28,13 +28,25 @@ class ServerProfile {
   String serverUrl;
   String token;
   String cwd;
+
+  /// 最近切换过的工作目录(最新在前,≤kMaxRecent,可含尚无会话的目录):
+  /// 服务端列表只派生「有会话」的 cwd,这里兑底补上刚切、还没发过消息的
+  List<String> recentCwds;
+
+  /// cwd → 最近打开的会话文件路径:切回工作区时恢复现场
+  Map<String, String> lastSession;
   ServerProfile({
     required this.id,
     this.name = '',
     this.serverUrl = '',
     this.token = '',
     this.cwd = '',
-  });
+    List<String>? recentCwds,
+    Map<String, String>? lastSession,
+  }) : recentCwds = recentCwds ?? [],
+       lastSession = lastSession ?? {};
+
+  static const kMaxRecent = 12;
 
   factory ServerProfile.fromJson(Map<String, dynamic> j) => ServerProfile(
     id: (j['id'] ?? '') as String,
@@ -42,6 +54,14 @@ class ServerProfile {
     serverUrl: (j['serverUrl'] ?? '') as String,
     token: (j['token'] ?? '') as String,
     cwd: (j['cwd'] ?? '') as String,
+    recentCwds: [
+      for (final v in (j['recentCwds'] ?? []) as List)
+        if (v is String) v,
+    ],
+    lastSession: {
+      for (final e in ((j['lastSession'] ?? const {}) as Map).entries)
+        if (e.key is String && e.value is String) e.key as String: e.value as String,
+    },
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -49,6 +69,8 @@ class ServerProfile {
     'serverUrl': serverUrl,
     'token': token,
     'cwd': cwd,
+    'recentCwds': recentCwds,
+    'lastSession': lastSession,
   };
 
   static const kList = 'servers'; // JSON 数组
@@ -175,4 +197,60 @@ class SessionInfo {
     this.cwd = '',
     this.isTemp = false,
   });
+}
+
+/// 工作区一行(GET /api/workspaces 的 workspaces[] 项):
+/// 服务端从会话文件派生,fromRecent = 客户端刚切、服务端还没有会话
+class WorkspaceInfo {
+  final String cwd, name, parent;
+  final int sessionCount, running;
+  final int modified; // 最新会话时间 ms;0 = 还没有会话
+  final bool pinned, fromRecent;
+  const WorkspaceInfo({
+    required this.cwd,
+    required this.name,
+    required this.parent,
+    this.sessionCount = 0,
+    this.running = 0,
+    this.modified = 0,
+    this.pinned = false,
+    this.fromRecent = false,
+  });
+
+  factory WorkspaceInfo.fromJson(Map<String, dynamic> j) => WorkspaceInfo(
+    cwd: (j['cwd'] ?? '') as String,
+    name: (j['name'] ?? '') as String,
+    parent: (j['parent'] ?? '') as String,
+    sessionCount: ((j['sessionCount'] ?? 0) as num).toInt(),
+    running: ((j['running'] ?? 0) as num).toInt(),
+    modified: ((j['modified'] ?? 0) as num).toInt(),
+    pinned: j['pinned'] == true,
+    fromRecent: j['fromRecent'] == true,
+  );
+}
+
+/// 工作区排序:置顶(按 pins 顺序)→ 最近切换(按客户端顺序)→ 其余按最近会话时间倒序;
+/// 同 cwd 只保留一条。纯函数,可单测
+List<WorkspaceInfo> orderWorkspaces(
+  List<WorkspaceInfo> list,
+  List<String> pins,
+  List<String> recentCwds,
+) {
+  final pool = <String, WorkspaceInfo>{for (final w in list) w.cwd: w};
+  final out = <WorkspaceInfo>[];
+  void take(String cwd) {
+    final w = pool.remove(cwd);
+    if (w != null) out.add(w);
+  }
+
+  for (final p in pins) {
+    take(p);
+  }
+  for (final r in recentCwds) {
+    take(r);
+  }
+  final rest =
+      pool.values.toList()..sort((a, b) => b.modified.compareTo(a.modified));
+  out.addAll(rest);
+  return out;
 }

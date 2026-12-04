@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
@@ -70,6 +71,15 @@ class ChatController extends ChangeNotifier {
   Timer? gRetry;
   String? notice; // 前台轻提示,由 ChatScreen 消费后置 null
 
+  // ---- 工作区切换 ----
+  /// 最近切换过的工作目录(最新在前):内存镜像启用的 ServerProfile.recentCwds
+  List<String> recentCwds = [];
+
+  /// cwd → 最近打开的会话文件:切回工作区时恢复现场(镜像 ServerProfile.lastSession)
+  Map<String, String> lastSession = {};
+
+  Future<void> _persistChain = Future.value(); // 持久化串行链,防并发写互相覆盖
+
   ChatController() {
     input.addListener(_onDraftChanged);
   }
@@ -130,6 +140,8 @@ class ChatController extends ChangeNotifier {
       ..token = act.token
       ..cwd = act.cwd
       ..compact = p.getBool('compact') ?? false;
+    recentCwds = List.of(act.recentCwds);
+    lastSession = Map.of(act.lastSession);
     if (_disposed) return;
     if (settings.serverUrl.isEmpty || settings.token.isEmpty) {
       needsSetup = true;
@@ -157,9 +169,12 @@ class ChatController extends ChangeNotifier {
 
   /// 设置页保存后调用:重建 Api 并拉取模型列表
   String? _apiIdent; // 已应用的 url|token,用于识别“换了服务器”
+  String? _appliedCwd; // 已应用的工作目录:识别「只改了 cwd」的场景
   Future<void> applySettings() async {
     final ident = '${settings.serverUrl}|${settings.token}';
     final switched = _apiIdent != null && _apiIdent != ident;
+    final cwdChanged =
+        _apiIdent != null && !switched && _appliedCwd != settings.cwd;
     _apiIdent = ident;
     if (switched) {
       // 切换服务器:旧 sessionId 在新后端不存在;顺手让旧服务器停掉正在跑的任务
@@ -171,10 +186,16 @@ class ChatController extends ChangeNotifier {
     }
     api = Api(settings);
     _watchGlobal();
+    if (cwdChanged) {
+      // 只改了工作目录:当前会话还属于旧目录,按新目录恢复现场(设置页已保存)
+      await switchWorkspace(settings.cwd, persist: false);
+    }
+    _appliedCwd = settings.cwd;
     _notify();
     await loadModels();
     await Notifier.init();
     await restoreDraft(); // 启动时找回上次未发出的草稿(draft.new)
+    unawaited(prefetchWorkspaces()); // 预热服务端派生缓存,首次开工作区弹层更快
   }
 
   Future<void> loadModels() async {
@@ -432,6 +453,107 @@ TextFormField(
     await restoreDraft(); // 新会话草稿键为 draft.new;临时会话为 draft.temp
   }
 
+  // ---- 工作区切换 ----
+
+  /// 切换工作目录:记录最近 → 恢复该目录上次会话(没有则新会话)。
+  /// 正在跑的任务不中止:服务端继续执行,完成时全局通知照常
+  /// (切服务器才 abort——那是因为旧服务器不可达,语义不同)
+  Future<void> switchWorkspace(String cwd, {bool persist = true}) async {
+    if (api == null) return;
+    cwd = cwd.trim();
+    if (cwd.isEmpty) return;
+    // 目标已是当前会话所属目录(含点「当前」行):不重置会话;
+    // 跨目录场景(设置目录≠会话目录)则把设置同步过去
+    if (cwd == (openCwd ?? (temp ? tempCwd : settings.cwd))) {
+      if (cwd != settings.cwd) {
+        settings.cwd = cwd;
+        _touchCwd(cwd);
+        if (persist) unawaited(_persistProfile());
+        _notify();
+      }
+      return;
+    }
+    // 让在途 useSession 的后续步骤失效,断开旧会话流(不 abort)
+    _sessGen++;
+    rTimer?.cancel();
+    rTimer = null;
+    sseSub?.cancel();
+    cancelSse?.call();
+    settings.cwd = cwd;
+    temp = false;
+    openCwd = null;
+    connected = false;
+    seenOpen = false;
+    busy = false;
+    status = '';
+    _appliedCwd = cwd;
+    _touchCwd(cwd);
+    _notify();
+    if (persist) unawaited(_persistProfile());
+    await _restoreLastSession(cwd);
+  }
+
+  void _touchCwd(String cwd) {
+    recentCwds = [cwd, ...recentCwds.where((x) => x != cwd)];
+    if (recentCwds.length > ServerProfile.kMaxRecent) {
+      recentCwds.removeRange(ServerProfile.kMaxRecent, recentCwds.length);
+    }
+  }
+
+  /// 按 cwd 恢复上次打开的会话;记录已失效(文件被删)则清记录开新会话
+  Future<void> _restoreLastSession(String cwd) async {
+    final gen = _sessGen;
+    final path0 = lastSession[cwd];
+    if (path0 != null && path0.isNotEmpty) {
+      try {
+        final r = await api!.get('/api/sessions', {'cwd': cwd});
+        if (_disposed || gen != _sessGen) return;
+        for (final s in (r['sessions'] ?? []) as List) {
+          if (s is Map && s['path'] == path0) {
+            await useSession(
+              s['id'] as String,
+              (s['name'] ?? '') as String,
+              running: s['running'] == true,
+              cwd: cwd,
+            );
+            return;
+          }
+        }
+        lastSession.remove(cwd); // 上次的会话已被删,清记录
+        unawaited(_persistProfile());
+      } catch (_) {} // 列表拉不到就走新会话
+    }
+    if (_disposed || gen != _sessGen) return; // 已切走:别动新工作区的状态
+    await newSession();
+  }
+
+  /// 预热服务端工作区列表(派生扫描 + 30s 缓存),首次打开弹层不用等
+  Future<void> prefetchWorkspaces() async {
+    try {
+      await api?.get('/api/workspaces', {'recent': jsonEncode(recentCwds)});
+    } catch (_) {}
+  }
+
+  /// 把 settings.cwd / recentCwds / lastSession 写回启用的 ServerProfile。
+  /// 读-改-写:不覆盖设置页可能同时改过的其它字段(name/token/其它服务器);
+  /// 链式串行:连续快速切换时后一次状态最终胜出
+  Future<void> _persistProfile() {
+    _persistChain = _persistChain.then((_) async {
+      try {
+        final p = await SharedPreferences.getInstance();
+        final (servers, activeId) = await ServerProfile.load(p);
+        final i = servers.indexWhere((s) => s.id == activeId);
+        if (i == -1) return;
+        servers[i]
+          ..cwd = settings.cwd
+          ..recentCwds = List.of(recentCwds)
+          ..lastSession = Map.of(lastSession);
+        await ServerProfile.save(p, servers, activeId);
+      } catch (_) {} // 持久化失败不影响内存态
+    });
+    return _persistChain;
+  }
+
   Future<void> useSession(
     String id,
     String name, {
@@ -439,10 +561,16 @@ TextFormField(
     bool running = false,
     bool keepLocal = false, // 懒创建首发场景:保留本地 transcript/pending,不拉空历史
     String? cwd, // 会话文件所属工作目录(从历史列表进入时传)
+    String? path, // 会话文件路径:记入 lastSession,切回工作区时恢复现场
   }) async {
     final gen = ++_sessGen; // 后续每个 await 后都检查代际:用户已切走就不再抢写状态
     if (temp != null) this.temp = temp;
     if (cwd != null && cwd.isNotEmpty) openCwd = cwd;
+    if (path != null && path.isNotEmpty && !this.temp) {
+      // 记录该工作区上次打开的会话(临时会话不记:tempCwd 不是工作区)
+      lastSession[cwd != null && cwd.isNotEmpty ? cwd : settings.cwd] = path;
+      unawaited(_persistProfile());
+    }
     rTimer?.cancel();
     rTimer = null;
     rTries = 0;
@@ -857,6 +985,7 @@ TextFormField(
               : (text.length > 20 ? '${text.substring(0, 20)}…' : text),
           running: true,
           keepLocal: true,
+          path: r['sessionFile'] as String?,
         );
         pendingModel = null;
         pendingThink = null;
