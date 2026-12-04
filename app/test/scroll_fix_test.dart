@@ -267,4 +267,45 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  // 浏览器深测发现(5a):展开折叠条后 stick 被置 false,此时切会话
+  // 不重置贴底 → 列表停在旧偏移(长会话直接落在顶部/中段)。
+  // 修复:_onData 检测 sessionId 变化即强制 stick=true,让 chase 重新落底。
+  testWidgets('翻过历史后切会话仍强制落底', (tester) async {
+    _useSurface(tester);
+    await _pumpApp(tester);
+    final st = _st(tester);
+    final c = st.c;
+
+    // 会话 A:20 条,先贴底再翻回顶部(stick 变 false)
+    _seed(c, heights: List.filled(20, 1.0));
+    c.sessionId = 'sA';
+    c.refresh();
+    await tester.pump();
+    await tester.pump();
+    st.scroll.jumpTo(st.scroll.position.maxScrollExtent);
+    await tester.pump();
+    st.scroll.jumpTo(0.0);
+    await tester.pump();
+    expect(st.stick, false);
+
+    // 切到会话 B(不同历史):必须自动落底,而不是停在顶部
+    c.items.clear();
+    for (var i = 0; i < 30; i++) {
+      c.items.add(UserMsg('B问题$i', ts: 1700000000000 + i * 60000));
+      final a = AssistantMsg()..ts = 1700000000000 + i * 60000 + 1000;
+      a.text = 'B回答$i。' * 200;
+      c.items.add(a);
+    }
+    c.sessionId = 'sB';
+    c.refresh();
+    for (var f = 0; f < 40; f++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(st.stick, true);
+    final max = st.scroll.position.maxScrollExtent;
+    expect(max - st.scroll.offset, lessThan(60));
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

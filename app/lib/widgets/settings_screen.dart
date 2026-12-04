@@ -977,55 +977,59 @@ class _AssetListPage extends StatelessWidget {
               ),
             );
           final isSkill = title.contains('Skill');
-          return ListView.separated(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
             itemCount: items.length,
-            separatorBuilder: (_, __) => Divider(
-              height: 1,
-              indent: 60,
-              endIndent: 16,
-              color: context.palette.hairline,
-            ),
             itemBuilder: (_, i) {
               final (name, desc) = items[i];
               final color = isSkill ? cs.secondary : cs.primary;
-              return ListTile(
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.13),
-                    borderRadius: BorderRadius.circular(T.rInner),
-                  ),
-                  child: Icon(
-                    isSkill
-                        ? Icons.auto_awesome_outlined
-                        : Icons.extension_outlined,
-                    size: 19,
-                    color: color,
-                  ),
-                ),
-                title: Text(
-                  name,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface,
-                  ),
-                ),
-                subtitle: desc.isEmpty
-                    ? null
-                    : Text(
-                        desc,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: T.fsLabel,
-                          height: 1.35,
-                          color: cs.onSurfaceVariant,
-                        ),
+              // 卡片行样式对齐 workspace/sessions 弹层(fillSubtle 圆角 + 剩色头像图标)
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: context.palette.fillSubtle,
+                  borderRadius: BorderRadius.circular(T.rBubble),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 4,
+                    ),
+                    leading: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: color.withValues(alpha: 0.13),
+                      child: Icon(
+                        isSkill
+                            ? Icons.auto_awesome_outlined
+                            : Icons.extension_outlined,
+                        size: 17,
+                        color: color,
                       ),
+                    ),
+                    title: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    subtitle: desc.isEmpty
+                        ? null
+                        : Text(
+                            desc,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: T.fsLabel,
+                              height: 1.35,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
+                ),
               );
             },
           );
@@ -1099,12 +1103,16 @@ class _CwdPickerState extends State<CwdPicker> {
       ),
       body: Column(
         children: [
-          // 面包屑:当前路径 + 返回上级(整条可点返回上一级)
-          Material(
-            color: cs.surfaceContainer,
-            child: InkWell(
-              onTap: parent != null ? () => _load(parent!) : null,
-              child: Padding(
+          // 面包屑:当前路径 + 返回上级(整条可点返回上一级) — 卡片样式对齐弹层
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Material(
+              color: context.palette.fillSubtle,
+              borderRadius: BorderRadius.circular(T.rBubble),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(T.rBubble),
+                onTap: parent != null ? () => _load(parent!) : null,
+                child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Row(
                   children: [
@@ -1141,6 +1149,7 @@ class _CwdPickerState extends State<CwdPicker> {
                 ),
               ),
             ),
+            ),
           ),
           Expanded(
             child: err != null
@@ -1154,12 +1163,22 @@ class _CwdPickerState extends State<CwdPicker> {
                     '此目录下没有子目录\n可直接使用当前目录',
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                     itemCount: dirs!.length,
                     itemBuilder: (_, i) {
                       final d = dirs![i];
                       final hidden = d.startsWith('.');
-                      return ListTile(
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Material(
+                          color: context.palette.fillSubtle,
+                          borderRadius: BorderRadius.circular(T.rBubble),
+                          child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 2,
+                        ),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBubble)),
                         leading: Icon(
                           hidden
                               ? Icons.folder_special_outlined
@@ -1181,6 +1200,8 @@ class _CwdPickerState extends State<CwdPicker> {
                           color: cs.onSurfaceVariant,
                         ),
                         onTap: () => _load('$cur/${d}'.replaceAll('/+', '/')),
+                          ),
+                        ),
                       );
                     },
                   ),

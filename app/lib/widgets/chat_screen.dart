@@ -28,6 +28,7 @@ class _ChatScreenState extends State<ChatScreen>
   final scroll = ScrollController();
   bool stick = true; // auto-scroll pinned to bottom
   int _lastItemCount = 0; // 上次通知时的消息数:区分“新增消息”与“流式增量”
+  String? _lastSid; // 上次会话 id:切会话时重置贴底(stick 被历史浏览置 false 后,旧偏移会落在半空)
   String _lastSig = ''; // 结构签名:离散状态变化才整页重建,流式增量只驱动各自的监听者
   bool _dragging = false;
   bool _chaseJumping = false; // 追逐自己的 jumpTo 期间抑制 stick 重算(旧估算 max 会误判) // 用户手指拖动中:期间暂停一切程序化贴底
@@ -56,6 +57,13 @@ class _ChatScreenState extends State<ChatScreen>
 
   void _onData() {
     if (!mounted) return;
+    // 切会话(含恢复/新建):无论之前滚到哪,都从底部开始看
+    if (c.sessionId != _lastSid) {
+      _lastSid = c.sessionId;
+      if (!stick) setState(() {});
+      stick = true;
+      _lastItemCount = c.items.length;
+    }
     // 新用户消息入列(数量增长)→ 强制回到底部;流式增量不改数量,不反复拉扯
     if (c.items.length != _lastItemCount) {
       _lastItemCount = c.items.length;
