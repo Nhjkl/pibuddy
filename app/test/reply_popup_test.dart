@@ -60,6 +60,32 @@ void main() {
     expect(find.byType(CompositedTransformFollower), findsOneWidget);
   });
 
+  testWidgets('条贴视口顶(短会话):顶上放不下泡翻到图标下方,不放弃弹', (tester) async {
+    final scroll = ScrollController();
+    final (c, u, _) = await harness(tester, scroll);
+    // 短会话贴底:条紧贴用户气泡,离视口顶只有几十 px(旧实现被 >120 门槛拦掉)
+    c.strips[u]!.top = 60;
+    c.strips[u]!.height = 40;
+
+    c.streamMsg();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CompositedTransformFollower), findsOneWidget);
+    expect(find.text('中间轮叙述'), findsOneWidget);
+  });
+
+  testWidgets('条在视口下沿外(用户滚远):不弹', (tester) async {
+    final scroll = ScrollController();
+    final (c, u, _) = await harness(tester, scroll);
+    c.strips[u]!.top = 5000;
+    c.strips[u]!.height = 40;
+
+    c.streamMsg();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CompositedTransformFollower), findsNothing);
+  });
+
   testWidgets('点气泡:展开时间轴并收泡;时间轴开着后续 flash 不再弹', (tester) async {
     final scroll = ScrollController();
     final (c, u, _) = await harness(tester, scroll);

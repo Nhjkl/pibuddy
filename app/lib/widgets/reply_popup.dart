@@ -31,6 +31,7 @@ class _ReplyPopupState extends State<ReplyPopup> {
   UserMsg? _user;
   AssistantMsg? _turn;
   int _seq = -1;
+  bool? _below; // 弹放方向:null=不弹;false=图标上方(尖尖朝下);true=下方(顶上没空间,尖尖朝上)
   Timer? _timer;
   final ValueNotifier<bool> _shown = ValueNotifier(false);
 
@@ -70,10 +71,15 @@ class _ReplyPopupState extends State<ReplyPopup> {
       if (!mounted) return;
       final c = widget.c;
       if (c.replyFlashSeq == _seq) {
-        // 已展示时持续校验:时间轴开了 / 条滚出视口 / 被懒加载卸载 → 收
-        if (_entry != null &&
-            (_user?.runOpen == true || !_anchorVisible(_user))) {
-          _fadeOut();
+        // 已展示时持续校验:时间轴开了 / 条滚出视口 → 收;条上下移跨过头推空间 → 翻面
+        if (_entry != null) {
+          final place = _placement(_user);
+          if (_user?.runOpen == true || place == null) {
+            _fadeOut();
+          } else if (place != _below) {
+            _below = place;
+            _entry!.markNeedsBuild(); // 泡跟随图标翻到另一侧
+          }
         }
         return;
       }
@@ -88,26 +94,33 @@ class _ReplyPopupState extends State<ReplyPopup> {
           identical(c.items.last, t)) {
         return;
       }
-      if (!_anchorVisible(u)) return;
+      final place = _placement(u);
+      if (place == null) return;
+      _below = place;
       _show(u, t);
     });
   }
 
-  /// 折叠条是否在视口内(用缓存的列表坐标,同 CollapseRunsPill 判定;
-  /// 且条不能贴视口顶,否则气泡向上放不下)
-  bool _anchorVisible(UserMsg? u) {
-    if (u == null || !widget.scroll.hasClients) return false;
+  /// 弹放判定:条在视口内,且泡向上(优先)或向下放得下。返回 null 不弹。
+  /// 旧实现硬门槛"条必须离视口顶 >120px"会把短会话(条贴着用户气泡、
+  /// 离顶只有几十 px)全部拦掉——改为放不下朝上就朝下翻。
+  bool? _placement(UserMsg? u) {
+    if (u == null || !widget.scroll.hasClients) return null;
     final a = widget.c.strips[u];
     final top = a?.top;
-    if (top == null) return false;
+    if (top == null || a!.height <= 0) return null; // 未量到几何
     final px = widget.scroll.position.pixels;
     final vp = widget.scroll.position.viewportDimension;
-    if (px >= top + a!.height || top < px) return false; // 滚过/未滚到
+    if (px >= top + a.height || top < px) return null; // 滚过/未滚到
     final vpBox = widget.scroll.position.context.storageContext
         .findRenderObject() as RenderBox?;
-    if (vpBox == null || !vpBox.attached) return false;
-    final inView = top - px; // 条顶在视口内的 y
-    return inView > 120; // 气泡约百来高,再往上顶不进屏幕
+    if (vpBox == null || !vpBox.attached) return null;
+    final y = top - px; // 条顶在视口内的 y
+    if (y >= vp) return null; // 条在视口下沿外(用户滚远了)
+    const headroom = 120.0; // 泡(4行)+尖尖+间距
+    if (y >= headroom) return false; // 上方放得下
+    if (vp - (y + a.height) >= headroom) return true; // 顶上不够,下方翻面
+    return null; // 两侧都没空间
   }
 
   void _show(UserMsg u, AssistantMsg t) {
@@ -177,16 +190,22 @@ class _ReplyPopupState extends State<ReplyPopup> {
         ),
         CompositedTransformFollower(
           link: anchor?.replyLink ?? LayerLink(),
-          targetAnchor: Alignment.topLeft,
-          followerAnchor: Alignment.bottomLeft,
-          offset: Offset(dx, -8),
+          targetAnchor: _below == true
+              ? Alignment.bottomLeft
+              : Alignment.topLeft,
+          followerAnchor: _below == true
+              ? Alignment.topLeft
+              : Alignment.bottomLeft,
+          offset: Offset(dx, _below == true ? 8 : -8),
           child: AnimatedBuilder(
             animation: _shown,
             builder: (_, __) => AnimatedScale(
               scale: _shown.value ? 1 : 0.92,
               duration: _fade,
               curve: T.curve,
-              alignment: Alignment.bottomLeft,
+              alignment: _below == true
+                  ? Alignment.topLeft
+                  : Alignment.bottomLeft,
               child: AnimatedOpacity(
                 opacity: _shown.value ? 1 : 0,
                 duration: _fade,
@@ -207,10 +226,19 @@ class _ReplyPopupState extends State<ReplyPopup> {
 
   Widget _bubble(BuildContext context, String text) {
     final cs = Theme.of(context).colorScheme;
+    final below = _below == true;
+    final tail = Padding(
+      padding: const EdgeInsets.only(left: 10),
+      child: CustomPaint(
+        size: const Size(12, 6),
+        painter: _TailPainter(cs.surfaceContainerHighest, up: below),
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (below) tail,
         Material(
           color: cs.surfaceContainerHighest,
           elevation: 4,
@@ -235,33 +263,35 @@ class _ReplyPopupState extends State<ReplyPopup> {
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(left: 10),
-          child: CustomPaint(
-            size: const Size(12, 6),
-            painter: _TailPainter(cs.surfaceContainerHighest),
-          ),
-        ),
+        if (!below) tail,
       ],
     );
   }
 }
 
-/// 尖尖:指向 💬 图标的下三角
+/// 尖尖:指向 💬 图标(up=false 泡在图标上方,尖朝下;up=true 泡在下方,尖朝上)
 class _TailPainter extends CustomPainter {
   final Color color;
-  _TailPainter(this.color);
+  final bool up;
+  _TailPainter(this.color, {this.up = false});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width * 0.55, size.height)
-      ..close();
+    final p = Path();
+    if (up) {
+      p..moveTo(0, size.height)
+        ..lineTo(size.width, size.height)
+        ..lineTo(size.width * 0.55, 0);
+    } else {
+      p..moveTo(0, 0)
+        ..lineTo(size.width, 0)
+        ..lineTo(size.width * 0.55, size.height);
+    }
+    p.close();
     canvas.drawPath(p, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(covariant _TailPainter old) => old.color != color;
+  bool shouldRepaint(covariant _TailPainter old) =>
+      old.color != color || old.up != up;
 }
