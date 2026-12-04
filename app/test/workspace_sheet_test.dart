@@ -18,6 +18,8 @@ class _FakeApi extends Api {
   final List<Map<String, dynamic>> hideCalls = [];
   final List<Map<String, dynamic>> clearCalls = [];
   final Set<String> purged = {}; // 已删光会话的工作区:派生列表不再出现
+  int clearDeleted = 3;
+  int clearSkipped = 1; // 服务端保留「运行中」会话的个数;用例按场景覆写
 
   List<Map<String, dynamic>> get workspaces => [
         for (final w in _workspaces)
@@ -103,7 +105,7 @@ class _FakeApi extends Api {
     if (path == '/api/workspaces/clear-sessions') {
       clearCalls.add(body);
       purged.addAll((body['cwds'] as List).cast<String>());
-      return {'ok': true, 'deleted': 3, 'skipped': 1};
+      return {'ok': true, 'deleted': clearDeleted, 'skipped': clearSkipped};
     }
     return {};
   }
@@ -306,10 +308,13 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('已隐藏段:彻底删除 → 删会话 + 移除隐藏记录,条目完全消失', (tester) async {
+  testWidgets('已隐藏段:彻底删除 → 删会话 + 抹客户端记忆 + 移除隐藏记录,条目完全消失', (tester) async {
     final c = await pump(tester);
     final fake = c.api! as _FakeApi;
+    fake.clearSkipped = 0; // 删干净:隐藏记录才该摘掉
     fake.hiddenList = ['/home/u/proj-b'];
+    c.recentCwds = ['/home/u/proj-b']; // 模拟曾切过:不抹掉会被 recent 兜底复活
+    c.lastSession['/home/u/proj-b'] = '/p/b.jsonl';
     await open(tester);
 
     await tester.tap(find.text('已隐藏 (1)')); // 展开
@@ -326,11 +331,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(fake.clearCalls.single['cwds'], ['/home/u/proj-b']);
     expect(fake.hideCalls.single['hidden'], false); // 隐藏记录同时移除
+    expect(c.recentCwds, isEmpty); // 客户端记忆同步抹掉
+    expect(c.lastSession, isEmpty);
     expect(find.text('已隐藏 (1)'), findsNothing); // 段落整个消失
     expect(find.text('proj-b'), findsNothing); // 条目完全不在(会话已删光,不回列表)
     expect(find.textContaining('已删 3 个会话'), findsOneWidget); // SnackBar
 
     // 收掉 SnackBar:避免测试结束时残留 pending timer
+    tester
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .hideCurrentSnackBar();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await close(tester);
+  });
+
+  testWidgets('已隐藏段:彻底删除遇运行中保留 → 留在已隐藏,不回最近', (tester) async {
+    final c = await pump(tester);
+    final fake = c.api! as _FakeApi;
+    fake.clearSkipped = 1; // 该目录还有会话在跑:文件保留
+    fake.hiddenList = ['/home/u/proj-b'];
+    c.recentCwds = ['/home/u/proj-b'];
+    await open(tester);
+
+    await tester.tap(find.text('已隐藏 (1)')); // 展开
+    await tester.pump();
+    await tester.tap(find.byTooltip('彻底删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('确认删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(fake.clearCalls, hasLength(1));
+    expect(fake.hideCalls, isEmpty); // 不摘隐藏记录(摘了会带着残余会话跳回「最近」)
+    expect(c.recentCwds, ['/home/u/proj-b']); // 记忆不动
+    expect(find.text('已隐藏 (1)'), findsOneWidget); // 条目留在已隐藏段
+    expect(find.textContaining('条目保留在已隐藏'), findsOneWidget); // 说明性 SnackBar
+
     tester
         .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
         .hideCurrentSnackBar();

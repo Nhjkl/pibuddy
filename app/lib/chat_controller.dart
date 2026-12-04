@@ -588,6 +588,17 @@ TextFormField(
     }
   }
 
+  /// 彻底删除工作区后抹掉客户端记忆:cwd 留在 recentCwds/lastSession 时,
+  /// 工作区列表的 recent 兜底会让删干净的目录又以空条目回到「最近」
+  void forgetWorkspace(String cwd) {
+    final had = recentCwds.remove(cwd);
+    final hadLast = lastSession.remove(cwd) != null;
+    if (had || hadLast) {
+      unawaited(_persistProfile());
+      _notify();
+    }
+  }
+
   /// 按 cwd 恢复现场:最近活跃的会话优先——正在运行的直接跟过去;
   /// 最近一分钟内有动静的(如刚在 CLI/别的设备聊过)也跟过去;
   /// 否则优先上次打开的会话;无记录或记录已失效则进该目录最近一次

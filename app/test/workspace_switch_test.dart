@@ -290,4 +290,18 @@ void main() {
     await c.applySettings(); // 默认 restoreLast=false
     expect(c.sessionId, isNull);
   });
+
+  test('forgetWorkspace:从 recentCwds/lastSession 抹掉并持久化', () async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.recentCwds = ['/a', '/b'];
+    c.lastSession['/a'] = '/p/a.jsonl';
+
+    c.forgetWorkspace('/a');
+    expect(c.recentCwds, ['/b']);
+    expect(c.lastSession.containsKey('/a'), isFalse);
+
+    c.forgetWorkspace('/zz'); // 不在记忆里:静默无变化
+    expect(c.recentCwds, ['/b']);
+  });
 }

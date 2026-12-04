@@ -141,8 +141,9 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     await _reload();
   }
 
-  /// 删工作区的全部本地会话文件(打开中/运行中的由服务端跳过保留)
-  Future<void> _clearSessions(List<String> cwds) async {
+  /// 删工作区的全部本地会话文件(运行中的由服务端跳过保留),不弹提示。
+  /// 返回 {deleted, skipped} 由调用方决定提示文案;失败为 null
+  Future<Map<String, int>?> _clearSessions(List<String> cwds) async {
     int deleted = 0;
     int skipped = 0;
     try {
@@ -152,20 +153,27 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
       deleted = ((r['deleted'] ?? 0) as num).toInt();
       skipped = ((r['skipped'] ?? 0) as num).toInt();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return null;
       c.error('删除会话失败: $e');
-      return;
+      return null;
     }
-    if (!mounted) return;
-    if (deleted > 0 || skipped > 0) {
+    if (!mounted) return null;
+    await _reload();
+    return {'deleted': deleted, 'skipped': skipped};
+  }
+
+  /// 通用删除反馈:有删有留才提示(数量皆为 0 时无话可说)
+  void _snackCleared(Map<String, int>? res) {
+    if (res == null || !mounted) return;
+    final d = res['deleted'] ?? 0;
+    final s = res['skipped'] ?? 0;
+    if (d > 0 || s > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content:
-              Text('已删 $deleted 个会话${skipped > 0 ? ',保留运行中 $skipped 个' : ''}'),
+          content: Text('已删 $d 个会话${s > 0 ? ',保留运行中 $s 个' : ''}'),
         ),
       );
     }
-    await _reload();
   }
 
   /// 左滑移除的语义选择:null=取消 / 'hide'=仅隐藏记录 / 'purge'=删全部会话并隐藏
@@ -179,7 +187,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         content: Text(
-          '仅隐藏记录:会话文件保留,列表不再显示\n删会话并隐藏:该目录全部本地会话一并删除,不可恢复(运行中/打开中的会话保留)',
+          '仅隐藏记录:会话文件保留,列表不再显示\n删会话并隐藏:该目录全部本地会话一并删除,不可恢复(正在运行任务的会话保留)',
           style: TextStyle(
             fontSize: T.fsLabel,
             height: 1.5,
@@ -211,7 +219,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     if (act == 'hide') {
       await _setHidden([w.cwd], value: true);
     } else if (act == 'purge') {
-      await _clearSessions([w.cwd]);
+      _snackCleared(await _clearSessions([w.cwd]));
       await _setHidden([w.cwd], value: true);
     }
     return true;
@@ -267,7 +275,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
       managing = false;
       selected.clear();
     });
-    await _clearSessions(list);
+    _snackCleared(await _clearSessions(list));
     await _setHidden(list, value: true);
   }
 
@@ -601,7 +609,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         content: Text(
-          '该目录全部本地会话文件将删除,不可恢复;运行中/打开中的会话保留。已隐藏记录同时移除。',
+          '该目录全部本地会话文件将删除,不可恢复;正在运行任务的会话保留,此时条目仍留在已隐藏。',
           style: TextStyle(
             fontSize: T.fsLabel,
             height: 1.5,
@@ -622,7 +630,22 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
       ),
     );
     if (ok != true || !mounted) return;
-    await _clearSessions([cwd]);
+    final res = await _clearSessions([cwd]);
+    if (!mounted || res == null) return;
+    final skipped = res['skipped'] ?? 0;
+    if (skipped > 0) {
+      // 有会话还在跑被服务端保留:此时摘隐藏记录会让目录带着残余会话跳回「最近」,留在已隐藏
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '已删 ${res['deleted']} 个会话,仍有运行中的 $skipped 个,条目保留在已隐藏',
+          ),
+        ),
+      );
+      return;
+    }
+    _snackCleared(res);
+    c.forgetWorkspace(cwd); // 从客户端「最近」记忆抹掉,否则 recent 兜底让它复活
     await _setHidden([cwd], value: false);
   }
 

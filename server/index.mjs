@@ -663,13 +663,35 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ok: true, pins: prefs.pins, hidden });
   }
 
-  // 删除工作区(可批量)的全部本地会话文件;在内存(打开中/运行中)的会话跳过保留
+  // 删除工作区(可批量)的全部本地会话文件;正在运行任务的会话跳过保留,
+  // 其余在内存中打开的空闲会话先逐出再删——不逐出会被 liveFiles 挡住删不掉,
+  // 目录会带着残余会话在派生列表里复活
   if (url.pathname === "/api/workspaces/clear-sessions" && req.method === "POST") {
     const body = await readBody(req);
     const list = (Array.isArray(body.cwds) ? body.cwds : [body.cwd]).filter(
       (p) => typeof p === "string" && path.isAbsolute(p),
     );
     if (!list.length) return send(res, 400, { error: "cwd/cwds required" });
+    const want = new Set();
+    for (const c of list) {
+      try {
+        want.add(await fs.promises.realpath(c));
+      } catch {
+        want.add(path.resolve(c));
+      }
+    }
+    for (const [id, e] of [...live]) {
+      if (!e.s?.sessionFile || e.s.isStreaming || !e.cwd) continue;
+      let real = null;
+      try {
+        real = await fs.promises.realpath(e.cwd);
+      } catch {}
+      if (!real || !want.has(real)) continue;
+      try {
+        await e.s.dispose();
+      } catch {}
+      live.delete(id);
+    }
     const liveFiles = new Set(
       [...live.values()].map((e) => e.s?.sessionFile).filter(Boolean),
     );
