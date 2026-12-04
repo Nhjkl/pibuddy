@@ -272,6 +272,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 children: [
                   if (c.items.isEmpty)
                     _EmptyState(
+                      c: c,
                       onPrompt: (p) {
                         c.input.text = p;
                         _doSend();
@@ -389,8 +390,9 @@ class _StatusDotState extends State<_StatusDot>
 
 /// 空状态:徽标 → 名称 → 副标 → 提示词,首次进入依次浮出(总长 600ms)。
 class _EmptyState extends StatefulWidget {
+  final ChatController c; // 拉最近会话 + 点击恢复
   final void Function(String prompt) onPrompt;
-  const _EmptyState({required this.onPrompt});
+  const _EmptyState({required this.c, required this.onPrompt});
 
   @override
   State<_EmptyState> createState() => _EmptyStateState();
@@ -402,6 +404,59 @@ class _EmptyStateState extends State<_EmptyState>
     vsync: this,
     duration: const Duration(milliseconds: 600),
   )..forward();
+
+  /// 最近 3 条正式会话;null=加载中,[]=无历史或加载失败(不显示该区域)
+  List<SessionInfo>? _recent;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecent();
+  }
+
+  Future<void> _loadRecent() async {
+    final api = widget.c.api;
+    if (api == null) return;
+    try {
+      final r = await api.get('/api/sessions', {'cwd': widget.c.settings.cwd});
+      final list = ((r['sessions'] as List?) ?? const [])
+          .take(3)
+          .map(
+            (s) => SessionInfo(
+              (s['id'] ?? '') as String,
+              (s['name'] ?? '') as String,
+              (s['path'] ?? '') as String,
+              (s['modified'] ?? '') as String,
+              ((s['messageCount'] ?? 0) as num).toInt(),
+              running: s['running'] == true,
+              cwd: (s['cwd'] ?? widget.c.settings.cwd) as String,
+            ),
+          )
+          .toList();
+      if (mounted) setState(() => _recent = list);
+    } catch (_) {
+      if (mounted) setState(() => _recent = const []); // 静默失败:不打扰空状态
+    }
+  }
+
+  Future<void> _resume(SessionInfo s) async {
+    final c = widget.c;
+    try {
+      final r = await c.api!.post('/api/sessions', {
+        'cwd': s.cwd.isEmpty ? c.settings.cwd : s.cwd,
+        'path': s.path,
+      });
+      await c.useSession(
+        r['id'] as String,
+        s.name,
+        temp: s.isTemp,
+        running: r['running'] == true,
+        cwd: s.cwd,
+      );
+    } catch (e) {
+      c.error('$e');
+    }
+  }
 
   static const _prompts = ['列出当前目录的文件', '用一句话介绍你自己', '帮我看看这个项目是做什么的'];
 
@@ -560,7 +615,97 @@ class _EmptyStateState extends State<_EmptyState>
                 ],
               ),
             ),
+            // 最近会话:空状态最有价值的快捷入口,一键恢复上次的工作
+            if (_recent != null && _recent!.isNotEmpty)
+              _reveal(
+                4,
+                Padding(
+                  padding: const EdgeInsets.only(top: 26),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    child: Column(
+                      children: [
+                        Text(
+                          '继续上次的工作',
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        for (final s in _recent!)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: _RecentSessionTile(
+                              s: s,
+                              onTap: () => _resume(s),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 空状态的最近会话条目:低强调卡片,图标 + 会话名 + 相对时间
+class _RecentSessionTile extends StatelessWidget {
+  final SessionInfo s;
+  final VoidCallback onTap;
+  const _RecentSessionTile({required this.s, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final r = BorderRadius.circular(T.rInner);
+    return Material(
+      color: context.palette.fillSubtle,
+      shape: RoundedRectangleBorder(
+        borderRadius: r,
+        side: BorderSide(color: context.palette.hairline),
+      ),
+      child: InkWell(
+        borderRadius: r,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(Icons.history_rounded, size: 16, color: cs.onSurfaceVariant),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  s.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.3,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                relTime(s.modified),
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 16,
+                color: cs.onSurfaceVariant,
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -226,6 +226,7 @@ class TranscriptView extends StatelessWidget {
     final compact = c.settings.compact; // 简洁模式:不渲染折叠条与中间过程时间轴
     var run = <AssistantMsg>[];
     UserMsg? curUser;
+    String? lastDay; // 上一条用户消息所在日的标签,用于跨天插入分隔
     void flush() {
       if (run.isEmpty) return;
       final inter = run.length > 1
@@ -248,6 +249,12 @@ class TranscriptView extends StatelessWidget {
       if (it is UserMsg) {
         flush();
         curUser = it;
+        // 时间分隔:与上一条用户消息不在同一天 → 插一条日期胶囊(今天/昨天/x月x日)
+        final label = _dayLabel(it.ts);
+        if (label != null && label != lastDay) {
+          out.add(_DateBlock(label, it.ts!));
+          lastDay = label;
+        }
         out.add(_UserBlock(it));
       } else if (it is AssistantMsg) {
         run.add(it);
@@ -266,7 +273,33 @@ class TranscriptView extends StatelessWidget {
     if (b is _TimelineBlock)
       return _timeline(context, b.turns, skipLastText: true);
     if (b is _TurnBlock) return _assistantTurn(context, b.m, merged: b.merged);
+    if (b is _DateBlock) return _dateDivider(context, b.label);
     throw StateError('unknown block: $b');
+  }
+
+  /// 跨天日期分隔:细线 + 小字胶囊,不抢视觉重心
+  Widget _dateDivider(BuildContext context, String label) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          Expanded(child: Divider(color: context.palette.hairline, height: 1)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: T.fsMicro,
+                height: 1.3,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(child: Divider(color: context.palette.hairline, height: 1)),
+        ],
+      ),
+    );
   }
 
   /// 无边框的可点胶囊底:折叠条 / 单轮 meta 共用,ink 波纹裁在圆角内
@@ -1198,6 +1231,29 @@ class _ErrorBlock extends _Block {
   const _ErrorBlock(this.m);
   @override
   Key get key => ObjectKey(m);
+}
+
+/// 跨天日期分隔块:key 用日期标签,同一天只出现一次
+class _DateBlock extends _Block {
+  final String label;
+  final int ts;
+  const _DateBlock(this.label, this.ts);
+  @override
+  Key get key => ValueKey('day#$label');
+}
+
+/// 用户消息时间戳 → 日期标签(今天/昨天/x月x日/xxxx年x月x日);无时间戳返回 null
+String? _dayLabel(int? ts) {
+  if (ts == null) return null;
+  final d = DateTime.fromMillisecondsSinceEpoch(ts);
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final diff = today.difference(day).inDays;
+  if (diff == 0) return '今天';
+  if (diff == 1) return '昨天';
+  if (d.year == now.year) return '${d.month}月${d.day}日';
+  return '${d.year}年${d.month}月${d.day}日';
 }
 
 /// 折叠条(某轮用户消息的全部中间过程摘要)
