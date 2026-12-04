@@ -605,18 +605,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                             if (newer && apk != null)
-                              FilledButton.tonalIcon(
+                              FilledButton.tonal(
                                 onPressed: () => launchUrl(
                                   Uri.parse(
                                     '${widget.settings.serverUrl}/dl/$apk',
                                   ),
                                   mode: LaunchMode.externalApplication,
                                 ),
-                                icon: const Icon(
-                                  Icons.download_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('下载新版'),
+                                child: const Text('下载'),
                                 style: FilledButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
                                 ),

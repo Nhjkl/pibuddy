@@ -252,9 +252,14 @@ class TranscriptView extends StatelessWidget {
           (run.isEmpty || !run.last.streaming) &&
           !toolRunning;
       if (run.isEmpty) {
-        // 初始等接口:一轮都没开始也出条,只有 ☁ 在呼吸(四态从头就有归属)
-        if (waiting && !compact) {
-          out.add(_StripBlock(curUser, const [], null, waiting: true));
+        // 初始等接口:详细模式出折叠条(☁ 呼吸),简洁模式出呼吸点卡,
+        // 两种模式都从头就有"在工作中"的归属
+        if (waiting) {
+          if (compact) {
+            out.add(const _DotsBlock());
+          } else {
+            out.add(_StripBlock(curUser, const [], null, waiting: true));
+          }
         }
         return;
       }
@@ -274,6 +279,9 @@ class TranscriptView extends StatelessWidget {
         out.add(_TurnBlock(run.last));
       } else {
         out.add(_TurnBlock(run.last));
+        // 简洁模式轮间空档(等接口/等下一轮):末轮答案下继续呼吸点,
+        // "在工作中"的信号不中断
+        if (compact && waiting) out.add(const _DotsBlock());
       }
       run = [];
     }
@@ -313,6 +321,7 @@ class TranscriptView extends StatelessWidget {
     if (b is _TimelineBlock)
       return _timeline(context, b.turns, skipLastText: b.skipText);
     if (b is _TurnBlock) return _assistantTurn(context, b.m);
+    if (b is _DotsBlock) return _compactDotsBubble(context);
     if (b is _DateBlock) return _dateDivider(context, b.label);
     throw StateError('unknown block: $b');
   }
@@ -684,9 +693,41 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
+  /// 简洁模式空档占位:与答案气泡同款卡片,内装呼吸三点
+  Widget _compactDotsBubble(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width - 24,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: cs.brightness == Brightness.dark
+              ? cs.surfaceContainerHigh
+              : cs.surfaceContainerLowest,
+          borderRadius: _botRadius,
+          boxShadow: cs.brightness == Brightness.dark
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x14000000),
+                    blurRadius: 16,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+        ),
+        child: const _CompactDots(),
+      ),
+    );
+  }
+
   /// One assistant turn:只有答案气泡——过程(思考/工具)全部归折叠条,这里不再出胶囊
   Widget _assistantTurn(BuildContext context, AssistantMsg m) {
     final cs = Theme.of(context).colorScheme;
+    final compact = c.settings.compact;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -697,9 +738,11 @@ class TranscriptView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 详细模式:还没字不冒空卡(活动由折叠条/时间轴负责);
+            // 简洁模式:没字也要出卡装呼吸点
             if (m.text.isNotEmpty ||
                 (!m.streaming && m.stopNote.isNotEmpty) ||
-                m.streaming)
+                (m.streaming && compact))
               GestureDetector(
                 behavior: HitTestBehavior.opaque, // 整卡可长按,不止文字上
                 onLongPress: () =>
@@ -1281,6 +1324,13 @@ class _TurnBlock extends _Block {
   const _TurnBlock(this.m);
   @override
   Key get key => ObjectKey(m);
+}
+
+/// 简洁模式等接口/轮间空档的呼吸点(详细模式这段由折叠条负责)
+class _DotsBlock extends _Block {
+  const _DotsBlock();
+  @override
+  Key get key => const ValueKey('compact-dots');
 }
 
 /// 简洁模式的"处理中"动画:三点依次明暗呼吸,无文字

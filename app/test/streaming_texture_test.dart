@@ -28,11 +28,38 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('流式中无文本:答案卡显示三点呼吸,不出光标', (tester) async {
+  testWidgets('详细模式流式中无文本:不出空气泡与三点(活动归折叠条)', (tester) async {
     final m = AssistantMsg()
       ..streaming = true
       ..thinking = 't';
     await pumpTurn(tester, m);
+    expect(
+      find.byWidgetPredicate((w) => isType(w, '_CompactDots')),
+      findsNothing,
+    );
+    expect(find.byWidgetPredicate((w) => isType(w, '_Caret')), findsNothing);
+  });
+
+  testWidgets('简洁模式流式中无文本:答案卡显示三点呼吸,不出光标', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.settings.compact = true;
+    final m = AssistantMsg()
+      ..streaming = true
+      ..thinking = 't';
+    c.items.add(UserMsg('q'));
+    c.items.add(m);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TranscriptView(c),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
     expect(
       find.byWidgetPredicate((w) => isType(w, '_CompactDots')),
       findsOneWidget,
