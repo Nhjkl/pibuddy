@@ -5,6 +5,7 @@ import 'package:pibuddy_app/main.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
+import 'package:pibuddy_app/widgets/typing.dart';
 
 void main() {
   bool isType(Widget w, String name) => w.runtimeType.toString() == name;
@@ -44,9 +45,36 @@ void main() {
       ..streaming = true
       ..text = '部分回答';
     await pumpTurn(tester, m);
+    // 打字机:首帧还是 0 字,推进 1s 后全文出现(基础 45 字/秒,4 个字 ≈ 0.1s)
+    expect(find.textContaining('部分回答'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('部分回答'), findsWidgets);
     expect(find.byWidgetPredicate((w) => isType(w, '_Caret')), findsOneWidget);
     expect(find.byWidgetPredicate((w) => isType(w, '_Skeleton')), findsNothing);
+  });
+
+  testWidgets('打字机:中途回调拿到的是前缀,且逐帧单调增长到全文', (tester) async {
+    final full = '一二三四五六七八九十' * 6; // 60 字
+    final seen = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: _TypewriterProbe(text: full, onShown: seen.add),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(milliseconds: 60));
+    final mid = seen.last;
+    expect(mid.length, greaterThan(0));
+    expect(mid.length, lessThan(full.length));
+    expect(full.startsWith(mid), isTrue); // 只显示前缀
+    await tester.pump(const Duration(seconds: 1));
+    expect(seen.last, full);
+    // 单调不减
+    for (var i = 1; i < seen.length; i++) {
+      expect(seen[i].length, greaterThanOrEqualTo(seen[i - 1].length));
+    }
   });
 
   testWidgets('流式结束:骨架与光标都消失', (tester) async {
@@ -80,4 +108,20 @@ void main() {
     expect(parseThemeMode(null), ThemeMode.system);
     expect(parseThemeMode('nonsense'), ThemeMode.system);
   });
+}
+
+/// 记录每次 build 时打字机给出的文本
+class _TypewriterProbe extends StatelessWidget {
+  final String text;
+  final void Function(String) onShown;
+  const _TypewriterProbe({required this.text, required this.onShown});
+  @override
+  Widget build(BuildContext context) => Typewriter(
+    text: text,
+    streaming: true,
+    builder: (shown) {
+      onShown(shown);
+      return Text(shown);
+    },
+  );
 }

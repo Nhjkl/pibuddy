@@ -8,6 +8,7 @@ import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
 import 'code_block.dart';
+import 'typing.dart';
 import 'remote_image.dart';
 
 // ---------------- 消息气泡区 ----------------
@@ -150,6 +151,19 @@ class TranscriptView extends StatelessWidget {
         child: _buildBlock(context, blocks[i]),
       ),
     );
+  }
+
+  /// 打字机逐字增长时列表也会长高,但 controller 没有通知,ChatScreen 不会自动贴底;
+  /// 这里在每帧增长后补一次:仍然贴底状态(距底 <60,与 ChatScreen 的 stick 阈值一致)才追平。
+  void _stickToBottom() {
+    final s = scroll;
+    if (s == null || !s.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!s.hasClients) return;
+      final max = s.position.maxScrollExtent;
+      final gap = max - s.offset;
+      if (gap > 0 && gap < 60) s.jumpTo(max);
+    });
   }
 
   /// 分块描述:轻量对象(只存消息引用与合并标志),每条通知重建它很便宜;
@@ -631,10 +645,15 @@ class TranscriptView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (m.text.isNotEmpty)
-                        _MemoMarkdown(
-                          data: m.text,
-                          sheet: _answerSheet(context, cs),
-                          onTapLink: (href) => openLink(context, href),
+                        Typewriter(
+                          text: m.text,
+                          streaming: m.streaming,
+                          onGrow: _stickToBottom,
+                          builder: (shown) => _MemoMarkdown(
+                            data: shown,
+                            sheet: _answerSheet(context, cs),
+                            onTapLink: (href) => openLink(context, href),
+                          ),
                         ),
                       // 流式占位:尚未出字 → 骨架 shimmer(简洁模式用三点呼吸);
                       // 已出字 → 文末跟随呼吸光标,读起来像"正在打字"
