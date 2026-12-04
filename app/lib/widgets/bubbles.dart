@@ -363,7 +363,7 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,耗时收尾。
+  /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,总轮数·耗时收尾。
   /// 谁在工作谁的图标呼吸(同尺寸原地替换,宽度不变,零抖动);
   /// 次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   Widget _runStrip(
@@ -391,6 +391,13 @@ class TranscriptView extends StatelessWidget {
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
         ? fmtDur(lastTs - user.ts!)
         : null;
+    // 尾部:总轮数 · 耗时;首轮还没开始时什么都不显示
+    final rounds = turns.length;
+    final tail = rounds == 0
+        ? null
+        : dur == null
+            ? '$rounds轮'
+            : '$rounds轮 · $dur';
     final k = user != null
         ? (c.strips[user] ??= RunStripAnchor()).key
         : null; // 浮动收起胶囊靠它定位
@@ -453,10 +460,10 @@ class TranscriptView extends StatelessWidget {
                   ],
                 ),
               ),
-              if (dur != null) ...[
+              if (tail != null) ...[
                 const SizedBox(width: 8),
                 Text(
-                  dur,
+                  tail,
                   style: TextStyle(
                     fontSize: T.fsMicro,
                     height: 1.2,
