@@ -13,6 +13,10 @@ Future<void> _json(HttpRequest req, Object body) async {
   await req.response.close();
 }
 
+/// 相对时间的 ISO 串:秒级回退,避免用例里写死日期导致“最近活跃”判定随跑测试时刻漂移
+String _isoAgo(int seconds) =>
+    DateTime.now().subtract(Duration(seconds: seconds)).toIso8601String();
+
 /// switchWorkspace 数据链路:恢复上次会话 / 记录失效兜底 / 持久化 / applySettings 只改 cwd
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,7 +64,7 @@ void main() {
     'name': 'B',
     'path': '/p/sB.jsonl',
     'cwd': '/b',
-    'modified': '2026-12-04T10:00:00',
+    'modified': _isoAgo(7200), // 2 小时前:不算最近活跃,靠 running 标记命中
     'messageCount': 1,
     'running': true,
   };
@@ -123,12 +127,16 @@ void main() {
       'name': 'C',
       'path': '/p/sC.jsonl',
       'cwd': '/c',
-      'modified': '2026-12-04T11:00:00',
+      'modified': _isoAgo(3600),
       'messageCount': 3,
       'running': false,
     };
     final server = await stubServer({
-      '/c': [rowC, {...rowB, 'cwd': '/c'}], // rowC 更新,排前;旧会话居后
+      '/c': [
+        rowC,
+        // 无活跃会话场景:两条都不在跑、都超过一分钟没动静
+        {...rowB, 'cwd': '/c', 'running': false},
+      ],
     });
     final c = await controller(server);
 
@@ -137,6 +145,89 @@ void main() {
 
     expect(c.sessionId, 'sC'); // 最近一次接管
     expect(c.lastSession['/c'], '/p/sC.jsonl');
+  });
+
+  test('最近一分钟内有动静的会话优先于上次打开的旧记录', () async {
+    final rowOld = {
+      'id': 'sOld',
+      'name': 'O',
+      'path': '/p/sOld.jsonl',
+      'cwd': '/b',
+      'modified': _isoAgo(7200),
+      'messageCount': 1,
+      'running': false,
+    };
+    final rowHot = {
+      'id': 'sHot',
+      'name': 'H',
+      'path': '/p/sHot.jsonl',
+      'cwd': '/b',
+      'modified': _isoAgo(30), // 半分钟前刚活跃(如 CLI/别的设备聊过)
+      'messageCount': 2,
+      'running': false,
+    };
+    final server = await stubServer({
+      '/b': [rowHot, rowOld], // 服务端按修改时间倒序
+    });
+    final c = await controller(server);
+
+    c.lastSession['/b'] = '/p/sOld.jsonl'; // 上次打开的是旧会话
+    await c.switchWorkspace('/b');
+
+    expect(c.sessionId, 'sHot'); // 刚活跃过的接管
+    expect(c.lastSession['/b'], '/p/sHot.jsonl');
+  });
+
+  test('运行中的会话优先于上次打开的旧记录', () async {
+    final rowIdle = {
+      'id': 'sIdle',
+      'name': 'I',
+      'path': '/p/sIdle.jsonl',
+      'cwd': '/b',
+      'modified': _isoAgo(3600),
+      'messageCount': 1,
+      'running': false,
+    };
+    final server = await stubServer({
+      '/b': [rowIdle, rowB], // rowB 在跑但文件修改时间更旧
+    });
+    final c = await controller(server);
+
+    c.lastSession['/b'] = '/p/sIdle.jsonl';
+    await c.switchWorkspace('/b');
+
+    expect(c.sessionId, 'sB'); // 在跑的直接跟过去
+    expect(c.busy, isTrue);
+  });
+
+  test('目录里没有最近活跃会话:仍恢复上次打开的会话', () async {
+    final rowA1 = {
+      'id': 's1',
+      'name': 'A1',
+      'path': '/p/s1.jsonl',
+      'cwd': '/b',
+      'modified': _isoAgo(7200),
+      'messageCount': 1,
+      'running': false,
+    };
+    final rowA2 = {
+      'id': 's2',
+      'name': 'A2',
+      'path': '/p/s2.jsonl',
+      'cwd': '/b',
+      'modified': _isoAgo(3600),
+      'messageCount': 2,
+      'running': false,
+    };
+    final server = await stubServer({
+      '/b': [rowA2, rowA1],
+    });
+    final c = await controller(server);
+
+    c.lastSession['/b'] = '/p/s1.jsonl'; // 上次打开的是旧会话 s1
+    await c.switchWorkspace('/b');
+
+    expect(c.sessionId, 's1'); // 都不活跃 → 维持原语义,回上次打开的
   });
 
   test('目标已是当前会话所属目录:不重置会话,不重复记录', () async {

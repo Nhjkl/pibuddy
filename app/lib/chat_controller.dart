@@ -107,6 +107,10 @@ class ChatController extends ChangeNotifier {
   /// cwd → 最近打开的会话文件:切回工作区时恢复现场(镜像 ServerProfile.lastSession)
   Map<String, String> lastSession = {};
 
+  /// 「最近活跃」窗口:会话修改时间在该窗口内(或正在运行)就视为活跃,
+  /// 进工作区时优先跟过去,而不是落回客户端上次打开的旧记录
+  static const int kActiveSessionMs = 60 * 1000;
+
   Future<void> _persistChain = Future.value(); // 持久化串行链,防并发写互相覆盖
 
   ChatController() {
@@ -219,8 +223,8 @@ class ChatController extends ChangeNotifier {
       // 只改了工作目录:当前会话还属于旧目录,按新目录恢复现场(设置页已保存)
       await switchWorkspace(settings.cwd, persist: false);
     } else if (restoreLast) {
-      // 启动进当前工作区:默认恢复最近活跃会话(上次打开的 > 修改时间最新的);
-      // 目录没会话/列表拉不到才落回新会话空态
+      // 启动进当前工作区:默认恢复最近活跃会话(运行中/一分钟内有动静的 >
+      // 上次打开的 > 修改时间最新的);目录没会话/列表拉不到才落回新会话空态
       await _restoreLastSession(settings.cwd);
     }
     _appliedCwd = settings.cwd;
@@ -567,7 +571,7 @@ TextFormField(
 
   // ---- 工作区切换 ----
 
-  /// 切换工作目录:记录最近 → 恢复该目录上次会话(没有则新会话)。
+  /// 切换工作目录:记录最近 → 恢复该目录最近活跃会话(没有则新会话)。
   /// 正在跑的任务不中止:服务端继续执行,完成时全局通知照常
   /// (切服务器才 abort——那是因为旧服务器不可达,语义不同)
   Future<void> switchWorkspace(String cwd, {bool persist = true}) async {
@@ -611,9 +615,10 @@ TextFormField(
     }
   }
 
-  /// 按 cwd 恢复现场:优先上次打开的会话;无记录(如刚在 CLI 里用过该目录)
-  /// 或记录已失效则进该目录最近一次会话(服务端按修改时间倒序);
-  /// 目录空/列表拉不到才开新会话
+  /// 按 cwd 恢复现场:最近活跃的会话优先——正在运行的直接跟过去;
+  /// 最近一分钟内有动静的(如刚在 CLI/别的设备聊过)也跟过去;
+  /// 否则优先上次打开的会话;无记录或记录已失效则进该目录最近一次
+  /// 会话(服务端按修改时间倒序);目录空/列表拉不到才开新会话
   Future<void> _restoreLastSession(String cwd) async {
     final gen = _sessGen;
     final path0 = lastSession[cwd];
@@ -622,7 +627,25 @@ TextFormField(
       if (_disposed || gen != _sessGen) return;
       final list = (r['sessions'] ?? []) as List;
       Map? hit;
-      if (path0 != null && path0.isNotEmpty) {
+      // 活跃优先:任务正在跑的会话,进来就能看到进度(列表可能多条在跑,取最近)
+      for (final s in list) {
+        if (s is Map && s['running'] == true) {
+          hit = s;
+          break;
+        }
+      }
+      // 列表首条(修改时间最新)一分钟内有动静也算活跃;
+      // abs 兼容端机时钟略快于服务器导致的小幅负差
+      if (hit == null && list.isNotEmpty) {
+        final s = list.first as Map;
+        final m = DateTime.tryParse('${s['modified'] ?? ''}');
+        if (m != null &&
+            DateTime.now().difference(m).inMilliseconds.abs() <=
+                kActiveSessionMs) {
+          hit = s;
+        }
+      }
+      if (hit == null && path0 != null && path0.isNotEmpty) {
         for (final s in list) {
           if (s is Map && s['path'] == path0) {
             hit = s;
