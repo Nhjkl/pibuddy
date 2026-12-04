@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
-    show LayerLink, TextSelection, TextEditingController, GlobalKey;
+    show TextSelection, TextEditingController, GlobalKey;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,9 +22,6 @@ class RunStripAnchor {
   final GlobalKey key = GlobalKey();
   double? top; // 折叠条顶部在列表内容中的位置(scroll.pixels 同系)
   double height = 40;
-  // 💬 chip → 悬浮回复气泡(reply_popup):LayerLink 跟随滚动,图标盒对准尖尖
-  final LayerLink replyLink = LayerLink();
-  final GlobalKey replyIconKey = GlobalKey();
 }
 
 /// 输入栏 / 联想用 skill 元信息(GET /api/skills)
@@ -359,28 +356,6 @@ TextFormField(
     final a = AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch);
     items.add(a);
     return a;
-  }
-
-  // ---- 悬浮气泡/旁白弹幕数据(reply_popup / reply_danmaku) ----
-  UserMsg? replyFlashUser; // 归属轮的用户消息(锚定其折叠条)
-  AssistantMsg? replyFlashTurn; // 刚落定/刚被埋掉的正文轮
-  int replyFlashSeq = 0; // 递增序号:popup/弹幕靠它感知新事件
-
-  /// 正文落定的轮记为 flash;呈现方式由两个消费者分别裁量:
-  /// - ReplyPopup:答案轮(tools 空)落定且滚离贴底 → 💊 图标上方弹"回复到了"
-  /// - ReplyDanmaku:旁白轮(带工具)→ 左下弹幕上飘半程淡出
-  /// (旧版 streamMsg 开新轮时也 flash 被埋轮,已移除——旁白由弹幕播报)
-  void _flashReply(AssistantMsg a) {
-    final i = items.indexOf(a);
-    if (i < 0) return;
-    for (var j = i - 1; j >= 0; j--) {
-      if (items[j] is UserMsg) {
-        replyFlashUser = items[j] as UserMsg;
-        replyFlashTurn = a;
-        replyFlashSeq++;
-        return;
-      }
-    }
   }
 
   ToolItem? findTool(String id) => _toolIdx[id];
@@ -1027,7 +1002,6 @@ TextFormField(
           a.tools.isEmpty) {
         items.remove(a);
       }
-      if (a.text.isNotEmpty) _flashReply(a); // ① 正文落定
       _notify();
     } else if (t == 'toolResult') {
       final m = ev['message'] as Map<String, dynamic>;

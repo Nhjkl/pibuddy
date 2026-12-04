@@ -273,19 +273,10 @@ class TranscriptView extends StatelessWidget {
       if ((hasMeta || waiting) && !compact) {
         out.add(_StripBlock(curUser, run, run.last.ts, waiting: waiting));
         if (curUser?.runOpen == true) {
-          // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳;
-          // 带工具的末轮(旁白)不挂气泡,时间轴兜底展示其文本,也不跳
-          out.add(
-            _TimelineBlock(
-              curUser,
-              run,
-              skipText: !live && run.last.tools.isEmpty,
-            ),
-          );
+          // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
+          out.add(_TimelineBlock(curUser, run, skipText: !live));
         }
-        // 带工具的轮次 = 过程旁白:不在条下追加流式泡(追加后又要消失);
-        // 旁白由 ReplyDanmaku 播报,答案(纯文本/思考轮)照常流式展开
-        if (run.last.tools.isEmpty) out.add(_TurnBlock(run.last));
+        out.add(_TurnBlock(run.last));
       } else {
         out.add(_TurnBlock(run.last));
         // 简洁模式轮间空档(等接口/等下一轮):末轮答案下继续呼吸点,
@@ -412,10 +403,6 @@ class TranscriptView extends StatelessWidget {
         : null;
     // 尾部:仅耗时,贴右;还没结束(lastTs 未到)时不显示
     final tail = dur;
-    // 锚点:Align key 供浮动收起胶囊定位;replyLink/replyIconKey 供悬浮回复气泡
-    final anchor = user != null
-        ? (c.strips[user] ??= RunStripAnchor())
-        : null;
     // 生命周期 chips(☁→🧠→曦→✕→💬),单行排布
     final chips = <Widget>[
       if (requests > 0)
@@ -444,28 +431,19 @@ class TranscriptView extends StatelessWidget {
         ),
       if (fails > 0) _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
       if (replies > 0)
-        anchor == null
-            ? _actChip(
-                cs,
-                Icons.chat_bubble_outline,
-                cs.tertiary,
-                replies,
-                running: replying,
-              )
-            : CompositedTransformTarget(
-                link: anchor.replyLink,
-                child: _actChip(
-                  cs,
-                  Icons.chat_bubble_outline,
-                  cs.tertiary,
-                  replies,
-                  running: replying,
-                  iconKey: anchor.replyIconKey,
-                ),
-              ),
+        _actChip(
+          cs,
+          Icons.chat_bubble_outline,
+          cs.tertiary,
+          replies,
+          running: replying,
+        ),
     ];
+    final k = user != null
+        ? (c.strips[user] ??= RunStripAnchor()).key
+        : null; // 浮动收起胶囊靠它定位
     return Align(
-      key: anchor?.key,
+      key: k,
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -527,13 +505,12 @@ class TranscriptView extends StatelessWidget {
     int count, {
     bool strong = false,
     bool running = false,
-    Key? iconKey, // 💬 图标盒:悬浮回复气泡尖尖对准它
   }) {
     final showCount = count > 1 || strong;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _Breath(key: iconKey, icon: icon, color: color, active: running),
+        _Breath(icon: icon, color: color, active: running),
         if (showCount) ...[
           const SizedBox(width: 2),
           Text(
@@ -1420,12 +1397,7 @@ class _Breath extends StatefulWidget {
   final IconData icon;
   final Color color;
   final bool active;
-  const _Breath({
-    super.key,
-    required this.icon,
-    required this.color,
-    required this.active,
-  });
+  const _Breath({required this.icon, required this.color, required this.active});
 
   @override
   State<_Breath> createState() => _BreathState();
