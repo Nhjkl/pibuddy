@@ -197,8 +197,14 @@ class _ChatScreenState extends State<ChatScreen>
         _settleBottom();
         return;
       }
-      // 指数逼近 + 最小步长:大间隙约 12 帧(~200ms),收尾自然减速
-      final step = math.max(gap * 0.28, 24.0);
+      // 指数逼近 + 最小步长,但单帧步长不超过 6 个视口:估算误差极大时
+      // 一步跳出真实内容末尾会让 sliver 在一帧内构建剩余全部块(手机上
+      // 冻结数秒 = 黑屏)。限步长 = 限每帧构建量;估算虚高部分在目标
+      // 越过真实末尾的同一帧内被夹回,不会多花帧。
+      final step = math.max(
+        math.min(gap * 0.28, pos.viewportDimension * 6),
+        24.0,
+      );
       _chaseJumping = true;
       try {
         pos.jumpTo(math.min(pos.pixels + step, pos.maxScrollExtent));

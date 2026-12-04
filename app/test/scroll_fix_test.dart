@@ -4,6 +4,7 @@
 // 说明:不通过 dynamic 调私有方法(Dart 私有名按库修饰,跨库动态调用必 noSuchMethod),
 // 全部走真实 UI 路径(FAB 点击/手势)+ 公开字段(stick/scroll/c)断言。
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
@@ -135,6 +136,63 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(violations, isEmpty, reason: '逐帧追逐不得越过 maxScrollExtent');
+    expect(
+      (st.scroll.offset - st.scroll.position.maxScrollExtent).abs(),
+      lessThan(1.0),
+      reason: '最终应停在真实底部',
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('大估算误差时逐帧步长受视口约束且全程有内容(黑屏根因)', (tester) async {
+    _useSurface(tester);
+    await _pumpApp(tester);
+    final st = _st(tester);
+    final c = st.c;
+
+    // 模拟真实大会话:头部超长让估算 max 虚高数倍。步长无上限时首帧
+    // 一步跳出真实末尾,sliver 一帧内构建剩余全部块 = 冻结/黑屏。
+    _seed(c, heights: [60, 60, 60, ...List.filled(100, 0.2)]);
+    c.refresh();
+    await tester.pump();
+    await tester.pump();
+    st.scroll.jumpTo(0.0);
+    await tester.pump();
+    await tester.pump();
+
+    final viewport = st.scroll.position.viewportDimension;
+    final lvRo = tester.renderObject(find.byType(ListView));
+    RenderSliverMultiBoxAdaptor? sliverOf(RenderObject ro) {
+      if (ro is RenderSliverMultiBoxAdaptor) return ro;
+      RenderSliverMultiBoxAdaptor? found;
+      ro.visitChildren((ch) => found ??= sliverOf(ch));
+      return found;
+    }
+
+    final sliver = sliverOf(lvRo)!;
+    await _tapFab(tester);
+
+    var prev = st.scroll.offset;
+    var blackFrames = 0;
+    for (var f = 0; f < 60; f++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final now = st.scroll.offset;
+      final advance = now - prev;
+      prev = now;
+      // 单帧步长不得超过 6 视口 + 容差(落在夹回帧的回退不算超步)
+      expect(
+        advance,
+        lessThan(viewport * 6 + 2.0),
+        reason: '第 $f 帧前进了 $advance px,超过 6 视口上限(一帧构建过多)',
+      );
+      var children = 0;
+      sliver.visitChildren((ch) => children++);
+      if (children == 0) blackFrames++;
+      if ((st.scroll.position.maxScrollExtent - now).abs() < 1.0) break;
+    }
+    expect(blackFrames, 0, reason: '全程视口内都应有已构建的子块(无黑帧)');
     expect(
       (st.scroll.offset - st.scroll.position.maxScrollExtent).abs(),
       lessThan(1.0),
