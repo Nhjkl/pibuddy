@@ -100,12 +100,15 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.textContaining('字'), findsNothing);
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget); // 1 次请求
-    expect(find.byIcon(Icons.build_outlined), findsOneWidget); // 所有工具一个 ⚧
+    expect(find.byIcon(Icons.build), findsOneWidget); // 所有工具一个 ⚧,工作态变实
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
     // 正在工作的只有 write:它的图标是呼吸(FadeTransition),🧠/☁ 静止
     expect(breaths(), findsOneWidget);
     final breath = tester.widget<FadeTransition>(breaths());
-    expect((breath.child as Icon).icon, Icons.build_outlined);
+    expect(
+      ((breath.child as ScaleTransition).child as Icon).icon,
+      Icons.build,
+    );
   });
 
   testWidgets('单轮收敛:过程并进折叠条不再常驻,开合时间轴可回看', (tester) async {
@@ -197,7 +200,7 @@ void main() {
         .widgetList<FadeTransition>(
           find.descendant(of: strip(), matching: find.byType(FadeTransition)),
         )
-        .map((f) => f.child)
+        .map((f) => (f.child as ScaleTransition).child)
         .whereType<Icon>()
         .map((i) => i.icon)
         .toSet();
@@ -209,22 +212,22 @@ void main() {
     // 思考中:☁ 已记 1 次(静止),🧠 呼吸;没正文 → 还没有 💬
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
     expect(find.byIcon(Icons.chat_bubble_outline), findsNothing);
-    expect(breathing(), {Icons.psychology_alt});
+    expect(breathing(), {Icons.psychology});
 
     // 思考变长:没有字数,呼吸归属不变
     a.thinking = '很长的思考' * 50;
     c.refresh();
     await tester.pump();
     expect(find.textContaining('字'), findsNothing);
-    expect(breathing(), {Icons.psychology_alt});
+    expect(breathing(), {Icons.psychology});
 
     // 工具开跑:🧠 结算静止,⌨ 呼吸
     a..thinkOpen = false;
     a.tools.add(ToolItem(id: 'b0', name: 'bash')..running = true);
     c.refresh();
     await tester.pump();
-    expect(find.byIcon(Icons.build_outlined), findsOneWidget);
-    expect(breathing(), {Icons.build_outlined});
+    expect(find.byIcon(Icons.build), findsOneWidget);
+    expect(breathing(), {Icons.build});
 
     // 对齐:条里 chevron / 各 chip 图标 / 耗时文本 必须同顶(13px 行内亚像素差)
     final tops = <double>[];
@@ -244,8 +247,8 @@ void main() {
     a.text = '答';
     c.refresh();
     await tester.pump();
-    expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
-    expect(breathing(), {Icons.chat_bubble_outline});
+    expect(find.byIcon(Icons.chat_bubble), findsOneWidget);
+    expect(breathing(), {Icons.chat_bubble});
 
     // 本轮收敛(答案出完):条的高度不变——没有胶囊消失带来的那一跳
     a.streaming = false;
@@ -290,7 +293,7 @@ void main() {
         .widgetList<FadeTransition>(
           find.descendant(of: strip(), matching: find.byType(FadeTransition)),
         )
-        .map((f) => f.child)
+        .map((f) => (f.child as ScaleTransition).child)
         .whereType<Icon>()
         .map((i) => i.icon)
         .toSet();
@@ -305,7 +308,7 @@ void main() {
     c.refresh();
     await tester.pump();
     expect(find.text('×2'), findsOneWidget); // ☁×2(第 2 次请求已发出)
-    expect(breathing(), {Icons.cloud_outlined});
+    expect(breathing(), {Icons.cloud});
 
     // 下一段思考到达:新轮开始,☁ 结算 ×2 静止,🧠 呼吸
     final a2 = AssistantMsg()
@@ -318,7 +321,7 @@ void main() {
     c.refresh();
     await tester.pump();
     expect(find.text('×2'), findsNWidgets(2)); // ☁×2、🧠×2
-    expect(breathing(), {Icons.psychology_alt});
+    expect(breathing(), {Icons.psychology});
 
     // 首条消息刚发出、一轮都没开始:只有 ☁ 的空条
     c.items
@@ -327,8 +330,8 @@ void main() {
     c.refresh();
     await tester.pump();
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
-    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
-    expect(breathing(), {Icons.cloud_outlined});
+    expect(find.byIcon(Icons.cloud), findsOneWidget);
+    expect(breathing(), {Icons.cloud});
     expect(find.text('×1'), findsNothing);
     expect(find.textContaining('轮'), findsNothing); // 首轮未开始:没有尾部
   });
@@ -345,5 +348,40 @@ void main() {
     expect(find.byIcon(Icons.terminal), findsWidgets);
     expect(find.byIcon(Icons.build_circle_outlined), findsNothing);
     expect(u.runOpen, true);
+  });
+
+  testWidgets('窄屏 chips 单行不换行:FittedBox 兜底', (tester) async {
+    final c = buildItems();
+    // 手机宽度 + 多 chips(2轮×多工具+失败+双轮回复):不许折行
+    tester.view.physicalSize = const Size(320, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pumpAndSettle();
+    Finder strip() => find.ancestor(
+      of: find.byIcon(Icons.expand_more),
+      matching: find.byType(Material),
+    ).first;
+
+    // 结构上没有 Wrap(换行已绝迹),走 FittedBox 超宽整体缩小
+    expect(
+      find.descendant(of: strip(), matching: find.byType(Wrap)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: strip(), matching: find.byType(FittedBox)),
+      findsOneWidget,
+    );
+    // 单行:所有 chip 图标同一顶线(缩放也按比例,顶线仍对齐)
+    final tops = tester
+        .widgetList<Icon>(find.descendant(of: strip(), matching: find.byType(Icon)))
+        .map((i) => tester.getRect(find.byWidget(i)).top)
+        .toList();
+    expect(tops.length, greaterThan(4)); // ☁🧠曦✕💬+chevron 都在
+    for (final t in tops) {
+      expect((t - tops.first).abs(), lessThanOrEqualTo(1.0));
+    }
   });
 }

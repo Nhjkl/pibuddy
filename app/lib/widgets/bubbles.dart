@@ -364,7 +364,8 @@ class TranscriptView extends StatelessWidget {
   }
 
   /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,总轮数·耗时收尾。
-  /// 谁在工作谁的图标呼吸(同尺寸原地替换,宽度不变,零抖动);
+  /// 谁在工作谁的图标变实+放大脉冲(同尺寸原地替换,宽度不变,零抖动);
+  /// chips 单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小。
   /// 次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   Widget _runStrip(
     BuildContext context,
@@ -398,6 +399,42 @@ class TranscriptView extends StatelessWidget {
         : dur == null
             ? '$rounds轮'
             : '$rounds轮 · $dur';
+    // 生命周期 chips(☁→🧠→曦→✕→💬),单行排布
+    final chips = <Widget>[
+      if (requests > 0)
+        _actChip(
+          cs,
+          Icons.cloud_outlined,
+          cs.primary,
+          requests,
+          running: waiting,
+        ),
+      if (segs > 0)
+        _actChip(
+          cs,
+          Icons.psychology_alt,
+          p.thinking,
+          segs,
+          running: thinking,
+        ),
+      if (tools.isNotEmpty)
+        _actChip(
+          cs,
+          Icons.build_outlined,
+          p.tool,
+          tools.length,
+          running: toolRunning,
+        ),
+      if (fails > 0) _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
+      if (replies > 0)
+        _actChip(
+          cs,
+          Icons.chat_bubble_outline,
+          cs.tertiary,
+          replies,
+          running: replying,
+        ),
+    ];
     final k = user != null
         ? (c.strips[user] ??= RunStripAnchor()).key
         : null; // 浮动收起胶囊靠它定位
@@ -411,68 +448,40 @@ class TranscriptView extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(
-                open ? Icons.expand_less : Icons.expand_more,
-                size: 14,
-                color: cs.onSurfaceVariant,
-              ),
-              const SizedBox(width: 8),
               Expanded(
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (requests > 0)
-                      _actChip(
-                        cs,
-                        Icons.cloud_outlined,
-                        cs.primary,
-                        requests,
-                        running: waiting,
+                // chevron/chips/尾注全进 FittedBox:超宽时整行等比缩小,
+                // 缩放后仍同行同中心线,不会出现 chevron 比 chips 大一截
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    children: [
+                      Icon(
+                        open ? Icons.expand_less : Icons.expand_more,
+                        size: 14,
+                        color: cs.onSurfaceVariant,
                       ),
-                    if (segs > 0)
-                      _actChip(
-                        cs,
-                        Icons.psychology_alt,
-                        p.thinking,
-                        segs,
-                        running: thinking,
-                      ),
-                    if (tools.isNotEmpty)
-                      _actChip(
-                        cs,
-                        Icons.build_outlined,
-                        p.tool,
-                        tools.length,
-                        running: toolRunning,
-                      ),
-                    if (fails > 0)
-                      _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
-                    if (replies > 0)
-                      _actChip(
-                        cs,
-                        Icons.chat_bubble_outline,
-                        cs.tertiary,
-                        replies,
-                        running: replying,
-                      ),
-                  ],
-                ),
-              ),
-              if (tail != null) ...[
-                const SizedBox(width: 8),
-                Text(
-                  tail,
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    height: 1.2,
-                    fontWeight: FontWeight.w500,
-                    color: cs.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                      const SizedBox(width: 6),
+                      for (var i = 0; i < chips.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 7),
+                        chips[i],
+                      ],
+                      if (tail != null) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          tail,
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            height: 1.2,
+                            fontWeight: FontWeight.w500,
+                            color: cs.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              ],
+              ),
             ],
           ),
           onTap: () => user != null ? c.toggleRun(user) : null,
@@ -481,7 +490,8 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 单个动作 chip:图标 + 计数(次数>1 才显示 ×N,失败恒显);running 时图标呼吸
+  /// 单个动作 chip:图标 + 计数(次数>1 才显示 ×N,失败恒显);
+  /// running 时图标变实(轮廓→填充)+放大脉冲
   Widget _actChip(
     ColorScheme cs,
     IconData icon,
@@ -496,7 +506,7 @@ class TranscriptView extends StatelessWidget {
       children: [
         _Breath(icon: icon, color: color, active: running),
         if (showCount) ...[
-          const SizedBox(width: 3),
+          const SizedBox(width: 2),
           Text(
             '×$count',
             style: TextStyle(
@@ -1349,7 +1359,7 @@ class _Breath extends StatefulWidget {
 class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
   late final AnimationController _ctl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 700),
   );
 
   @override
@@ -1380,9 +1390,27 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final icon = Icon(widget.icon, size: 13, color: widget.color);
     if (!widget.active) return icon;
+    // 工作中:轮廓变实心 + 放大脉冲(1.0→1.16) + 微透明呼吸;
+    // 纯透明度呼吸在小图标上太弱,实心/轮廓的形状差远比亮度差醒目。
+    // Transform 不参与布局,宽度不变零抖动。
     return FadeTransition(
-      opacity: Tween(begin: 0.3, end: 1.0).animate(_ctl),
-      child: icon,
+      opacity: Tween(begin: 0.7, end: 1.0).animate(_ctl),
+      child: ScaleTransition(
+        scale: Tween(begin: 1.0, end: 1.16).animate(
+          CurvedAnimation(parent: _ctl, curve: Curves.easeInOut),
+        ),
+        child: Icon(_filledOf(widget.icon), size: 13, color: widget.color),
+      ),
     );
   }
+
+  /// 轮廓图标 → 实心变体:工作态的“变实”信号
+  static IconData _filledOf(IconData i) => switch (i) {
+    Icons.cloud_outlined => Icons.cloud,
+    Icons.psychology_alt => Icons.psychology,
+    Icons.build_outlined => Icons.build,
+    Icons.cancel_outlined => Icons.cancel,
+    Icons.chat_bubble_outline => Icons.chat_bubble,
+    _ => i,
+  };
 }
