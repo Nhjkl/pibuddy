@@ -90,7 +90,7 @@ void main() {
     expect(prof.lastSession['/b'], '/p/sB.jsonl');
   });
 
-  test('上次会话已被删:清记录并退回新会话,不误选其它会话', () async {
+  test('上次会话已被删且目录无其它会话:清记录并退回新会话', () async {
     final server = await stubServer({});
     final c = await controller(server);
 
@@ -101,6 +101,42 @@ void main() {
     expect(c.sessionId, isNull); // 空态新会话
     expect(c.lastSession.containsKey('/c'), isFalse); // 记录被清
     expect(c.recentCwds.first, '/c');
+  });
+
+  test('首次进入无记录:默认进该目录最近一次会话,并记入 lastSession', () async {
+    // 模拟在 CLI 里用过该目录,本客户端从未打开过:不落空新会话
+    final server = await stubServer({
+      '/b': [rowB],
+    });
+    final c = await controller(server);
+
+    await c.switchWorkspace('/b');
+
+    expect(c.sessionId, 'sB'); // 列表按修改时间倒序,首条=最近一次
+    expect(c.openCwd, '/b');
+    expect(c.lastSession['/b'], '/p/sB.jsonl'); // 落地后记录,下次直接恢复
+  });
+
+  test('记录已删但目录还有会话:改进最近一次,旧记录换新', () async {
+    final rowC = {
+      'id': 'sC',
+      'name': 'C',
+      'path': '/p/sC.jsonl',
+      'cwd': '/c',
+      'modified': '2026-12-04T11:00:00',
+      'messageCount': 3,
+      'running': false,
+    };
+    final server = await stubServer({
+      '/c': [rowC, {...rowB, 'cwd': '/c'}], // rowC 更新,排前;旧会话居后
+    });
+    final c = await controller(server);
+
+    c.lastSession['/c'] = '/p/gone.jsonl'; // 指向已删文件
+    await c.switchWorkspace('/c');
+
+    expect(c.sessionId, 'sC'); // 最近一次接管
+    expect(c.lastSession['/c'], '/p/sC.jsonl');
   });
 
   test('目标已是当前会话所属目录:不重置会话,不重复记录', () async {
@@ -116,7 +152,7 @@ void main() {
   });
 
   test('applySettings 只改 cwd:切到新目录现场,而非停留旧目录会话', () async {
-    final server = await stubServer({'/b': [rowB]});
+    final server = await stubServer({'/a': [rowB]}); // /b 无会话:落地新会话
     final c = await controller(server);
 
     await c.applySettings(); // 基线:记录 ident 与 appliedCwd=/a
@@ -127,7 +163,7 @@ void main() {
     await c.applySettings();
     expect(c.settings.cwd, '/b');
     expect(c.openCwd, isNot('/a')); // 不再停留在旧目录的会话里
-    expect(c.sessionId, isNull); // /b 无上次记录 → 新会话
+    expect(c.sessionId, isNull); // /b 目录空 → 新会话
     expect(c.recentCwds, contains('/b'));
   });
 }

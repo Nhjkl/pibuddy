@@ -585,29 +585,41 @@ TextFormField(
     }
   }
 
-  /// 按 cwd 恢复上次打开的会话;记录已失效(文件被删)则清记录开新会话
+  /// 按 cwd 恢复现场:优先上次打开的会话;无记录(如刚在 CLI 里用过该目录)
+  /// 或记录已失效则进该目录最近一次会话(服务端按修改时间倒序);
+  /// 目录空/列表拉不到才开新会话
   Future<void> _restoreLastSession(String cwd) async {
     final gen = _sessGen;
     final path0 = lastSession[cwd];
-    if (path0 != null && path0.isNotEmpty) {
-      try {
-        final r = await api!.get('/api/sessions', {'cwd': cwd});
-        if (_disposed || gen != _sessGen) return;
-        for (final s in (r['sessions'] ?? []) as List) {
+    try {
+      final r = await api!.get('/api/sessions', {'cwd': cwd});
+      if (_disposed || gen != _sessGen) return;
+      final list = (r['sessions'] ?? []) as List;
+      Map? hit;
+      if (path0 != null && path0.isNotEmpty) {
+        for (final s in list) {
           if (s is Map && s['path'] == path0) {
-            await useSession(
-              s['id'] as String,
-              (s['name'] ?? '') as String,
-              running: s['running'] == true,
-              cwd: cwd,
-            );
-            return;
+            hit = s;
+            break;
           }
         }
-        lastSession.remove(cwd); // 上次的会话已被删,清记录
+      }
+      hit ??= list.isEmpty ? null : (list.first as Map); // 进最近一次会话
+      if (hit != null) {
+        await useSession(
+          hit['id'] as String,
+          (hit['name'] ?? '') as String,
+          running: hit['running'] == true,
+          cwd: cwd,
+          path: hit['path'] as String?,
+        );
+        return;
+      }
+      if (path0 != null && path0.isNotEmpty) {
+        lastSession.remove(cwd); // 目录已无会话,清失效记录
         unawaited(_persistProfile());
-      } catch (_) {} // 列表拉不到就走新会话
-    }
+      }
+    } catch (_) {} // 列表拉不到就走新会话
     if (_disposed || gen != _sessGen) return; // 已切走:别动新工作区的状态
     await newSession();
   }
