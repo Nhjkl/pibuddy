@@ -45,8 +45,9 @@ void main() {
       matching: find.byType(Material),
     ).first;
 
-    // 尾部:总轮数 · 耗时;没有字数/分类文字
-    expect(find.text('2轮 · 16s'), findsOneWidget);
+    // 尾部:仅耗时贴右;没有字数/分类/轮数文字
+    expect(find.text('16s'), findsOneWidget);
+    expect(find.textContaining('轮'), findsNothing);
     expect(find.textContaining('字'), findsNothing);
     expect(find.textContaining('中间过程'), findsNothing);
     expect(find.textContaining('思考'), findsNothing);
@@ -137,7 +138,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 折叠条接管过程:☁1 次 🧠1 段 ⌨1 次 💬1 次 + 耗时;答案气泡仍在
-    expect(find.text('1轮 · 2s'), findsOneWidget);
+    expect(find.text('2s'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
     expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
@@ -236,7 +237,7 @@ void main() {
     )) {
       tops.add(tester.getRect(find.byWidget(w)).top);
     }
-    final textTop = tester.getRect(find.text('1轮 · 8s')).top;
+    final textTop = tester.getRect(find.text('8s')).top;
     for (final t in tops) {
       expect((t - textTop).abs(), lessThanOrEqualTo(1.5));
     }
@@ -255,7 +256,7 @@ void main() {
     c.refresh();
     await tester.pumpAndSettle();
     expect(breathing(), isEmpty); // 呼吸退场
-    expect(find.text('1轮 · 8s'), findsOneWidget);
+    expect(find.text('8s'), findsOneWidget);
     expect(tester.getSize(strip()).height, h);
     expect(find.text('答'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);

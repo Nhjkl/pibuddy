@@ -363,9 +363,9 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,总轮数·耗时收尾。
+  /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,耗时右对齐收尾。
   /// 谁在工作谁的图标变实+放大脉冲(同尺寸原地替换,宽度不变,零抖动);
-  /// chips 单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小。
+  /// chips 贴左单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小;耗时贴右不缩。
   /// 次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   Widget _runStrip(
     BuildContext context,
@@ -392,13 +392,8 @@ class TranscriptView extends StatelessWidget {
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
         ? fmtDur(lastTs - user.ts!)
         : null;
-    // 尾部:总轮数 · 耗时;首轮还没开始时什么都不显示
-    final rounds = turns.length;
-    final tail = rounds == 0
-        ? null
-        : dur == null
-            ? '$rounds轮'
-            : '$rounds轮 · $dur';
+    // 尾部:仅耗时,贴右;还没结束(lastTs 未到)时不显示
+    final tail = dur;
     // 生命周期 chips(☁→🧠→曦→✕→💬),单行排布
     final chips = <Widget>[
       if (requests > 0)
@@ -449,10 +444,11 @@ class TranscriptView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                // chevron/chips/尾注全进 FittedBox:超宽时整行等比缩小,
-                // 缩放后仍同行同中心线,不会出现 chevron 比 chips 大一截
+                // chevron/chips 进 FittedBox:超宽时整组等比缩小,
+                // alignment 贴左,不会出现 chevron 比 chips 大一截
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
                   child: Row(
                     children: [
                       Icon(
@@ -465,23 +461,24 @@ class TranscriptView extends StatelessWidget {
                         if (i > 0) const SizedBox(width: 7),
                         chips[i],
                       ],
-                      if (tail != null) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          tail,
-                          style: TextStyle(
-                            fontSize: T.fsMicro,
-                            height: 1.2,
-                            fontWeight: FontWeight.w500,
-                            color: cs.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
               ),
+              // 尾注(耗时)独立于 FittedBox:贴右,窄屏时 chips 缩、时间不缩
+              if (tail != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  tail,
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
             ],
           ),
           onTap: () => user != null ? c.toggleRun(user) : null,
