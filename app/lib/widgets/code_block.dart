@@ -14,6 +14,14 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
   @override
   bool isBlockElement() => true;
 
+  /// 绕过 flutter_markdown 的 inline 栈 bug:消息以代码块开头时,
+  /// visitText 默认返回 null → inline(pre).children 为空 → _addAnonymousBlockIfNeeded
+  /// 不清理 _inlines → build 末尾 assert(_inlines.isEmpty) 炸成 ErrorWidget。
+  /// 返回一个空占位 widget 让 children 非空即可(真实内容由 visitElementAfterWithContext 渲染)。
+  @override
+  Widget? visitText(md.Text text, TextStyle? preferredStyle) =>
+      const SizedBox.shrink();
+
   @override
   Widget? visitElementAfterWithContext(
     BuildContext context,
@@ -21,7 +29,16 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
     TextStyle? preferredStyle,
     TextStyle? parentStyle,
   ) {
-    return CodeBlockView(element.textContent);
+    // ```dart → <code class="language-dart">;语言标签显示在代码块顶部
+    String? lang;
+    for (final child in element.children ?? const <md.Node>[]) {
+      if (child is md.Element && child.tag == 'code') {
+        final cls = child.attributes['class'] ?? '';
+        final m = RegExp(r'language-(\w+)').firstMatch(cls);
+        if (m != null) lang = m.group(1);
+      }
+    }
+    return CodeBlockView(element.textContent, language: lang);
   }
 }
 
@@ -35,6 +52,7 @@ class CodeBlockView extends StatefulWidget {
   final int? inlineLines;
   final int? inlineChars;
   final Color? color; // 文本色(如错误红)
+  final String? language; // markdown 代码块语言(```dart);有则显示顶部标签条
   const CodeBlockView(
     this.code, {
     super.key,
@@ -44,6 +62,7 @@ class CodeBlockView extends StatefulWidget {
     this.inlineLines,
     this.inlineChars,
     this.color,
+    this.language,
   });
 
   @override
@@ -81,8 +100,10 @@ class _CodeBlockViewState extends State<CodeBlockView> {
     Navigator.of(context).push(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) =>
-            FullScreenCodePage(title: widget.title, code: widget.code),
+        builder: (_) => FullScreenCodePage(
+          title: widget.language ?? widget.title,
+          code: widget.code,
+        ),
       ),
     );
   }
@@ -176,58 +197,53 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       constraints: BoxConstraints(
         maxHeight: widget.maxHeight ?? double.infinity,
       ),
-      child: Stack(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          content,
-          Positioned(
-            top: 0,
-            right: 0,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: '全屏查看',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  icon: Icon(
-                    Icons.open_in_full_rounded,
-                    size: 15,
+          // 语言标签条:markdown 带语言的代码块才有;工具结果等无语言保持纯净
+          if (widget.language != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.code_rounded,
+                    size: 13,
                     color: cs.onSurfaceVariant,
                   ),
-                  onPressed: _fullscreen,
-                ),
-                IconButton(
-                  tooltip: '复制',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  // 复制成功:图标交叉淡入为勾号
-                  icon: AnimatedSwitcher(
-                    duration: T.durFast,
-                    transitionBuilder: (child, anim) => ScaleTransition(
-                      scale: Tween(begin: 0.6, end: 1.0).animate(anim),
-                      child: FadeTransition(opacity: anim, child: child),
-                    ),
-                    child: Icon(
-                      _copied
-                          ? Icons.check_rounded
-                          : Icons.content_copy_rounded,
-                      key: ValueKey(_copied),
-                      size: 14,
-                      color: _copied
-                          ? context.palette.success
-                          : cs.onSurfaceVariant,
+                  const SizedBox(width: 5),
+                  Text(
+                    widget.language!,
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.3,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                      color: cs.onSurfaceVariant,
+                      fontFamily: 'monospace',
                     ),
                   ),
-                  onPressed: _copy,
-                ),
+                  const Spacer(),
+                  _expandBtn(cs),
+                  _copyBtn(cs),
+                ],
+              ),
+            ),
+          Expanded(
+            flex: 0,
+            child: Stack(
+              children: [
+                content,
+                // 无语言时保留右上角浮动按钮(旧行为)
+                if (widget.language == null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [_expandBtn(cs), _copyBtn(cs)],
+                    ),
+                  ),
               ],
             ),
           ),
@@ -235,6 +251,41 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       ),
     );
   }
+
+  Widget _expandBtn(ColorScheme cs) => IconButton(
+    tooltip: '全屏查看',
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+    icon: Icon(
+      Icons.open_in_full_rounded,
+      size: 15,
+      color: cs.onSurfaceVariant,
+    ),
+    onPressed: _fullscreen,
+  );
+
+  Widget _copyBtn(ColorScheme cs) => IconButton(
+    tooltip: '复制',
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+    // 复制成功:图标交叉淡入为勾号
+    icon: AnimatedSwitcher(
+      duration: T.durFast,
+      transitionBuilder: (child, anim) => ScaleTransition(
+        scale: Tween(begin: 0.6, end: 1.0).animate(anim),
+        child: FadeTransition(opacity: anim, child: child),
+      ),
+      child: Icon(
+        _copied ? Icons.check_rounded : Icons.content_copy_rounded,
+        key: ValueKey(_copied),
+        size: 14,
+        color: _copied ? context.palette.success : cs.onSurfaceVariant,
+      ),
+    ),
+    onPressed: _copy,
+  );
 }
 
 /// 全屏代码页:纵向滚动 · 可切换自动换行 · 复制全部
@@ -254,6 +305,7 @@ class FullScreenCodePage extends StatefulWidget {
 class _FullScreenCodePageState extends State<FullScreenCodePage> {
   bool _wrap = false;
   bool _copied = false;
+  bool _lineNumbers = false;
 
   @override
   Widget build(BuildContext context) {
@@ -264,10 +316,39 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
       color: cs.onSurface,
       fontFamily: 'monospace',
     );
+    // 行号:与代码同字高等宽,右侧留白分隔;行号列淡色不抢阅读
+    Widget codeText = SelectableText(widget.code, style: mono);
+    if (_lineNumbers) {
+      final lines = widget.code.split('\n');
+      final gutterW = lines.length.toString().length * 8.0 + 16;
+      codeText = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: gutterW,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 1; i <= lines.length; i++)
+                  Text(
+                    '$i',
+                    style: mono.copyWith(
+                      color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          // 换行模式下行号会与折行错位,此时禁用(见开关)
+          SelectableText(widget.code, style: mono),
+        ],
+      );
+    }
     Widget body = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(16, 12, 24, 24),
-      child: SelectableText(widget.code, style: mono),
+      child: codeText,
     );
     if (!_wrap) {
       body = Scrollbar(child: SingleChildScrollView(child: body));
@@ -290,7 +371,20 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
               Icons.wrap_text_rounded,
               color: _wrap ? cs.primary : cs.onSurfaceVariant,
             ),
-            onPressed: () => setState(() => _wrap = !_wrap),
+            onPressed: () => setState(() {
+              _wrap = !_wrap;
+              if (_wrap) _lineNumbers = false; // 折行时行号对不齐,自动关
+            }),
+          ),
+          IconButton(
+            tooltip: _lineNumbers ? '隐藏行号' : '显示行号',
+            icon: Icon(
+              Icons.format_list_numbered_rounded,
+              color: _lineNumbers ? cs.primary : cs.onSurfaceVariant,
+            ),
+            onPressed: _wrap
+                ? null // 折行模式下行号无意义,禁用
+                : () => setState(() => _lineNumbers = !_lineNumbers),
           ),
           IconButton(
             tooltip: '复制全部',
