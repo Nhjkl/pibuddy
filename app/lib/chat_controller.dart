@@ -46,6 +46,33 @@ class SkillInfo {
       );
 }
 
+/// 待远程确认请求：服务端把扩展/MCP 的 ui.confirm/select/input 桥成 SSE 卡片，
+/// 应答走 POST /ui_response；快照里的 pendingUi 可断线恢复
+/// (服务端 5 分钟无应答自动按拒绝/取消收敛，客户端不用做超时)
+class UiRequest {
+  final String id;
+  final String kind; // confirm | select | input
+  final String title; // 通常是工具名(bash/edit/write…)
+  final String message; // 摘要：命令/文件路径 + 工作目录
+  final List<String> options; // select 的候选项
+
+  const UiRequest({
+    required this.id,
+    required this.kind,
+    this.title = '',
+    this.message = '',
+    this.options = const [],
+  });
+
+  factory UiRequest.fromJson(Map<String, dynamic> j) => UiRequest(
+        id: j['id'] as String? ?? '',
+        kind: j['kind'] as String? ?? 'confirm',
+        title: j['title'] as String? ?? '',
+        message: j['message'] as String? ?? '',
+        options: ((j['options'] ?? const []) as List).cast<String>(),
+      );
+}
+
 class ChatController extends ChangeNotifier {
   static const demo = bool.fromEnvironment('DEMO'); // 截图专用:打开即出模型底部弹层
 
@@ -69,6 +96,7 @@ class ChatController extends ChangeNotifier {
   bool skillsLoading = false; // 首拉骨架屏
   DateTime? skillsAt; // 60s TTL;过期后台刷新不阻塞输入(面板先用旧列表)
   SkillInfo? selectedSkill; // 已选待发 skill(tag):发送时拼 /skill:name 前缀
+  UiRequest? pendingUi; // 服务端等待远程确认的请求：卡片展示，快照可恢复
   bool busy = false; // a run is streaming
   int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
   final List<String> pendingQ = []; // 排队消息原文:不进气泡,轮到开跑才落盘 UI
@@ -366,6 +394,7 @@ TextFormField(
     strips.clear();
     _toolIdx.clear();
     _queueJustSynced = false;
+    pendingUi = null; // 确认卡片属会话现场，随转录一起清，快照里再恢复
   }
 
   void loadHistory(List<dynamic> messages) {
@@ -663,6 +692,7 @@ TextFormField(
     cancelSse?.call();
     sessionId = id;
     sessionName = name;
+    pendingUi = null; // 确认卡片属上一个会话现场，切换即清(keepLocal 路径不走 _clearTranscript)
     if (!keepLocal) {
       // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
       pendingModel = null;
@@ -679,6 +709,7 @@ TextFormField(
         final r = await api!.get('/api/sessions/$id/messages');
         if (_disposed || gen != _sessGen) return;
         loadHistory(r['messages'] as List);
+        _restorePendingUi(r);
         _notify();
       } catch (_) {}
     }
@@ -716,6 +747,10 @@ TextFormField(
             ev['id'] is String &&
             ev['id'] != sessionId) {
           _notifyBgDone(ev['id'] as String);
+        } else if (ev['t'] == 'ui_request' &&
+            ev['id'] is String &&
+            ev['id'] != sessionId) {
+          _notifyBgUi(ev['id'] as String, ev['title'] as String? ?? '操作');
         }
       },
       onError: (_) => _retryGlobal(),
@@ -744,6 +779,22 @@ TextFormField(
     notice = '「$name」已完成';
     _notify();
     Notifier.notifyIfHidden('「$name」已完成');
+  }
+
+  /// 别的会话在等你确认(全局流)：同样走轻提示+系统通知，不带卡片(不在那个会话里)
+  Future<void> _notifyBgUi(String id, String title) async {
+    var name = '后台会话';
+    try {
+      final r = await api!.get('/api/sessions', {'cwd': _cwd});
+      final hit = ((r['sessions'] ?? []) as List)
+          .where((s) => s['id'] == id)
+          .firstOrNull;
+      if (hit?['name'] != null) name = hit!['name'] as String;
+    } catch (_) {}
+    if (_disposed) return;
+    notice = '「$name」等待确认： $title';
+    _notify();
+    Notifier.notifyIfHidden('「$name」等待确认： $title');
   }
 
   void _subscribeSse() {
@@ -839,6 +890,7 @@ TextFormField(
       _clearTranscript();
       pendingQ.addAll(kept);
       loadHistory(r['messages'] as List);
+      _restorePendingUi(r);
       _queueJustSynced = true;
       _notify();
     } catch (_) {}
@@ -1013,7 +1065,38 @@ TextFormField(
       items.add(ErrorMsg('${ev['message']}'));
       _notify();
       Notifier.notifyIfHidden('${sessionName} · 出错');
+    } else if (t == 'ui_request') {
+      // 远程确认：卡片 + 状态文本 + 前台轻提示 + 后台系统通知
+      final r = ev['req'] as Map<String, dynamic>?;
+      if (r != null) {
+        pendingUi = UiRequest.fromJson(r);
+        status = '等待你确认…';
+        notice = '${r['title']} 等待你确认';
+        _notify();
+        Notifier.notifyIfHidden('PiBuddy · ${r['title']} 等待你确认');
+      }
+    } else if (t == 'ui_resolve') {
+      // 已应答(本端或另一端)：摘卡片，不覆盖正在滚动的状态文本
+      if (pendingUi?.id == ev['id']) {
+        pendingUi = null;
+        if (status == '等待你确认…') status = '';
+        _notify();
+      }
+    } else if (t == 'ui_notify') {
+      // 扩展 ui.notify 轻提示：复用前台 SnackBar 通路
+      final msg = (ev['message'] ?? '') as String;
+      if (msg.isNotEmpty) {
+        notice = msg;
+        _notify();
+      }
     }
+  }
+
+  /// 快照恢复待确认请求：多端同看时谁先恢复谁展示
+  void _restorePendingUi(Map<String, dynamic> r) {
+    final pu = ((r['pendingUi'] ?? const []) as List)
+        .cast<Map<String, dynamic>>();
+    pendingUi = pu.isEmpty ? null : UiRequest.fromJson(pu.first);
   }
 
   // ---- sending ----
@@ -1131,9 +1214,36 @@ TextFormField(
     if (sessionId == null) return;
     try {
       await api!.post('/api/sessions/$sessionId/abort');
-      _finishTurn(); // 队列还有活时它只换状态;真结束才收敛(done 再到也幂等)
+      _finishTurn(); // 队列还有活时它只换状态；真结束才收敛(done 再到也幂等)
     } catch (e) {
-      error('终止失败: $e');
+      error('终止失败： $e');
+    }
+  }
+
+  /// 应答远程确认卡片：confirmed/value/cancelled 三选一，乐观摘卡片。
+  /// 发送失败不弹回：服务端 5 分钟兜底会把请求按拒绝收敛，重开快照也能恢复。
+  Future<void> respondUi(
+    UiRequest r, {
+    bool? confirmed,
+    String? value,
+    bool cancelled = false,
+  }) async {
+    final sid = sessionId;
+    if (sid == null) return;
+    if (pendingUi?.id == r.id) {
+      pendingUi = null;
+      if (status == '等待你确认…') status = '';
+      _notify();
+    }
+    try {
+      await api!.post('/api/sessions/$sid/ui_response', {
+        'id': r.id,
+        if (cancelled) 'cancelled': true,
+        if (!cancelled && confirmed != null) 'confirmed': confirmed,
+        if (!cancelled && confirmed == null) 'value': value ?? '',
+      });
+    } catch (e) {
+      ErrorLog.add('确认应答发送失败： $e');
     }
   }
 

@@ -29,6 +29,8 @@ npm install        # 首次
 | GET | `/api/version` | 最新 APK 版本(扫 dl 目录文件名推导) |
 | GET | `/api/fs?path=...` | 列目录子文件夹(设置页选 cwd 用),返回 `{path,parent,dirs[],error}` |
 | GET | `/api/mcp` | MCP 服务器列表(读 `~/.pi/agent/mcp.json`),返回 `{servers:[{name,type,detail}]}` |
+| GET | `/api/approval` | 工具审批档位，返回 `{mode,modes:[off,safe,always]}`;off=全放行,safe=默认(拦非只读工具远程确认),always=每个工具都确认 |
+| POST | `/api/approval` `{mode}` | 切换审批档位(内存态,重启回 safe),全局流广播 `{t:"approval",mode}` |
 | GET | `/api/skills?cwd=...` | Skill 列表(输入框 / 联想与设置页共用;全局 `~/.pi/agent/skills` + 项目 `<cwd>/.pi/skills`,项目同名覆盖),返回 `{skills:[{name,description,source,path,disableModelInvocation}]}` |
 | POST | `/api/upload?name=x.png` | 上传图片到服务器临时目录(≤15M, 48h 自动清理)，返回 `{path}`；消息里以路径发给 AI，read 工具可直接看图 |
 | GET | `/api/file?path=/tmp/pibuddy/x.jpg` | 回显已上传的图片(仅限上传目录,带 token)，App 聊天气泡用它显示图 |
@@ -36,8 +38,9 @@ npm install        # 首次
 | GET/POST | `/api/sessions/:id/thinking` | 查看/设置思考等级（POST `{level}`，会自动钐制到模型支持范围） |
 | GET | `/api/sessions?cwd=...` | 列出工作目录的历史会话 |
 | POST | `/api/sessions` `{cwd, path?}` | 新建会话;带 `path` 则恢复历史会话 |
-| GET | `/api/sessions/:id/messages` | 消息快照 |
-| GET | `/api/sessions/:id/events` | SSE 流(delta/thinking/tool/assistant/done/error) |
+| GET | `/api/sessions/:id/messages` | 消息快照(含 `pendingUi`:等待远程确认的请求，断线恢复用) |
+| GET | `/api/sessions/:id/events` | SSE 流(delta/thinking/tool/assistant/done/error/ui_request/ui_resolve/ui_notify) |
+| POST | `/api/sessions/:id/ui_response` `{id,confirmed?/value?/cancelled?}` | 应答远程确认卡片;未知 reqId 返 410;5 分钟无应答服务端自动收敛(confirm→拒绝，select/input→取消) |
 | POST | `/api/sessions/:id/message` `{text}` | 发消息;忙时返回 `queued:true` 并排队(当前轮后接着跑) |
 | POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑 |
 | DELETE | `/api/sessions/:id/queue?index=i` | 撤回第 i 条排队消息;不动当前轮,剩余原样重排 |

@@ -12,6 +12,7 @@ import '../util.dart';
 import 'bubbles.dart';
 import 'input_bar.dart';
 import 'settings_screen.dart';
+import 'ui_request_card.dart';
 
 /// 主聊天页:拥有 ChatController(业务)与 ScrollController(视图),
 /// 生命周期事件转发给 controller。
@@ -222,6 +223,8 @@ class _ChatScreenState extends State<ChatScreen>
 
   Color _dotColor(BuildContext ctx) {
     final p = ctx.palette;
+    // 等待远程确认是最需要人注意的状态，橙档优先于忙碌/在线
+    if (c.pendingUi != null) return p.warn;
     return c.busy
         ? p.accent
         : c.sessionId != null
@@ -401,6 +404,10 @@ class _ChatScreenState extends State<ChatScreen>
                   CollapseRunsPill(c, scroll),
                 ],
               ),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 150),
+              child: UiRequestCard(c, key: ValueKey(c.pendingUi?.id)),
             ),
             InputBar(c),
           ],

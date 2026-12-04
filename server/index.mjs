@@ -22,7 +22,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
@@ -243,6 +243,84 @@ async function autoName(entry, id) {
   }
 }
 
+// ---------- 远程确认桥:扩展/MCP 的 ui.confirm/select/input 转 SSE 卡片,在手机/网页上批 ----------
+// 无人应答兜底 5 分钟:confirm 拒绝、select/input 取消;扩展自带的 opts.timeout 优先
+const UI_TIMEOUT_MS = 5 * 60 * 1000;
+
+function makeUiContext(entry, id) {
+  const pending = entry.pendingUi; // reqId -> { req, settle }
+  const request = (kind, title, message, options, timeout) =>
+    new Promise((resolve) => {
+      const req = {
+        id: randomUUID(),
+        kind,
+        title: String(title ?? ""),
+        message: message ? String(message) : undefined,
+        options,
+      };
+      const settle = (payload) => {
+        if (!pending.has(req.id)) return; // 已应答/已超时:后来的应答丢弃
+        clearTimeout(timer);
+        pending.delete(req.id);
+        broadcast(id, { t: "ui_resolve", id: req.id, ...payload });
+        resolve(payload.confirmed ?? payload.value);
+      };
+      const timer = setTimeout(
+        () => settle(kind === "confirm" ? { confirmed: false } : { cancelled: true }),
+        timeout,
+      );
+      pending.set(req.id, { req, settle });
+      broadcast(id, { t: "ui_request", req }); // 会话流:正在看这个会话的客户端出卡片
+      gSend({ t: "ui_request", id, title: req.title }); // 全局流:后台会话等待确认时也能提醒
+    });
+  return new Proxy(
+    {
+      select: (title, options, opts) =>
+        request("select", title, undefined, (options ?? []).map(String), opts?.timeout ?? UI_TIMEOUT_MS),
+      confirm: (title, message, opts) =>
+        request("confirm", title, message, undefined, opts?.timeout ?? UI_TIMEOUT_MS).then((v) => v === true),
+      input: (title, placeholder, opts) =>
+        request("input", title, placeholder, undefined, opts?.timeout ?? UI_TIMEOUT_MS),
+      notify: (message, type) => broadcast(id, { t: "ui_notify", message: String(message ?? ""), type: type ?? "info" }),
+    },
+    { get: (t, p) => (p in t ? t[p] : () => {}) }, // 终端装饰类方法(setStatus/setWidget/...)一律 no-op
+  );
+}
+
+// ---------- inline 审批扩展:三档 off(放手)/safe(稳妥=拦非只读)/always(每次都问) ----------
+// 进程内存态,重启回 safe;GET/POST /api/approval 读写。做在服务端而非文件扩展:不污染 ~/.pi 全局目录
+let approvalMode = "safe";
+
+function toolCallSummary(ev) {
+  const inp = ev.input ?? {};
+  if (typeof inp.command === "string") return inp.command; // bash/powershell
+  const p = inp.path ?? inp.file_path ?? "";
+  if (p) {
+    const lines = typeof inp.content === "string" ? inp.content.split("\n").length : null;
+    return lines == null ? String(p) : `${p}  (+${lines} 行)`;
+  }
+  const j = JSON.stringify(inp);
+  return j.length > 200 ? `${j.slice(0, 200)}…` : j;
+}
+
+function makeApprovalExtension() {
+  return {
+    name: "pibuddy-remote-approval",
+    factory: (pi) => {
+      pi.on("tool_call", async (event, ctx) => {
+        if (approvalMode === "off") return;
+        const ann = pi.getAllTools().find((t) => t.name === event.toolName)?.annotations;
+        if (approvalMode === "safe" && ann?.readOnlyHint === true) return; // 稳妥档:只读工具直接放行
+        const ok = await ctx.ui.confirm(
+          event.toolName,
+          `${toolCallSummary(event)}\n工作目录 ${ctx.cwd}`,
+        );
+        if (!ok) return { block: true, reason: "已在远程确认卡片上拒绝" };
+      });
+    },
+  };
+}
+
 // ---------- session lifecycle ----------
 async function openSession({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
@@ -262,14 +340,16 @@ async function openSession({ cwd, path }) {
   opts.resourceLoader = new DefaultResourceLoader({
     cwd: workdir,
     agentDir: getAgentDir(),
-    extensionFactories: [createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
+    // 审批扩展放最前:先问人再放行,后注册的 codemode 等处理器不会先斩后奏
+    extensionFactories: [makeApprovalExtension(), createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
   });
   await opts.resourceLoader.reload();
 
   const { session } = await createAgentSession(opts);
-  await session.bindExtensions({}); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   const id = session.sessionId;
-  const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false };
+  const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false, pendingUi: new Map() };
+  // mode:"rpc" 必须显式声明,否则 hasUI=false,扩展的 confirm 静默吞掉(默认 print 模式的坑)
+  await session.bindExtensions({ uiContext: makeUiContext(entry, id), mode: "rpc" }); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   live.set(id, entry);
   wsCache = null; // 新会话文件落盘:工作区派生缓存失效
 
@@ -444,6 +524,18 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/models" && req.method === "GET") {
     return send(res, 200, { models: await chatModels() });
+  }
+
+  // 工具审批档位:off(放手)/safe(稳妥=拦非只读)/always(每次都问);内存态,重启回 safe
+  if (url.pathname === "/api/approval" && req.method === "GET") {
+    return send(res, 200, { mode: approvalMode, modes: ["off", "safe", "always"] });
+  }
+  if (url.pathname === "/api/approval" && req.method === "POST") {
+    const body = await readBody(req);
+    if (!["off", "safe", "always"].includes(body.mode)) return send(res, 400, { error: "mode must be off|safe|always" });
+    approvalMode = body.mode;
+    gSend({ t: "approval", mode: approvalMode }); // 全局流:所有端同步档位变化
+    return send(res, 200, { mode: approvalMode });
   }
 
   // skill 列表(输入框 / 联想用):全局 + 项目两目录纯文件扫描,不起 agent、零模型调用。
@@ -715,6 +807,7 @@ const server = http.createServer(async (req, res) => {
         if (!sub && req.method === "DELETE") {
           const delFile = url.searchParams.get("file") === "1";
           if (entry) {
+            for (const [, h] of entry.pendingUi) h.settle({ cancelled: true }); // 卸载前解决未决确认,别让扩展吊死
             await entry.s.dispose();
             live.delete(id);
           } else if (!delFile) {
@@ -734,7 +827,22 @@ const server = http.createServer(async (req, res) => {
         if (!entry) return send(res, 404, { error: "session not loaded (POST /api/sessions {path}) to load" });
 
         if (sub === "messages" && req.method === "GET") {
-          return send(res, 200, { messages: entry.s.messages.map(simplifyMessage).filter(Boolean) });
+          return send(res, 200, {
+            messages: entry.s.messages.map(simplifyMessage).filter(Boolean),
+            pendingUi: [...entry.pendingUi.values()].map((h) => h.req), // 断线重连恢复未决确认卡片
+          });
+        }
+
+        // 远程确认应答:不存在的 reqId 返 410(已超时/已应答/会话已重开),客户端据此收卡片
+        if (sub === "ui_response" && req.method === "POST") {
+          const body = await readBody(req);
+          const hit = entry.pendingUi.get(String(body.id ?? ""));
+          if (!hit) return send(res, 410, { error: "request expired or already answered" });
+          const { req: pending, settle } = hit;
+          if (pending.kind === "confirm") settle({ confirmed: body.confirmed === true });
+          else if (body.cancelled === true) settle({ cancelled: true });
+          else settle({ value: String(body.value ?? "") });
+          return send(res, 200, { ok: true });
         }
 
         if (sub === "message" && req.method === "POST") {
