@@ -24,6 +24,28 @@ class RunStripAnchor {
   double height = 40;
 }
 
+/// 输入栏 / 联想用 skill 元信息(GET /api/skills)
+class SkillInfo {
+  final String name;
+  final String description;
+  final String source; // global | project
+  final bool disableModelInvocation; // 仅 /skill: 强制触发,面板行加锁标
+
+  const SkillInfo({
+    required this.name,
+    this.description = '',
+    this.source = 'global',
+    this.disableModelInvocation = false,
+  });
+
+  factory SkillInfo.fromJson(Map<String, dynamic> j) => SkillInfo(
+        name: j['name'] as String? ?? '',
+        description: j['description'] as String? ?? '',
+        source: j['source'] as String? ?? 'global',
+        disableModelInvocation: j['disableModelInvocation'] == true,
+      );
+}
+
 class ChatController extends ChangeNotifier {
   static const demo = bool.fromEnvironment('DEMO'); // 截图专用:打开即出模型底部弹层
 
@@ -42,6 +64,11 @@ class ChatController extends ChangeNotifier {
   final List<ChatItem> items = [];
   final List<PendingImage> pendingImages = []; // 待发送图片缩略图区
   final input = TextEditingController();
+  // ---- skill 联想(/ 命令)状态 ----
+  List<SkillInfo> skills = const [];
+  bool skillsLoading = false; // 首拉骨架屏
+  DateTime? skillsAt; // 60s TTL;过期后台刷新不阻塞输入(面板先用旧列表)
+  SkillInfo? selectedSkill; // 已选待发 skill(tag):发送时拼 /skill:name 前缀
   bool busy = false; // a run is streaming
   int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
   final List<String> pendingQ = []; // 排队消息原文:不进气泡,轮到开跑才落盘 UI
@@ -407,20 +434,78 @@ TextFormField(
   void _onDraftChanged() {
     _draftTimer?.cancel();
     final key =
-        'draft.${temp ? 'temp' : (sessionId ?? 'new')}'; // 捕获当下的 key,避免延迟写入串会话
+        temp ? 'temp' : (sessionId ?? 'new'); // 捕获当下的 key,避免延迟写入串会话
     final txt = input.text;
+    final sk = selectedSkill?.name;
     _draftTimer = Timer(const Duration(milliseconds: 600), () async {
-      (await SharedPreferences.getInstance()).setString(key, txt);
+      final p = await SharedPreferences.getInstance();
+      await p.setString('draft.$key', txt);
+      // skill tag 随草稿同键族持久化(select/clear 也调本方法刷新)
+      if (sk != null) {
+        await p.setString('skill.$key', sk);
+      } else {
+        await p.remove('skill.$key');
+      }
     });
   }
 
   Future<void> restoreDraft() async {
     final p = await SharedPreferences.getInstance();
     if (_disposed) return;
-    final d =
-        p.getString('draft.${temp ? 'temp' : (sessionId ?? 'new')}') ?? '';
+    final key = temp ? 'temp' : (sessionId ?? 'new');
+    final d = p.getString('draft.$key') ?? '';
     if (input.text != d) input.text = d;
+    final sk = p.getString('skill.$key');
+    selectedSkill = sk == null
+        ? null
+        // 列表还没拉到时降级为仅名字:tag 照常显示,描述留空
+        : skills.where((s) => s.name == sk).firstOrNull ?? SkillInfo(name: sk);
   }
+
+  // ---- skill 联想 ----
+
+  /// 首次输入 / 时懒加载;60s TTL,过期后台刷新(stale-while-revalidate)
+  Future<void> ensureSkills() async {
+    if (api == null) return;
+    final fresh = skillsAt != null &&
+        DateTime.now().difference(skillsAt!) < const Duration(seconds: 60);
+    if (fresh || skillsLoading) return;
+    skillsLoading = true;
+    _notify();
+    try {
+      final r = await api!.get('/api/skills', {'cwd': _cwd});
+      if (_disposed) return;
+      skills = [
+        for (final s in (r['skills'] as List? ?? const []))
+          if (s is Map) SkillInfo.fromJson(Map<String, dynamic>.from(s)),
+      ];
+      skillsAt = DateTime.now();
+    } catch (_) {
+      // 失败保留旧列表;从未成功过才提示,下次输入 / 自动重试
+      if (skills.isEmpty && !_disposed) notice = '技能列表加载失败,再输一次 / 可重试';
+    } finally {
+      if (!_disposed) {
+        skillsLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  void selectSkill(SkillInfo s) {
+    selectedSkill = s;
+    _onDraftChanged(); // tag 状态随草稿持久化
+    _notify();
+  }
+
+  void clearSelectedSkill() {
+    if (selectedSkill == null) return;
+    selectedSkill = null;
+    _onDraftChanged();
+    _notify();
+  }
+
+  SkillInfo? _skillByName(String name) =>
+      skills.where((s) => s.name == name).firstOrNull;
 
   // ---- session lifecycle ----
 
@@ -935,13 +1020,27 @@ TextFormField(
 
   /// 返回 false 表示缺服务器配置,UI 应回退到设置页
   Future<bool> send({bool steer = false}) async {
+    final sk = selectedSkill;
     final text = input.text.trim();
     final imgs = List<PendingImage>.of(pendingImages);
-    if (text.isEmpty && imgs.isEmpty) return true; // 忙时不拦:发送=排队插队
+    // 有 skill tag 时 skill 本身就是内容:空参数也放行,发送键可用的前提
+    if (text.isEmpty && imgs.isEmpty && sk == null) return true; // 忙时不拦:发送=排队插队
     if (api == null) return false;
-    final full = imgs.isEmpty
-        ? text
-        : '$text${text.isEmpty ? '' : '\n'}${imgs.map((p) => p.serverPath).join('\n')}';
+    // skill tag → /skill:name 前缀;SDK 按第一个空格切命令与参数
+    // (agent-session.js _expandSkillCommand),args 内可含换行,客户端不发结构化数据
+    final cmd = sk == null ? '' : '/skill:${sk.name}';
+    final rest = [
+      if (text.isNotEmpty) text,
+      ...imgs.map((p) => p.serverPath),
+    ].join('\n');
+    final full = cmd.isEmpty
+        ? rest
+        : rest.isEmpty
+            ? cmd
+            : '$cmd $rest';
+    if (sk != null && text.isEmpty && imgs.isEmpty) {
+      notice = '已按 ${sk.name} 的指令执行'; // 空参数发出有轻提示,消息不拦
+    }
     // SSE 已断时先试探重连(HTTP 可能仍通,POST 会成功,流靠重连补回)
     if (sessionId != null && !connected) {
       rTimer?.cancel();
@@ -949,13 +1048,17 @@ TextFormField(
       reconnect();
     }
     input.clear();
-    // 发出即清草稿
+    // 发出即清草稿(文本 + skill tag 同步清)
     unawaited(
       SharedPreferences.getInstance().then(
-        (p) => p.remove('draft.${sessionId ?? 'new'}'),
+        (p) {
+          p.remove('draft.${sessionId ?? 'new'}');
+          p.remove('skill.${sessionId ?? 'new'}');
+        },
       ),
     );
     pendingImages.clear();
+    selectedSkill = null;
     // 排队消息不进消息体:先挂到输入栏上方的待发队列,轮到它开跑才落进气泡(插话/首发不受影响)
     final hold = !steer && busy && sessionId != null;
     if (hold) {
@@ -1040,6 +1143,15 @@ TextFormField(
   Future<void> unqueue(int i) async {
     if (sessionId == null || i < 0 || i >= pendingQ.length) return;
     final text = pendingQ.removeAt(i);
+    // 排队原文若带 /skill: 前缀,撤回时还原成 tag,参数文本放回输入框
+    SkillInfo? qSkill;
+    var body = text;
+    final m = RegExp(r'^/skill:(\S+)(?:\s([\s\S]*))?$').firstMatch(text);
+    if (m != null) {
+      qSkill =
+          _skillByName(m.group(1)!) ?? SkillInfo(name: m.group(1)!);
+      body = m.group(2) ?? '';
+    }
     _notify();
     try {
       await api!.delete('/api/sessions/$sessionId/queue?index=$i');
@@ -1049,7 +1161,9 @@ TextFormField(
       error('$e');
       return;
     }
-    input.text = input.text.isEmpty ? text : '${input.text}\n$text';
+    // 先装 tag 再写文本:input 监听器捕获两者,草稿一次写对
+    if (qSkill != null) selectedSkill = qSkill;
+    input.text = input.text.isEmpty ? body : '${input.text}\n$body';
     input.selection = TextSelection.collapsed(offset: input.text.length);
     _notify();
   }

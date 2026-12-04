@@ -41,7 +41,9 @@ class _RadialSendButtonState extends State<RadialSendButton> {
     if (box == null || !box.hasSize) return;
     final center = box.localToGlobal(box.size.center(Offset.zero));
     final cs = Theme.of(context).colorScheme;
-    final hasText = widget.c.input.text.trim().isNotEmpty;
+    final hasText =
+        widget.c.input.text.trim().isNotEmpty ||
+        widget.c.selectedSkill != null; // skill 本身就是内容,空参数也可发
     _entry = OverlayEntry(
       builder: (_) => Material(
         color: Colors.transparent,
@@ -196,8 +198,11 @@ class _RadialSendButtonState extends State<RadialSendButton> {
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: widget.c.input,
       builder: (_, v, _) {
-        // 忙时始终可点(展开选项);空闲时输入为空则变淡
-        final ready = widget.c.busy || v.text.trim().isNotEmpty;
+        // 忙时始终可点(展开选项);空闲时输入为空且无 skill tag 则变淡
+        final ready =
+            widget.c.busy ||
+            v.text.trim().isNotEmpty ||
+            widget.c.selectedSkill != null;
         return Opacity(
           opacity: ready ? 1 : 0.55,
           child: _mainButton(

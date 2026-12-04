@@ -8,6 +8,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
+import 'skill_panel.dart';
 import 'sessions_sheet.dart';
 import 'workspace_sheet.dart';
 
@@ -451,6 +452,9 @@ class InputBar extends StatelessWidget {
                   ),
                 ),
               ),
+              // / skill 联想:输入以 / 开头时出现在输入卡上方,与卡同缘;
+              // 显隐由面板自己监听 input/controller 判断,父层不参与
+              SkillSuggestPanel(c),
             Container(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               // 深色:低一级表面;浅色:纯白卡片,靠阴影浮起
@@ -514,6 +518,54 @@ class InputBar extends StatelessWidget {
                         _ctxMeter(context),
                       ],
                     ],
+                  ),
+                  // 已选 skill tag:发送时拼 /skill:name;✕ 只卸技能,参数文本原样保留
+                  AnimatedSwitcher(
+                    duration: T.durBase,
+                    switchInCurve: T.curve,
+                    switchOutCurve: T.curve,
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: ScaleTransition(
+                        scale: Tween(begin: 0.96, end: 1.0).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: c.selectedSkill == null
+                        ? const SizedBox(
+                            key: ValueKey('noTag'),
+                            width: double.infinity,
+                          )
+                        : Padding(
+                            key: ValueKey('tag-${c.selectedSkill!.name}'),
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _Chip(
+                                icon: Icons.bolt_outlined,
+                                iconColor: cs.primary,
+                                label: c.selectedSkill!.name,
+                                labelColor: cs.onSurface,
+                                tooltip: '发送时将展开为完整指令',
+                                onTap: () {},
+                                trailing: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => c.clearSelectedSkill(),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 8,
+                                    ), // 热区≥32px
+                                    child: Icon(
+                                      Icons.close,
+                                      size: 16,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                   ),
                   // 排队待发:不进消息体,轮到开跑才落进气泡
                   if (c.pendingQ.isNotEmpty)
@@ -595,12 +647,15 @@ class InputBar extends StatelessWidget {
                       color: cs.onSurface,
                     ),
                     decoration: InputDecoration(
-                      // web/桌面有物理键盘,提示换行快捷键;手机软键盘用回车即可换行
+                      // web/桌面有物理键盘,提示换行快捷键;手机软键盘用回车即可换行;
+                      // 选了 skill 后提示变参数位(skill 本身就是内容,可空发送)
                       hintText: c.api == null
                           ? '连接服务器后开始对话…'
+                          : c.selectedSkill != null
+                          ? '给 ${c.selectedSkill!.name} 的参数(可空)'
                           : kIsWeb
-                          ? '输入消息,Shift+Enter 换行'
-                          : '输入消息',
+                          ? '输入消息,/ 调用技能,Shift+Enter 换行'
+                          : '输入消息,/ 调用技能',
                       hintStyle: TextStyle(
                         color: cs.onSurfaceVariant.withValues(alpha: 0.7),
                       ),

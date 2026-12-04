@@ -649,8 +649,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _openList(context, 'Skills', (api) async {
         final r = await api.get('/api/skills');
         return [
+          // 与 /skill 联想面板共用同一端点(shape: name/description/source/path/...)
           for (final s in (r['skills'] ?? []) as List)
-            (s['name'] as String, s['desc'] as String? ?? ''),
+            (s['name'] as String, s['description'] as String? ?? ''),
         ];
       });
   void _openList(

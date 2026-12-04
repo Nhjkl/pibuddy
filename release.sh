@@ -29,7 +29,9 @@ cd app
 flutter analyze --no-fatal-warnings --no-fatal-infos | grep -E "^\s+error\s" && { echo "analyze 有 error"; exit 1; } || true
 flutter test 2>&1 | tail -1 | grep -q "All tests passed" || { echo "测试未全过"; exit 1; }
 flutter build web 2>&1 | tail -1
-flutter build apk --release 2>&1 | tail -1
+# 只打 arm64:现代手机全是 64 位(很多 SoC 已是 64 位 only),三架构 fat 包 52MB → 单 arm64 约 20MB。
+# 需要跑 x86_64 模拟器或装到 32 位老机器时,临时改成 --target-platform android-arm64,android-arm,android-x64
+flutter build apk --release --target-platform android-arm64 2>&1 | tail -1
 cd ..
 
 # ---- 发布 + 提交 ----

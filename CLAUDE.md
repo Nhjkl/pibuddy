@@ -14,7 +14,7 @@ PiBuddy:Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 
 cd app
 flutter analyze --no-fatal-warnings --no-fatal-infos   # 必须 0 error
 flutter test                                            # 测试须全绿
-flutter build web && flutter build apk --release
+flutter build web && flutter build apk --release --target-platform android-arm64   # 只打 arm64(约 20MB);release.sh 同样参数
 ```
 
 改完代码:analyze → test → build web → build apk。

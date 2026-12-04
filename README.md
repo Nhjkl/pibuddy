@@ -29,7 +29,7 @@ npm install        # 首次
 | GET | `/api/version` | 最新 APK 版本(扫 dl 目录文件名推导) |
 | GET | `/api/fs?path=...` | 列目录子文件夹(设置页选 cwd 用),返回 `{path,parent,dirs[],error}` |
 | GET | `/api/mcp` | MCP 服务器列表(读 `~/.pi/agent/mcp.json`),返回 `{servers:[{name,type,detail}]}` |
-| GET | `/api/skills` | Skill 列表(启动时扫描缓存),返回 `{skills:[{name,desc,source}]}` |
+| GET | `/api/skills?cwd=...` | Skill 列表(输入框 / 联想与设置页共用;全局 `~/.pi/agent/skills` + 项目 `<cwd>/.pi/skills`,项目同名覆盖),返回 `{skills:[{name,description,source,path,disableModelInvocation}]}` |
 | POST | `/api/upload?name=x.png` | 上传图片到服务器临时目录(≤15M, 48h 自动清理)，返回 `{path}`；消息里以路径发给 AI，read 工具可直接看图 |
 | GET | `/api/file?path=/tmp/pibuddy/x.jpg` | 回显已上传的图片(仅限上传目录,带 token)，App 聊天气泡用它显示图 |
 | GET | `/dl/<文件名>` | 下载 APK 等(`server/dl/` 目录,免 token) |

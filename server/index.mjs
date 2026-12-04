@@ -23,26 +23,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
 process.env.PATH = path.dirname(process.execPath) + ":" + (process.env.PATH || "");
 
-// Skill 列表:启动时扫一次(独立 loader,无扩展);loader 自带文件监听,常驻服务里无妨
-const skillsPromise = (async () => {
-  try {
-    const rl = new DefaultResourceLoader({ cwd: process.cwd(), agentDir: getAgentDir(), extensionFactories: [] });
-    await rl.reload();
-    return (rl.skills ?? []).map((s) => ({
-      name: s.name,
-      desc: (s.description ?? "").split("\n")[0],
-      source: s.sourceInfo?.source === "auto" ? (s.sourceInfo?.baseDir ?? "") : (s.sourceInfo?.source ?? ""),
-    }));
-  } catch {
-    return [];
-  }
-})();
 const PORT = Number(process.env.PIBUDDY_PORT || 8788);
 const TOKEN = process.env.PIBUDDY_TOKEN || randomBytes(16).toString("hex");
 const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
@@ -460,6 +446,31 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { models: await chatModels() });
   }
 
+  // skill 列表(输入框 / 联想用):全局 + 项目两目录纯文件扫描,不起 agent、零模型调用。
+  // prompt() 内部默认展开 /skill:name,这里只负责「让用户看见有哪些」;项目同名覆盖全局(与 SDK 项目优先一致)
+  if ((url.pathname === "/api/skills" || url.pathname === "/skills") && req.method === "GET") {
+    const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
+    const scan = (dir, source) => {
+      try {
+        return loadSkillsFromDir({ dir, source }).skills.map((s) => ({ ...s, source }));
+      } catch {
+        return []; // 目录不存在/不可读即空,不报错——联想是锦上添花
+      }
+    };
+    const all = [...scan(path.join(getAgentDir(), "skills"), "global"), ...scan(path.join(cwd, ".pi", "skills"), "project")];
+    const byName = new Map();
+    for (const s of all) byName.set(s.name, s);
+    return send(res, 200, {
+      skills: [...byName.values()].map((s) => ({
+        name: s.name,
+        description: s.description,
+        source: s.source,
+        path: s.filePath,
+        disableModelInvocation: !!s.disableModelInvocation,
+      })),
+    });
+  }
+
   // 最新版本:扫 dl 目录文件名取最大 semver,发新版只需 cp 新 APK 进来
   const DL_DIR = path.join(import.meta.dirname, "dl");
   if (url.pathname === "/api/version" && req.method === "GET") {
@@ -493,11 +504,6 @@ const server = http.createServer(async (req, res) => {
       }
     } catch {}
     return send(res, 200, { servers: list });
-  }
-
-  // Skill 列表(设置页展示):启动时扫一次缓存
-  if (url.pathname === "/api/skills" && req.method === "GET") {
-    return send(res, 200, { skills: await skillsPromise });
   }
 
   // 目录浏览(设置页选 cwd 用):只返回子目录列表
