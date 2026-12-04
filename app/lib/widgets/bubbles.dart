@@ -240,16 +240,14 @@ class TranscriptView extends StatelessWidget {
     String? lastDay; // 上一条用户消息所在日的标签,用于跨天插入分隔
     void flush() {
       if (run.isEmpty) return;
-      final inter = run.length > 1
-          ? run.sublist(0, run.length - 1)
-          : <AssistantMsg>[];
       final last = run.last;
-      // 规则只有一条:还在跑的(开着的)原地显示;一旦收敛(流式结束),
-      // 整轮过程并入折叠条——元信息不再常驻,想看就点折叠条开时间轴,收起即消失
+      // 规则只有一条:全部轮次(含正在跑的末轮)都归折叠条,"思考中…"是条上的
+      // live chip——末轮不再单独出 meta 胶囊(生灭会带着整页跳);气泡只负责答案。
+      // 想看过程点折叠条开时间轴,收起即消失
       final live = last.streaming;
-      final foldSet = live ? inter : [...inter, last];
+      final foldSet = run;
       final hasMeta = foldSet.any(
-        (a) => a.thinking.isNotEmpty || a.tools.isNotEmpty,
+        (a) => a.thinking.isNotEmpty || a.tools.isNotEmpty || a.thinkOpen,
       );
       if (hasMeta && !compact) {
         out.add(_StripBlock(curUser, foldSet, foldSet.last.ts));
@@ -257,7 +255,7 @@ class TranscriptView extends StatelessWidget {
           // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
           out.add(_TimelineBlock(curUser, foldSet, skipText: !live));
         }
-        out.add(_TurnBlock(last, merged: !live));
+        out.add(_TurnBlock(last));
       } else {
         out.add(_TurnBlock(last));
       }
@@ -291,7 +289,7 @@ class TranscriptView extends StatelessWidget {
     if (b is _StripBlock) return _runStrip(context, b.user, b.turns, b.lastTs);
     if (b is _TimelineBlock)
       return _timeline(context, b.turns, skipLastText: b.skipText);
-    if (b is _TurnBlock) return _assistantTurn(context, b.m, merged: b.merged);
+    if (b is _TurnBlock) return _assistantTurn(context, b.m);
     if (b is _DateBlock) return _dateDivider(context, b.label);
     throw StateError('unknown block: $b');
   }
@@ -350,9 +348,36 @@ class TranscriptView extends StatelessWidget {
     int? lastTs,
   ) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     final open = user?.runOpen == true;
-    final segs = inter.fold<int>(0, (s, a) => s + a.thinkSegs);
-    final chars = inter.fold<int>(0, (s, a) => s + a.thinking.length);
+    // 正在跑的那一轮(末轮):思考中/工具执行中出 live chip,字数不跟着 delta 跳;
+    // 它的工具照常计入计数 chips(live 时就能看到 bash×2 涨)
+    final liveTurn = inter.isNotEmpty && inter.last.streaming ? inter.last : null;
+    final running = liveTurn?.tools.where((t) => t.running).toList() ?? [];
+    final Widget? live;
+    if (liveTurn == null) {
+      live = null;
+    } else if (liveTurn.tools.isEmpty && liveTurn.thinkOpen) {
+      live = _liveChip(context, Icons.psychology_alt, p.thinking, '思考中…');
+    } else if (running.isNotEmpty) {
+      final t = running.last;
+      final name = prettyTool(t.name.isNotEmpty ? t.name : t.id);
+      live = _liveChip(
+        context,
+        toolIcon(name),
+        p.tool,
+        name,
+        spin: true, // 执行中的工具:图标换转圈,和计数 chip 区分开
+      );
+    } else {
+      live = null;
+    }
+    // 思考中的末轮不计入 🧠×N段·N字(由"思考中…"代替),想完再结算进去
+    final done = live is Widget && liveTurn!.tools.isEmpty
+        ? inter.sublist(0, inter.length - 1)
+        : inter;
+    final segs = done.fold<int>(0, (s, a) => s + a.thinkSegs);
+    final chars = done.fold<int>(0, (s, a) => s + a.thinking.length);
     final tools = inter.expand((a) => a.tools).toList();
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
         ? fmtDur(lastTs - user.ts!)
@@ -386,12 +411,45 @@ class TranscriptView extends StatelessWidget {
                   color: cs.onSurfaceVariant,
                 ),
               ),
+              ?live, // null-aware 元素:live 为空时不出 chip
               ..._actChips(context, segs: segs, chars: chars, tools: tools),
             ],
           ),
           onTap: () => user != null ? c.toggleRun(user) : null,
         ),
       ),
+    );
+  }
+
+  /// 折叠条上的 live chip:彩色图标 + 文案(思考中…/工具名),执行中的工具图标位换转圈
+  Widget _liveChip(
+    BuildContext context,
+    IconData icon,
+    Color color,
+    String label, {
+    bool spin = false,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        spin
+            ? SizedBox(
+                width: 13,
+                height: 13,
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
+              )
+            : Icon(icon, size: 13, color: color),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: T.fsLabel,
+            height: 1.2,
+            fontWeight: FontWeight.w500,
+            color: color,
+          ),
+        ),
+      ],
     );
   }
 
@@ -663,16 +721,9 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// One assistant turn: collapsible meta (thinking + tool cards), then the text bubble.
-  Widget _assistantTurn(
-    BuildContext context,
-    AssistantMsg m, {
-    bool merged = false,
-  }) {
-    final hasMeta = m.thinking.isNotEmpty || m.tools.isNotEmpty;
-    final compact = c.settings.compact; // 简洁模式:元信息胶囊与时间轴全部隐藏
+  /// One assistant turn:只有答案气泡——过程(思考/工具)全部归折叠条,这里不再出胶囊
+  Widget _assistantTurn(BuildContext context, AssistantMsg m) {
     final cs = Theme.of(context).colorScheme;
-    // merged:末轮过程已并入中间过程时间轴,这里只出答案气泡
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -683,41 +734,6 @@ class TranscriptView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (hasMeta && !merged && !compact)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: _chipSurface(
-                  context,
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Icon(
-                        m.metaOpen ? Icons.expand_less : Icons.expand_more,
-                        size: 16,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      // 流式期间不跳字数,静态"思考中";有工具/完成后给精确计数
-                      ..._actChips(
-                        context,
-                        segs: m.thinkSegs,
-                        chars: m.thinking.length,
-                        tools: m.tools,
-                        live:
-                            (m.streaming &&
-                                m.thinking.isNotEmpty &&
-                                m.tools.isEmpty)
-                            ? '思考中…'
-                            : null,
-                      ),
-                    ],
-                  ),
-                  onTap: () => c.toggleMeta(m),
-                ),
-              ),
-            if (hasMeta && m.metaOpen && !merged && !compact)
-              _timeline(context, [m]),
             if (m.text.isNotEmpty ||
                 (!m.streaming && m.stopNote.isNotEmpty) ||
                 m.streaming)
@@ -1295,13 +1311,12 @@ class _TimelineBlock extends _Block {
   Key get key => ValueKey('tl#${user?.hashCode}');
 }
 
-/// 一轮 assistant:胶囊+可选时间轴+答案气泡(merged=true 时只有气泡)
+/// 一轮 assistant:答案气泡(过程在折叠条里)
 class _TurnBlock extends _Block {
   final AssistantMsg m;
-  final bool merged;
-  const _TurnBlock(this.m, {this.merged = false});
+  const _TurnBlock(this.m);
   @override
-  Key get key => ObjectKey(m); // 合并态变化靠 didUpdateWidget,同轮元素可复用
+  Key get key => ObjectKey(m);
 }
 
 /// 简洁模式的"处理中"动画:三点依次明暗呼吸,无文字
