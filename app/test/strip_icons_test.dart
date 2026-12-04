@@ -144,6 +144,10 @@ void main() {
       ..thinkOpen = true
       ..streaming = true;
     c.items.add(a);
+    // 手机宽度:chips 不换行,对齐断言在同一行内才有意义
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     Future<void> pump() async {
       await tester.pumpWidget(
         MaterialApp(
@@ -188,6 +192,20 @@ void main() {
     expect(find.byIcon(Icons.terminal), findsOneWidget);
     expect(find.textContaining('字'), findsOneWidget);
     expect(find.descendant(of: strip(), matching: find.byType(CircularProgressIndicator)), findsOneWidget);
+
+    // 对齐:折叠条里 chevron / loading / "N轮"文本 / 工具图标 的可见行必须同顶(13px 行),
+    // 不能被 chip 底部的呼吸圆点槽顶偏——比对各自行内图标的 top
+    final tops = <double>[];
+    for (final w in tester.widgetList(
+      find.descendant(of: strip(), matching: find.byType(Icon)),
+    )) {
+      tops.add(tester.getRect(find.byWidget(w)).top);
+    }
+    final textTop = tester.getRect(find.textContaining('1轮')).top;
+    for (final t in tops) {
+      expect((t - textTop).abs(), lessThanOrEqualTo(1.5)); // 字体行高与图标 13px 的亚像素差
+    }
+    // 行内只有一行时折叠条高度 = 行 13 + 槽 6 + 上下 padding,收敛后不变
     final h = tester.getSize(strip()).height;
 
     // 本轮收敛(答案出完):条的高度不变——没有胶囊消失带来的那一跳

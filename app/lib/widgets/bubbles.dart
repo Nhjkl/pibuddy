@@ -373,32 +373,38 @@ class TranscriptView extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: _chipSurface(
           context,
+          // 交叉轴 top 对齐 + 每个非 chip 元素底部补 6px 圆点槽:
+          // 让"N轮·耗时"文本、chevron、loading 的可见行与工具图标行严格同高,
+          // 不被 chip 底部的呼吸圆点槽顶偏
           Wrap(
             spacing: 8,
             runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.start,
             children: [
-              Icon(
-                open ? Icons.expand_less : Icons.expand_more,
-                size: 16,
-                color: cs.onSurfaceVariant,
+              _stripRowAlign(
+                Icon(
+                  open ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: cs.onSurfaceVariant,
+                ),
               ),
               if (liveTurn != null)
-                SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.8,
-                    color: cs.onSurfaceVariant,
+                _stripRowAlign(
+                  const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 1.8),
                   ),
                 ),
-              Text(
-                '${inter.length}轮${dur != null ? ' · $dur' : ''}',
-                style: TextStyle(
-                  fontSize: T.fsLabel,
-                  height: 1.2,
-                  fontWeight: FontWeight.w500,
-                  color: cs.onSurfaceVariant,
+              _stripRowAlign(
+                Text(
+                  '${inter.length}轮${dur != null ? ' · $dur' : ''}',
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ),
               ..._actChips(
@@ -413,6 +419,29 @@ class TranscriptView extends StatelessWidget {
           onTap: () => user != null ? c.toggleRun(user) : null,
         ),
       ),
+    );
+  }
+
+  /// 折叠条里非 chip 元素(chevron/loading/轮数文本)的对齐包装:
+  /// 底部补与 _actChip 圆点槽等高的 6px,使这些元素的可见行与工具图标行同高。
+  /// 用 Align(widthFactor:1) 而不是 Center:Center 会把宽度撑满父级导致 Wrap 错位,
+  /// Align(widthFactor:1) 收缩到内容真实宽度,Wrap 才能按内容紧凑排列。
+  Widget _stripRowAlign(Widget child) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 13,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: child,
+          ),
+        ),
+        const SizedBox(height: 6), // 与圆点槽等高
+      ],
     );
   }
 
