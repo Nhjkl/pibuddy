@@ -88,6 +88,7 @@ class _ReplyPopupState extends State<ReplyPopup> {
       final t = c.replyFlashTurn;
       if (u == null || t == null) return;
       if (c.settings.compact || u.runOpen) return; // 内容可见或条不存在
+      if (t.tools.isNotEmpty) return; // 旁白归弹幕(ReplyDanmaku)
       // 末轮且贴底:答案气泡正在视口里,不重复弹
       if (widget.stick &&
           c.items.isNotEmpty &&

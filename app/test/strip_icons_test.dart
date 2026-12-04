@@ -117,13 +117,13 @@ void main() {
     addTearDown(c.dispose);
     final u = UserMsg('q')..ts = 1000;
     c.items.add(u);
+    // 纯思考轮(带 meta 出条;带工具的轮是旁白不挂气泡,另见旁白测试)
     final a = AssistantMsg()
       ..thinking = 'abc'
       ..thinkSegs = 1
       ..streaming = false
       ..ts = 3000
       ..text = '答';
-    a.tools.add(ToolItem(id: 'x', name: 'write')..running = false);
     c.items.add(a);
     await tester.pumpWidget(
       MaterialApp(
@@ -159,6 +159,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('abc'), findsNothing);
     expect(find.text('思考 · 3字'), findsNothing);
+  });
+
+  testWidgets('带工具的旁白轮不挂气泡,正文进时间轴兜底', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    final u = UserMsg('q')..ts = 1000;
+    final a1 = AssistantMsg()
+      ..text = '旁白'
+      ..streaming = false
+      ..ts = 3000;
+    a1.tools.add(ToolItem(id: 'x', name: 'bash')..running = false);
+    final a2 = AssistantMsg()
+      ..text = '答'
+      ..streaming = false
+      ..ts = 5000;
+    c.items
+      ..add(u)
+      ..add(a1)
+      ..add(a2);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TranscriptView(c),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 旁白(带工具轮)不挂泡;答案(a2 无工具)照常
+    expect(find.text('旁白'), findsNothing);
+    expect(find.text('答'), findsOneWidget);
+
+    // 开时间轴:旁白以折叠标签兜底,点开见正文
+    u.runOpen = true;
+    c.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('旁白'), findsNothing);
+    expect(find.textContaining('回复 ·'), findsOneWidget); // a1 的折叠标签;末轮 a2 被 skip
+    await tester.tap(find.textContaining('回复 ·'));
+    await tester.pumpAndSettle();
+    expect(find.text('旁白'), findsOneWidget);
   });
 
   testWidgets('干活时谁在工作谁的图标呼吸:思考→工具→回复,条高不变', (tester) async {
@@ -243,22 +287,26 @@ void main() {
     }
     final h = tester.getSize(strip()).height;
 
-    // 工具跑完 → 回复中:💬 出现并呼吸,⌨ 静止
+    // 工具跑完 → 回复中:新一轮(无工具=答案)流式,💬 出现并呼吸,⌨ 静止
     a.tools.first.running = false;
-    a.text = '答';
+    final a2 = AssistantMsg()
+      ..text = '答'
+      ..streaming = true
+      ..ts = 9000;
+    c.items.add(a2);
     c.refresh();
     await tester.pump();
     expect(find.byIcon(Icons.chat_bubble), findsOneWidget);
     expect(breathing(), {Icons.chat_bubble});
 
     // 本轮收敛(答案出完):条的高度不变——没有胶囊消失带来的那一跳
-    a.streaming = false;
+    a2.streaming = false;
     c.refresh();
     await tester.pumpAndSettle();
     expect(breathing(), isEmpty); // 呼吸退场
     expect(find.text('8s'), findsOneWidget);
     expect(tester.getSize(strip()).height, h);
-    expect(find.text('答'), findsOneWidget);
+    expect(find.text('答'), findsOneWidget); // a2 无工具 → 照常挂气泡
     expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
     expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
   });

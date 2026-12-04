@@ -273,10 +273,19 @@ class TranscriptView extends StatelessWidget {
       if ((hasMeta || waiting) && !compact) {
         out.add(_StripBlock(curUser, run, run.last.ts, waiting: waiting));
         if (curUser?.runOpen == true) {
-          // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
-          out.add(_TimelineBlock(curUser, run, skipText: !live));
+          // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳;
+          // 带工具的末轮(旁白)不挂气泡,时间轴兜底展示其文本,也不跳
+          out.add(
+            _TimelineBlock(
+              curUser,
+              run,
+              skipText: !live && run.last.tools.isEmpty,
+            ),
+          );
         }
-        out.add(_TurnBlock(run.last));
+        // 带工具的轮次 = 过程旁白:不在条下追加流式泡(追加后又要消失);
+        // 旁白由 ReplyDanmaku 播报,答案(纯文本/思考轮)照常流式展开
+        if (run.last.tools.isEmpty) out.add(_TurnBlock(run.last));
       } else {
         out.add(_TurnBlock(run.last));
         // 简洁模式轮间空档(等接口/等下一轮):末轮答案下继续呼吸点,

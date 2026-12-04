@@ -11,6 +11,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'bubbles.dart';
 import 'input_bar.dart';
+import 'reply_danmaku.dart';
 import 'reply_popup.dart';
 import 'settings_screen.dart';
 
@@ -386,6 +387,7 @@ class _ChatScreenState extends State<ChatScreen>
                     ),
                   CollapseRunsPill(c, scroll),
                   ReplyPopup(c, scroll, stick: stick),
+                  ReplyDanmaku(c, scroll),
                 ],
               ),
             ),

@@ -352,31 +352,20 @@ TextFormField(
   AssistantMsg streamMsg() {
     final cur = _streamingTurn();
     if (cur != null) return cur;
-    // 新轮开跑:上一轮正文随之被折叠埋掉,记 flash 让悬浮气泡提示(不跨用户消息回溯)
-    for (var j = items.length - 1; j >= 0; j--) {
-      final it = items[j];
-      if (it is UserMsg) break;
-      if (it is AssistantMsg) {
-        if (it.text.isNotEmpty) {
-          _flashReply(it);
-          _notify(); // 直调 streamMsg 的测试/无后续事件的场景也能触发 popup 检查
-        }
-        break;
-      }
-    }
     final a = AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch);
     items.add(a);
     return a;
   }
 
-  // ---- 悬浮回复气泡(reply_popup)数据 ----
+  // ---- 悬浮气泡/旁白弹幕数据(reply_popup / reply_danmaku) ----
   UserMsg? replyFlashUser; // 归属轮的用户消息(锚定其折叠条)
   AssistantMsg? replyFlashTurn; // 刚落定/刚被埋掉的正文轮
-  int replyFlashSeq = 0; // 递增序号:popup 靠它感知新事件
+  int replyFlashSeq = 0; // 递增序号:popup/弹幕靠它感知新事件
 
-  /// 正文落定的轮记为 flash;是否浮出由 popup 裁量(折叠态、条在视口、末轮贴底除外)。
-  /// 两个触发时机:① assistant 事件:末轮答案落定,滚离贴底的用户也能收到"回复到了";
-  /// ② 下一轮开跑:中间轮正文刚被折叠埋掉,浮出让叙述多停留几秒。
+  /// 正文落定的轮记为 flash;呈现方式由两个消费者分别裁量:
+  /// - ReplyPopup:答案轮(tools 空)落定且滚离贴底 → 💊 图标上方弹"回复到了"
+  /// - ReplyDanmaku:旁白轮(带工具)→ 左下弹幕上飘半程淡出
+  /// (旧版 streamMsg 开新轮时也 flash 被埋轮,已移除——旁白由弹幕播报)
   void _flashReply(AssistantMsg a) {
     final i = items.indexOf(a);
     if (i < 0) return;
