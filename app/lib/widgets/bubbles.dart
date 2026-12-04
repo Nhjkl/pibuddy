@@ -188,7 +188,17 @@ IconData toolIcon(String n) {
 class TranscriptView extends StatelessWidget {
   final ChatController c;
   final ScrollController? scroll;
-  const TranscriptView(this.c, {super.key, this.scroll});
+  /// 贴底开关与用户拖动标记(ChatScreen 传入):拖动中或已放弃贴底时,
+  /// 打字机增长不再程序化拉底,否则慢速拖动会被逐帧吞掉。
+  final bool stick;
+  final bool userDragging;
+  const TranscriptView(
+    this.c, {
+    super.key,
+    this.scroll,
+    this.stick = true,
+    this.userDragging = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -209,6 +219,7 @@ class TranscriptView extends StatelessWidget {
   /// 打字机逐字增长时列表也会长高,但 controller 没有通知,ChatScreen 不会自动贴底;
   /// 这里在每帧增长后补一次:仍然贴底状态(距底 <60,与 ChatScreen 的 stick 阈值一致)才追平。
   void _stickToBottom() {
+    if (!stick || userDragging) return;
     final s = scroll;
     if (s == null || !s.hasClients) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {

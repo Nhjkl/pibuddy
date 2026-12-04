@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat_controller.dart';
@@ -19,17 +22,21 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
+class _ChatScreenState extends State<ChatScreen>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   late final ChatController c;
   final scroll = ScrollController();
   bool stick = true; // auto-scroll pinned to bottom
   int _lastItemCount = 0; // 上次通知时的消息数:区分“新增消息”与“流式增量”
+  bool _dragging = false;
+  bool _chaseJumping = false; // 追逐自己的 jumpTo 期间抑制 stick 重算(旧估算 max 会误判) // 用户手指拖动中:期间暂停一切程序化贴底
+  Ticker? _chase; // 置底逐帧追逐:目标每帧重读并夹住,永不越过真实内容
 
   @override
   void initState() {
     super.initState();
     scroll.addListener(() {
-      if (!scroll.hasClients) return;
+      if (!scroll.hasClients || _chaseJumping) return; // 程序化跳跃期间不重算贴底
       final pinned =
           scroll.position.maxScrollExtent - scroll.position.pixels < 60;
       if (pinned != stick) setState(() => stick = pinned);
@@ -74,6 +81,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     c.removeListener(_onData);
+    _cancelChase();
     c.dispose();
     scroll.dispose();
     super.dispose();
@@ -108,23 +116,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !scroll.hasClients || !stick) return;
+      if (!mounted ||
+          !scroll.hasClients ||
+          !stick ||
+          _dragging ||
+          _chase != null) return;
       final max = scroll.position.maxScrollExtent;
       final delta = max - scroll.offset;
       if (delta <= 0) return;
       // 贴底时的流式增长:小步直接跳(animateTo 每批事件重启动画会抖);
-      // 大步(切会话/整屏新增)仍平滑滚
+      // 大步(切会话/整屏新增)用逐帧追逐,见 _startChase
       if (delta < 120) {
         scroll.jumpTo(max);
         _settleBottom();
       } else {
-        scroll
-            .animateTo(
-              max,
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-            )
-            .whenComplete(() => _settleBottom());
+        _startChase();
       }
     });
   }
@@ -133,12 +139,79 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// 所以落底后再检查一次,仍有余量就直接贴平;最多追 6 帧,避免与用户手动滚动打架。
   void _settleBottom([int tries = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !scroll.hasClients || !stick || tries >= 6) return;
+      if (!mounted ||
+          !scroll.hasClients ||
+          !stick ||
+          _dragging ||
+          tries >= 6) return;
       final max = scroll.position.maxScrollExtent;
       if (max - scroll.offset <= 0.5) return;
       scroll.jumpTo(max);
       _settleBottom(tries + 1);
     });
+  }
+
+  /// 用户手指按下拖动:立即放弃贴底并停掉追逐。
+  /// 否则处理中(流式)的逐帧 jumpTo 会在距底 <60px 内把慢速拖动吞掉——
+  /// 用户必须一划超过 60px 才能挣脱,表现为“必须快速上划才划得动”。
+  void _onUserDragStart() {
+    _cancelChase();
+    if (_dragging) return;
+    _dragging = true;
+    setState(() {
+      if (stick) stick = false;
+    });
+  }
+
+  void _onUserDragEnd() {
+    if (!_dragging) return;
+    _dragging = false;
+    setState(() {}); // 刷新 TranscriptView 的 userDragging 门
+  }
+
+  /// 置底按钮:标记贴底并启动逐帧追逐(不用 animateTo,原因见 _startChase)。
+  void _toBottom() {
+    if (!scroll.hasClients) return;
+    _cancelChase();
+    setState(() => stick = true);
+    _startChase();
+  }
+
+  /// 逐帧朝“最新 maxScrollExtent”逼近的置底动画。
+  /// 不用 animateTo(估算 max):懒加载列表的 maxScrollExtent 是“已构建项均高×总数”
+  /// 的估算,旧消息长/新消息短时远大于真实值;动画中 velocity≠0 时框架不修正越界
+  /// (RangeMaintainingScrollPhysics),整段飞行视口停在内容末尾之外,只剩深色背景——
+  /// 即点置底偶发“黑屏+没刹住车”。追逐每帧重读目标并 min() 夹住,永不越界。
+  void _startChase() {
+    _cancelChase();
+    if (!mounted) return;
+    _chase = createTicker((_) {
+      if (!mounted || !scroll.hasClients || _dragging || !stick) {
+        _cancelChase();
+        return;
+      }
+      final pos = scroll.position;
+      final gap = pos.maxScrollExtent - pos.pixels;
+      if (gap <= 0.5) {
+        _cancelChase();
+        _settleBottom();
+        return;
+      }
+      // 指数逼近 + 最小步长:大间隙约 12 帧(~200ms),收尾自然减速
+      final step = math.max(gap * 0.28, 24.0);
+      _chaseJumping = true;
+      try {
+        pos.jumpTo(math.min(pos.pixels + step, pos.maxScrollExtent));
+      } finally {
+        _chaseJumping = false;
+      }
+    })..start();
+  }
+
+  void _cancelChase() {
+    _chase?.stop();
+    _chase?.dispose();
+    _chase = null;
   }
 
   Color _dotColor(BuildContext ctx) {
@@ -279,8 +352,31 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       },
                     )
                   else
-                    TranscriptView(c, scroll: scroll),
-                  if (!stick)
+                    NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        // 只认带 dragDetails 的真实手指事件:拖动即刻夺回滚动权
+                        final drag = switch (n) {
+                          ScrollStartNotification(:final dragDetails) =>
+                            dragDetails,
+                          ScrollUpdateNotification(:final dragDetails) =>
+                            dragDetails,
+                          _ => null,
+                        };
+                        if (drag != null) {
+                          _onUserDragStart();
+                        } else if (n is ScrollEndNotification) {
+                          _onUserDragEnd();
+                        }
+                        return false;
+                      },
+                      child: TranscriptView(
+                        c,
+                        scroll: scroll,
+                        stick: stick,
+                        userDragging: _dragging,
+                      ),
+                    ),
+                  if (!stick && c.items.isNotEmpty)
                     Positioned(
                       right: 12,
                       bottom: 12,
@@ -289,11 +385,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         foregroundColor: cs.onSurface,
                         elevation: 3,
                         highlightElevation: 6,
-                        onPressed: () => scroll.animateTo(
-                          scroll.position.maxScrollExtent,
-                          duration: T.durSlow,
-                          curve: T.curve,
-                        ),
+                        onPressed: _toBottom,
                         child: const Icon(
                           Icons.arrow_downward_rounded,
                           size: 18,

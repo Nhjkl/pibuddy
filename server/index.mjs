@@ -195,6 +195,68 @@ function broadcast(id, obj) {
   if (entry) sseSend(entry, obj);
 }
 
+// ---------- 会话自动命名 ----------
+// 首轮 agent_settled 后,用一次性 in-memory 会话(与会话同模型、零工具)生成 ≤16 字标题,
+// appendSessionInfo 写入原生 session_info 条目(pi CLI 与列表接口都能读到),整个生命周期只命名一次
+function sanitizeTitle(raw) {
+  return String(raw || "")
+    .split("\n")[0]
+    .replace(/^[\s"'“”«»「」『』:：、,，]+/, "")
+    .replace(/[\s"'“”«»「」『』:：、,，。.]+$/, "")
+    .trim()
+    .slice(0, 24);
+}
+
+async function autoName(entry, id) {
+  if (entry.naming || !entry.sm) return;
+  try {
+    if (entry.sm.getSessionName()) return; // 已有名字(重开的老会话/已命名)→ 跳过
+  } catch {}
+  entry.naming = true;
+  let tmp = null;
+  try {
+    let userText = "";
+    let replyText = "";
+    for (const e of entry.sm.getEntries()) {
+      if (e.type !== "message" || !e.message) continue;
+      const text = extractText(e.message.content ?? "");
+      if (!text) continue;
+      if (!userText && e.message.role === "user") userText = text;
+      if (e.message.role === "assistant") replyText = text; // 不断覆盖,留最后一轮回复
+    }
+    if (!userText) return;
+
+    const tmpSm = SessionManager.inMemory(entry.cwd);
+    tmp = (await createAgentSession({
+      cwd: entry.cwd,
+      modelRuntime: modelRuntime || undefined,
+      sessionManager: tmpSm,
+      noTools: "all", // 纯文本问答,不装配任何工具
+    })).session;
+    if (entry.s.model) await tmp.setModel(entry.s.model); // 与会话同模型,免维护"小模型"配置
+    let out = "";
+    tmp.subscribe((ev) => {
+      if (ev.type === "message_end" && ev.message?.role === "assistant") out += extractText(ev.message.content ?? "");
+    });
+    await Promise.race([
+      tmp.prompt(
+        `用不超过16个字的简体中文标题概括这次对话的用户意图。只输出标题本身:不要引号、句号、"标题:"之类前缀、任何解释或换行。\n\n<用户消息>\n${userText.slice(0, 500)}\n</用户消息>\n<助手回复>\n${replyText.slice(0, 500)}\n</助手回复>`,
+      ),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("naming timeout")), 30000)),
+    ]);
+    const title = sanitizeTitle(out);
+    if (!title) return;
+    entry.sm.appendSessionInfo(title);
+    broadcast(id, { t: "session_name", name: title }); // 会话流:在看这个会话的客户端可即时感知
+    gSend({ t: "session_name", id, name: title }); // 全局流:开着的会话列表可即时刷新(客户端暂未处理,忽略无害)
+  } catch {
+    // 生成失败静默跳过:列表会退回 firstMessage 展示
+  } finally {
+    entry.naming = false;
+    if (tmp) tmp.dispose().catch(() => {});
+  }
+}
+
 // ---------- session lifecycle ----------
 async function openSession({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
@@ -207,8 +269,8 @@ async function openSession({ cwd, path }) {
   // /tmp 重启即清空:临时工作目录按需重建(只建这一处,不为客户端传入的任意 cwd 建目录)
   if (workdir === TEMP_CWD) await fs.promises.mkdir(workdir, { recursive: true });
   const opts = { cwd: workdir, modelRuntime: modelRuntime || undefined };
-  if (path) opts.sessionManager = SessionManager.open(path);
-  else opts.sessionManager = SessionManager.create(workdir);
+  const sm = path ? SessionManager.open(path) : SessionManager.create(workdir);
+  opts.sessionManager = sm;
   // MCP:SDK 默认不带 MCP/codemode/tool_search 扩展,这里装配后读 ~/.pi/agent/mcp.json。
   // 每会话独立 loader+实例:MCP 扩展内部状态是会话级的,共享实例会互踩;代价是每个在内存会话各持一套连接
   opts.resourceLoader = new DefaultResourceLoader({
@@ -221,7 +283,7 @@ async function openSession({ cwd, path }) {
   const { session } = await createAgentSession(opts);
   await session.bindExtensions({}); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   const id = session.sessionId;
-  const entry = { s: session, clients: new Set(), cwd: workdir };
+  const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false };
   live.set(id, entry);
 
   session.subscribe((event) => {
@@ -250,6 +312,7 @@ async function openSession({ cwd, path }) {
     } else if (event.type === "agent_settled") {
       broadcast(id, { t: "done" });
       gSend({ t: "task_done", id }); // 全局通道:让不在看这个会话的客户端也知道
+      autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
     }
   });
 
