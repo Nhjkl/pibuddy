@@ -118,14 +118,14 @@ void main() {
     // 元信息胶囊不再常驻:时间轴默认收起,思考正文不可见
     expect(find.text('abc'), findsNothing);
 
-    // 点折叠条 → 时间轴展开(思考行标签);点标签 → 正文可见;收起 → 全部消失
+    // 点折叠条 → 时间轴展开(思考行仅标签);点标签无展开;收起 → 全部消失
     await tester.tap(find.textContaining('1轮'));
     await tester.pumpAndSettle();
     expect(find.text('思考 · 3字'), findsOneWidget);
-    expect(find.text('abc'), findsNothing); // 正文仍收着
+    expect(find.text('abc'), findsNothing); // 思考正文已不可展开
     await tester.tap(find.text('思考 · 3字'));
     await tester.pumpAndSettle();
-    expect(find.text('abc'), findsOneWidget);
+    expect(find.text('abc'), findsNothing); // 点标签不再展开正文
     await tester.tap(find.textContaining('1轮'));
     await tester.pumpAndSettle();
     expect(find.text('abc'), findsNothing);
