@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-04, 当前版本 v1.2.12 (commit e88ead28)
+> 最后更新: 2026-12-04, 当前版本 v1.2.13 (commit 74180511)
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -34,6 +34,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - 截图分析(当前模型看不了图)可用 zai MCP `analyze_image` 带明确问题清单
 
 ## 近期已交付
+- v1.2.13: 折叠条布局调整:chips 贴左(FittedBox 加 alignment centerLeft,原为盒内居中),耗时贴右(移出 FittedBox,窄屏时 chips 等比缩、时间不缩),轮次删除(tail=dur,无 lastTs 时不显示;strip_icons_test 四处断言同步改)
 - v1.1.x: 多服务器管理;工具命令/结果代码块化(全屏查看/按行截断 8行500字);时间轴文本折叠标签;一批健壮性修复(会话代际防抢写/队列重连/ApiException+GET重试/图片LRU降采样)
 - v1.2.0–1.2.2: 工作区切换器(输入栏弹层:服务端派生最近目录+置顶持久化+运行中标记;行侧滑移除/隐藏、管理态批量操作,切换即恢复该目录上次会话)
 - v1.2.12: ①工作区进入默认恢复最近活跃会话——load→applySettings(restoreLast:true),lastSession[cwd] 优先→/api/sessions 按修改时间取首条→空/失败落回空态(首条消息懒创建) ②折叠条重做:工作中图标轮廓变实+1.16放大脉冲(_Breath 700ms,FadeTransition>ScaleTransition>实心Icon,Transform 不参与布局零抖动;_filledOf 映射 outlined→filled);chips 紧凑(间距7/6/2)单行不换行(Wrap→FittedBox scaleDown,chevron/尾注同盒整行等比缩,窄屏不折行)
