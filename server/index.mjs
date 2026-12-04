@@ -46,6 +46,8 @@ const skillsPromise = (async () => {
 const PORT = Number(process.env.PIBUDDY_PORT || 8788);
 const TOKEN = process.env.PIBUDDY_TOKEN || randomBytes(16).toString("hex");
 const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
+// 临时会话工作目录(与客户端 ChatController.tempCwd 同值):/tmp 下独占一层,不和系统临时目录里的杂项混在一起
+const TEMP_CWD = path.join(os.tmpdir(), "pibuddy-scratch");
 
 // id -> { s: AgentSession, clients: Set<ServerResponse>, cwd }
 const live = new Map();
@@ -202,6 +204,8 @@ async function openSession({ cwd, path }) {
     }
   }
   const workdir = cwd || DEFAULT_CWD;
+  // /tmp 重启即清空:临时工作目录按需重建(只建这一处,不为客户端传入的任意 cwd 建目录)
+  if (workdir === TEMP_CWD) await fs.promises.mkdir(workdir, { recursive: true });
   const opts = { cwd: workdir, modelRuntime: modelRuntime || undefined };
   if (path) opts.sessionManager = SessionManager.open(path);
   else opts.sessionManager = SessionManager.create(workdir);

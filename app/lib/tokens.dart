@@ -215,14 +215,16 @@ extension PaletteContext on BuildContext {
 // 外观模式:跟随系统 / 浅色 / 深色(全局单例,MaterialApp 监听它重建)
 // ---------------------------------------------------------------------------
 
+// 默认深色:"深空"是主视觉;跟随系统可在 设置 → 外观 里显式选择(会存偏好)
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier<ThemeMode>(
-  ThemeMode.system,
+  ThemeMode.dark,
 );
 
 ThemeMode parseThemeMode(String? s) => switch (s) {
   'light' => ThemeMode.light,
   'dark' => ThemeMode.dark,
-  _ => ThemeMode.system,
+  'system' => ThemeMode.system,
+  _ => ThemeMode.dark, // 无记录/未知值 → 默认深色(主视觉)
 };
 
 String themeModeKey(ThemeMode m) => switch (m) {

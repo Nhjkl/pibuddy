@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
 /// 把后端一阵一阵推来的文本平滑地"打"出来:
-/// - 基础速度 45 字/秒,积压越多越快(约 0.3s 内追平),所以既不会落后太多,也不会一坨一坨跳出;
+/// - 基础速度按"视觉宽度"计:44 宽度/秒,中文/全角按 2 宽度、拉丁/代码按 1 宽度
+///   → 中文约 22 字/秒,英文/代码约 44 字符/秒;
+/// - 积压越多越快(约 0.3s 内追平),所以既不会落后太多,也不会一坨一坨跳出;
 /// - 非流式(历史/完成/中止)直接显示全文,不做动画;
 /// - 不在代理对中间截断(emoji 不会被切成乱码)。
 class Typewriter extends StatefulWidget {
@@ -25,10 +27,44 @@ class Typewriter extends StatefulWidget {
 
 class _TypewriterState extends State<Typewriter>
     with SingleTickerProviderStateMixin {
+  /// 基础速度:宽度单位/秒;追平窗口:秒
+  static const double _baseSpeed = 44;
+  static const double _catchUp = 0.3;
+
   late final Ticker _ticker = createTicker(_tick);
-  double _pos = 0; // 已显示的字符数(小数,慢速时也能逐帧累积)
-  int _len = 0;
+  double _wPos = 0; // 已打出的视觉宽度(小数,逐帧累积)
+  double _wShown = 0; // 前 _len 个码元的宽度合计
+  double _wTarget = 0; // 全文视觉宽度(随文本增长增量扫描)
+  int _len = 0; // 已显示的 UTF-16 码元数
+  int _scanned = 0; // _wTarget 已扫描到的码元游标
   Duration _last = Duration.zero;
+
+  /// CJK/全角字符按 2 个宽度单位计(信息密度≈两个拉丁字符)
+  static double _weightOf(String s, int i) {
+    final c = s.codeUnitAt(i);
+    final wide =
+        (c >= 0x2E80 && c <= 0x9FFF) || // CJK 部首/注音/日文/汉字
+        (c >= 0xF900 && c <= 0xFAFF) || // CJK 兼容表意
+        (c >= 0xFF01 && c <= 0xFF60) || // 全角标点/字母
+        (c >= 0x20000 && c <= 0x3FFFD); // 扩展平面
+    return wide ? 2.0 : 1.0;
+  }
+
+  static bool _isHighSurrogate(int cu) => cu >= 0xD800 && cu <= 0xDBFF;
+  static bool _isLowSurrogate(int cu) => cu >= 0xDC00 && cu <= 0xDFFF;
+
+  /// 增量扫描全文宽度:只扫 _scanned 之后的新增部分;文本变短则重扫
+  void _scan() {
+    final t = widget.text;
+    if (_scanned > t.length) {
+      _scanned = 0;
+      _wTarget = 0;
+    }
+    for (var i = _scanned; i < t.length; i++) {
+      _wTarget += _weightOf(t, i);
+    }
+    _scanned = t.length;
+  }
 
   @override
   void initState() {
@@ -41,21 +77,25 @@ class _TypewriterState extends State<Typewriter>
     super.didUpdateWidget(old);
     // 流式中文本反而变短 = 换了一条消息(会话切换/重发),从头开始打
     if (widget.streaming && widget.text.length < _len) {
-      _pos = 0;
+      _wPos = 0;
+      _wShown = 0;
       _len = 0;
     }
     _sync();
   }
 
   void _sync({bool initial = false}) {
+    _scan();
     if (!widget.streaming) {
       if (_ticker.isActive) _ticker.stop();
-      _pos = widget.text.length.toDouble();
+      _wPos = _wTarget;
+      _wShown = _wTarget;
       _len = widget.text.length;
       return;
     }
     if (initial) {
-      _pos = 0;
+      _wPos = 0;
+      _wShown = 0;
       _len = 0;
     }
     if (!_ticker.isActive) {
@@ -67,20 +107,48 @@ class _TypewriterState extends State<Typewriter>
   void _tick(Duration elapsed) {
     final dt = (elapsed - _last).inMicroseconds / 1e6;
     _last = elapsed;
-    final target = widget.text.length;
-    final backlog = target - _pos;
+    _scan();
+    final backlog = _wTarget - _wPos;
     if (backlog <= 0) return;
-    final speed = math.max(45.0, backlog / 0.3);
-    _pos = math.min(target.toDouble(), _pos + speed * dt);
-    var len = _pos.floor();
-    if (len < target && _isLowSurrogate(widget.text.codeUnitAt(len))) len++;
+    final speed = math.max(_baseSpeed, backlog / _catchUp);
+    _wPos = math.min(_wTarget, _wPos + speed * dt);
+
+    final t = widget.text;
+    // 已追平全文(含浮点误差) → 直接显示完整剩余部分
+    if (_wPos >= _wTarget - 1e-9) {
+      if (_len != t.length) {
+        setState(() {
+          _len = t.length;
+          _wShown = _wTarget;
+        });
+        widget.onGrow?.call();
+      }
+      return;
+    }
+    // 按宽度推进显示长度;代理对成对显示
+    var len = _len;
+    var w = _wShown;
+    while (len < t.length) {
+      var cw = _weightOf(t, len);
+      var step = 1;
+      if (len + 1 < t.length &&
+          _isHighSurrogate(t.codeUnitAt(len)) &&
+          _isLowSurrogate(t.codeUnitAt(len + 1))) {
+        cw += _weightOf(t, len + 1);
+        step = 2;
+      }
+      if (w + cw > _wPos + 1e-9) break; // 这个字符还没"打"完
+      w += cw;
+      len += step;
+    }
     if (len != _len) {
-      setState(() => _len = len);
+      setState(() {
+        _len = len;
+        _wShown = w;
+      });
       widget.onGrow?.call();
     }
   }
-
-  static bool _isLowSurrogate(int cu) => cu >= 0xDC00 && cu <= 0xDFFF;
 
   @override
   void dispose() {

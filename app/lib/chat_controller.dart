@@ -30,8 +30,14 @@ class ChatController extends ChangeNotifier {
   Api? api;
   String? sessionId;
   String sessionName = '新会话';
-  bool temp = false; // 临时会话:根目录切到 /tmp,不进历史列表
-  String get _cwd => temp ? '/tmp' : settings.cwd;
+
+  /// 临时会话工作目录:/tmp 下独占一层,不和系统临时目录里的杂项混在一起
+  /// (服务端 openSession 按同值建目录;改这里要同步改 server/index.mjs 的 TEMP_CWD)
+  static const tempCwd = '/tmp/pibuddy-scratch';
+  bool temp = false; // 临时会话:根目录切到 tempCwd,不进历史列表
+  /// 已打开会话所属的工作目录:历史列表里的旧临时会话 cwd 仍是 /tmp,按 cwd 找会话文件要用它
+  String? openCwd;
+  String get _cwd => openCwd ?? (temp ? tempCwd : settings.cwd);
   final List<ChatItem> items = [];
   final List<PendingImage> pendingImages = []; // 待发送图片缩略图区
   final input = TextEditingController();
@@ -408,6 +414,7 @@ TextFormField(
     sessionId = null;
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
+    openCwd = null;
     // 会话态的模型/思考随会话结束;最近选择暂存到 pending,否则残留的 curModel
     // 会遮住新选择(chip 与弹层高亮都读 curModel ?? pending),看起来像点了没反应
     pendingModel ??= curModel;
@@ -431,9 +438,11 @@ TextFormField(
     bool? temp,
     bool running = false,
     bool keepLocal = false, // 懒创建首发场景:保留本地 transcript/pending,不拉空历史
+    String? cwd, // 会话文件所属工作目录(从历史列表进入时传)
   }) async {
     final gen = ++_sessGen; // 后续每个 await 后都检查代际:用户已切走就不再抢写状态
     if (temp != null) this.temp = temp;
+    if (cwd != null && cwd.isNotEmpty) openCwd = cwd;
     rTimer?.cancel();
     rTimer = null;
     rTries = 0;
@@ -1091,6 +1100,7 @@ TextFormField(
   void clearAfterDelete() {
     _sessGen++;
     sessionId = null;
+    openCwd = null;
     sessionName = '新会话';
     connected = false;
     busy = false;

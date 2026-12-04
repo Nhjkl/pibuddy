@@ -230,7 +230,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 Icons.bolt_outlined,
                 color: c.temp ? cs.primary : null,
               ),
-              tooltip: '临时会话(/tmp)',
+              tooltip: '临时会话(${ChatController.tempCwd})',
               onPressed: () => c.newSession(temp: true),
             ),
             IconButton(

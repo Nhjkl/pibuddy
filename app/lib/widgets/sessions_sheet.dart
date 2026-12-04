@@ -22,22 +22,27 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
       cwd: (r['cwd'] ?? c.settings.cwd) as String,
       isTemp: temp,
     );
-    // 两个列表互相独立,并行拉:弹层打开等待时间减半
+    // 各列表互相独立,并行拉:弹层打开等待时间更短
     final rs = await Future.wait<Map<String, dynamic>>([
       c.api!.get('/api/sessions', {'cwd': c.settings.cwd}),
-      // 临时会话 cwd=/tmp,文件在 SDK 的 --tmp-- 目录;分 tab 展示,不做自动清理
+      // 临时会话 cwd=ChatController.tempCwd;旧版临时会话 cwd=/tmp(文件在 SDK 的 --tmp-- 目录),
+      // 一并并入临时 tab。分 tab 展示,不做自动清理
+      c.api!
+          .get('/api/sessions', {'cwd': ChatController.tempCwd})
+          .catchError((_) => <String, dynamic>{}),
       c.api!
           .get('/api/sessions', {'cwd': '/tmp'})
           .catchError((_) => <String, dynamic>{}),
     ]);
-    final fResp = rs[0];
-    final tResp = rs[1];
-    var formal = ((fResp['sessions'] as List?) ?? const [])
+    var formal = ((rs[0]['sessions'] as List?) ?? const [])
         .map((s) => mk(s as Map<String, dynamic>))
         .toList();
-    var temp = ((tResp['sessions'] as List?) ?? const [])
-        .map((s) => mk(s as Map<String, dynamic>, temp: true))
-        .toList();
+    var temp = [
+      ...(rs[1]['sessions'] as List? ?? const []),
+      ...(rs[2]['sessions'] as List? ?? const []),
+    ].map((s) => mk(s as Map<String, dynamic>, temp: true)).toList();
+    // modified 是 ISO 串,字典序即时间序
+    temp.sort((a, b) => b.modified.compareTo(a.modified));
     final all = [...formal, ...temp];
     var tab = 0; // 0=正式 1=临时
     var selecting = false;
@@ -394,6 +399,7 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
                                     s.name,
                                     temp: s.isTemp,
                                     running: r['running'] == true,
+                                    cwd: s.cwd,
                                   );
                                 } catch (e) {
                                   c.error('$e');

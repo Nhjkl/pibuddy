@@ -101,12 +101,13 @@ void main() {
     expect(light.colorScheme.primary, Palette.light.accent);
   });
 
-  test('主题偏好:字符串与 ThemeMode 双向转换,未知值回落到跟随系统', () {
+  test('主题偏好:字符串与 ThemeMode 双向转换,未知值回落到深色', () {
     for (final m in ThemeMode.values) {
       expect(parseThemeMode(themeModeKey(m)), m);
     }
-    expect(parseThemeMode(null), ThemeMode.system);
-    expect(parseThemeMode('nonsense'), ThemeMode.system);
+    expect(parseThemeMode(null), ThemeMode.dark);
+    expect(parseThemeMode('nonsense'), ThemeMode.dark);
+    expect(parseThemeMode('system'), ThemeMode.system);
   });
 }
 

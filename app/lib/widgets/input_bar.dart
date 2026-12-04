@@ -358,10 +358,8 @@ class InputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final ws = c.temp
-        ? '/tmp'
-        : (c.settings.cwd.split('/').where((s) => s.isNotEmpty).lastOrNull ??
-              '工作区');
+    final wsDir = c.temp ? ChatController.tempCwd : c.settings.cwd;
+    final ws = wsDir.split('/').where((s) => s.isNotEmpty).lastOrNull ?? '工作区';
     final modelName =
         (c.sessionId != null || c.pendingModel != null
                 ? (c.curModel ?? c.pendingModel)
@@ -475,7 +473,9 @@ class InputBar extends StatelessWidget {
                                     : cs.onSurfaceVariant,
                                 label: ws,
                                 labelColor: cs.onSurface,
-                                tooltip: c.temp ? '/tmp' : c.settings.cwd,
+                                tooltip: c.temp
+                                    ? ChatController.tempCwd
+                                    : c.settings.cwd,
                                 onTap: () => showSessionsSheet(context, c),
                               ),
                             ),
