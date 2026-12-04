@@ -237,27 +237,43 @@ class TranscriptView extends StatelessWidget {
     final compact = c.settings.compact; // 简洁模式:不渲染折叠条与中间过程时间轴
     var run = <AssistantMsg>[];
     UserMsg? curUser;
+    UserMsg? lastUser; // 末尾的用户消息:它这一轮就是"当前任务"
+    for (final it in c.items) {
+      if (it is UserMsg) lastUser = it;
+    }
     String? lastDay; // 上一条用户消息所在日的标签,用于跨天插入分隔
     void flush() {
-      if (run.isEmpty) return;
-      final last = run.last;
-      // 规则只有一条:全部轮次(含正在跑的末轮)都归折叠条,"思考中…"是条上的
-      // live chip——末轮不再单独出 meta 胶囊(生灭会带着整页跳);气泡只负责答案。
+      // 等接口 = 当前任务在跑,但没有进行中的轮次(没有轮/末轮已结束)且没工具在跑:
+      // message_end 之后到下一段思考之前,模型在等 API
+      final toolRunning = run.any((a) => a.tools.any((t) => t.running));
+      final waiting =
+          c.busy &&
+          identical(curUser, lastUser) &&
+          (run.isEmpty || !run.last.streaming) &&
+          !toolRunning;
+      if (run.isEmpty) {
+        // 初始等接口:一轮都没开始也出条,只有 ☁ 在呼吸(四态从头就有归属)
+        if (waiting && !compact) {
+          out.add(_StripBlock(curUser, const [], null, waiting: true));
+        }
+        return;
+      }
+      // 规则只有一条:全部轮次(含正在跑的末轮)都归折叠条,谁在工作谁的图标呼吸——
+      // 末轮不再单独出 meta 胶囊(生灭会带着整页跳);气泡只负责答案。
       // 想看过程点折叠条开时间轴,收起即消失
-      final live = last.streaming;
-      final foldSet = run;
-      final hasMeta = foldSet.any(
+      final live = run.last.streaming;
+      final hasMeta = run.any(
         (a) => a.thinking.isNotEmpty || a.tools.isNotEmpty || a.thinkOpen,
       );
-      if (hasMeta && !compact) {
-        out.add(_StripBlock(curUser, foldSet, foldSet.last.ts));
+      if ((hasMeta || waiting) && !compact) {
+        out.add(_StripBlock(curUser, run, run.last.ts, waiting: waiting));
         if (curUser?.runOpen == true) {
           // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
-          out.add(_TimelineBlock(curUser, foldSet, skipText: !live));
+          out.add(_TimelineBlock(curUser, run, skipText: !live));
         }
-        out.add(_TurnBlock(last));
+        out.add(_TurnBlock(run.last));
       } else {
-        out.add(_TurnBlock(last));
+        out.add(_TurnBlock(run.last));
       }
       run = [];
     }
@@ -286,7 +302,14 @@ class TranscriptView extends StatelessWidget {
   Widget _buildBlock(BuildContext context, _Block b) {
     if (b is _UserBlock) return _userBubble(context, b.m);
     if (b is _ErrorBlock) return _errorBubble(context, b.m);
-    if (b is _StripBlock) return _runStrip(context, b.user, b.turns, b.lastTs);
+    if (b is _StripBlock)
+      return _runStrip(
+        context,
+        b.user,
+        b.turns,
+        b.lastTs,
+        waiting: b.waiting,
+      );
     if (b is _TimelineBlock)
       return _timeline(context, b.turns, skipLastText: b.skipText);
     if (b is _TurnBlock) return _assistantTurn(context, b.m);
@@ -340,26 +363,37 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 折叠条:轮数·耗时 · 动作图标 chips(思考/分工具计数,icon 代替文字)· 失败数(红,永不折叠)
+  /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → 工具图标×N → 💬回复,耗时收尾。
+  /// 谁在工作谁的图标呼吸(同尺寸原地替换,宽度不变,零抖动);
+  /// 次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   Widget _runStrip(
     BuildContext context,
     UserMsg? user,
-    List<AssistantMsg> inter,
-    int? lastTs,
-  ) {
+    List<AssistantMsg> turns,
+    int? lastTs, {
+    bool waiting = false,
+  }) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     final open = user?.runOpen == true;
-    // 正在跑的那一轮(末轮):只在"轮数"前挂一个小 loading(参考 bash 执行中),
-    // 不再出"思考中…"文字 chip;它的工具照常计入计数 chips(live 时就能看到 bash×2 涨)
-    final liveTurn = inter.isNotEmpty && inter.last.streaming ? inter.last : null;
-    final thinking = liveTurn != null &&
-        liveTurn.tools.isEmpty &&
-        liveTurn.thinkOpen;
-    // 思考中的末轮不计入 🧠×N段·N字(避免字数随 delta 跳),想完再结算进去
-    final done = thinking ? inter.sublist(0, inter.length - 1) : inter;
-    final segs = done.fold<int>(0, (s, a) => s + a.thinkSegs);
-    final chars = done.fold<int>(0, (s, a) => s + a.thinking.length);
-    final tools = inter.expand((a) => a.tools).toList();
+    final liveTurn = turns.isNotEmpty && turns.last.streaming ? turns.last : null;
+    final thinking = liveTurn?.thinkOpen == true;
+    final tools = turns.expand((a) => a.tools).toList();
+    final toolRunning = tools.any((t) => t.running);
+    final replying =
+        liveTurn != null && !thinking && !toolRunning && liveTurn.text.isNotEmpty;
+    // 请求数 = 已开始的轮数(一轮 = 一次 API 调用),正在等接口再 +1
+    final requests = turns.length + (waiting ? 1 : 0);
+    final segs = turns.fold<int>(0, (s, a) => s + a.thinkSegs);
+    final replies = turns.where((a) => a.text.isNotEmpty).length;
+    String toolName(ToolItem t) => prettyTool(t.name.isNotEmpty ? t.name : t.id);
+    final byName = <String, int>{};
+    for (final t in tools) {
+      byName[toolName(t)] = (byName[toolName(t)] ?? 0) + 1;
+    }
+    final names = byName.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final fails = tools.where((t) => t.isError).length;
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
         ? fmtDur(lastTs - user.ts!)
         : null;
@@ -373,47 +407,84 @@ class TranscriptView extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: _chipSurface(
           context,
-          // 交叉轴 top 对齐 + 每个非 chip 元素底部补 6px 圆点槽:
-          // 让"N轮·耗时"文本、chevron、loading 的可见行与工具图标行严格同高,
-          // 不被 chip 底部的呼吸圆点槽顶偏
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.start,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              _stripRowAlign(
-                Icon(
-                  open ? Icons.expand_less : Icons.expand_more,
-                  size: 16,
-                  color: cs.onSurfaceVariant,
+              Icon(
+                open ? Icons.expand_less : Icons.expand_more,
+                size: 14,
+                color: cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (requests > 0)
+                      _actChip(
+                        cs,
+                        Icons.cloud_outlined,
+                        cs.primary,
+                        requests,
+                        running: waiting,
+                      ),
+                    if (segs > 0)
+                      _actChip(
+                        cs,
+                        Icons.psychology_alt,
+                        p.thinking,
+                        segs,
+                        running: thinking,
+                      ),
+                    for (final e in names.take(4))
+                      _actChip(
+                        cs,
+                        toolIcon(e.key),
+                        p.tool,
+                        e.value,
+                        running: tools.any(
+                          (t) => t.running && toolName(t) == e.key,
+                        ),
+                      ),
+                    if (names.length > 4)
+                      Text(
+                        '+${names.length - 4}',
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          height: 1.2,
+                          color: cs.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    if (fails > 0)
+                      _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
+                    if (replies > 0)
+                      _actChip(
+                        cs,
+                        Icons.chat_bubble_outline,
+                        cs.tertiary,
+                        replies,
+                        running: replying,
+                      ),
+                  ],
                 ),
               ),
-              if (liveTurn != null)
-                _stripRowAlign(
-                  const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(strokeWidth: 1.8),
-                  ),
-                ),
-              _stripRowAlign(
+              if (dur != null) ...[
+                const SizedBox(width: 8),
                 Text(
-                  '${inter.length}轮${dur != null ? ' · $dur' : ''}',
+                  dur,
                   style: TextStyle(
-                    fontSize: T.fsLabel,
+                    fontSize: T.fsMicro,
                     height: 1.2,
                     fontWeight: FontWeight.w500,
                     color: cs.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
-              ..._actChips(
-                context,
-                segs: segs,
-                chars: chars,
-                tools: tools,
-                thinking: thinking,
-              ),
+              ],
             ],
           ),
           onTap: () => user != null ? c.toggleRun(user) : null,
@@ -422,138 +493,35 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 折叠条里非 chip 元素(chevron/loading/轮数文本)的对齐包装:
-  /// 底部补与 _actChip 圆点槽等高的 6px,使这些元素的可见行与工具图标行同高。
-  /// 用 Align(widthFactor:1) 而不是 Center:Center 会把宽度撑满父级导致 Wrap 错位,
-  /// Align(widthFactor:1) 收缩到内容真实宽度,Wrap 才能按内容紧凑排列。
-  Widget _stripRowAlign(Widget child) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 13,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: child,
-          ),
-        ),
-        const SizedBox(height: 6), // 与圆点槽等高
-      ],
-    );
-  }
-
-  /// 单个动作 chip:彩色图标 + 计数(次数>1 才显示 ×N,失败恒显)· 可带尾注(字数)
-  /// 底部固定 6px 高的圆点槽:该工具/思考正在跑时显示呼吸圆点(谁在工作一目了然),
-  /// 非工作状态留空——槽高恒定,圆点出现/消失不改变布局,不占横向空间
+  /// 单个动作 chip:图标 + 计数(次数>1 才显示 ×N,失败恒显);running 时图标呼吸
   Widget _actChip(
     ColorScheme cs,
     IconData icon,
     Color color,
     int count, {
-    String? trailing,
     bool strong = false,
     bool running = false,
   }) {
     final showCount = count > 1 || strong;
-    final num = TextStyle(
-      fontSize: T.fsMicro,
-      height: 1.2,
-      color: strong ? color : cs.onSurfaceVariant,
-      fontWeight: strong ? FontWeight.w600 : FontWeight.w500,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    return Column(
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: color),
-            if (showCount) ...[
-              const SizedBox(width: 3),
-              Text('×$count', style: num),
-            ],
-            if (trailing != null && trailing.isNotEmpty) ...[
-              const SizedBox(width: 3),
-              Text(
-                trailing,
-                style: num.copyWith(
-                  color: cs.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ],
-        ),
-        SizedBox(
-          height: 6,
-          child: running
-              ? _BreathDot(color: color)
-              : const SizedBox.shrink(),
-        ),
+        _Breath(icon: icon, color: color, active: running),
+        if (showCount) ...[
+          const SizedBox(width: 3),
+          Text(
+            '×$count',
+            style: TextStyle(
+              fontSize: T.fsMicro,
+              height: 1.2,
+              color: strong ? color : cs.onSurfaceVariant,
+              fontWeight: strong ? FontWeight.w600 : FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ],
     );
-  }
-
-  // (工作指示圆点是文件底部的 _BreathDot StatefulWidget:AnimationController 反复正反向)
-
-  /// 折叠条的动作图标 chips:思考×N段+字数 · 分工具 icon×计数 · 失败(红)
-  List<Widget> _actChips(
-    BuildContext context, {
-    required int segs,
-    required int chars,
-    required List<ToolItem> tools,
-    bool thinking = false, // 末轮正在思考:思考 chip 下也出呼吸圆点
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    final fails = tools.where((t) => t.isError).length;
-    final byName = <String, int>{};
-    for (final t in tools) {
-      final n = prettyTool(t.name.isNotEmpty ? t.name : t.id);
-      byName[n] = (byName[n] ?? 0) + 1;
-    }
-    final names = byName.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return [
-      if (segs > 0)
-        _actChip(
-          cs,
-          Icons.psychology_alt,
-          p.thinking,
-          segs,
-          trailing: chars > 0 ? '${fmtNum(chars)}字' : null,
-          running: thinking,
-        ),
-      for (final e in names.take(4))
-        _actChip(
-          cs,
-          toolIcon(e.key),
-          p.tool,
-          e.value,
-          running: tools.any(
-            (t) =>
-                t.running &&
-                prettyTool(t.name.isNotEmpty ? t.name : t.id) == e.key,
-          ),
-        ),
-      if (names.length > 4)
-        Text(
-          '+${names.length - 4}',
-          style: TextStyle(
-            fontSize: T.fsMicro,
-            height: 1.2,
-            color: cs.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      if (fails > 0)
-        _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
-    ];
   }
 
   Widget _userBubble(BuildContext context, UserMsg m) {
@@ -1294,9 +1262,10 @@ String? _dayLabel(int? ts) {
 /// 折叠条(某轮用户消息的全部中间过程摘要)
 class _StripBlock extends _Block {
   final UserMsg? user; // 锚点/开合态载体
-  final List<AssistantMsg> turns; // 含末轮(末轮文本由 merged 气泡展示)
+  final List<AssistantMsg> turns; // 含末轮(末轮文本由气泡展示);初始等接口时为空
   final int? lastTs;
-  const _StripBlock(this.user, this.turns, this.lastTs);
+  final bool waiting; // 正在等接口(☁ 呼吸,请求数 +1)
+  const _StripBlock(this.user, this.turns, this.lastTs, {this.waiting = false});
   @override
   Key get key => ValueKey('strip#${user?.hashCode}#$lastTs');
 }
@@ -1376,22 +1345,42 @@ class _CompactDotsState extends State<_CompactDots>
 }
 
 
-/// 工作指示圆点:6px,透明度 0.3↔1 反复呼吸,挂在正在工作的 chip 下方。
-/// 独立 StatefulWidget 自驱动 AnimationController,不依赖外部 setState。
-class _BreathDot extends StatefulWidget {
+/// 工作中的图标呼吸:透明度 0.3↔1 正反向循环;active=false 时静态图标。
+/// 图标尺寸位置不变,只动 opacity 图层——宽度零变化,不引入布局抖动。
+/// 独立 StatefulWidget 自驱动 AnimationController,不依赖外部 setState
+class _Breath extends StatefulWidget {
+  final IconData icon;
   final Color color;
-  const _BreathDot({required this.color});
+  final bool active;
+  const _Breath({required this.icon, required this.color, required this.active});
 
   @override
-  State<_BreathDot> createState() => _BreathDotState();
+  State<_Breath> createState() => _BreathState();
 }
 
-class _BreathDotState extends State<_BreathDot>
-    with SingleTickerProviderStateMixin {
+class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
   late final AnimationController _ctl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true); // 正反向循环 = 呼吸
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _ctl.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(_Breath old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !_ctl.isAnimating) {
+      _ctl.repeat(reverse: true);
+    } else if (!widget.active && _ctl.isAnimating) {
+      _ctl
+        ..stop()
+        ..value = 1;
+    }
+  }
 
   @override
   void dispose() {
@@ -1401,14 +1390,11 @@ class _BreathDotState extends State<_BreathDot>
 
   @override
   Widget build(BuildContext context) {
+    final icon = Icon(widget.icon, size: 13, color: widget.color);
+    if (!widget.active) return icon;
     return FadeTransition(
       opacity: Tween(begin: 0.3, end: 1.0).animate(_ctl),
-      child: Container(
-        width: 4,
-        height: 4,
-        margin: const EdgeInsets.only(top: 2),
-        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
-      ),
+      child: icon,
     );
   }
 }

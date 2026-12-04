@@ -35,36 +35,48 @@ void main() {
     return c;
   }
 
-  testWidgets('折叠条动作 chips:图标代替文字,计数整齐排列', (tester) async {
+  testWidgets('折叠条动作 chips:生命周期顺序,次数全部记在 chip 上', (tester) async {
     final c = buildItems();
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
+    Finder strip() => find.ancestor(
+      of: find.byIcon(Icons.expand_more),
+      matching: find.byType(Material),
+    ).first;
 
-    // 头部:轮数+耗时(不再有"中间过程/思考/工具/失败"文字)
-    expect(find.text('2轮 · 16s'), findsOneWidget);
+    // 头部只有耗时:"N轮"由 ☁ chip 的次数承担,不再有轮数/字数/分类文字
+    expect(find.text('16s'), findsOneWidget);
+    expect(find.textContaining('轮'), findsNothing);
+    expect(find.textContaining('字'), findsNothing);
     expect(find.textContaining('中间过程'), findsNothing);
     expect(find.textContaining('思考'), findsNothing);
     expect(find.textContaining('失败'), findsNothing);
-    expect(find.textContaining('工具'), findsNothing);
 
-    // 思考 chip:图标 + ×2(2msg×2段) + 50字
+    // ☁ 请求 = 轮数(2 轮 = 2 次 API 调用);💬 回复 = 出过正文的轮数(2)
+    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
+    // 🧠 思考段数 2msg×2段=4;bash 4 次;read/edit 各 2 次
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
-    expect(find.text('×2'), findsNWidgets(2)); // 思考×2 与 bash×2
-    expect(find.text('50字'), findsOneWidget);
+    expect(find.text('×4'), findsNWidgets(2)); // 🧠×4 与 bash×4
+    expect(find.text('×2'), findsNWidgets(4)); // ☁×2、read×2、edit×2、💬×2
+    expect(find.text('×1'), findsOneWidget); // 失败恒显计数
 
-    // 工具 chips:bash(terminal)×2 + read/edit 单次只显图标 + 失败
+    // 工具 chips:bash(terminal) + read + edit + 失败;write 第 5 种收进 +1
     expect(find.byIcon(Icons.terminal), findsOneWidget);
     expect(find.byIcon(Icons.description_outlined), findsOneWidget);
     expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
     expect(find.byIcon(Icons.cancel_outlined), findsOneWidget);
-    expect(find.text('×1'), findsOneWidget); // 失败恒显计数
-
-    // 4 种以上工具时收进 +N
+    expect(find.byIcon(Icons.save_outlined), findsNothing);
     expect(find.text('+1'), findsOneWidget);
+    // 收敛态没有呼吸
+    expect(
+      find.descendant(of: strip(), matching: find.byType(FadeTransition)),
+      findsNothing,
+    );
   });
 
-  testWidgets('单轮折叠条同样图标化,流式出 loading', (tester) async {
+  testWidgets('单轮流式:工具在跑时只有它的图标呼吸,没有 loading/字数', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     c.items.add(UserMsg('q'));
@@ -77,13 +89,23 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
+    Finder strip() => find.ancestor(
+      of: find.byIcon(Icons.expand_more),
+      matching: find.byType(Material),
+    ).first;
+    Finder breaths() =>
+        find.descendant(of: strip(), matching: find.byType(FadeTransition));
 
-    // 有工具后不再"思考中…"文字,loading 挂条上;按完成态给计数;write → save 图标
     expect(find.text('思考中…'), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.byIcon(Icons.save_outlined), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.textContaining('字'), findsNothing);
+    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget); // 1 次请求
+    expect(find.byIcon(Icons.save_outlined), findsOneWidget); // write → save 图标
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
-    expect(find.text('3字'), findsOneWidget);
+    // 正在工作的只有 write:它的图标是呼吸(FadeTransition),🧠/☁ 静止
+    expect(breaths(), findsOneWidget);
+    final breath = tester.widget<FadeTransition>(breaths());
+    expect((breath.child as Icon).icon, Icons.save_outlined);
   });
 
   testWidgets('单轮收敛:过程并进折叠条不再常驻,开合时间轴可回看', (tester) async {
@@ -111,29 +133,31 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 折叠条接管过程:'1轮 · 2s' 出现,chips 在条上;答案气泡仍在
-    expect(find.textContaining('1轮'), findsOneWidget);
+    // 折叠条接管过程:☁1 次 🧠1 段 ⌨1 次 💬1 次 + 耗时;答案气泡仍在
+    expect(find.text('2s'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
-    expect(find.text('3字'), findsOneWidget);
+    expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
+    expect(find.textContaining('字'), findsNothing);
     expect(find.text('答'), findsOneWidget);
     // 元信息胶囊不再常驻:时间轴默认收起,思考正文不可见
     expect(find.text('abc'), findsNothing);
 
     // 点折叠条 → 时间轴展开(思考行标签);点标签 → 正文可见;收起 → 全部消失
-    await tester.tap(find.textContaining('1轮'));
+    await tester.tap(find.byIcon(Icons.expand_more));
     await tester.pumpAndSettle();
     expect(find.text('思考 · 3字'), findsOneWidget);
     expect(find.text('abc'), findsNothing); // 正文仍收着
     await tester.tap(find.text('思考 · 3字'));
     await tester.pumpAndSettle();
     expect(find.text('abc'), findsOneWidget);
-    await tester.tap(find.textContaining('1轮'));
+    await tester.tap(find.byIcon(Icons.expand_less).first); // 时间轴上也有收起箭头
     await tester.pumpAndSettle();
     expect(find.text('abc'), findsNothing);
     expect(find.text('思考 · 3字'), findsNothing);
   });
 
-  testWidgets('干活时只有折叠条+气泡:思考中只出 loading,末轮不再单出胶囊', (tester) async {
+  testWidgets('干活时谁在工作谁的图标呼吸:思考→工具→回复,条高不变', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     final u = UserMsg('run')..ts = 1000;
@@ -142,7 +166,8 @@ void main() {
       ..thinking = '第一段'
       ..thinkSegs = 1 // 真实流式里首个 thinking delta 就会计段
       ..thinkOpen = true
-      ..streaming = true;
+      ..streaming = true
+      ..ts = 9000;
     c.items.add(a);
     // 手机宽度:chips 不换行,对齐断言在同一行内才有意义
     tester.view.physicalSize = const Size(390, 844);
@@ -162,61 +187,149 @@ void main() {
       await tester.pump();
     }
 
-    await pump();
+    // 折叠条 = chevron 所在的 Material 面;呼吸中的图标 = FadeTransition.child
     Finder strip() => find.ancestor(
-      of: find.textContaining('1轮'),
-      matching: find.byType(Wrap),
+      of: find.byIcon(Icons.expand_more),
+      matching: find.byType(Material),
     ).first;
-    // 没有"思考中…"文字;loading 长在折叠条上(和"1轮"同一个 Wrap)
-    expect(find.text('思考中…'), findsNothing);
-    expect(
-      find.descendant(of: strip(), matching: find.byType(CircularProgressIndicator)),
-      findsOneWidget,
-    );
-    expect(find.byIcon(Icons.psychology_alt), findsNothing); // 思考中的末轮不计 🧠 chip
-    expect(find.textContaining('字'), findsNothing); // 字数不随 delta 跳
+    // 条内呼吸中的图标(FadeTransition 直接包着 Icon)
+    Set<IconData?> breathing() => tester
+        .widgetList<FadeTransition>(
+          find.descendant(of: strip(), matching: find.byType(FadeTransition)),
+        )
+        .map((f) => f.child)
+        .whereType<Icon>()
+        .map((i) => i.icon)
+        .toSet();
 
-    // 思考变长:仍只有 loading,不出字数
+    await pump();
+    expect(find.text('思考中…'), findsNothing);
+    expect(find.textContaining('字'), findsNothing); // 字数不随 delta 跳
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    // 思考中:☁ 已记 1 次(静止),🧠 呼吸;没正文 → 还没有 💬
+    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.chat_bubble_outline), findsNothing);
+    expect(breathing(), {Icons.psychology_alt});
+
+    // 思考变长:没有字数,呼吸归属不变
     a.thinking = '很长的思考' * 50;
     c.refresh();
     await tester.pump();
-    expect(find.text('思考中…'), findsNothing);
     expect(find.textContaining('字'), findsNothing);
+    expect(breathing(), {Icons.psychology_alt});
 
-    // 工具开跑:bash 计入 chips,思考结算成 🧠×1·N字,loading 仍在条上
+    // 工具开跑:🧠 结算静止,⌨ 呼吸
     a..thinkOpen = false;
     a.tools.add(ToolItem(id: 'b0', name: 'bash')..running = true);
     c.refresh();
     await tester.pump();
-    expect(find.text('思考中…'), findsNothing);
     expect(find.byIcon(Icons.terminal), findsOneWidget);
-    expect(find.textContaining('字'), findsOneWidget);
-    expect(find.descendant(of: strip(), matching: find.byType(CircularProgressIndicator)), findsOneWidget);
+    expect(breathing(), {Icons.terminal});
 
-    // 对齐:折叠条里 chevron / loading / "N轮"文本 / 工具图标 的可见行必须同顶(13px 行),
-    // 不能被 chip 底部的呼吸圆点槽顶偏——比对各自行内图标的 top
+    // 对齐:条里 chevron / 各 chip 图标 / 耗时文本 必须同顶(13px 行内亚像素差)
     final tops = <double>[];
     for (final w in tester.widgetList(
       find.descendant(of: strip(), matching: find.byType(Icon)),
     )) {
       tops.add(tester.getRect(find.byWidget(w)).top);
     }
-    final textTop = tester.getRect(find.textContaining('1轮')).top;
+    final textTop = tester.getRect(find.text('8s')).top;
     for (final t in tops) {
-      expect((t - textTop).abs(), lessThanOrEqualTo(1.5)); // 字体行高与图标 13px 的亚像素差
+      expect((t - textTop).abs(), lessThanOrEqualTo(1.5));
     }
-    // 行内只有一行时折叠条高度 = 行 13 + 槽 6 + 上下 padding,收敛后不变
     final h = tester.getSize(strip()).height;
 
-    // 本轮收敛(答案出完):条的高度不变——没有胶囊消失带来的那一跳
-    a..streaming = false..text = '答';
+    // 工具跑完 → 回复中:💬 出现并呼吸,⌨ 静止
     a.tools.first.running = false;
+    a.text = '答';
+    c.refresh();
+    await tester.pump();
+    expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
+    expect(breathing(), {Icons.chat_bubble_outline});
+
+    // 本轮收敛(答案出完):条的高度不变——没有胶囊消失带来的那一跳
+    a.streaming = false;
     c.refresh();
     await tester.pumpAndSettle();
-    expect(find.byType(CircularProgressIndicator), findsNothing); // loading 退场
-    expect(find.textContaining('1轮'), findsOneWidget);
+    expect(breathing(), isEmpty); // 呼吸退场
+    expect(find.text('8s'), findsOneWidget);
     expect(tester.getSize(strip()).height, h);
     expect(find.text('答'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.chat_bubble_outline), findsOneWidget);
+  });
+
+  testWidgets('等接口:工具跑完到下一段思考之前 ☁ 呼吸,次数 +1;首轮未回也出条', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    final u = UserMsg('run')..ts = 1000;
+    c.items.add(u);
+    final a1 = AssistantMsg()
+      ..thinking = 'x'
+      ..thinkSegs = 1
+      ..streaming = false
+      ..ts = 3000;
+    a1.tools.add(ToolItem(id: 'b0', name: 'bash')..running = false);
+    c.items.add(a1);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TranscriptView(c),
+          ),
+        ),
+      ),
+    );
+    Finder strip() => find.ancestor(
+      of: find.byIcon(Icons.expand_more),
+      matching: find.byType(Material),
+    ).first;
+    // 条内呼吸中的图标(FadeTransition 直接包着 Icon)
+    Set<IconData?> breathing() => tester
+        .widgetList<FadeTransition>(
+          find.descendant(of: strip(), matching: find.byType(FadeTransition)),
+        )
+        .map((f) => f.child)
+        .whereType<Icon>()
+        .map((i) => i.icon)
+        .toSet();
+
+    // 不在跑:☁×1 静止,没有 💬(本轮没正文)
+    await tester.pumpAndSettle();
+    expect(find.text('×1'), findsNothing);
+    expect(breathing(), isEmpty);
+
+    // 任务在跑、末轮已结束、没工具在跑 = 等接口:☁×2 呼吸
+    c.busy = true;
+    c.refresh();
+    await tester.pump();
+    expect(find.text('×2'), findsOneWidget); // ☁×2(第 2 次请求已发出)
+    expect(breathing(), {Icons.cloud_outlined});
+
+    // 下一段思考到达:新轮开始,☁ 结算 ×2 静止,🧠 呼吸
+    final a2 = AssistantMsg()
+      ..thinking = 'y'
+      ..thinkSegs = 1
+      ..thinkOpen = true
+      ..streaming = true
+      ..ts = 6000;
+    c.items.add(a2);
+    c.refresh();
+    await tester.pump();
+    expect(find.text('×2'), findsNWidgets(2)); // ☁×2、🧠×2
+    expect(breathing(), {Icons.psychology_alt});
+
+    // 首条消息刚发出、一轮都没开始:只有 ☁ 的空条
+    c.items
+      ..clear()
+      ..add(UserMsg('first')..ts = 1000);
+    c.refresh();
+    await tester.pump();
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_outlined), findsOneWidget);
+    expect(breathing(), {Icons.cloud_outlined});
+    expect(find.text('×1'), findsNothing);
   });
 
   testWidgets('时间轴工具节点用专属图标', (tester) async {
