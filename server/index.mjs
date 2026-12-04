@@ -49,7 +49,7 @@ const sessionSweeper = setInterval(() => {
     live.delete(id);
     for (const res of e.clients) res.end();
     e.clients.clear();
-    e.s.dispose().catch(() => {});
+    e.s.dispose()?.catch(() => {}); // SDK dispose() 返回 undefined(非 promise),?. 防炸——此前曾把进程崩死
   }
 }, 5 * 60_000);
 sessionSweeper.unref?.();
@@ -223,7 +223,7 @@ async function autoName(entry, id) {
     // 生成失败静默跳过:列表会退回 firstMessage 展示
   } finally {
     entry.naming = false;
-    if (tmp) tmp.dispose().catch(() => {});
+    if (tmp) tmp.dispose()?.catch(() => {}); // 同上:dispose() 可能返回 undefined
   }
 }
 

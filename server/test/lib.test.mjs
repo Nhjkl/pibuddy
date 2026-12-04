@@ -211,3 +211,11 @@ test("pickToolImage: 按 toolCallId+idx 抽图,mime 魔数判定,越界/无匹�
   const typed = pickToolImage([{ role: "toolResult", toolCallId: "x", content: [{ type: "image", data: pngB64, mimeType: "image/webp" }] }], "x", 0);
   assert.equal(typed.mime, "image/webp", "块自带 mimeType 优先");
 });
+
+test("index.mjs 不在 dispose() 返回值上直接链 .catch(SDK dispose 返回 undefined,曾崩进程)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const idx = readFileSync(new URL("../index.mjs", import.meta.url), "utf8");
+  // dispose 调用点必须用 ?. 或裸调/await,不得直接链任何方法(promise 或否)
+  const bad = [...idx.matchAll(/dispose\(\)\s*\.\s*(\w+)/g)].map((m) => `dispose().${m[1]}`);
+  assert.deepEqual(bad, [], "dispose() 后直接链方法会在 undefined 上炸(SDK dispose 非 promise)");
+});
