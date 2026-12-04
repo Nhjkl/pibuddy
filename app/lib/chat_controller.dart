@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
-    show TextSelection, TextEditingController, GlobalKey;
+    show LayerLink, TextSelection, TextEditingController, GlobalKey;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +22,9 @@ class RunStripAnchor {
   final GlobalKey key = GlobalKey();
   double? top; // 折叠条顶部在列表内容中的位置(scroll.pixels 同系)
   double height = 40;
+  // 💬 chip → 悬浮回复气泡(reply_popup):LayerLink 跟随滚动,图标盒对准尖尖
+  final LayerLink replyLink = LayerLink();
+  final GlobalKey replyIconKey = GlobalKey();
 }
 
 /// 输入栏 / 联想用 skill 元信息(GET /api/skills)
@@ -349,9 +352,42 @@ TextFormField(
   AssistantMsg streamMsg() {
     final cur = _streamingTurn();
     if (cur != null) return cur;
+    // 新轮开跑:上一轮正文随之被折叠埋掉,记 flash 让悬浮气泡提示(不跨用户消息回溯)
+    for (var j = items.length - 1; j >= 0; j--) {
+      final it = items[j];
+      if (it is UserMsg) break;
+      if (it is AssistantMsg) {
+        if (it.text.isNotEmpty) {
+          _flashReply(it);
+          _notify(); // 直调 streamMsg 的测试/无后续事件的场景也能触发 popup 检查
+        }
+        break;
+      }
+    }
     final a = AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch);
     items.add(a);
     return a;
+  }
+
+  // ---- 悬浮回复气泡(reply_popup)数据 ----
+  UserMsg? replyFlashUser; // 归属轮的用户消息(锚定其折叠条)
+  AssistantMsg? replyFlashTurn; // 刚落定/刚被埋掉的正文轮
+  int replyFlashSeq = 0; // 递增序号:popup 靠它感知新事件
+
+  /// 正文落定的轮记为 flash;是否浮出由 popup 裁量(折叠态、条在视口、末轮贴底除外)。
+  /// 两个触发时机:① assistant 事件:末轮答案落定,滚离贴底的用户也能收到"回复到了";
+  /// ② 下一轮开跑:中间轮正文刚被折叠埋掉,浮出让叙述多停留几秒。
+  void _flashReply(AssistantMsg a) {
+    final i = items.indexOf(a);
+    if (i < 0) return;
+    for (var j = i - 1; j >= 0; j--) {
+      if (items[j] is UserMsg) {
+        replyFlashUser = items[j] as UserMsg;
+        replyFlashTurn = a;
+        replyFlashSeq++;
+        return;
+      }
+    }
   }
 
   ToolItem? findTool(String id) => _toolIdx[id];
@@ -979,6 +1015,7 @@ TextFormField(
           a.tools.isEmpty) {
         items.remove(a);
       }
+      if (a.text.isNotEmpty) _flashReply(a); // ① 正文落定
       _notify();
     } else if (t == 'toolResult') {
       final m = ev['message'] as Map<String, dynamic>;

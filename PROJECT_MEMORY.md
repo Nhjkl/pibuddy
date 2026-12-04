@@ -21,7 +21,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 ## 核心机制(易忘)
 - **忙时交互**: 发送键=RadialSendButton,忙时点击弧线展开 排队/插话/终止(OverlayEntry,180ms);空闲直接发送
 - **排队消息**: 不落气泡,挂 `pendingQ` chips 于输入栏;`queue_update` n 减少时 `_syncQueue` 才把最早一条转成 UserMsg 气泡;steer 立即注入(空闲时降级普通发送)
-- **中间过程时间轴**: UserMsg.runOpen 展开扁平时间轴(思考/工具/文本独立行,左节点+竖线);`chat_controller.strips: Map<UserMsg, RunStripAnchor>`(GlobalKey+缓存列表坐标 top/height,因 ListView 懒加载滑远后元素卸载,不能靠 localToGlobal);滑出屏顶后 chat_screen 的 `CollapseRunsPill` 浮出"收起中间过程"
+- **中间过程时间轴**: 设计理念见 `docs/run-strip.md`;UserMsg.runOpen 展开扁平时间轴(思考/工具/文本独立行,左节点+竖线);`chat_controller.strips: Map<UserMsg, RunStripAnchor>`(GlobalKey+缓存列表坐标 top/height,因 ListView 懒加载滑远后元素卸载,不能靠 localToGlobal);滑出屏顶后 chat_screen 的 `CollapseRunsPill` 浮出"收起中间过程"
 - **滚动几何坑**: 滚动回调里 localToGlobal 是旧几何,须 `addPostFrameCallback` 帧后再算;flutter test 里 debugPrint 会丢行,调试用 `throw StateError('PROBE ...')`
 
 ## 发版流程

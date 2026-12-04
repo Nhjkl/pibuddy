@@ -403,6 +403,10 @@ class TranscriptView extends StatelessWidget {
         : null;
     // 尾部:仅耗时,贴右;还没结束(lastTs 未到)时不显示
     final tail = dur;
+    // 锚点:Align key 供浮动收起胶囊定位;replyLink/replyIconKey 供悬浮回复气泡
+    final anchor = user != null
+        ? (c.strips[user] ??= RunStripAnchor())
+        : null;
     // 生命周期 chips(☁→🧠→曦→✕→💬),单行排布
     final chips = <Widget>[
       if (requests > 0)
@@ -431,19 +435,28 @@ class TranscriptView extends StatelessWidget {
         ),
       if (fails > 0) _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
       if (replies > 0)
-        _actChip(
-          cs,
-          Icons.chat_bubble_outline,
-          cs.tertiary,
-          replies,
-          running: replying,
-        ),
+        anchor == null
+            ? _actChip(
+                cs,
+                Icons.chat_bubble_outline,
+                cs.tertiary,
+                replies,
+                running: replying,
+              )
+            : CompositedTransformTarget(
+                link: anchor.replyLink,
+                child: _actChip(
+                  cs,
+                  Icons.chat_bubble_outline,
+                  cs.tertiary,
+                  replies,
+                  running: replying,
+                  iconKey: anchor.replyIconKey,
+                ),
+              ),
     ];
-    final k = user != null
-        ? (c.strips[user] ??= RunStripAnchor()).key
-        : null; // 浮动收起胶囊靠它定位
     return Align(
-      key: k,
+      key: anchor?.key,
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -505,12 +518,13 @@ class TranscriptView extends StatelessWidget {
     int count, {
     bool strong = false,
     bool running = false,
+    Key? iconKey, // 💬 图标盒:悬浮回复气泡尖尖对准它
   }) {
     final showCount = count > 1 || strong;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _Breath(icon: icon, color: color, active: running),
+        _Breath(key: iconKey, icon: icon, color: color, active: running),
         if (showCount) ...[
           const SizedBox(width: 2),
           Text(
@@ -1397,7 +1411,12 @@ class _Breath extends StatefulWidget {
   final IconData icon;
   final Color color;
   final bool active;
-  const _Breath({required this.icon, required this.color, required this.active});
+  const _Breath({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.active,
+  });
 
   @override
   State<_Breath> createState() => _BreathState();
