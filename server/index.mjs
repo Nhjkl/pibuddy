@@ -243,50 +243,6 @@ async function autoName(entry, id) {
   }
 }
 
-// ---------- 远程确认桥:扩展/MCP 的 ui.confirm/select/input 转 SSE 卡片,在手机/网页上批 ----------
-// 无人应答兜底 5 分钟:confirm 拒绝、select/input 取消;扩展自带的 opts.timeout 优先
-const UI_TIMEOUT_MS = 5 * 60 * 1000;
-
-function makeUiContext(entry, id) {
-  const pending = entry.pendingUi; // reqId -> { req, settle }
-  const request = (kind, title, message, options, timeout) =>
-    new Promise((resolve) => {
-      const req = {
-        id: randomUUID(),
-        kind,
-        title: String(title ?? ""),
-        message: message ? String(message) : undefined,
-        options,
-      };
-      const settle = (payload) => {
-        if (!pending.has(req.id)) return; // 已应答/已超时:后来的应答丢弃
-        clearTimeout(timer);
-        pending.delete(req.id);
-        broadcast(id, { t: "ui_resolve", id: req.id, ...payload });
-        resolve(payload.confirmed ?? payload.value);
-      };
-      const timer = setTimeout(
-        () => settle(kind === "confirm" ? { confirmed: false } : { cancelled: true }),
-        timeout,
-      );
-      pending.set(req.id, { req, settle });
-      broadcast(id, { t: "ui_request", req }); // 会话流:正在看这个会话的客户端出卡片
-      gSend({ t: "ui_request", id, title: req.title }); // 全局流:后台会话等待确认时也能提醒
-    });
-  return new Proxy(
-    {
-      select: (title, options, opts) =>
-        request("select", title, undefined, (options ?? []).map(String), opts?.timeout ?? UI_TIMEOUT_MS),
-      confirm: (title, message, opts) =>
-        request("confirm", title, message, undefined, opts?.timeout ?? UI_TIMEOUT_MS).then((v) => v === true),
-      input: (title, placeholder, opts) =>
-        request("input", title, placeholder, undefined, opts?.timeout ?? UI_TIMEOUT_MS),
-      notify: (message, type) => broadcast(id, { t: "ui_notify", message: String(message ?? ""), type: type ?? "info" }),
-    },
-    { get: (t, p) => (p in t ? t[p] : () => {}) }, // 终端装饰类方法(setStatus/setWidget/...)一律 no-op
-  );
-}
-
 // ---------- session lifecycle ----------
 async function openSession({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
@@ -312,9 +268,9 @@ async function openSession({ cwd, path }) {
 
   const { session } = await createAgentSession(opts);
   const id = session.sessionId;
-  const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false, pendingUi: new Map() };
+  const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false };
   // mode:"rpc" 必须显式声明,否则 hasUI=false,扩展的 confirm 静默吞掉(默认 print 模式的坑)
-  await session.bindExtensions({ uiContext: makeUiContext(entry, id), mode: "rpc" }); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
+  await session.bindExtensions({}); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   live.set(id, entry);
   wsCache = null; // 新会话文件落盘:工作区派生缓存失效
 
@@ -760,7 +716,6 @@ const server = http.createServer(async (req, res) => {
         if (!sub && req.method === "DELETE") {
           const delFile = url.searchParams.get("file") === "1";
           if (entry) {
-            for (const [, h] of entry.pendingUi) h.settle({ cancelled: true }); // 卸载前解决未决确认,别让扩展吊死
             await entry.s.dispose();
             live.delete(id);
           } else if (!delFile) {
@@ -780,22 +735,7 @@ const server = http.createServer(async (req, res) => {
         if (!entry) return send(res, 404, { error: "session not loaded (POST /api/sessions {path}) to load" });
 
         if (sub === "messages" && req.method === "GET") {
-          return send(res, 200, {
-            messages: entry.s.messages.map(simplifyMessage).filter(Boolean),
-            pendingUi: [...entry.pendingUi.values()].map((h) => h.req), // 断线重连恢复未决确认卡片
-          });
-        }
-
-        // 远程确认应答:不存在的 reqId 返 410(已超时/已应答/会话已重开),客户端据此收卡片
-        if (sub === "ui_response" && req.method === "POST") {
-          const body = await readBody(req);
-          const hit = entry.pendingUi.get(String(body.id ?? ""));
-          if (!hit) return send(res, 410, { error: "request expired or already answered" });
-          const { req: pending, settle } = hit;
-          if (pending.kind === "confirm") settle({ confirmed: body.confirmed === true });
-          else if (body.cancelled === true) settle({ cancelled: true });
-          else settle({ value: String(body.value ?? "") });
-          return send(res, 200, { ok: true });
+          return send(res, 200, { messages: entry.s.messages.map(simplifyMessage).filter(Boolean) });
         }
 
         if (sub === "message" && req.method === "POST") {

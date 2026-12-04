@@ -36,9 +36,8 @@ npm install        # 首次
 | GET/POST | `/api/sessions/:id/thinking` | 查看/设置思考等级（POST `{level}`，会自动钐制到模型支持范围） |
 | GET | `/api/sessions?cwd=...` | 列出工作目录的历史会话 |
 | POST | `/api/sessions` `{cwd, path?}` | 新建会话;带 `path` 则恢复历史会话 |
-| GET | `/api/sessions/:id/messages` | 消息快照(含 `pendingUi`:等待远程确认的请求，断线恢复用) |
-| GET | `/api/sessions/:id/events` | SSE 流(delta/thinking/tool/assistant/done/error/ui_request/ui_resolve/ui_notify) |
-| POST | `/api/sessions/:id/ui_response` `{id,confirmed?/value?/cancelled?}` | 应答远程确认卡片;未知 reqId 返 410;5 分钟无应答服务端自动收敛(confirm→拒绝，select/input→取消) |
+| GET | `/api/sessions/:id/messages` | 消息快照 |
+| GET | `/api/sessions/:id/events` | SSE 流(delta/thinking/tool/assistant/done/error) |
 | POST | `/api/sessions/:id/message` `{text}` | 发消息;忙时返回 `queued:true` 并排队(当前轮后接着跑) |
 | POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑 |
 | DELETE | `/api/sessions/:id/queue?index=i` | 撤回第 i 条排队消息;不动当前轮,剩余原样重排 |
