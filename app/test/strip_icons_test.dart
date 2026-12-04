@@ -64,7 +64,7 @@ void main() {
     expect(find.text('+1'), findsOneWidget);
   });
 
-  testWidgets('单轮 meta chip 同样图标化,流式显示思考中', (tester) async {
+  testWidgets('单轮折叠条同样图标化,流式出 loading', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     c.items.add(UserMsg('q'));
@@ -78,8 +78,9 @@ void main() {
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
 
-    // 有工具后不再"思考中…",按完成态给计数;write → save 图标
+    // 有工具后不再"思考中…"文字,loading 挂条上;按完成态给计数;write → save 图标
     expect(find.text('思考中…'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.byIcon(Icons.save_outlined), findsOneWidget);
     expect(find.byIcon(Icons.psychology_alt), findsOneWidget);
     expect(find.text('3字'), findsOneWidget);
@@ -132,7 +133,7 @@ void main() {
     expect(find.text('思考 · 3字'), findsNothing);
   });
 
-  testWidgets('干活时只有折叠条+气泡:思考中是条上的 live chip,末轮不再单出胶囊', (tester) async {
+  testWidgets('干活时只有折叠条+气泡:思考中只出 loading,末轮不再单出胶囊', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     final u = UserMsg('run')..ts = 1000;
@@ -162,29 +163,31 @@ void main() {
       of: find.textContaining('1轮'),
       matching: find.byType(Wrap),
     ).first;
-    // "思考中…"长在折叠条上(和"1轮"同一个 Wrap),不是条下另起的胶囊
+    // 没有"思考中…"文字;loading 长在折叠条上(和"1轮"同一个 Wrap)
+    expect(find.text('思考中…'), findsNothing);
     expect(
-      find.descendant(of: strip(), matching: find.text('思考中…')),
+      find.descendant(of: strip(), matching: find.byType(CircularProgressIndicator)),
       findsOneWidget,
     );
-    expect(find.byIcon(Icons.psychology_alt), findsOneWidget); // 条上 live 图标
+    expect(find.byIcon(Icons.psychology_alt), findsNothing); // 思考中的末轮不计 🧠 chip
     expect(find.textContaining('字'), findsNothing); // 字数不随 delta 跳
 
-    // 思考变长:仍是"思考中…",不出字数
+    // 思考变长:仍只有 loading,不出字数
     a.thinking = '很长的思考' * 50;
     c.refresh();
     await tester.pump();
-    expect(find.text('思考中…'), findsOneWidget);
+    expect(find.text('思考中…'), findsNothing);
     expect(find.textContaining('字'), findsNothing);
 
-    // 工具开跑:live chip 换成工具名+转圈,思考结算成 🧠×1·N字
+    // 工具开跑:bash 计入 chips,思考结算成 🧠×1·N字,loading 仍在条上
     a..thinkOpen = false;
     a.tools.add(ToolItem(id: 'b0', name: 'bash')..running = true);
     c.refresh();
     await tester.pump();
     expect(find.text('思考中…'), findsNothing);
-    expect(find.descendant(of: strip(), matching: find.text('bash')), findsOneWidget);
+    expect(find.byIcon(Icons.terminal), findsOneWidget);
     expect(find.textContaining('字'), findsOneWidget);
+    expect(find.descendant(of: strip(), matching: find.byType(CircularProgressIndicator)), findsOneWidget);
     final h = tester.getSize(strip()).height;
 
     // 本轮收敛(答案出完):条的高度不变——没有胶囊消失带来的那一跳
@@ -192,7 +195,7 @@ void main() {
     a.tools.first.running = false;
     c.refresh();
     await tester.pumpAndSettle();
-    expect(find.text('bash'), findsNothing); // live chip 退场
+    expect(find.byType(CircularProgressIndicator), findsNothing); // loading 退场
     expect(find.textContaining('1轮'), findsOneWidget);
     expect(tester.getSize(strip()).height, h);
     expect(find.text('答'), findsOneWidget);

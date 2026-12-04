@@ -348,34 +348,15 @@ class TranscriptView extends StatelessWidget {
     int? lastTs,
   ) {
     final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
     final open = user?.runOpen == true;
-    // 正在跑的那一轮(末轮):思考中/工具执行中出 live chip,字数不跟着 delta 跳;
-    // 它的工具照常计入计数 chips(live 时就能看到 bash×2 涨)
+    // 正在跑的那一轮(末轮):只在"轮数"前挂一个小 loading(参考 bash 执行中),
+    // 不再出"思考中…"文字 chip;它的工具照常计入计数 chips(live 时就能看到 bash×2 涨)
     final liveTurn = inter.isNotEmpty && inter.last.streaming ? inter.last : null;
-    final running = liveTurn?.tools.where((t) => t.running).toList() ?? [];
-    final Widget? live;
-    if (liveTurn == null) {
-      live = null;
-    } else if (liveTurn.tools.isEmpty && liveTurn.thinkOpen) {
-      live = _liveChip(context, Icons.psychology_alt, p.thinking, '思考中…');
-    } else if (running.isNotEmpty) {
-      final t = running.last;
-      final name = prettyTool(t.name.isNotEmpty ? t.name : t.id);
-      live = _liveChip(
-        context,
-        toolIcon(name),
-        p.tool,
-        name,
-        spin: true, // 执行中的工具:图标换转圈,和计数 chip 区分开
-      );
-    } else {
-      live = null;
-    }
-    // 思考中的末轮不计入 🧠×N段·N字(由"思考中…"代替),想完再结算进去
-    final done = live is Widget && liveTurn!.tools.isEmpty
-        ? inter.sublist(0, inter.length - 1)
-        : inter;
+    final thinking = liveTurn != null &&
+        liveTurn.tools.isEmpty &&
+        liveTurn.thinkOpen;
+    // 思考中的末轮不计入 🧠×N段·N字(避免字数随 delta 跳),想完再结算进去
+    final done = thinking ? inter.sublist(0, inter.length - 1) : inter;
     final segs = done.fold<int>(0, (s, a) => s + a.thinkSegs);
     final chars = done.fold<int>(0, (s, a) => s + a.thinking.length);
     final tools = inter.expand((a) => a.tools).toList();
@@ -402,6 +383,15 @@ class TranscriptView extends StatelessWidget {
                 size: 16,
                 color: cs.onSurfaceVariant,
               ),
+              if (liveTurn != null)
+                SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.8,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
               Text(
                 '${inter.length}轮${dur != null ? ' · $dur' : ''}',
                 style: TextStyle(
@@ -411,45 +401,12 @@ class TranscriptView extends StatelessWidget {
                   color: cs.onSurfaceVariant,
                 ),
               ),
-              ?live, // null-aware 元素:live 为空时不出 chip
               ..._actChips(context, segs: segs, chars: chars, tools: tools),
             ],
           ),
           onTap: () => user != null ? c.toggleRun(user) : null,
         ),
       ),
-    );
-  }
-
-  /// 折叠条上的 live chip:彩色图标 + 文案(思考中…/工具名),执行中的工具图标位换转圈
-  Widget _liveChip(
-    BuildContext context,
-    IconData icon,
-    Color color,
-    String label, {
-    bool spin = false,
-  }) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        spin
-            ? SizedBox(
-                width: 13,
-                height: 13,
-                child: CircularProgressIndicator(strokeWidth: 2, color: color),
-              )
-            : Icon(icon, size: 13, color: color),
-        const SizedBox(width: 3),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: T.fsLabel,
-            height: 1.2,
-            fontWeight: FontWeight.w500,
-            color: color,
-          ),
-        ),
-      ],
     );
   }
 
@@ -492,18 +449,16 @@ class TranscriptView extends StatelessWidget {
     );
   }
 
-  /// 折叠条/单轮 meta 通用的动作图标 chips:思考×N段+字数 · 分工具 icon×计数 · 失败(红) · 进行中
+  /// 折叠条的动作图标 chips:思考×N段+字数 · 分工具 icon×计数 · 失败(红)
   List<Widget> _actChips(
     BuildContext context, {
     required int segs,
     required int chars,
     required List<ToolItem> tools,
-    String? live,
   }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final fails = tools.where((t) => t.isError).length;
-    final busy = tools.any((t) => t.running);
     final byName = <String, int>{};
     for (final t in tools) {
       final n = prettyTool(t.name.isNotEmpty ? t.name : t.id);
@@ -512,19 +467,7 @@ class TranscriptView extends StatelessWidget {
     final names = byName.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return [
-      if (live != null) ...[
-        Icon(Icons.psychology_alt, size: 13, color: p.thinking),
-        const SizedBox(width: 3),
-        Text(
-          live,
-          style: TextStyle(
-            fontSize: T.fsLabel,
-            height: 1.2,
-            fontWeight: FontWeight.w500,
-            color: p.thinking,
-          ),
-        ),
-      ] else if (segs > 0)
+      if (segs > 0)
         _actChip(
           cs,
           Icons.psychology_alt,
@@ -547,12 +490,6 @@ class TranscriptView extends StatelessWidget {
         ),
       if (fails > 0)
         _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
-      if (busy)
-        const SizedBox(
-          width: 13,
-          height: 13,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
     ];
   }
 
