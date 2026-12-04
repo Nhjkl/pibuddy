@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -454,6 +455,13 @@ class InputBar extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // 发送中:卡片顶缘一条品牌渐变进度线(indeterminate),
+                  // 不占布局高度(用 Stack 叠加),动画 2.2s 一轮,与忙碌状态点呼应
+                  if (c.busy)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 6),
+                      child: _BusyProgressLine(),
+                    ),
                   // 顶部工作区与环境信息;输入区/操作区收进同一张卡片
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -577,7 +585,12 @@ class InputBar extends StatelessWidget {
                       color: cs.onSurface,
                     ),
                     decoration: InputDecoration(
-                      hintText: c.api == null ? '连接服务器后开始对话…' : '输入消息',
+                      // web/桌面有物理键盘,提示换行快捷键;手机软键盘用回车即可换行
+                      hintText: c.api == null
+                          ? '连接服务器后开始对话…'
+                          : kIsWeb
+                          ? '输入消息,Shift+Enter 换行'
+                          : '输入消息',
                       hintStyle: TextStyle(
                         color: cs.onSurfaceVariant.withValues(alpha: 0.7),
                       ),
@@ -804,6 +817,33 @@ class InputBar extends StatelessWidget {
               color: on ? context.palette.accentPurpleLight : cs.onSurface,
               fontWeight: on ? FontWeight.w600 : FontWeight.w500,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 发送中:输入卡顶缘的品牌渐变细进度线(2px)。
+/// 用 LinearProgressIndicator 的 indeterminate 动画,圆角裁切 + 渐变着色;
+/// 与顶栏忙碌状态点的呼吸同节奏感,明确"正在处理"而不打断阅读。
+class _BusyProgressLine extends StatelessWidget {
+  const _BusyProgressLine();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(1),
+      child: SizedBox(
+        height: 2,
+        child: ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (r) => p.brandGradient.createShader(r),
+          child: LinearProgressIndicator(
+            backgroundColor: p.fillSubtle,
+            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+            minHeight: 2,
           ),
         ),
       ),

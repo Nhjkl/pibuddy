@@ -54,6 +54,59 @@ void copyText(BuildContext context, String text) {
   );
 }
 
+/// 长按答案气泡:复制全文 / 重新生成(拿它之前最近一条用户消息重发)
+void assistantActions(BuildContext context, ChatController c, AssistantMsg m) {
+  // 找到这条答案之前的最近一条用户消息,作为“重新生成”的提问
+  final idx = c.items.indexOf(m);
+  UserMsg? q;
+  for (var i = idx - 1; i >= 0; i--) {
+    if (c.items[i] is UserMsg) {
+      q = c.items[i] as UserMsg;
+      break;
+    }
+  }
+  showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    builder: (bctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.copy_outlined),
+            title: const Text('复制全文'),
+            subtitle: const Text('保留 Markdown 源码,可粘贴到编辑器'),
+            onTap: () {
+              Navigator.pop(bctx);
+              copyText(context, m.text);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.refresh_rounded),
+            title: const Text('重新生成'),
+            subtitle: Text(
+              q == null
+                  ? '找不到对应的提问'
+                  : c.busy
+                  ? '任务进行中,先终止再重试'
+                  : '用同一条提问再问一次: “${q.text.length > 24 ? '${q.text.substring(0, 24)}…' : q.text}”',
+            ),
+            enabled: q != null && !c.busy,
+            onTap: q == null || c.busy
+                ? null
+                : () {
+                    Navigator.pop(bctx);
+                    c.input.text = q!.text;
+                    c.send();
+                  },
+          ),
+          const SizedBox(height: T.sp2),
+        ],
+      ),
+    ),
+  );
+}
+
 /// 长按用户气泡:复制 / 编辑重发
 void userActions(BuildContext context, ChatController c, UserMsg m) {
   showModalBottomSheet(
@@ -617,8 +670,9 @@ class TranscriptView extends StatelessWidget {
                 (!m.streaming && m.stopNote.isNotEmpty) ||
                 m.streaming)
               GestureDetector(
+                behavior: HitTestBehavior.opaque, // 整卡可长按,不止文字上
                 onLongPress: () =>
-                    m.text.isNotEmpty ? copyText(context, m.text) : null,
+                    m.text.isNotEmpty ? assistantActions(context, c, m) : null,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -1062,7 +1116,9 @@ class _MemoMarkdownState extends State<_MemoMarkdown> {
       _brightness = b;
       _cached = MarkdownBody(
         data: widget.data,
-        selectable: true,
+        // selectable 会抢占长按弹系统选择菜单;这里关掉,交给外层气泡的长按操作菜单
+        // (复制全文 / 重新生成)。需要选词复制的场景用菜单里的“复制全文”。
+        selectable: false,
         onTapLink: (_, href, __) => widget.onTapLink?.call(href),
         builders: {'pre': CodeBlockBuilder()},
         styleSheet: widget.sheet,
