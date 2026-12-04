@@ -17,7 +17,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # 1.0.0 是旧包默认值；从 1.0.1 起让旧客户端也能检测到更新。
-version: 1.2.20+49
+version: 1.2.21+50
 
 environment:
   sdk: ^3.14.0
@@ -41,7 +41,6 @@ dependencies:
   markdown: ^7.3.1
   url_launcher: ^6.3.1
   image_picker: ^1.2.4
-  flutter_local_notifications: ^23.0.4
   package_info_plus: ^10.2.2
 
 dev_dependencies:

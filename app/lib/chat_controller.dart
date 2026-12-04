@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'error_log.dart';
 import 'models.dart';
-import 'notify.dart';
 import 'util.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
@@ -227,7 +226,6 @@ class ChatController extends ChangeNotifier {
     _appliedCwd = settings.cwd;
     _notify();
     await loadModels();
-    await Notifier.init();
     await restoreDraft(); // 启动时找回上次未发出的草稿(draft.new)
     unawaited(prefetchWorkspaces()); // 预热服务端派生缓存,首次开工作区弹层更快
   }
@@ -778,7 +776,6 @@ TextFormField(
     if (_disposed) return;
     notice = '「$name」已完成';
     _notify();
-    Notifier.notifyIfHidden('「$name」已完成');
   }
 
   void _subscribeSse() {
@@ -1033,14 +1030,10 @@ TextFormField(
       _syncQueue(((ev['n'] ?? 0) as num).toInt());
     } else if (t == 'done') {
       _finishTurn();
-      Notifier.notifyIfHidden(
-        '${sessionName == '新会话' ? '任务' : sessionName} · 回复完成',
-      );
     } else if (t == 'error') {
       busy = false;
       items.add(ErrorMsg('${ev['message']}'));
       _notify();
-      Notifier.notifyIfHidden('${sessionName} · 出错');
     }
   }
 
