@@ -588,6 +588,44 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     );
   }
 
+  /// 已隐藏条目的彻底删除:删全部会话 + 移除隐藏记录(条目完全消失;二次确认)
+  Future<void> _purgeHidden(String cwd) async {
+    final cs = Theme.of(context).colorScheme;
+    final parts = cwd.split('/').where((s) => s.isNotEmpty).toList();
+    final name = parts.isEmpty ? cwd : parts.last;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text(
+          '彻底删除「$name」?',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          '该目录全部本地会话文件将删除,不可恢复;运行中/打开中的会话保留。已隐藏记录同时移除。',
+          style: TextStyle(
+            fontSize: T.fsLabel,
+            height: 1.5,
+            color: Theme.of(dctx).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: cs.error),
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _clearSessions([cwd]);
+    await _setHidden([cwd], value: false);
+  }
+
   Widget _hiddenRow(BuildContext context, String cwd) {
     final cs = Theme.of(context).colorScheme;
     final palette = context.palette;
@@ -626,9 +664,20 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
               color: cs.onSurfaceVariant,
             ),
           ),
-          trailing: TextButton(
-            onPressed: () => _setHidden([cwd], value: false),
-            child: const Text('恢复'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => _setHidden([cwd], value: false),
+                child: const Text('恢复'),
+              ),
+              IconButton(
+                tooltip: '彻底删除',
+                icon: Icon(Icons.delete_forever_rounded,
+                    size: 19, color: cs.error),
+                onPressed: () => _purgeHidden(cwd),
+              ),
+            ],
           ),
           onTap: () => _setHidden([cwd], value: false),
         ),

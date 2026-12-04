@@ -17,8 +17,14 @@ class _FakeApi extends Api {
   final List<Map<String, dynamic>> pinCalls = [];
   final List<Map<String, dynamic>> hideCalls = [];
   final List<Map<String, dynamic>> clearCalls = [];
+  final Set<String> purged = {}; // 已删光会话的工作区:派生列表不再出现
 
   List<Map<String, dynamic>> get workspaces => [
+        for (final w in _workspaces)
+          if (!purged.contains(w['cwd'])) w,
+      ];
+
+  List<Map<String, dynamic>> get _workspaces => [
         {
           'cwd': '/home/u/proj-a',
           'name': 'proj-a',
@@ -96,6 +102,7 @@ class _FakeApi extends Api {
     }
     if (path == '/api/workspaces/clear-sessions') {
       clearCalls.add(body);
+      purged.addAll((body['cwds'] as List).cast<String>());
       return {'ok': true, 'deleted': 3, 'skipped': 1};
     }
     return {};
@@ -295,6 +302,40 @@ void main() {
     expect(fake.hideCalls.single['hidden'], false);
     expect(find.text('proj-b'), findsOneWidget); // 回到可见列表
     expect(find.text('已隐藏 (1)'), findsNothing); // 段落消失
+
+    await close(tester);
+  });
+
+  testWidgets('已隐藏段:彻底删除 → 删会话 + 移除隐藏记录,条目完全消失', (tester) async {
+    final c = await pump(tester);
+    final fake = c.api! as _FakeApi;
+    fake.hiddenList = ['/home/u/proj-b'];
+    await open(tester);
+
+    await tester.tap(find.text('已隐藏 (1)')); // 展开
+    await tester.pump();
+    expect(find.text('恢复'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('彻底删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('确认删除'), findsOneWidget); // 二次确认对话框
+
+    await tester.tap(find.text('确认删除'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(fake.clearCalls.single['cwds'], ['/home/u/proj-b']);
+    expect(fake.hideCalls.single['hidden'], false); // 隐藏记录同时移除
+    expect(find.text('已隐藏 (1)'), findsNothing); // 段落整个消失
+    expect(find.text('proj-b'), findsNothing); // 条目完全不在(会话已删光,不回列表)
+    expect(find.textContaining('已删 3 个会话'), findsOneWidget); // SnackBar
+
+    // 收掉 SnackBar:避免测试结束时残留 pending timer
+    tester
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first)
+        .hideCurrentSnackBar();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     await close(tester);
   });
