@@ -47,8 +47,8 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - v1.2.12: ①工作区进入默认恢复最近活跃会话——load→applySettings(restoreLast:true),lastSession[cwd] 优先→/api/sessions 按修改时间取首条→空/失败落回空态(首条消息懒创建) ②折叠条重做:工作中图标轮廓变实+1.16放大脉冲(_Breath 700ms,FadeTransition>ScaleTransition>实心Icon,Transform 不参与布局零抖动;_filledOf 映射 outlined→filled);chips 紧凑(间距7/6/2)单行不换行(Wrap→FittedBox scaleDown,chevron/尾注同盒整行等比缩,窄屏不折行)
 
 ## 已知未做/可改进
-- 服务端 `/api/workspaces` 仍全量扫目录树(可加缓存/索引);GET messages/列表仍全历史扫描,长会话可做增量 blocks
+- 服务端 `/api/workspaces` 已有 30s TTL 缓存+失效(index.mjs wsCache);GET messages 已做 simplify 增量缓存(createSimplifyCache,温路径 0.032ms/GET vs 全量 1.23ms),但仍是全历史扫描——真正的分页/分段加载未做
 - 折叠条 ☁/💬 计数语义用户觉得"不对"但未说明预期(☁=API调用次数=轮数,💬=出过正文轮数;链路已核查无重复计数),等用户澄清
 - 浏览器长列表滚动未深测;工具结果里的图片不回显到手机
 - MCP/Skill 内页、设置页目录浏览器仍是旧样式(有意控制范围)
-- chat_screen 仍整页 setState,气泡每次 O(N) 重建 blocks(长历史可做增量)
+- 长列表性能已优化(v1.2.27):chat_screen 结构签名门控+TranscriptView 自订阅,bubbles 块级指纹+widget 实例缓存+_blocks 结构签名短路——2000 条流式增量帧 20.7ms→3.5ms(perf_transcript_test 预算线 <6ms);进一步可缓存 KeyedSubtree 包装省 SliverList diff(收益 ~1ms,未做)

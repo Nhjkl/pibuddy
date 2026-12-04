@@ -24,7 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
-import { createCmdLock, createInflight } from "./lib.mjs";
+import { createCmdLock, createInflight, simplifyMessage, extractText, createSimplifyCache } from "./lib.mjs";
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
@@ -118,16 +118,6 @@ function readRaw(req, limit) {
   });
 }
 
-function extractText(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((c) => c.type === "text")
-    .map((c) => c.text)
-    .join("");
-}
-
-// Human-friendly one-line label for a tool call card
 function toolTitle(tc) {
   const a = tc?.arguments || {};
   const first = (s) => String(s ?? "").split("\n")[0].slice(0, 80);
@@ -138,45 +128,10 @@ function toolTitle(tc) {
   return tc.name || "tool";
 }
 
-function toolPreview(tc) {
-  let preview = "";
-  try {
-    const args = tc.arguments ?? {};
-    const keys = Object.keys(args);
-    // 单字符串参数(command/query/path 等)直接用值,比 JSON 包裹可读;不截断,客户端代码块完整展示
-    preview = keys.length === 1 && typeof args[keys[0]] === "string" ? args[keys[0]] : JSON.stringify(args);
-  } catch {}
-  return preview;
-}
-
-function toolCallInfo(tc) {
-  return { id: tc.id, name: tc.name, preview: toolPreview(tc) };
-}
-
-function simplifyMessage(msg) {
-  if (msg.role === "user") return { role: "user", text: extractText(msg.content), ts: msg.timestamp };
-  if (msg.role === "assistant") {
-    const blocks = Array.isArray(msg.content) ? msg.content : [];
-    const toolCalls = blocks.filter((c) => c.type === "toolCall").map(toolCallInfo);
-    const thinking = blocks.filter((c) => c.type === "thinking").map((c) => c.thinking).join("");
-    const out = {
-      role: "assistant",
-      text: extractText(msg.content),
-      toolCalls,
-      ts: msg.timestamp,
-    };
-    if (thinking) out.thinking = thinking;
-    if (msg.usage) out.usage = { input: msg.usage.input, cacheRead: msg.usage.cacheRead, cacheWrite: msg.usage.cacheWrite, output: msg.usage.output };
-    if (msg.stopReason && msg.stopReason !== "stop" && msg.stopReason !== "toolUse") out.stopReason = msg.stopReason;
-    if (msg.errorMessage) out.errorMessage = msg.errorMessage;
-    return out;
-  }
-  if (msg.role === "toolResult") {
-    // 不截断:完整结果交给客户端代码块(行内滚动/全屏)展示
-    const text = extractText(msg.content);
-    return { role: "toolResult", toolCallId: msg.toolCallId, toolName: msg.toolName, text, isError: !!msg.isError, ts: msg.timestamp };
-  }
-  return null; // system / bashExecution / custom — skipped in minimal client
+// 增量 simplify 缓存:稳定消息(除流式尾条)按源对象同一性复用上次的输出,算法见 lib.createSimplifyCache
+function simplifiedMessages(entry) {
+  entry._simplify ||= createSimplifyCache();
+  return entry._simplify(entry.s.messages);
 }
 
 function sseSend(entry, obj) {
@@ -853,7 +808,7 @@ async function route(req, res) {
         if (sub === "messages" && req.method === "GET") {
           touch(entry);
           // 先取消息再取 seq:seq>lastSeq 的事件都可安全重放;当前流式半截消息由 message_end 全量覆盖自愈
-          const messages = entry.s.messages.map(simplifyMessage).filter(Boolean);
+          const messages = simplifiedMessages(entry);
           return send(res, 200, { messages, lastSeq: entry.seq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount });
         }
 

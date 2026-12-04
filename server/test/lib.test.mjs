@@ -103,3 +103,67 @@ test('inflight: 失败共享给并发调用者，且清除 key 可重试', async
   const ok = await inf.run('k', () => 'recovered');
   assert.equal(ok, 'recovered');
 });
+
+// ---- createSimplifyCache:增量简化缓存 ----
+
+import { simplifyMessage, createSimplifyCache } from '../lib.mjs';
+
+const synth = (n) => {
+  const msgs = [];
+  for (let i = 0; i < n; i++) {
+    const k = i % 3;
+    if (k === 0) msgs.push({ role: 'user', content: `问题 ${i} ${'x'.repeat(200)}`, timestamp: i });
+    else if (k === 1) msgs.push({
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: '思'.repeat(150) },
+        { type: 'toolCall', id: `t${i}`, name: 'bash', arguments: { command: 'ls -la /tmp' } },
+        { type: 'text', text: '答'.repeat(300) + i },
+      ],
+      timestamp: i,
+      usage: { input: 1000, cacheRead: 0, cacheWrite: 0, output: 500 },
+    });
+    else msgs.push({ role: 'toolResult', toolCallId: `t${i - 1}`, toolName: 'bash', content: 'o'.repeat(400), isError: false, timestamp: i });
+  }
+  return msgs;
+};
+
+test('simplifyCache: 输出与全量重算逐条 deep-equal', () => {
+  const msgs = synth(300);
+  const simplify = createSimplifyCache();
+  const cached = simplify(msgs);
+  const full = msgs.map(simplifyMessage).filter(Boolean);
+  assert.deepStrictEqual(cached, full);
+});
+
+test('simplifyCache: 追加+尾条流式增长,稳定条复用同一输出对象', () => {
+  const msgs = synth(11); // i=10 → 10%3==1 → 尾条是 assistant(content 为块数组)
+  const simplify = createSimplifyCache();
+  simplify(msgs);
+  const first = simplify(msgs)[0];
+  // 流式:尾条文本增长再 GET
+  const tail = msgs[10];
+  tail.content[2].text += '增长';
+  const out2 = simplify(msgs);
+  assert.strictEqual(out2.length, 11);
+  assert.ok(out2[10].text.endsWith('增长'));
+  assert.strictEqual(simplify(msgs)[0], first); // 稳定条输出引用不变(复用)
+  // 追加新消息:原尾条固化进缓存,新尾条现算
+  msgs.push({ role: 'user', content: '新问题', timestamp: 99 });
+  const out3 = simplify(msgs);
+  assert.strictEqual(out3.length, 12);
+  assert.strictEqual(out3[10].text, tail.content.map((c) => (c.type === 'text' ? c.text : '')).join(''));
+});
+
+test('simplifyCache: 中间截断/换对象时正确重建', () => {
+  const msgs = synth(6);
+  const simplify = createSimplifyCache();
+  simplify(msgs);
+  msgs.length = 3; // 截断
+  assert.strictEqual(simplify(msgs).length, 3);
+  msgs[1] = { role: 'user', content: '换掉的消息', timestamp: 1 }; // 中间换对象
+  const out = simplify(msgs);
+  assert.strictEqual(out.length, 3);
+  assert.strictEqual(out[1].text, '换掉的消息');
+  assert.deepStrictEqual(out, msgs.map(simplifyMessage).filter(Boolean));
+});

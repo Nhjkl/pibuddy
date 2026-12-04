@@ -187,7 +187,7 @@ IconData toolIcon(String n) {
 }
 
 /// 消息列表:按"用户消息开一轮,收敛后的过程折叠成条,答案气泡展开"分组渲染
-class TranscriptView extends StatelessWidget {
+class TranscriptView extends StatefulWidget {
   final ChatController c;
   final ScrollController? scroll;
   /// 贴底开关与用户拖动标记(ChatScreen 传入):拖动中或已放弃贴底时,
@@ -203,26 +203,83 @@ class TranscriptView extends StatelessWidget {
   });
 
   @override
+  State<TranscriptView> createState() => _TranscriptViewState();
+}
+
+/// 自订阅 controller:流式增量只重建本列表,不再连带整页
+/// (ChatScreen 已改结构签名门控,每条通知不再全页 setState)。
+class _TranscriptViewState extends State<TranscriptView> {
+  @override
+  void initState() {
+    super.initState();
+    widget.c.addListener(_onData);
+  }
+
+  @override
+  void didUpdateWidget(covariant TranscriptView old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.c, widget.c)) {
+      old.c.removeListener(_onData);
+      widget.c.addListener(_onData);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.c.removeListener(_onData);
+    super.dispose();
+  }
+
+  void _onData() => setState(() {});
+
+  /// 原 StatelessWidget 的字段访问兼容:类内大量方法直接用 `c`/`stick` 等裸名
+  ChatController get c => widget.c;
+  bool get stick => widget.stick;
+  bool get userDragging => widget.userDragging;
+  ScrollController? get scroll => widget.scroll;
+
+  @override
   Widget build(BuildContext context) {
     final blocks = _blocks();
+    // 结构收缩(切会话/删轮次)→ 缓存全部作废,防止旧 key 撞新对象
+    if (blocks.length < _lastBlocks) _wCache.clear();
+    _lastBlocks = blocks.length;
     return ListView.builder(
-      controller: scroll,
+      controller: widget.scroll,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       addAutomaticKeepAlives: false, // 静态块离屏即卸载:滚动/流式期间只物化视口内的块
       itemCount: blocks.length,
-      // 块级 key:块顺序增删/合并态切换时只重排 diff,不整列表重建
+      // 块级 key:块顺序增删/合并态切换时只重排 diff,不整列表重建;
+      // child 指纹未变时返回同一实例,Flutter 短路整棵子树(增量物化,
+      // 流式期间只有尾块真正重建)。代价:块内构建期烘入的 palette/字号
+      // 在主题运行时变化时不会重烘(本项目 palette 固定,可接受)
       itemBuilder: (context, i) => KeyedSubtree(
         key: blocks[i].key,
-        child: _buildBlock(context, blocks[i]),
+        child: _buildBlockCached(context, blocks[i]),
       ),
     );
+  }
+
+  final Map<Key, MapEntry<int, Widget>> _wCache = {};
+  int _lastBlocks = 0;
+
+  /// 指纹命中 → 返回上次物化的同一 widget 实例(子树短路);
+  /// 未命中才真构建并入库。缓存规模兜底:超界(久远陈旧条目)整体清空重建。
+  Widget _buildBlockCached(BuildContext context, _Block b) {
+    final fp = b.fingerprint;
+    final hit = _wCache[b.key];
+    if (hit != null && hit.key == fp) return hit.value;
+    final w = _buildBlock(context, b);
+    if (_wCache.length > _lastBlocks * 2 + 64) _wCache.clear();
+    _wCache[b.key] = MapEntry(fp, w);
+    return w;
   }
 
   /// 打字机逐字增长时列表也会长高,但 controller 没有通知,ChatScreen 不会自动贴底;
   /// 这里在每帧增长后补一次:仍然贴底状态(距底 <60,与 ChatScreen 的 stick 阈值一致)才追平。
   void _stickToBottom() {
-    if (!stick || userDragging) return;
-    final s = scroll;
+    if (!widget.stick || widget.userDragging) return;
+    final s = widget.scroll;
     if (s == null || !s.hasClients) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!s.hasClients) return;
@@ -234,13 +291,31 @@ class TranscriptView extends StatelessWidget {
 
   /// 分块描述:轻量对象(只存消息引用与合并标志),每条通知重建它很便宜;
   /// widget 在 itemBuilder 里按需物化,屏外的几百条历史不再跟着每条 SSE 重建
+  List<_Block>? _cachedBlocks;
+  int _blocksSig = -1;
+
   List<_Block> _blocks() {
     final out = <_Block>[];
+    final c = widget.c;
+    final items = c.items;
+    // 块结构只由消息序列/开合态/busy 等决定,与文本内容无关。
+    // 先算廉价结构签名(O(N) 纯整数混合,~0.1ms@2000条),未变则直接复用
+    // 上次的块列表——流式出字时块对象不变,仅尾块指纹变,增量物化接管
+    var sig = Object.hash(items.length, identityHashCode(items.isEmpty ? null : items.first), c.busy, c.connected, c.temp, c.settings.compact);
+    for (final it in items) {
+      sig = (sig ^ identityHashCode(it)) * 0x9E3779B1 & 0x7FFFFFFF;
+      if (it is UserMsg) {
+        sig = (sig ^ ((it.runOpen ? 2 : 0) | (it.failed ? 4 : 0) | (it.steered ? 8 : 0))) * 0x9E3779B1 & 0x7FFFFFFF;
+      } else if (it is AssistantMsg) {
+        sig = (sig ^ ((it.streaming ? 16 : 0) | (it.stopNote.length << 5) | (it.tools.length << 10))) * 0x9E3779B1 & 0x7FFFFFFF;
+      }
+    }
+    if (sig == _blocksSig && _cachedBlocks != null) return _cachedBlocks!;
     final compact = c.settings.compact; // 简洁模式:不渲染折叠条与中间过程时间轴
     var run = <AssistantMsg>[];
     UserMsg? curUser;
     UserMsg? lastUser; // 末尾的用户消息:它这一轮就是"当前任务"
-    for (final it in c.items) {
+    for (final it in items) {
       if (it is UserMsg) lastUser = it;
     }
     String? lastDay; // 上一条用户消息所在日的标签,用于跨天插入分隔
@@ -306,6 +381,8 @@ class TranscriptView extends StatelessWidget {
       }
     }
     flush();
+    _blocksSig = sig;
+    _cachedBlocks = out;
     return out;
   }
 
@@ -1260,13 +1337,55 @@ abstract class _Block {
   const _Block();
 
   Key get key;
+
+  /// 内容指纹:决定 widget 实例缓存能否复用(见 _TranscriptViewState._wCache)。
+  /// 字符串用 identityHashCode(控制器一律重新赋值不原地改,拼接即换实例)。
+  int get fingerprint;
 }
+
+int _assistantFp(AssistantMsg a) => Object.hash(
+      identityHashCode(a.text),
+      identityHashCode(a.thinking),
+      a.thinkSegs,
+      a.thinkOpen,
+      a.streaming,
+      identityHashCode(a.stopNote),
+      a.metaOpen,
+      a.textOpen,
+      a.ts,
+      identityHashCode(a.usage),
+      a.tools.fold(a.tools.length, (acc, t) => Object.hash(acc, identityHashCode(t.title), identityHashCode(t.preview), identityHashCode(t.result), t.running, t.isError, t.open)),
+    );
+
+int _userFp(UserMsg u) => Object.hash(
+      identityHashCode(u.text),
+      u.runOpen,
+      u.failed,
+      u.steered,
+      u.ts,
+    );
+
+/// 折叠条/时间轴摘要视角的轮指纹:不含 text——流式出字只改文本,
+/// 折叠条只画图标/计数/状态,不该跟着重建
+int _stripTurnFp(AssistantMsg a) => Object.hash(
+      identityHashCode(a.thinking),
+      a.thinkSegs,
+      a.thinkOpen,
+      a.streaming,
+      identityHashCode(a.stopNote),
+      a.metaOpen,
+      a.ts,
+      identityHashCode(a.usage),
+      a.tools.fold(a.tools.length, (acc, t) => Object.hash(acc, identityHashCode(t.title), identityHashCode(t.preview), identityHashCode(t.result), t.running, t.isError, t.open)),
+    );
 
 class _UserBlock extends _Block {
   final UserMsg m;
   const _UserBlock(this.m);
   @override
   Key get key => ObjectKey(m);
+  @override
+  int get fingerprint => _userFp(m);
 }
 
 class _ErrorBlock extends _Block {
@@ -1274,6 +1393,8 @@ class _ErrorBlock extends _Block {
   const _ErrorBlock(this.m);
   @override
   Key get key => ObjectKey(m);
+  @override
+  int get fingerprint => identityHashCode(m.text);
 }
 
 /// 跨天日期分隔块:key 用日期标签,同一天只出现一次
@@ -1283,6 +1404,8 @@ class _DateBlock extends _Block {
   const _DateBlock(this.label, this.ts);
   @override
   Key get key => ValueKey('day#$label');
+  @override
+  int get fingerprint => 0;
 }
 
 /// 用户消息时间戳 → 日期标签(今天/昨天/x月x日/xxxx年x月x日);无时间戳返回 null
@@ -1310,6 +1433,14 @@ class _StripBlock extends _Block {
   // 整条连动画状态一起重建,_Breath 弹跳从头重置看起来像闪烁
   @override
   Key get key => ValueKey('strip#${user?.hashCode}');
+  @override
+  int get fingerprint => Object.hash(
+        identityHashCode(user),
+        user?.runOpen,
+        waiting,
+        lastTs,
+        turns.fold(turns.length, (acc, a) => Object.hash(acc, _stripTurnFp(a))),
+      );
 }
 
 /// 展开的中间过程时间轴(仅在 runOpen 时存在)
@@ -1320,6 +1451,13 @@ class _TimelineBlock extends _Block {
   const _TimelineBlock(this.user, this.turns, {this.skipText = false});
   @override
   Key get key => ValueKey('tl#${user?.hashCode}');
+  @override
+  int get fingerprint => Object.hash(
+        identityHashCode(user),
+        user?.runOpen,
+        skipText,
+        turns.fold(turns.length, (acc, a) => Object.hash(acc, _assistantFp(a))),
+      );
 }
 
 /// 一轮 assistant:答案气泡(过程在折叠条里)
@@ -1328,6 +1466,8 @@ class _TurnBlock extends _Block {
   const _TurnBlock(this.m);
   @override
   Key get key => ObjectKey(m);
+  @override
+  int get fingerprint => _assistantFp(m);
 }
 
 /// 简洁模式等接口/轮间空档的呼吸点(详细模式这段由折叠条负责)
@@ -1335,6 +1475,8 @@ class _DotsBlock extends _Block {
   const _DotsBlock();
   @override
   Key get key => const ValueKey('compact-dots');
+  @override
+  int get fingerprint => 0;
 }
 
 /// 简洁模式的"处理中"动画:三点依次明暗呼吸,无文字

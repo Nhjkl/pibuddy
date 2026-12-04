@@ -28,6 +28,7 @@ class _ChatScreenState extends State<ChatScreen>
   final scroll = ScrollController();
   bool stick = true; // auto-scroll pinned to bottom
   int _lastItemCount = 0; // 上次通知时的消息数:区分“新增消息”与“流式增量”
+  String _lastSig = ''; // 结构签名:离散状态变化才整页重建,流式增量只驱动各自的监听者
   bool _dragging = false;
   bool _chaseJumping = false; // 追逐自己的 jumpTo 期间抑制 stick 重算(旧估算 max 会误判) // 用户手指拖动中:期间暂停一切程序化贴底
   Ticker? _chase; // 置底逐帧追逐:目标每帧重读并夹住,永不越过真实内容
@@ -58,9 +59,20 @@ class _ChatScreenState extends State<ChatScreen>
     // 新用户消息入列(数量增长)→ 强制回到底部;流式增量不改数量,不反复拉扯
     if (c.items.length != _lastItemCount) {
       _lastItemCount = c.items.length;
-      if (c.items.isNotEmpty && c.items.last is UserMsg) stick = true;
+      if (c.items.isNotEmpty && c.items.last is UserMsg) {
+        if (!stick) setState(() {}); // FAB/TranscriptView 参数跟随,平时 stick 已是 true 不用重建
+        stick = true;
+      }
     }
-    setState(() {});
+    // 结构签名门控:每条 SSE 通知不再全页 setState(原来 AppBar/输入栏/整个 body 逐帧重建);
+    // 流式增量由 TranscriptView(自订阅)与 InputBar(ListenableBuilder)各自重建,
+    // 这里只在离散状态(忙闲/连接/会话/空态/更新角标/简洁模式)变化时整页重建
+    final sig = '${c.busy}|${c.connected}|${c.sessionId}|${c.sessionName}'
+        '|${c.items.isEmpty}|${c.updateAvail}|${c.temp}|${c.settings.compact}';
+    if (sig != _lastSig) {
+      _lastSig = sig;
+      setState(() {});
+    }
     final n = c.notice; // 后台会话完成等轻提示
     if (n != null) {
       c.notice = null;
@@ -387,7 +399,10 @@ class _ChatScreenState extends State<ChatScreen>
                 ],
               ),
             ),
-            InputBar(c),
+            ListenableBuilder(
+              listenable: c,
+              builder: (_, _) => InputBar(c),
+            ),
           ],
         ),
       ),
