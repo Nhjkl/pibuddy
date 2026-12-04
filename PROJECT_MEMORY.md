@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-04, 当前版本 v1.2.25 (commit ba007d5c,本次并发修复尚未发版)
+> 最后更新: 2026-12-05, 当前版本 v1.2.27 (commit 5c555e67,4/5a/5b 已提交未发版)
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -48,7 +48,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 
 ## 已知未做/可改进
 - 服务端 `/api/workspaces` 已有 30s TTL 缓存+失效(index.mjs wsCache);GET messages 已做 simplify 增量缓存(createSimplifyCache,温路径 0.032ms/GET vs 全量 1.23ms),但仍是全历史扫描——真正的分页/分段加载未做
-- 折叠条 ☁/💬 计数语义用户觉得"不对"但未说明预期(☁=API调用次数=轮数,💬=出过正文轮数;链路已核查无重复计数),等用户澄清
-- 浏览器长列表滚动未深测;工具结果里的图片不回显到手机
-- MCP/Skill 内页、设置页目录浏览器仍是旧样式(有意控制范围)
+- 折叠条 ☁/💬 计数语义:用户已拍板不改(m00820「3. 不用改」)。
+- 浏览器长列表已深测(5a,2026-12-05):真实 900+ 条会话渲染/展开/流式/粘底全部 OK,无控制台错误,CLS 0.00;顺带修了两个 bug——①stick=false(翻过历史)时切会话不重置贴底(chat_screen _lastSid 检测,v1.2.27 起就存在),②恢复期快照拉取失败(实测:跑 flutter test 饿死 Node 事件循环 ~58s,两次快照 10s 超时)后静默空 transcript 永不自愈——现带退避重试(chat_controller _scheduleResync,2/4/8…s,上限 6 次,snapshot_retry_test)。已知限制:合成滚轮/键盘事件进不了 CanvasKit,滚动流畅度仍靠人工验证+widget test。恢复期本机 CPU 饥饿仍可能让快照慢十几秒(重试自愈),属环境现象非代码缺陷
+- 工具结果图片已回显(4,2026-12-05):服务端 GET /api/sessions/<id>/toolimg/<callId>/<idx> 按需从 jsonl 抽图(pickToolImage,mime 块优先否则魔数),simplifyMessage 的 toolResult 带 imgs 计数不内联字节;客户端 ToolItem.imgs+RemoteImage(toolImg:true) 走 64MiB 缓存,点击看大图。MCP/Skill 内页与目录浏览器已卡片化(5b,settings_screen _AssetListPage/CwdPicker)
 - 长列表性能已优化(v1.2.27):chat_screen 结构签名门控+TranscriptView 自订阅,bubbles 块级指纹+widget 实例缓存+_blocks 结构签名短路——2000 条流式增量帧 20.7ms→3.5ms(perf_transcript_test 预算线 <6ms);进一步可缓存 KeyedSubtree 包装省 SliverList diff(收益 ~1ms,未做)
