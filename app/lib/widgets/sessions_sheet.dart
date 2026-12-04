@@ -89,35 +89,41 @@ Future<void> showSessionsSheet(BuildContext context, ChatController c) async {
               '${anyRunning ? '\n\n注意：其中有正在运行的会话，任务将被中止。' : ''}',
             );
             if (!ok) return;
+            // 只把真正删成功的从列表移除：部分失败时保留条目，用户可重试，不能凭空消失
+            final okDeleted = <SessionInfo>[];
+            final failed = <String>[];
             for (final s in targets) {
               try {
                 await c.api!.delete(
                   '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd.isEmpty ? c.settings.cwd : s.cwd)}',
                 );
+                okDeleted.add(s);
                 ErrorLog.add('已删除会话: ${s.name}');
               } catch (e) {
-                // 删除失败不进气泡(transcript 属于会话),提示条即可
+                // 删除失败不进气泡(transcript 属于会话),汇总提示
+                failed.add(s.name);
                 ErrorLog.add('删除「${s.name}」失败: $e');
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('删除「${s.name}」失败'),
-                      duration: const Duration(seconds: 3),
-                    ),
-                  );
-                }
               }
             }
             if (!context.mounted) return;
-            final deletedCur = targets.any((s) => s.id == c.sessionId);
+            if (failed.isNotEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('${failed.length} 个会话删除失败：${failed.join('、')}'),
+                  duration: const Duration(seconds: 3),
+                ),
+              );
+            }
+            if (okDeleted.isEmpty) return;
+            final deletedCur = okDeleted.any((s) => s.id == c.sessionId);
             setSheet(() {
-              for (final t in targets) {
+              for (final t in okDeleted) {
                 all.remove(t);
                 formal.remove(t);
                 temp.remove(t);
               }
-              picked.clear();
-              selecting = false;
+              picked.removeAll(okDeleted.map((s) => s.id));
+              if (picked.isEmpty) selecting = false; // 还有未删成的选中项时保持多选态,方便重试
             });
             if (deletedCur) {
               c.clearAfterDelete();

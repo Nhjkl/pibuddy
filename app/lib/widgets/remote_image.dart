@@ -19,16 +19,20 @@ class _RemoteImageState extends State<RemoteImage> {
   Uint8List? _bytes;
   bool _failed = false;
 
-  // path→字节 LRU 缓存:时间轴重渲染/滑屏回归不重新走网络,上限封顶内存
+  // path→字节 LRU 缓存:时间轴重渲染/滑屏回归不重新走网络;按字节预算封顶内存(比按张数更稳:大图不撑爆)
+  // key 带服务端前缀:切换 server 后同路径不同图,不会误命中旧字节
   static final _cache = <String, Uint8List>{};
-  static const _cacheMax = 24;
+  static const _cacheMaxBytes = 64 << 20; // 64 MiB
+  static int _bytesTotal = 0;
+  static String _key(Api? api, String path) => '${api?.s.serverUrl ?? ''}|$path';
 
   @override
   void initState() {
     super.initState();
-    final hit = _cache.remove(widget.path);
+    final key = _key(widget.api, widget.path);
+    final hit = _cache.remove(key);
     if (hit != null) {
-      _cache[widget.path] = hit; // 重插队尾 = LRU touch
+      _cache[key] = hit; // 重插队尾 = LRU touch
       _bytes = hit;
     } else {
       _load();
@@ -41,9 +45,13 @@ class _RemoteImageState extends State<RemoteImage> {
     try {
       final b = await api.getFile(widget.path);
       if (!mounted) return;
-      _cache[widget.path] = b;
-      while (_cache.length > _cacheMax) {
-        _cache.remove(_cache.keys.first);
+      final key = _key(api, widget.path);
+      _cache.remove(key);
+      _cache[key] = b;
+      _bytesTotal += b.length;
+      while (_bytesTotal > _cacheMaxBytes && _cache.isNotEmpty) {
+        final k = _cache.keys.first;
+        _bytesTotal -= _cache.remove(k)!.length;
       }
       setState(() => _bytes = b);
     } catch (_) {

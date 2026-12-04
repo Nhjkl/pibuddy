@@ -24,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
+import { createCmdLock, createInflight } from "./lib.mjs";
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
@@ -35,8 +36,23 @@ const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
 // 临时会话工作目录(与客户端 ChatController.tempCwd 同值):/tmp 下独占一层,不和系统临时目录里的杂项混在一起
 const TEMP_CWD = path.join(os.tmpdir(), "pibuddy-scratch");
 
-// id -> { s: AgentSession, clients: Set<ServerResponse>, cwd }
+// id -> { s: AgentSession, clients: Set<ServerResponse>, cwd, naming, seq, used }
 const live = new Map();
+const cmdLock = createCmdLock(); // 会话级命令串行:发送/中止/撤回排队按到达顺序互斥执行,防交错
+const openInflight = createInflight(); // 同一文件的 openSession 在途去重:并发重连/懒创建只建一次
+// live 会话 TTL 回收:30 分钟未用且不在跑 → dispose 并断开 SSE(客户端感知断流后 _tryRevive 按路径自愈重开)
+const IDLE_TTL = 30 * 60_000;
+const sessionSweeper = setInterval(() => {
+  const now = Date.now();
+  for (const [id, e] of live) {
+    if (e.s.isStreaming || now - (e.used || 0) < IDLE_TTL) continue;
+    live.delete(id);
+    for (const res of e.clients) res.end();
+    e.clients.clear();
+    e.s.dispose().catch(() => {});
+  }
+}, 5 * 60_000);
+sessionSweeper.unref?.();
 // 全局事件流客户端(后台会话完成通知等,与具体会话无关)
 const gClients = new Set();
 
@@ -62,10 +78,17 @@ function authorized(req, url) {
   return req.headers.authorization === `Bearer ${TOKEN}` || url.searchParams.get("token") === TOKEN;
 }
 
-function readBody(req) {
-  return new Promise((resolve) => {
+function readBody(req, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
     let data = "";
-    req.on("data", (c) => (data += c));
+    req.on("data", (c) => {
+      data += c;
+      if (data.length > limit) {
+        reject(new Error("payload too large"));
+        req.destroy();
+        return;
+      }
+    });
     req.on("end", () => {
       try {
         resolve(data ? JSON.parse(data) : {});
@@ -73,6 +96,7 @@ function readBody(req) {
         resolve({});
       }
     });
+    req.on("error", reject);
   });
 }
 
@@ -156,6 +180,7 @@ function simplifyMessage(msg) {
 }
 
 function sseSend(entry, obj) {
+  obj.seq = ++entry.seq; // 会话级事件序号:客户端以 lastSeq 为门,快照已含的旧事件直接丢弃,重连重放免疫
   const line = `data: ${JSON.stringify(obj)}\n\n`;
   for (const res of entry.clients) res.write(line);
 }
@@ -179,6 +204,10 @@ async function chatModels() {
 function broadcast(id, obj) {
   const entry = live.get(id);
   if (entry) sseSend(entry, obj);
+}
+
+function touch(entry) {
+  entry.used = Date.now(); // TTL 回收计时点:读写会话都续命
 }
 
 // ---------- 会话自动命名 ----------
@@ -244,11 +273,14 @@ async function autoName(entry, id) {
 }
 
 // ---------- session lifecycle ----------
-async function openSession({ cwd, path }) {
+async function openSessionUncached({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
   if (path) {
     for (const [id, e] of live) {
-      if (e.s.sessionFile === path) return { id, cwd: e.cwd, sessionFile: path, running: e.s.isStreaming };
+      if (e.s.sessionFile === path) {
+        touch(e);
+        return { id, cwd: e.cwd, sessionFile: path, running: e.s.isStreaming };
+      }
     }
   }
   const workdir = cwd || DEFAULT_CWD;
@@ -268,7 +300,7 @@ async function openSession({ cwd, path }) {
 
   const { session } = await createAgentSession(opts);
   const id = session.sessionId;
-  const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false };
+  const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false, seq: 0, used: Date.now() };
   // mode:"rpc" 必须显式声明,否则 hasUI=false,扩展的 confirm 静默吞掉(默认 print 模式的坑)
   await session.bindExtensions({}); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   live.set(id, entry);
@@ -299,7 +331,8 @@ async function openSession({ cwd, path }) {
       broadcast(id, { t: "queue", n: event.followUp?.length ?? 0 });
     } else if (event.type === "agent_settled") {
       broadcast(id, { t: "done" });
-      gSend({ t: "task_done", id }); // 全局通道:让不在看这个会话的客户端也知道
+      // 全局通道:让不在看这个会话的客户端也知道;带 cwd/name 免客户端反查(打开中/已回收的会话拿不到名字)
+      gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "" });
       autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
     }
   });
@@ -307,9 +340,16 @@ async function openSession({ cwd, path }) {
   return { id, cwd: workdir, sessionFile: session.sessionFile, running: false };
 }
 
+// openSession 在途去重:同一文件并发重开/同 cwd 并发懒创建只建一次,后来者共享同一结果
+// (原实现两次并发 POST 可双开会话:第二个 id 抢走客户端的 sessionId,第一个变孤儿且 abort 打不到它)
+function openSession({ cwd, path }) {
+  return openInflight.run(path ? `p:${path}` : `c:${cwd || DEFAULT_CWD}`, () => openSessionUncached({ cwd, path }));
+}
+
 async function runPrompt(id, text, steer = false) {
   const entry = live.get(id);
   if (!entry) throw new Error("session not loaded");
+  touch(entry);
   broadcast(id, { t: "busy", v: true }); // 轮次真开始:不依赖 hello 时序,客户端终止键靠它
   const mode = steer && entry.s.isStreaming ? "steer" : "followUp"; // 空闲时插话降级为普通发送
   try {
@@ -438,7 +478,16 @@ async function deriveWorkspaces() {
 }
 
 // ---------- HTTP ----------
-const server = http.createServer(async (req, res) => {
+const server = http.createServer((req, res) => {
+  // 兜底:任何路由抛错(含原 try 块之前的转发段)都必须回包,不能挂着请求让客户端干等超时
+  route(req, res).catch((err) => {
+    try {
+      send(res, 500, { error: String(err?.message || err) });
+    } catch {}
+  });
+});
+
+async function route(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const parts = url.pathname.split("/").filter(Boolean); // ["api","sessions",id,...]
 
@@ -763,13 +812,14 @@ const server = http.createServer(async (req, res) => {
 
         if (sub === "events" && req.method === "GET") {
           if (!entry) return send(res, 404, { error: "session not loaded" });
+          touch(entry);
           res.writeHead(200, {
             "content-type": "text/event-stream",
             "cache-control": "no-cache",
             connection: "keep-alive",
             "access-control-allow-origin": "*",
           });
-          res.write(`data: ${JSON.stringify({ t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount })}\n\n`);
+          res.write(`data: ${JSON.stringify({ t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount, lastSeq: entry.seq })}\n\n`);
           entry.clients.add(res);
           const hb = setInterval(() => res.write(": hb\n\n"), 15000);
           req.on("close", () => {
@@ -801,15 +851,25 @@ const server = http.createServer(async (req, res) => {
         if (!entry) return send(res, 404, { error: "session not loaded (POST /api/sessions {path}) to load" });
 
         if (sub === "messages" && req.method === "GET") {
-          return send(res, 200, { messages: entry.s.messages.map(simplifyMessage).filter(Boolean) });
+          touch(entry);
+          // 先取消息再取 seq:seq>lastSeq 的事件都可安全重放;当前流式半截消息由 message_end 全量覆盖自愈
+          const messages = entry.s.messages.map(simplifyMessage).filter(Boolean);
+          return send(res, 200, { messages, lastSeq: entry.seq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount });
         }
 
         if (sub === "message" && req.method === "POST") {
           const body = await readBody(req);
           if (!body.text?.trim()) return send(res, 400, { error: "text required" });
           const steer = body.steer === true;
-          const queued = !steer && entry.s.isStreaming; // 发送时正在跑→这条会排队(followUp);插话不排队
-          runPrompt(id, body.text, steer); // async; results arrive via SSE
+          touch(entry);
+          // 锁内同步完成「判队/发起」:与 abort/撤回串行防交错;prompt 轮次本身不持锁,abort 仍可随时插队
+          const { queued } = await cmdLock.run(id, () => {
+            const e2 = live.get(id);
+            if (!e2) throw new Error("session not loaded");
+            const q = !steer && e2.s.isStreaming; // 发送时正在跑→这条会排队(followUp);插话不排队
+            runPrompt(id, body.text, steer); // async; results arrive via SSE
+            return { queued: q };
+          });
           return send(res, 200, { ok: true, queued });
         }
 
@@ -822,6 +882,7 @@ const server = http.createServer(async (req, res) => {
           const body = await readBody(req);
           const m = (await chatModels()).find((x) => x.id === body.id);
           if (!m) return send(res, 400, { error: "unknown model" });
+          touch(entry);
           const full = modelRuntime.getAllModels().find((x) => (typeof x.provider === "string" ? x.provider : x.provider?.id ?? "") + "/" + x.id === body.id);
           await entry.s.setModel(full);
           broadcast(id, { t: "model", id: m.id, name: m.name });
@@ -829,6 +890,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (sub === "thinking" && req.method === "GET") {
+          touch(entry);
           return send(res, 200, { level: entry.s.thinkingLevel, levels: entry.s.getAvailableThinkingLevels() });
         }
 
@@ -836,38 +898,47 @@ const server = http.createServer(async (req, res) => {
           const body = await readBody(req);
           const levels = entry.s.getAvailableThinkingLevels();
           if (!levels.includes(body.level)) return send(res, 400, { error: "invalid thinking level", levels });
+          touch(entry);
           entry.s.setThinkingLevel(body.level);
           return send(res, 200, { level: entry.s.thinkingLevel, levels });
         }
 
         if (sub === "abort" && req.method === "POST") {
-          // abort() 会吞掉 followUp 队列:先摘下来,停完当前轮再重新入队续跑
-          const q = entry.s.clearQueue();
-          await entry.s.abort();
-          for (const t of q.followUp) runPrompt(id, t);
-          return send(res, 200, { ok: true, requeued: q.followUp.length });
+          touch(entry);
+          // 锁内串行:摘队列→停当前轮→重排续跑。与并发发送互斥,防「消息在 abort 与重排之间插队/被误停」
+          const { requeued } = await cmdLock.run(id, async () => {
+            const q = entry.s.clearQueue();
+            await entry.s.abort();
+            for (const t of q.followUp) runPrompt(id, t);
+            return { requeued: q.followUp.length };
+          });
+          return send(res, 200, { ok: true, requeued });
         }
 
         if (sub === "queue" && req.method === "DELETE") {
-          // 撤回第 index 条排队消息:整体摘下→剔除→剩余原样重排(不动当前流式轮)
+          touch(entry);
+          // 撤回第 index 条排队消息:整体摘下→剔除→剩余原样重排(不动当前流式轮);锁内串行防交错
           const idx = Number(url.searchParams.get("index") ?? -1);
-          const q = entry.s.clearQueue();
-          const requeue = () => {
-            if (entry.s.isStreaming) {
-              for (const t of q.steering) entry.s.steer(t);
-              for (const t of q.followUp) entry.s.followUp(t);
-            } else {
-              for (const t of [...q.steering, ...q.followUp]) runPrompt(id, t); // 竞态:已空闲则逐条重跑
+          const out = await cmdLock.run(id, async () => {
+            const q = entry.s.clearQueue();
+            const requeue = () => {
+              if (entry.s.isStreaming) {
+                for (const t of q.steering) entry.s.steer(t);
+                for (const t of q.followUp) entry.s.followUp(t);
+              } else {
+                for (const t of [...q.steering, ...q.followUp]) runPrompt(id, t); // 竞态:已空闲则逐条重跑
+              }
+            };
+            if (idx < 0 || idx >= q.followUp.length) {
+              requeue(); // 越界:不丢消息,原样放回
+              return { status: 400, body: { error: "index out of range" } };
             }
-          };
-          if (idx < 0 || idx >= q.followUp.length) {
-            requeue(); // 越界:不丢消息,原样放回
-            return send(res, 400, { error: "index out of range" });
-          }
-          const removed = q.followUp[idx];
-          q.followUp = q.followUp.filter((_, i) => i !== idx);
-          requeue();
-          return send(res, 200, { ok: true, removed });
+            const removed = q.followUp[idx];
+            q.followUp = q.followUp.filter((_, i) => i !== idx);
+            requeue();
+            return { status: 200, body: { ok: true, removed } };
+          });
+          return send(res, out.status, out.body);
         }
       }
     }
@@ -876,7 +947,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     send(res, 500, { error: String(err?.message || err) });
   }
-});
+}
 
 modelRuntime = await ModelRuntime.create().catch((e) => {
   console.error("model runtime failed:", e?.message);

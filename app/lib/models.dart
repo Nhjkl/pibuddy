@@ -134,6 +134,7 @@ class UserMsg extends ChatItem {
   bool runOpen = false; // expand the hidden middle of this run
   int? ts; // unix ms,来自服务端消息
   bool steered = false; // ⚡插话:已注入当前运行轮
+  bool failed = false; // 发送失败:气泡打标,草稿已还原输入框,可重发
   UserMsg(this.text, {this.ts});
 }
 

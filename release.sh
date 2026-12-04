@@ -21,22 +21,25 @@ NEWER=$(python3 -c "from packaging.version import Version; print(1 if Version('$
 [ "$NEWER" = "1" ] || { echo "$NEW 不比当前 $CUR 新"; exit 1; }
 echo "== 发版 $CUR -> $NEW (+$N) =="
 
+# ---- 第一阶段:质量门(不动版本号,失败即停,不污染工作树) ----
+cd app
+flutter analyze --no-fatal-warnings --no-fatal-infos || { echo "analyze 有 error"; exit 1; }
+flutter test 2>&1 | tail -1 | grep -q "All tests passed" || { echo "测试未全过"; exit 1; }
+cd ..
+
 # 先改版本号再构建:PackageInfo 在运行时读构建产物元数据,后改会打进旧版本
 sed -i "s/^version: .*/version: $NEW+$N/" app/pubspec.yaml
 
-# ---- 质量门 ----
+# ---- 第二阶段:构建(只打 arm64:现代手机全是 64 位,三架构 fat 包 52MB → 单 arm64 约 20MB;
+#      需要跑 x86_64 模拟器或装到 32 位老机器时,临时改成 --target-platform android-arm64,android-arm,android-x64) ----
 cd app
-flutter analyze --no-fatal-warnings --no-fatal-infos | grep -E "^\s+error\s" && { echo "analyze 有 error"; exit 1; } || true
-flutter test 2>&1 | tail -1 | grep -q "All tests passed" || { echo "测试未全过"; exit 1; }
 flutter build web 2>&1 | tail -1
-# 只打 arm64:现代手机全是 64 位(很多 SoC 已是 64 位 only),三架构 fat 包 52MB → 单 arm64 约 20MB。
-# 需要跑 x86_64 模拟器或装到 32 位老机器时,临时改成 --target-platform android-arm64,android-arm,android-x64
 flutter build apk --release --target-platform android-arm64 2>&1 | tail -1
 cd ..
 
 # ---- 发布 + 提交 ----
 git add -A
-git commit -q -m "release: v$NEW${2:+ — $2}" || true
+git commit -q -m "release: v$NEW${2:+ — $2}" || { echo "git commit 失败,不发布"; exit 1; }
 cp app/build/app/outputs/flutter-apk/app-release.apk "server/dl/PiBuddy-v$NEW.apk"
 
 # ---- 验证 ----

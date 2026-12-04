@@ -90,6 +90,12 @@ class ChatController extends ChangeNotifier {
   int rTries = 0;
   bool _disposed = false;
   int _sessGen = 0; // 会话代际:useSession 的后续异步步骤只在仍是最新代际时生效,防切走后旧会话抢写 UI
+  int _lastSeq = 0; // 会话事件序号(seq 协议):seq≤此值的事件已被快照覆盖,直接丢弃;重连重放免疫
+  bool _buffering = false; // 订阅→快照对齐之间的事件先暂存,对齐后按 seq 门统一应用
+  final List<Map<String, dynamic>> _buf = [];
+  int _syncGen = 0; // 快照同步代际:防新旧两次同步互踩
+  bool _creating = false; // 懒创建在途:窗口内的后续发送按排队处理,链轮到时才发
+  Future<void> _cmdChain = Future.value(); // 会话命令链:发送/终止/撤回按调用顺序串行,前序失败不阻塞后续
   // 全局事件流(后台会话完成通知)
   StreamSubscription? gSub;
   void Function()? gCancel;
@@ -148,6 +154,22 @@ class ChatController extends ChangeNotifier {
     busy = false;
     items.add(ErrorMsg(text));
     _notify();
+  }
+
+  /// 命令级失败(切模型/撤回/单条发送失败):只报错,不动会话运行状态。
+  /// 与 error() 的区别:不当掉 busy——正在跑的任务不能因一次网络抖动被标成已完成
+  void commandError(String text) {
+    ErrorLog.add(text);
+    items.add(ErrorMsg(text));
+    _notify();
+  }
+
+  /// 会话命令链:把网络命令(发送/终止/撤回)按调用顺序串行执行。
+  /// 前序失败不阻塞后续;调用方仍 await 自己这环拿到结果
+  Future<T> _chain<T>(Future<T> Function() run) {
+    final p = _cmdChain.then((_) => run());
+    _cmdChain = p.then((_) {}, onError: (_) {});
+    return p;
   }
 
   // ---- startup ----
@@ -526,6 +548,10 @@ TextFormField(
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
     openCwd = null;
+    _lastSeq = 0; // 新会话 = 新序号空间,作废在途快照同步
+    _buf.clear();
+    _buffering = false;
+    _syncGen++;
     // 会话态的模型/思考随会话结束;最近选择暂存到 pending,否则残留的 curModel
     // 会遮住新选择(chip 与弹层高亮都读 curModel ?? pending),看起来像点了没反应
     pendingModel ??= curModel;
@@ -717,17 +743,21 @@ TextFormField(
     busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
     connected = false;
     seenOpen = false;
+    _lastSeq = 0; // 新会话 = 新序号空间
+    _buf.clear();
+    _buffering = false;
+    _syncGen++; // 作废在途的旧快照同步
     _notify();
+    // 先订阅(开始暂存事件)再拉快照,快照后按 seq 门统一应用:订阅→快照间隙不再丢事件
     if (!keepLocal) {
-      try {
-        final r = await api!.get('/api/sessions/$id/messages');
-        if (_disposed || gen != _sessGen) return;
-        loadHistory(r['messages'] as List);
-        _notify();
-      } catch (_) {}
+      _subscribeSse();
+      await _syncSnapshot();
+    } else {
+      // 懒创建首发:本地 transcript 即真相,不拉快照;hello 的 lastSeq 作序号基线
+      _subscribeSse();
+      _drainBuffer();
     }
     if (_disposed || gen != _sessGen) return;
-    _subscribeSse();
     if (!keepLocal) await restoreDraft();
     if (_disposed || gen != _sessGen) return;
     try {
@@ -759,7 +789,11 @@ TextFormField(
         if (ev['t'] == 'task_done' &&
             ev['id'] is String &&
             ev['id'] != sessionId) {
-          _notifyBgDone(ev['id'] as String);
+          _notifyBgDone(
+            ev['id'] as String,
+            name: ev['name'] as String?,
+            cwd: ev['cwd'] as String?,
+          );
         }
       },
       onError: (_) => _retryGlobal(),
@@ -775,21 +809,26 @@ TextFormField(
     gRetry = Timer(const Duration(seconds: 10), _watchGlobal);
   }
 
-  Future<void> _notifyBgDone(String id) async {
-    var name = '后台会话';
-    try {
-      final r = await api!.get('/api/sessions', {'cwd': _cwd});
-      final hit = ((r['sessions'] ?? []) as List)
-          .where((s) => s['id'] == id)
-          .firstOrNull;
-      if (hit?['name'] != null) name = hit!['name'] as String;
-    } catch (_) {}
+  Future<void> _notifyBgDone(String id, {String? name, String? cwd}) async {
+    var n = (name != null && name.isNotEmpty) ? name : '';
+    if (n.isEmpty) {
+      // 老服务端不带 name:按会话列表反查(仅打开中的会话拿得到)
+      try {
+        final r = await api!.get('/api/sessions', {'cwd': cwd ?? _cwd});
+        final hit = ((r['sessions'] ?? []) as List)
+            .where((s) => s['id'] == id)
+            .firstOrNull;
+        if (hit?['name'] != null) n = hit!['name'] as String;
+      } catch (_) {}
+    }
     if (_disposed) return;
-    notice = '「$name」已完成';
+    notice = '「${n.isEmpty ? '后台会话' : n}」已完成';
     _notify();
   }
 
   void _subscribeSse() {
+    // 订阅即开始暂存事件:hello 与快照之间不丢事件,快照对齐后按 seq 门统一应用
+    _buffering = true;
     final e = api!.events(sessionId!);
     cancelSse = e.cancel;
     sseSub = e.events.listen(
@@ -871,23 +910,58 @@ TextFormField(
 
   bool _queueJustSynced = false; // 重连对齐后:首个队列事件只裁剪不落气泡(消息已在拉回的历史里)
 
-  /// 重连成功后拉快照对齐:错过的事件(增量/工具/完成)以服务端消息为准
-  Future<void> _reconcile() async {
-    final gen = _sessGen;
+  void _drainBuffer() {
+    _buffering = false;
+    final buf = List<Map<String, dynamic>>.of(_buf);
+    _buf.clear();
+    for (final ev in buf) {
+      onEvent(ev); // 复用 seq 门:快照已含的旧事件在此被丢弃
+    }
+  }
+
+  /// 快照对齐(首次进入 + 重连共用):拉消息+lastSeq,暂存事件按 seq 门统一应用。
+  /// 服务端先取 messages 再取 lastSeq → seq>lastSeq 的事件都可安全重放;
+  /// 快照里正在流式的半截消息标回 streaming,后续 delta 续接不另起一条
+  Future<void> _syncSnapshot() async {
+    final gen = ++_syncGen;
+    final myGen = _sessGen;
+    final id = sessionId;
+    if (id == null || api == null) {
+      _drainBuffer();
+      return;
+    }
     try {
-      final r = await api!.get('/api/sessions/$sessionId/messages');
-      if (_disposed || gen != _sessGen) return;
+      final r = await api!.get('/api/sessions/$id/messages');
+      if (_disposed || myGen != _sessGen || gen != _syncGen) return; // 更新的同步接管
       // 排队中的消息未落盘,快照里看不到:先留着,等首个 queue 事件对齐裁剪
       final kept = List<String>.of(pendingQ);
       _clearTranscript();
       pendingQ.addAll(kept);
       loadHistory(r['messages'] as List);
+      _lastSeq = ((r['lastSeq'] ?? 0) as num).toInt();
+      if (r['running'] == true) {
+        for (final it in items.reversed) {
+          if (it is AssistantMsg) {
+            it.streaming = true; // 快照含当前轮半截消息:标回流式,delta 续接
+            break;
+          }
+        }
+      }
       _queueJustSynced = true;
       _notify();
-    } catch (_) {}
+    } catch (_) {
+      // 快照拉不到(网络抖动):退化为按 hello 的 lastSeq 直接放行暂存事件
+    }
+    if (_disposed || myGen != _sessGen || gen != _syncGen) return;
+    _drainBuffer();
   }
 
   void onEvent(Map<String, dynamic> ev) {
+    // 暂存窗口('_open' 除外,它要立即触发重连对齐):事件在快照后按 seq 门统一应用
+    if (_buffering && ev['t'] != '_open') {
+      _buf.add(ev);
+      return;
+    }
     try {
       _handleEvent(ev);
     } catch (e, st) {
@@ -898,6 +972,13 @@ TextFormField(
 
   void _handleEvent(Map<String, dynamic> ev) {
     final t = ev['t'] as String;
+    // seq 门:快照已含的旧事件(seq≤lastSeq)直接丢弃,重放/重复投递免疫
+    final sq = ev['seq'];
+    if (sq is num) {
+      final s = sq.toInt();
+      if (s <= _lastSeq) return;
+      _lastSeq = s;
+    }
     if (t == '_open') {
       final wasDown = !connected && seenOpen;
       connected = true;
@@ -907,7 +988,7 @@ TextFormField(
       _notify();
       if (wasDown) {
         ErrorLog.add('已重连');
-        _reconcile();
+        unawaited(_syncSnapshot()); // 订阅时已开暂存,对齐后统一应用
       }
       seenOpen = true;
       return;
@@ -916,6 +997,9 @@ TextFormField(
       // 重连时以服务端为准双向对齐:任务已结束(如断线期间完成)则解锁,仍在跑则切终止态
       final b = ev['busy'] == true;
       _syncQueue(((ev['queued'] ?? 0) as num).toInt());
+      // 本订阅起点即序号基线:keepLocal(无快照)路径靠它挡旧事件
+      final ls = (ev['lastSeq'] ?? 0) as num;
+      if (ls.toInt() > _lastSeq) _lastSeq = ls.toInt();
       if (b != busy) {
         busy = b;
         _notify();
@@ -1042,9 +1126,9 @@ TextFormField(
     } else if (t == 'done') {
       _finishTurn();
     } else if (t == 'error') {
-      busy = false;
+      // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不再粗暴 busy=false
       items.add(ErrorMsg('${ev['message']}'));
-      _notify();
+      _finishTurn();
     }
   }
 
@@ -1092,79 +1176,136 @@ TextFormField(
     pendingImages.clear();
     selectedSkill = null;
     // 排队消息不进消息体:先挂到输入栏上方的待发队列,轮到它开跑才落进气泡(插话/首发不受影响)
-    final hold = !steer && busy && sessionId != null;
+    // 懒创建在途(_creating)时后续消息也按排队处理:等链轮到它时才有会话可发。
+    // 同步段置位:命令链的微任务可能还没跑,后续 send 的同步段就要看到它
+    if (sessionId == null) {
+      _creating = true;
+    }
+    final hold = !steer && busy && (sessionId != null || _creating);
+    UserMsg? bubble;
     if (hold) {
       pendingQ.add(full);
     } else {
-      items.add(
-        UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)
-          ..steered = steer,
-      );
+      bubble = UserMsg(full, ts: DateTime.now().millisecondsSinceEpoch)
+        ..steered = steer;
+      items.add(bubble);
     }
+    final wasBusy = busy;
     if (!busy) {
       busy = true;
     }
+    // 网络段进命令链：捕获发送瞬间的会话目标，链执行时再解析——懒创建期间的
+    // 后续发送到链时能拿到刚建好的会话 id，严格保序、绝不发错会话
+    final sessAtSend = sessionId;
+    final cwdAtSend = _cwd;
     _notify();
-    try {
-      if (sessionId == null) {
-        // 先快照用户选择(useSession 普通路径会清 pending;keepLocal 下也统一由这里接管)
-        final pm = pendingModel;
-        final pt = pendingThink;
-        final r = await api!.post('/api/sessions', {'cwd': _cwd});
-        // keepLocal:不清本地 transcript(刚加的用户气泡不闪没),不拉空历史,不 restoreDraft
-        await useSession(
-          r['id'] as String,
-          temp
-              ? '临时会话'
-              : (text.length > 20 ? '${text.substring(0, 20)}…' : text),
-          running: true,
-          keepLocal: true,
-          path: r['sessionFile'] as String?,
-        );
-        pendingModel = null;
-        pendingThink = null;
-        if (pm != null) {
-          try {
-            await api!.post('/api/sessions/$sessionId/model', {'id': pm});
-            if (!_disposed) {
-              curModel = pm;
-              _notify();
+    await _chain(() async {
+      try {
+        if (sessionId == null) {
+          // 执行时再看:前序链项可能已把会话建好,别重复建
+          // 先快照用户选择(useSession 普通路径会清 pending;keepLocal 下也统一由这里接管)
+          final pm = pendingModel;
+          final pt = pendingThink;
+          final r = await api!.post('/api/sessions', {'cwd': cwdAtSend});
+          final newId = r['id'] as String;
+          if (_disposed) {
+            sessionId ??= newId; // 已切走:只保证消息进刚建的会话,不再抢写 UI
+          } else {
+            // keepLocal:不清本地 transcript(刚加的用户气泡不闪没),不拉空历史,不 restoreDraft
+            await useSession(
+              newId,
+              temp
+                  ? '临时会话'
+                  : (text.length > 20 ? '${text.substring(0, 20)}…' : text),
+              running: true,
+              keepLocal: true,
+              path: r['sessionFile'] as String?,
+            );
+            pendingModel = null;
+            pendingThink = null;
+            if (pm != null) {
+              try {
+                await api!.post('/api/sessions/$newId/model', {'id': pm});
+                if (!_disposed) {
+                  curModel = pm;
+                  _notify();
+                }
+              } catch (_) {}
             }
-          } catch (_) {}
+            if (pt != null) {
+              try {
+                await api!.post('/api/sessions/$newId/thinking', {
+                  'level': pt,
+                });
+              } catch (_) {}
+            }
+          }
         }
-        if (pt != null) {
-          try {
-            await api!.post('/api/sessions/$sessionId/thinking', {'level': pt});
-          } catch (_) {}
+        _creating = false;
+        final target = sessionId; // 链执行时解析:前序懒创建刚建好的会话
+        if (target == null) return;
+        final r = await api!.post('/api/sessions/$target/message', {
+          'text': full,
+          if (steer) 'steer': true,
+        });
+        if (_disposed) return;
+        // 竞态校正:本地判忙而服务端实际空闲(刚收尾)→ 没排队,直接转正进气泡
+        if (hold && r['queued'] != true && pendingQ.isNotEmpty) {
+          items.add(
+            UserMsg(
+              pendingQ.removeAt(0),
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+          _notify();
         }
-      }
-      final r = await api!.post('/api/sessions/$sessionId/message', {
-        'text': full,
-        if (steer) 'steer': true,
-      });
-      // 竞态校正:本地判忙而服务端实际空闲(刚收尾)→ 没排队,直接转正进气泡
-      if (hold && r['queued'] != true && pendingQ.isNotEmpty) {
-        items.add(
-          UserMsg(
-            pendingQ.removeAt(0),
-            ts: DateTime.now().millisecondsSinceEpoch,
-          ),
-        );
+      } catch (e) {
+        _creating = false;
+        if (_disposed) return;
+        final sameView = sessAtSend == null || sessionId == sessAtSend;
+        if (!sameView) {
+          ErrorLog.add('发送失败(已切走): $e');
+          return;
+        }
+        // 单条失败:只标记这条+报错,不当掉整个会话运行态(有别于 error())
+        if (bubble != null) bubble.failed = true;
+        if (hold && pendingQ.isNotEmpty && pendingQ.last == full) {
+          pendingQ.removeLast();
+        }
+        commandError('发送失败: $e');
+        if (!wasBusy) busy = false; // 没有其它任务在跑:别把会话卡在运行态
+        if (input.text.isEmpty) {
+          // 输入框还空着:还原这条消息,可直接改后重发
+          if (sk != null && selectedSkill == null) selectedSkill = sk;
+          if (pendingImages.isEmpty && imgs.isNotEmpty) {
+            pendingImages.addAll(imgs);
+          }
+          input.text = text;
+          input.selection = TextSelection.collapsed(offset: input.text.length);
+          _onDraftChanged();
+        }
         _notify();
       }
-    } catch (e) {
-      error('$e');
-    }
+    });
     return true;
   }
 
   Future<void> stop() async {
     if (sessionId == null) return;
+    final sid = sessionId!;
     try {
-      await api!.post('/api/sessions/$sessionId/abort');
-      _finishTurn(); // 队列还有活时它只换状态；真结束才收敛(done 再到也幂等)
+      // 进命令链:中止与并发发送串行,防住 abort 先到、消息后到的乱序
+      final r = await _chain(() => api!.post('/api/sessions/$sid/abort'));
+      if (_disposed || sessionId != sid) return;
+      final requeued = ((r['requeued'] ?? 0) as num).toInt();
+      if (requeued > 0) {
+        // 服务端已把排队的消息重新入队续跑:保持运行态,等 queue 事件对齐气泡
+        _syncQueue(requeued);
+      } else {
+        _finishTurn(); // 队列还有活时它只换状态；真结束才收敛(done 再到也幂等)
+      }
     } catch (e) {
-      error('终止失败： $e');
+      commandError('终止失败： $e'); // 不再误置 busy=false
     }
   }
 
@@ -1173,6 +1314,7 @@ TextFormField(
   /// 接口失败则回填原 index(恢复与服务端队列对齐)并报错
   Future<void> unqueue(int i) async {
     if (sessionId == null || i < 0 || i >= pendingQ.length) return;
+    final sid = sessionId!;
     final text = pendingQ.removeAt(i);
     // 排队原文若带 /skill: 前缀,撤回时还原成 tag,参数文本放回输入框
     SkillInfo? qSkill;
@@ -1185,11 +1327,12 @@ TextFormField(
     }
     _notify();
     try {
-      await api!.delete('/api/sessions/$sessionId/queue?index=$i');
+      // 进命令链:撤回与发送/中止串行,防服务端队列与并发命令交错
+      await _chain(() => api!.delete('/api/sessions/$sid/queue?index=$i'));
     } catch (e) {
       pendingQ.insert(i > pendingQ.length ? pendingQ.length : i, text);
       _notify();
-      error('$e');
+      commandError('$e'); // 撤回失败只报错,不打断正在跑的任务
       return;
     }
     // 先装 tag 再写文本:input 监听器捕获两者,草稿一次写对
@@ -1276,7 +1419,7 @@ TextFormField(
         _notify();
       }
     } catch (e) {
-      error('切换失败: $e');
+      commandError('切换失败: $e'); // 弹窗里选模型失败只报错,不打断正在跑的任务
     }
   }
 
@@ -1295,7 +1438,7 @@ TextFormField(
         _notify();
       }
     } catch (e) {
-      error('切换失败: $e');
+      commandError('切换失败: $e');
     }
   }
 
@@ -1371,6 +1514,10 @@ TextFormField(
   /// 历史列表里删掉了当前会话 → 回到空态
   void clearAfterDelete() {
     _sessGen++;
+    _syncGen++;
+    _lastSeq = 0;
+    _buf.clear();
+    _buffering = false;
     sessionId = null;
     openCwd = null;
     sessionName = '新会话';

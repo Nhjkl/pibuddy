@@ -539,7 +539,7 @@ class TranscriptView extends StatelessWidget {
     }
     final rest = restWords.join(' ').trim();
     final ts = fmtTs(m.ts);
-    final tag = m.steered ? '已插入当前轮' : null;
+    final tag = m.failed ? '发送失败' : (m.steered ? '已插入当前轮' : null);
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
     return Align(
       alignment: Alignment.centerRight,
@@ -585,7 +585,7 @@ class TranscriptView extends StatelessWidget {
           if (meta.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(right: 8, top: 2, bottom: 2),
-              child: Text(meta, style: _micro(cs)),
+              child: Text(meta, style: m.failed ? _micro(cs).copyWith(color: cs.error, fontWeight: FontWeight.w600) : _micro(cs)),
             ),
         ],
       ),

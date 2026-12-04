@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-04, 当前版本 v1.2.13 (commit 74180511)
+> 最后更新: 2026-12-04, 当前版本 v1.2.25 (commit ba007d5c,本次并发修复尚未发版)
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -9,23 +9,29 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - 构建: `/home/sean/.local/share/mise/installs/flutter/3.50.1/bin/flutter`
 
 ## 目录/关键文件
-- `server/index.js` (~440行): REST + SSE。要点:
-  - 会话: POST `/api/sessions` (cwd+path 建会话), GET `/api/sessions?cwd=`, DELETE `/api/sessions/:id?file=1&cwd=`
-  - 消息: POST `/api/message` `{text, images?, steer?}` → 返回 `{queued}`;busy 时非 steer 消息 SDK 自动 followUp 排队
-  - 全局事件: `/api/events` (hello/task_done/tool_*/queue_update/busy…), task_done 带 sessionId 供多会话感知
-  - 版本: GET `/api/version` 扫 `server/dl/PiBuddy-vX.Y.Z.apk`
-  - **终止须 clearQueue→abort→逐条 runPrompt 重排**(abort 会吞 followUp)
-- `app/lib/`: `models.dart`(Msg/UserMsg/T 部分在 tokens.dart), `api.dart`, `chat_controller.dart`(ChangeNotifier,SSE 解析/pendingQ/strips), `util.dart`(notify/relTime), `error_log.dart`, `tokens.dart`(T.* 设计令牌), `widgets/`(chat_screen, bubbles, input_bar, radial_send_button, sessions_sheet, settings, cwd_picker, mdl_sheet)
-- `app/test/`: 19 个文件 74 个测试,全部通过
+- `server/index.mjs` (~970行,零依赖): REST + SSE。要点:
+  - 会话: POST `/api/sessions` (cwd+path,openSession 在途去重 key=`p:path`/`c:cwd`), GET `/api/sessions?cwd=`, DELETE `/api/sessions/:id?file=1&cwd=`
+  - **seq 协议**: `sseSend` 给每条会话事件盖自增 `seq`;hello 带 `lastSeq`;GET messages 返回 `{messages,lastSeq,running,queued}`(先取 messages 再取 lastSeq → seq>lastSeq 的事件可安全重放;半截流式消息由 message_end 全量覆盖自愈)
+  - **命令锁**: `cmdLock.run(id,…)` 串行化 message/abort/queue-delete(锁体同步返回即放锁,不跨 prompt 轮次);abort=clearQueue→abort→逐条 runPrompt 重排,响应带 `requeued`
+  - **TTL 回收**: 5min sweeper(.unref),非 streaming 且 idle>30min 的 live 会话 dispose+断流(SSE end 触发客户端自愈)
+  - `readBody` 1MiB 上限;http 回调 route().catch 全局兜错;`touch(entry)` 维护 used 时间戳
+  - task_done 全局事件带 `{id,cwd,name}`(老客户端按 id 反查)
+- `server/lib.mjs`: `createCmdLock()`(per-key FIFO 链,前序失败不毒化) + `createInflight()`(同 key 在途合并);`server/test/lib.test.mjs` 7 测试(node --test test/lib.test.mjs,目录形式在 Node 22 会 MODULE_NOT_FOUND)
+- `app/lib/`: `models.dart`(Msg/UserMsg(failed)/AssistantMsg/T…), `api.dart`, `chat_controller.dart`(~1530行, ChangeNotifier,SSE 解析/pendingQ/strips/**命令链/seq 门**), `util.dart`, `error_log.dart`, `tokens.dart`(T.* 设计令牌), `widgets/`(chat_screen, bubbles, input_bar, radial_send_button, sessions_sheet, settings, cwd_picker, mdl_sheet)
+- `app/test/`: 22 个文件 87 个测试,全部通过
 
 ## 核心机制(易忘)
+- **客户端命令链**: chat_controller `_chain<T>(run)` 把发送/终止/撤回按调用顺序串行(前序失败不阻塞后续);send 的 UI 段同步执行,网络段进链,链内按**执行时** `sessionId==null` 判懒创建(前序已建会话就复用);`_creating` 在 send 同步段置位——懒创建窗口内的后续发送进 pendingQ 排队
+- **错误分离**: `error()`=会话级(busy=false,服务重启丢会话用);`commandError()`=命令级(切模型/撤回/单条发送失败,只报错不动运行态);服务端 `{t:'error'}` 事件走 `_finishTurn()` 收敛;UserMsg.failed=true 红标「发送失败」,输入框空时还原草稿可重发
+- **SSE 暂存+seq 门**: `_subscribeSse` 即 `_buffering=true`;`_syncSnapshot()`(首次进入+重连共用)=GET messages→保留 pendingQ→清 transcript→loadHistory→`_lastSeq=resp.lastSeq`(无条件)→running 时末条 AssistantMsg 标回 streaming;`_drainBuffer` 后按 seq 门统一应用(seq≤lastSeq 直接丢);useSession 顺序=先订阅后快照(订阅→快照间隙不丢事件);keepLocal(懒创建)不拉快照,hello.lastSeq 作基线
+- **stop()**: abort 响应 `requeued>0` → `_syncQueue(n)` 保持运行态(等 queue 事件转气泡);=0 → `_finishTurn()`
 - **忙时交互**: 发送键=RadialSendButton,忙时点击弧线展开 排队/插话/终止(OverlayEntry,180ms);空闲直接发送
-- **排队消息**: 不落气泡,挂 `pendingQ` chips 于输入栏;`queue_update` n 减少时 `_syncQueue` 才把最早一条转成 UserMsg 气泡;steer 立即注入(空闲时降级普通发送)
+- **排队消息**: 不落气泡,挂 `pendingQ` chips 于输入栏;`queue` n 减少时 `_syncQueue` 才把最早一条转成 UserMsg 气泡;steer 立即注入(空闲时降级普通发送)
 - **中间过程时间轴**: 设计理念见 `docs/run-strip.md`;UserMsg.runOpen 展开扁平时间轴(思考/工具/文本独立行,左节点+竖线);`chat_controller.strips: Map<UserMsg, RunStripAnchor>`(GlobalKey+缓存列表坐标 top/height,因 ListView 懒加载滑远后元素卸载,不能靠 localToGlobal);滑出屏顶后 chat_screen 的 `CollapseRunsPill` 浮出"收起中间过程"
 - **滚动几何坑**: 滚动回调里 localToGlobal 是旧几何,须 `addPostFrameCallback` 帧后再算;flutter test 里 debugPrint 会丢行,调试用 `throw StateError('PROBE ...')`
 
 ## 发版流程
-用根目录 `./release.sh [X.Y.Z] ["备注"]`:自动 patch+1、校验版本新旧→analyze/test/build web+apk→改 pubspec→commit→cp APK 到 server/dl/→curl 验证 /api/version。手动顺序相同。
+用根目录 `./release.sh [X.Y.Z] ["备注"]`,两阶段:①质量门(analyze 退出码判错/test 全绿,**不动版本号**,失败即停不污染工作树)→②bump pubspec→build web+apk(arm64)→commit(commit 失败即停不发布)→cp APK 到 server/dl/→curl 验证 /api/version。手动顺序相同。
 
 ## 浏览器 E2E 技巧
 - a11y 快照优先;输入用 uid 点击+Ctrl+A+type_text(mcp fill 会吞 CJK 首字)
@@ -34,13 +40,15 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - 截图分析(当前模型看不了图)可用 zai MCP `analyze_image` 带明确问题清单
 
 ## 近期已交付
+- v1.2.25(未发版): 并发/一致性修复包——①客户端发送串行化(命令链+懒创建去重,懒创建窗口内第二条不再双开会话/乱序) ②SSE seq 快照同步协议(服务端盖 seq+hello/messages 带 lastSeq;客户端暂存+seq 门+半截消息标回 streaming;重连走 _syncSnapshot 替代旧 _reconcile) ③error/commandError 分离(命令失败不再误置 busy=false) ④服务端命令锁(cmdLock 串行 message/abort/queue-delete,锁内 abort 重排)+openSession 在途去重 ⑤stop 按 requeued 对齐 ⑥批量删除只移除成功项(sessions_sheet) ⑦live 会话 TTL 30min 回收 ⑧图片缓存字节预算 64MiB(key 含 serverUrl) ⑨task_done 带 name/cwd ⑩release.sh 两阶段化 ⑨个新回归测试(send_order/error_split/stop/reconcile_seq)
 - v1.2.13: 折叠条布局调整:chips 贴左(FittedBox 加 alignment centerLeft,原为盒内居中),耗时贴右(移出 FittedBox,窄屏时 chips 等比缩、时间不缩),轮次删除(tail=dur,无 lastTs 时不显示;strip_icons_test 四处断言同步改)
 - v1.1.x: 多服务器管理;工具命令/结果代码块化(全屏查看/按行截断 8行500字);时间轴文本折叠标签;一批健壮性修复(会话代际防抢写/队列重连/ApiException+GET重试/图片LRU降采样)
 - v1.2.0–1.2.2: 工作区切换器(输入栏弹层:服务端派生最近目录+置顶持久化+运行中标记;行侧滑移除/隐藏、管理态批量操作,切换即恢复该目录上次会话)
 - v1.2.12: ①工作区进入默认恢复最近活跃会话——load→applySettings(restoreLast:true),lastSession[cwd] 优先→/api/sessions 按修改时间取首条→空/失败落回空态(首条消息懒创建) ②折叠条重做:工作中图标轮廓变实+1.16放大脉冲(_Breath 700ms,FadeTransition>ScaleTransition>实心Icon,Transform 不参与布局零抖动;_filledOf 映射 outlined→filled);chips 紧凑(间距7/6/2)单行不换行(Wrap→FittedBox scaleDown,chevron/尾注同盒整行等比缩,窄屏不折行)
 
 ## 已知未做/可改进
+- 服务端 `/api/workspaces` 仍全量扫目录树(可加缓存/索引);GET messages/列表仍全历史扫描,长会话可做增量 blocks
 - 折叠条 ☁/💬 计数语义用户觉得"不对"但未说明预期(☁=API调用次数=轮数,💬=出过正文轮数;链路已核查无重复计数),等用户澄清
 - 浏览器长列表滚动未深测;工具结果里的图片不回显到手机
 - MCP/Skill 内页、设置页目录浏览器仍是旧样式(有意控制范围)
-- README.md 的功能清单随版本更新滞后,发版时顺手补
+- chat_screen 仍整页 setState,气泡每次 O(N) 重建 blocks(长历史可做增量)
