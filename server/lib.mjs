@@ -56,7 +56,7 @@ export function extractText(content) {
     .join("");
 }
 
-function toolPreview(tc) {
+export function toolPreview(tc) {
   let preview = "";
   try {
     const args = tc.arguments ?? {};
