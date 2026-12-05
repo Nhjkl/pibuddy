@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,6 +46,59 @@ void main() {
       find.descendant(of: bar, matching: find.byIcon(Icons.bolt_rounded)),
       findsOneWidget,
     );
+  });
+
+  testWidgets('顶边用量条 + 右上角小数字,点数字直开用量明细', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = ChatController();
+    addTearDown(c.dispose);
+    // ctxUsed = input+cacheRead+cacheWrite+output = 130k,窗口 200k → 65%
+    c.curModel = 'kimi/kimi-k2';
+    c.modelCw['kimi/kimi-k2'] = 200000;
+    c.items.add(
+      AssistantMsg()
+        ..streaming = false
+        ..usage = {
+          'input': 80000,
+          'cacheRead': 40000,
+          'cacheWrite': 8000,
+          'output': 2000,
+        },
+    );
+    c.thinkLevels = ['minimal', 'high'];
+    c.curThink = 'low';
+    // 明细层是固定高度底部弹层,默认 600px 测试面会溢出,给个真机比例
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InputBar(c))));
+    expect(find.byKey(const ValueKey('ctx-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ctx-pct')), findsOneWidget);
+    expect(find.text('65%'), findsOneWidget);
+    // 点小数字 → 直接开用量明细层,不再绕模型弹层
+    addTearDown(() => LayerGuard.end('ctxSheet'));
+    await tester.tap(find.text('65%'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('上下文窗口'), findsOneWidget);
+  });
+
+  testWidgets('无 usage 快照或窗口未知时用量条整块隐藏', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.thinkLevels = ['minimal', 'high'];
+    c.curThink = 'low';
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InputBar(c))));
+    expect(find.byKey(const ValueKey('ctx-bar')), findsNothing);
+    expect(find.textContaining('%'), findsNothing);
+    // 有快照但当前模型窗口未知 → 同样隐藏
+    c.items.add(
+      AssistantMsg()
+        ..streaming = false
+        ..usage = {'input': 1000, 'cacheRead': 0, 'cacheWrite': 0, 'output': 0},
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('ctx-bar')), findsNothing);
   });
 
   test('shortHome / compactPath:折 ~ 与长路径截尾', () {

@@ -113,7 +113,8 @@ class _Chip extends StatelessWidget {
 /// 完整路径折 ~ 、过长保留末两段(末段最有信息量),右侧「切换 ▾」提示可点。
 class _PathBar extends StatelessWidget {
   final ChatController c;
-  const _PathBar(this.c);
+  final bool ctxTop; // 右上角用量小数字存在时,路径行让出顶部空间
+  const _PathBar(this.c, {this.ctxTop = false});
 
   @override
   Widget build(BuildContext context) {
@@ -129,7 +130,7 @@ class _PathBar extends StatelessWidget {
         borderRadius: radius,
         onTap: () => showWorkspaceTreeSheet(context, c),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+          padding: EdgeInsets.fromLTRB(2, ctxTop ? 16 : 0, 2, 8),
           child: Row(
             children: [
               Icon(
@@ -174,6 +175,44 @@ class InputBar extends StatelessWidget {
   const InputBar(this.c, {super.key});
 
   /// 上下文表点击 → 用量明细(本轮 + 累计)
+  /// 顶边用量条配色:青→紫正常;70–85% 琥珀;>85% 红
+  List<Color> _ctxBarColors(double pct, Palette p) {
+    if (pct >= 0.85) return [p.danger, p.danger];
+    if (pct >= 0.70) return [p.warn, p.warn];
+    return [p.accent, p.violet];
+  }
+
+  /// 右上角小数字:低时弱化,过阈值后跟条同色报警
+  Widget _ctxPctLabel(BuildContext context, double pct) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final color = pct >= 0.85
+        ? p.danger
+        : pct >= 0.70
+        ? p.warn
+        : cs.onSurfaceVariant.withValues(alpha: 0.5);
+    return Tooltip(
+      message: '上下文用量明细',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _ctxSheet(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Text(
+            '${(pct * 100).round()}%',
+            style: TextStyle(
+              fontSize: T.fsMicroDecor,
+              height: 1,
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _ctxSheet(BuildContext context) async {
     if (!LayerGuard.begin('ctxSheet')) return; // 连点防重
     try {
@@ -489,6 +528,14 @@ class InputBar extends StatelessWidget {
     final thinkTag = (c.thinkLevels.length > 1 && c.curThink != null)
         ? ' · 思:${thinkZh[c.curThink] ?? c.curThink}'
         : '';
+    // 上下文用量(C 方案):卡片顶边细条 + 右上角小数字,可点开用量明细;
+    // 没有快照或当前模型窗口未知时整块隐藏,不占位
+    final used = c.ctxUsed();
+    final mid = c.pendingModel ?? c.curModel;
+    final win = mid == null ? null : c.modelCw[mid];
+    final ctxPct = (used != null && win != null && win > 0)
+        ? (used / win).clamp(0.0, 1.0)
+        : null;
     _reportCardHeight(context);
     return SafeArea(
       child: Padding(
@@ -587,202 +634,252 @@ class InputBar extends StatelessWidget {
                 border: Border.all(color: context.palette.hairline),
                 boxShadow: context.palette.shadowLift,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 顶部路径条:当前工作区常驻可见,是工作区/历史树的唯一入口(C 方案)
-                  _PathBar(c),
-                  // 已选 skill tag:发送时拼 /skill:name;✕ 只卸技能,参数文本原样保留
-                  AnimatedSwitcher(
-                    duration: T.durBase,
-                    switchInCurve: T.curve,
-                    switchOutCurve: T.curve,
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: ScaleTransition(
-                        scale: Tween(begin: 0.96, end: 1.0).animate(anim),
-                        child: child,
-                      ),
-                    ),
-                    child: c.selectedSkill == null
-                        ? const SizedBox(
-                            key: ValueKey('noTag'),
-                            width: double.infinity,
-                          )
-                        : Padding(
-                            key: ValueKey('tag-${c.selectedSkill!.name}'),
+              child: ClipRRect(
+                // 顶边用量条贴卡片圆角,裁掉方形溢出角;Container 的圆角/边框/阴影不动
+                borderRadius: BorderRadius.circular(T.rSheet),
+                child: Stack(
+                  children: [
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // 顶部路径条:当前工作区常驻可见,是工作区/历史树的唯一入口(C 方案);
+                        // 右上角有用量小数字时让出顶部空间
+                        _PathBar(c, ctxTop: ctxPct != null),
+                        // 已选 skill tag:发送时拼 /skill:name;✕ 只卸技能,参数文本原样保留
+                        AnimatedSwitcher(
+                          duration: T.durBase,
+                          switchInCurve: T.curve,
+                          switchOutCurve: T.curve,
+                          transitionBuilder: (child, anim) => FadeTransition(
+                            opacity: anim,
+                            child: ScaleTransition(
+                              scale: Tween(begin: 0.96, end: 1.0).animate(anim),
+                              child: child,
+                            ),
+                          ),
+                          child: c.selectedSkill == null
+                              ? const SizedBox(
+                                  key: ValueKey('noTag'),
+                                  width: double.infinity,
+                                )
+                              : Padding(
+                                  key: ValueKey('tag-${c.selectedSkill!.name}'),
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: _Chip(
+                                      icon: Icons.bolt_outlined,
+                                      iconColor: cs.primary,
+                                      label: c.selectedSkill!.name,
+                                      labelColor: cs.onSurface,
+                                      tooltip: '发送时将展开为完整指令',
+                                      onTap: () {},
+                                      dense: true,
+                                      trailing: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => c.clearSelectedSkill(),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                            vertical: 6,
+                                          ), // 热区≥26px
+                                          child: Icon(
+                                            Icons.close,
+                                            size: 14,
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        // 排队待发:不进消息体,轮到开跑才落进气泡
+                        if (c.pendingQ.isNotEmpty)
+                          Padding(
                             padding: const EdgeInsets.only(top: 8),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _Chip(
-                                icon: Icons.bolt_outlined,
-                                iconColor: cs.primary,
-                                label: c.selectedSkill!.name,
-                                labelColor: cs.onSurface,
-                                tooltip: '发送时将展开为完整指令',
-                                onTap: () {},
-                                dense: true,
-                                trailing: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => c.clearSelectedSkill(),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 6,
-                                    ), // 热区≥26px
-                                    child: Icon(
-                                      Icons.close,
-                                      size: 14,
-                                      color: cs.onSurfaceVariant,
+                            child: SizedBox(
+                              height: 40,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: c.pendingQ.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (_, i) {
+                                  final q = c.pendingQ[i].replaceAll('\n', ' ');
+                                  final r = BorderRadius.circular(T.rChip);
+                                  return Material(
+                                    color: context.palette.fillHover,
+                                    borderRadius: r,
+                                    child: InkWell(
+                                      borderRadius: r,
+                                      onTap: () => c.unqueue(i), // 点按撤回,文本放回输入框
+                                      child: SizedBox(
+                                        height: 40,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.hourglass_top,
+                                                size: 13,
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                              const SizedBox(width: 5),
+                                              ConstrainedBox(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                      maxWidth: 170,
+                                                    ),
+                                                child: Text(
+                                                  q.length > 24
+                                                      ? '排队${i + 1}: ${q.substring(0, 24)}…'
+                                                      : '排队${i + 1}: $q',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: T.fsMicro,
+                                                    height: 1.2,
+                                                    color: cs.onSurfaceVariant,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.close,
+                                                size: 13,
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        TextField(
+                          controller: c.input,
+                          minLines: 1,
+                          maxLines: 5,
+                          // 手机软键盘:回车即换行(不要“发送”键把回车抢走);
+                          // web/桌面有物理键盘,回车发送、Shift+Enter 换行
+                          textInputAction: kIsWeb
+                              ? TextInputAction.send
+                              : TextInputAction.newline,
+                          onSubmitted: kIsWeb ? (_) => c.send() : null,
+                          style: TextStyle(
+                            fontSize: T.fsRead,
+                            height: 1.45,
+                            color: cs.onSurface,
+                          ),
+                          decoration: InputDecoration(
+                            // web/桌面有物理键盘,提示换行快捷键;手机软键盘用回车即可换行;
+                            // 选了 skill 后提示变参数位(skill 本身就是内容,可空发送)
+                            hintText: c.api == null
+                                ? '连接服务器后开始对话…'
+                                : c.selectedSkill != null
+                                ? '给 ${c.selectedSkill!.name} 的参数(可空)'
+                                : kIsWeb
+                                ? '输入消息,/ 调用技能,Shift+Enter 换行'
+                                : '输入消息,/ 调用技能',
+                            hintStyle: TextStyle(
+                              color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
+                        // 底行只留高频动作(模型/图片/发送):热区全部 ≥44dp、8px 间距;
+                        // 历史 + 工作区入口已上移到顶部路径条,模型 chip 不再被挤压
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: _Chip(
+                                  icon: Icons.auto_awesome_outlined,
+                                  iconColor: cs.primary,
+                                  label: '$modelName$thinkTag',
+                                  labelColor: cs.onSurface,
+                                  tooltip: '切换模型 / 思考等级',
+                                  onTap: () => _modelSheet(context),
+                                  trailing: Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '添加图片',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              icon: const Icon(Icons.image_outlined, size: 22),
+                              onPressed: () => _attach(context),
+                            ),
+                            const SizedBox(width: 8),
+                            RadialSendButton(c),
+                          ],
+                        ),
+                      ],
+                    ),
+                    // 顶边用量条:宽度 = ctxUsed/modelCw,像电量条,平时无感快满变色
+                    if (ctxPct != null)
+                      Positioned(
+                        key: const ValueKey('ctx-bar'),
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(end: ctxPct),
+                          duration: T.durBase,
+                          curve: T.curve,
+                          builder: (_, v, __) => Align(
+                            alignment: Alignment.centerLeft,
+                            child: FractionallySizedBox(
+                              widthFactor: v,
+                              child: Container(
+                                height: 3,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: _ctxBarColors(
+                                      ctxPct,
+                                      context.palette,
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                  ),
-                  // 排队待发:不进消息体,轮到开跑才落进气泡
-                  if (c.pendingQ.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: SizedBox(
-                        height: 40,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: c.pendingQ.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (_, i) {
-                            final q = c.pendingQ[i].replaceAll('\n', ' ');
-                            final r = BorderRadius.circular(T.rChip);
-                            return Material(
-                              color: context.palette.fillHover,
-                              borderRadius: r,
-                              child: InkWell(
-                                borderRadius: r,
-                                onTap: () => c.unqueue(i), // 点按撤回,文本放回输入框
-                                child: SizedBox(
-                                  height: 40,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.hourglass_top,
-                                          size: 13,
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                        const SizedBox(width: 5),
-                                        ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 170,
-                                          ),
-                                          child: Text(
-                                            q.length > 24
-                                                ? '排队${i + 1}: ${q.substring(0, 24)}…'
-                                                : '排队${i + 1}: $q',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: T.fsMicro,
-                                              height: 1.2,
-                                              color: cs.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Icon(
-                                          Icons.close,
-                                          size: 13,
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
                         ),
                       ),
-                    ),
-                  TextField(
-                    controller: c.input,
-                    minLines: 1,
-                    maxLines: 5,
-                    // 手机软键盘:回车即换行(不要“发送”键把回车抢走);
-                    // web/桌面有物理键盘,回车发送、Shift+Enter 换行
-                    textInputAction: kIsWeb
-                        ? TextInputAction.send
-                        : TextInputAction.newline,
-                    onSubmitted: kIsWeb ? (_) => c.send() : null,
-                    style: TextStyle(
-                      fontSize: T.fsRead,
-                      height: 1.45,
-                      color: cs.onSurface,
-                    ),
-                    decoration: InputDecoration(
-                      // web/桌面有物理键盘,提示换行快捷键;手机软键盘用回车即可换行;
-                      // 选了 skill 后提示变参数位(skill 本身就是内容,可空发送)
-                      hintText: c.api == null
-                          ? '连接服务器后开始对话…'
-                          : c.selectedSkill != null
-                          ? '给 ${c.selectedSkill!.name} 的参数(可空)'
-                          : kIsWeb
-                          ? '输入消息,/ 调用技能,Shift+Enter 换行'
-                          : '输入消息,/ 调用技能',
-                      hintStyle: TextStyle(
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                    // 右上角小数字:点按直开用量明细,不再绕模型弹层
+                    if (ctxPct != null)
+                      Positioned(
+                        key: const ValueKey('ctx-pct'),
+                        top: 0,
+                        right: 6,
+                        child: _ctxPctLabel(context, ctxPct),
                       ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
-                      ),
-                    ),
-                  ),
-                  // 底行只留高频动作(模型/图片/发送):热区全部 ≥44dp、8px 间距;
-                  // 历史 + 工作区入口已上移到顶部路径条,模型 chip 不再被挤压
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: _Chip(
-                            icon: Icons.auto_awesome_outlined,
-                            iconColor: cs.primary,
-                            label: '$modelName$thinkTag',
-                            labelColor: cs.onSurface,
-                            tooltip: '切换模型 / 思考等级',
-                            onTap: () => _modelSheet(context),
-                            trailing: Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 18,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: '添加图片',
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints(
-                          minWidth: 44,
-                          minHeight: 44,
-                        ),
-                        icon: const Icon(Icons.image_outlined, size: 22),
-                        onPressed: () => _attach(context),
-                      ),
-                      const SizedBox(width: 8),
-                      RadialSendButton(c),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
