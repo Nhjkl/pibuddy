@@ -7,6 +7,7 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../tokens.dart';
 import '../util.dart';
+import 'syntax.dart';
 
 // ---------------- markdown code block with copy ----------------
 
@@ -103,6 +104,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
         builder: (_) => FullScreenCodePage(
           title: widget.language ?? widget.title,
           code: widget.code,
+          language: widget.language,
         ),
       ),
     );
@@ -134,17 +136,18 @@ class _CodeBlockViewState extends State<CodeBlockView> {
               1 -
               ('\n'.allMatches(shown).length + 1)
         : 0;
+    TextStyle _mono() => TextStyle(
+      fontSize: widget.fontSize,
+      height: 1.4,
+      color: widget.color ?? cs.onSurface,
+      fontFamily: 'monospace',
+    );
     Widget content = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.fromLTRB(12, 10, 40, truncated ? 2 : 10),
-      child: SelectableText(
-        shown,
-        style: TextStyle(
-          fontSize: widget.fontSize,
-          height: 1.4,
-          color: widget.color ?? cs.onSurface,
-          fontFamily: 'monospace',
-        ),
+      child: SelectableText.rich(
+        codeSpan(context, shown, widget.language, base: _mono()),
+        style: _mono(),
       ),
     );
     if (!truncated && widget.maxHeight != null) {
@@ -292,10 +295,12 @@ class _CodeBlockViewState extends State<CodeBlockView> {
 class FullScreenCodePage extends StatefulWidget {
   final String title;
   final String code;
+  final String? language; // 语法高亮用(B4)
   const FullScreenCodePage({
     super.key,
     required this.title,
     required this.code,
+    this.language,
   });
 
   @override
@@ -317,7 +322,11 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
       fontFamily: 'monospace',
     );
     // 行号:与代码同字高等宽,右侧留白分隔;行号列淡色不抢阅读
-    Widget codeText = SelectableText(widget.code, style: mono);
+    // B4:全屏页同样按语言高亮
+    Widget codeText = SelectableText.rich(
+      codeSpan(context, widget.code, widget.language, base: mono),
+      style: mono,
+    );
     if (_lineNumbers) {
       final lines = widget.code.split('\n');
       final gutterW = lines.length.toString().length * 8.0 + 16;
@@ -341,7 +350,10 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
           ),
           const SizedBox(width: 12),
           // 换行模式下行号会与折行错位,此时禁用(见开关)
-          SelectableText(widget.code, style: mono),
+          SelectableText.rich(
+            codeSpan(context, widget.code, widget.language, base: mono),
+            style: mono,
+          ),
         ],
       );
     }
@@ -355,7 +367,10 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
     } else {
       body = SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        child: SelectableText(widget.code, style: mono),
+        child: SelectableText.rich(
+          codeSpan(context, widget.code, widget.language, base: mono),
+          style: mono,
+        ),
       );
     }
     final codeBg = context.palette.codeBg;

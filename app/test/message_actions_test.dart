@@ -42,24 +42,24 @@ void main() {
     final g = find.byWidgetPredicate(
       (w) => w is GestureDetector && w.onLongPress != null,
     );
-    final el = g.at(1).evaluate().first;
+    final el = g.first.evaluate().first;
     final rb = el.renderObject as RenderBox;
     final center = rb.localToGlobal(rb.size.center(Offset.zero));
     await tester.longPressAt(center);
     await tester.pumpAndSettle();
   }
 
-  testWidgets('长按答案气泡:弹出操作菜单(复制全文/重新生成)', (tester) async {
+  testWidgets('长按答案气泡:弹出操作菜单(复制全文/再问一次)', (tester) async {
     await pumpChat(tester);
     await openActions(tester);
     expect(find.text('复制全文'), findsOneWidget);
-    expect(find.text('重新生成'), findsOneWidget);
+    expect(find.text('再问一次'), findsOneWidget);
   });
 
-  testWidgets('答案菜单·重新生成:把原提问放回输入框', (tester) async {
+  testWidgets('答案菜单·再问一次:把原提问放回输入框', (tester) async {
     final c = await pumpChat(tester);
     await openActions(tester);
-    await tester.tap(find.text('重新生成'));
+    await tester.tap(find.text('再问一次'));
     await tester.pumpAndSettle();
     expect(c.input.text, '帮我看看登录页');
   });

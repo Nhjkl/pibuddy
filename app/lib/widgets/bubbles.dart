@@ -30,12 +30,14 @@ const _userRadius = BorderRadius.only(
   bottomRight: Radius.circular(6),
 );
 
-/// 时间戳 / 计数等辅助小字
-TextStyle _micro(ColorScheme cs, {double alpha = 0.75}) => TextStyle(
-  fontSize: T.fsMicro,
-  height: 1.2,
-  color: cs.onSurfaceVariant.withValues(alpha: alpha),
-);
+/// 时间戳 / 计数等辅助小字(信息性文字,须达 4.5:1:
+/// 浅色不吃透明度 onSurfaceVariant 本身 6.8:1,深色仅轻度弱化)
+TextStyle _micro(ColorScheme cs, {double alpha = 0.75}) {
+  final base = cs.brightness == Brightness.dark
+      ? cs.onSurfaceVariant.withValues(alpha: alpha)
+      : cs.onSurfaceVariant;
+  return TextStyle(fontSize: T.fsMicro, height: 1.2, color: base);
+}
 
 void openLink(BuildContext context, String? href) async {
   if (href == null) return;
@@ -51,15 +53,12 @@ void openLink(BuildContext context, String? href) async {
 
 void copyText(BuildContext context, String text) {
   Clipboard.setData(ClipboardData(text: text));
-  ScaffoldMessenger.of(context).hideCurrentSnackBar();
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('已复制'), duration: Duration(milliseconds: 900)),
-  );
+  toast(context, '已复制');
 }
 
-/// 长按答案气泡:复制全文 / 重新生成(拿它之前最近一条用户消息重发)
+/// 长按答案气泡:复制全文 / 再问一次(拿它之前最近一条用户消息重发)
 void assistantActions(BuildContext context, ChatController c, AssistantMsg m) {
-  // 找到这条答案之前的最近一条用户消息,作为“重新生成”的提问
+  // 找到这条答案之前的最近一条用户消息,作为“再问一次”的提问
   final idx = c.items.indexOf(m);
   UserMsg? q;
   for (var i = idx - 1; i >= 0; i--) {
@@ -85,14 +84,14 @@ void assistantActions(BuildContext context, ChatController c, AssistantMsg m) {
             },
           ),
           ListTile(
-            leading: const Icon(Icons.refresh_rounded),
-            title: const Text('重新生成'),
+            leading: const Icon(Icons.replay_rounded),
+            title: const Text('再问一次'),
             subtitle: Text(
               q == null
                   ? '找不到对应的提问'
                   : c.busy
                   ? '任务进行中,先终止再重试'
-                  : '用同一条提问再问一次: “${q.text.length > 24 ? '${q.text.substring(0, 24)}…' : q.text}”',
+                  : '用同一条提问重新问一遍: “${q.text.length > 24 ? '${q.text.substring(0, 24)}…' : q.text}”',
             ),
             enabled: q != null && !c.busy,
             onTap: q == null || c.busy
@@ -102,38 +101,6 @@ void assistantActions(BuildContext context, ChatController c, AssistantMsg m) {
                     c.input.text = q!.text;
                     c.send();
                   },
-          ),
-          const SizedBox(height: T.sp2),
-        ],
-      ),
-    ),
-  );
-}
-
-/// 长按用户气泡:复制 / 编辑重发
-void userActions(BuildContext context, ChatController c, UserMsg m) {
-  showModalBottomSheet(
-    context: context,
-    showDragHandle: true,
-    builder: (bctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.copy_outlined),
-            title: const Text('复制内容'),
-            onTap: () {
-              Navigator.pop(bctx);
-              copyText(bctx, m.text);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('编辑重发(放回输入框)'),
-            onTap: () {
-              Navigator.pop(bctx);
-              c.input.text = m.text;
-            },
           ),
           const SizedBox(height: T.sp2),
         ],
@@ -191,6 +158,7 @@ IconData toolIcon(String n) {
 class TranscriptView extends StatefulWidget {
   final ChatController c;
   final ScrollController? scroll;
+
   /// 贴底开关与用户拖动标记(ChatScreen 传入):拖动中或已放弃贴底时,
   /// 打字机增长不再程序化拉底,否则慢速拖动会被逐帧吞掉。
   final bool stick;
@@ -302,13 +270,32 @@ class _TranscriptViewState extends State<TranscriptView> {
     // 块结构只由消息序列/开合态/busy 等决定,与文本内容无关。
     // 先算廉价结构签名(O(N) 纯整数混合,~0.1ms@2000条),未变则直接复用
     // 上次的块列表——流式出字时块对象不变,仅尾块指纹变,增量物化接管
-    var sig = Object.hash(items.length, identityHashCode(items.isEmpty ? null : items.first), c.busy, c.connected, c.temp, c.settings.compact);
+    var sig = Object.hash(
+      items.length,
+      identityHashCode(items.isEmpty ? null : items.first),
+      c.busy,
+      c.connected,
+      c.temp,
+      c.settings.compact,
+    );
     for (final it in items) {
       sig = (sig ^ identityHashCode(it)) * 0x9E3779B1 & 0x7FFFFFFF;
       if (it is UserMsg) {
-        sig = (sig ^ ((it.runOpen ? 2 : 0) | (it.failed ? 4 : 0) | (it.steered ? 8 : 0))) * 0x9E3779B1 & 0x7FFFFFFF;
+        sig =
+            (sig ^
+                    ((it.runOpen ? 2 : 0) |
+                        (it.failed ? 4 : 0) |
+                        (it.steered ? 8 : 0))) *
+                0x9E3779B1 &
+            0x7FFFFFFF;
       } else if (it is AssistantMsg) {
-        sig = (sig ^ ((it.streaming ? 16 : 0) | (it.stopNote.length << 5) | (it.tools.length << 10))) * 0x9E3779B1 & 0x7FFFFFFF;
+        sig =
+            (sig ^
+                    ((it.streaming ? 16 : 0) |
+                        (it.stopNote.length << 5) |
+                        (it.tools.length << 10))) *
+                0x9E3779B1 &
+            0x7FFFFFFF;
       }
     }
     if (sig == _blocksSig && _cachedBlocks != null) return _cachedBlocks!;
@@ -391,13 +378,7 @@ class _TranscriptViewState extends State<TranscriptView> {
     if (b is _UserBlock) return _userBubble(context, b.m);
     if (b is _ErrorBlock) return _errorBubble(context, b.m);
     if (b is _StripBlock)
-      return _runStrip(
-        context,
-        b.user,
-        b.turns,
-        b.lastTs,
-        waiting: b.waiting,
-      );
+      return _runStrip(context, b.user, b.turns, b.lastTs, waiting: b.waiting);
     if (b is _TimelineBlock)
       return _timeline(context, b.turns, skipLastText: b.skipText);
     if (b is _TurnBlock) return _assistantTurn(context, b.m);
@@ -466,14 +447,17 @@ class _TranscriptViewState extends State<TranscriptView> {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final open = user?.runOpen == true;
-    final liveTurn = turns.isNotEmpty && turns.last.streaming ? turns.last : null;
+    final liveTurn = turns.isNotEmpty && turns.last.streaming
+        ? turns.last
+        : null;
     final thinking = liveTurn?.thinkOpen == true;
     final tools = turns.expand((a) => a.tools).toList();
     final asks = tools.where((t) => t.name == 'ask_user').toList();
     final plain = tools.where((t) => t.name != 'ask_user').toList();
     final toolRunning = plain.any((t) => t.running);
     final askRunning = asks.any((t) => t.running);
-    final replying = liveTurn != null &&
+    final replying =
+        liveTurn != null &&
         !thinking &&
         !toolRunning &&
         !askRunning &&
@@ -500,13 +484,7 @@ class _TranscriptViewState extends State<TranscriptView> {
           running: waiting,
         ),
       if (segs > 0)
-        _actChip(
-          cs,
-          Icons.psychology_alt,
-          p.thinking,
-          segs,
-          running: thinking,
-        ),
+        _actChip(cs, Icons.psychology_alt, p.thinking, segs, running: thinking),
       // 决策分岔独立 chip:与普通工具分开计数,挂起中由它呼吸(等回答也是"在工作")
       if (asks.isNotEmpty)
         _actChip(
@@ -520,20 +498,31 @@ class _TranscriptViewState extends State<TranscriptView> {
         _actChip(
           cs,
           Icons.build_outlined,
-          p.tool,
+          p.warn, // 与 ☁ primary 色相拉开(原 p.tool 深色下与 primary 几乎同色)
           plain.length,
           running: toolRunning,
         ),
-      if (fails > 0) _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
+      if (fails > 0)
+        _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
       if (replies > 0)
         _actChip(
           cs,
           Icons.chat_bubble_outline,
-          cs.tertiary,
+          cs.onSurfaceVariant, // 已完成态用中性灰,不再和链接/选中色撞色
           replies,
           running: replying,
         ),
     ];
+    // 无障碍:折叠条对读屏不是一串 meaningless “×31 ×20”,给一句可读摘要
+    final srLabel = [
+      '请求×$requests',
+      if (segs > 0) '思考×$segs',
+      if (asks.isNotEmpty) '询问×${asks.length}',
+      if (plain.isNotEmpty) '工具×${plain.length}',
+      if (fails > 0) '失败×$fails',
+      if (replies > 0) '回复×$replies',
+      if (dur != null) '用时$dur',
+    ].join(' ');
     final k = user != null
         ? (c.strips[user] ??= RunStripAnchor()).key
         : null; // 浮动收起胶囊靠它定位
@@ -542,50 +531,54 @@ class _TranscriptViewState extends State<TranscriptView> {
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: _chipSurface(
-          context,
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                // chevron/chips 进 FittedBox:超宽时整组等比缩小,
-                // alignment 贴左,不会出现 chevron 比 chips 大一截
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    children: [
-                      Icon(
-                        open ? Icons.expand_less : Icons.expand_more,
-                        size: 14,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 6),
-                      for (var i = 0; i < chips.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 7),
-                        chips[i],
+        child: Semantics(
+          label: '$srLabel,点按${open ? '收起' : '展开'}',
+          button: true,
+          child: _chipSurface(
+            context,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  // chevron/chips 进 FittedBox:超宽时整组等比缩小,
+                  // alignment 贴左,不会出现 chevron 比 chips 大一截
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        Icon(
+                          open ? Icons.expand_less : Icons.expand_more,
+                          size: 14,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                        for (var i = 0; i < chips.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 7),
+                          chips[i],
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              // 尾注(耗时)独立于 FittedBox:贴右,窄屏时 chips 缩、时间不缩
-              if (tail != null) ...[
-                const SizedBox(width: 6),
-                Text(
-                  tail,
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    height: 1.2,
-                    fontWeight: FontWeight.w500,
-                    color: cs.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                // 尾注(耗时)独立于 FittedBox:贴右,窄屏时 chips 缩、时间不缩
+                if (tail != null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    tail,
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.2,
+                      fontWeight: FontWeight.w500,
+                      color: cs.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
+            onTap: () => user != null ? c.toggleRun(user) : null,
           ),
-          onTap: () => user != null ? c.toggleRun(user) : null,
         ),
       ),
     );
@@ -623,14 +616,43 @@ class _TranscriptViewState extends State<TranscriptView> {
     );
   }
 
+  // 时间轴/气泡卡片的最大宽度:手机全宽,宽屏限 720 避免超长行
+  double _bubbleMax(BuildContext context) =>
+      math.min(MediaQuery.sizeOf(context).width - 24, 720.0);
+
+  // 客户端展开选中的技能注入块(含 name 属性),在用户气泡里折成芯片
+  static final _skillRe = RegExp(
+    r'^<skill\b[^>]*name="([^"]+)"[^>]*>[\s\S]*?</skill\s*>',
+    caseSensitive: false,
+  );
+
   Widget _userBubble(BuildContext context, UserMsg m) {
     final cs = Theme.of(context).colorScheme;
     final imgs = <String>[];
-    final restWords = <String>[];
-    for (final w in m.text.split(_wsRe)) {
-      (_imgPathRe.hasMatch(w) ? imgs : restWords).add(w);
+    // 逐行提取图片路径后按行重组:保留用户消息里的换行,
+    // 不再把多行输入拍平成一行(存量 bug,B3 折叠测试暴露)
+    final restLines = <String>[];
+    for (final line in m.text.split('\n')) {
+      final words = <String>[];
+      for (final w in line.split(_wsRe)) {
+        if (w.isEmpty) continue;
+        (_imgPathRe.hasMatch(w) ? imgs : words).add(w);
+      }
+      restLines.add(words.join(' '));
     }
-    final rest = restWords.join(' ').trim();
+    var rest = restLines
+        .join('\n')
+        .replaceAll(RegExp('\n{3,}'), '\n\n')
+        .trim();
+    // 开头的 <skill name="…">注入块 → 折成芯片,点开才展开源文
+    String? skillName;
+    String? skillFull;
+    final sm = _skillRe.firstMatch(rest);
+    if (sm != null) {
+      skillName = sm.group(1);
+      skillFull = sm.group(0);
+      rest = rest.substring(sm.end).trim();
+    }
     final ts = fmtTs(m.ts);
     final tag = m.failed ? '发送失败' : (m.steered ? '已插入当前轮' : null);
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
@@ -640,45 +662,59 @@ class _TranscriptViewState extends State<TranscriptView> {
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisSize: MainAxisSize.min,
         children: [
-          GestureDetector(
-            onLongPress: () => userActions(context, c, m),
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.of(context).size.width - 24,
-              ),
-              decoration: BoxDecoration(
-                gradient: T.bubbleGradient,
-                borderRadius: _userRadius,
-                boxShadow: context.palette.shadowBrand,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final p in imgs)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: RemoteImage(c.api, p, key: ValueKey(p)),
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
+            decoration: BoxDecoration(
+              gradient: T.bubbleGradient,
+              borderRadius: _userRadius,
+              boxShadow: context.palette.shadowBrand,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final p in imgs)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: RemoteImage(c.api, p, key: ValueKey(p)),
+                  ),
+                if (skillName != null && skillFull != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: rest.isEmpty ? 0 : 6),
+                      child: _SkillChip(name: skillName, full: skillFull),
                     ),
-                  if (rest.isNotEmpty)
-                    SelectableText(
+                  ),
+                if (rest.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _UserFoldText(
                       rest,
-                      style: const TextStyle(
+                      const TextStyle(
                         color: T.textOnGradient,
                         fontSize: T.fsRead,
                         height: 1.45,
                       ),
+                      onEditResend: () => c.input.text = m.text,
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
           if (meta.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(right: 8, top: 2, bottom: 2),
-              child: Text(meta, style: m.failed ? _micro(cs).copyWith(color: cs.error, fontWeight: FontWeight.w600) : _micro(cs)),
+              child: Text(
+                meta,
+                style: m.failed
+                    ? _micro(
+                        cs,
+                      ).copyWith(color: cs.error, fontWeight: FontWeight.w600)
+                    : _micro(cs),
+              ),
             ),
         ],
       ),
@@ -692,9 +728,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width - 24,
-        ),
+        constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
         decoration: BoxDecoration(
           color: cs.error.withValues(alpha: 0.12),
           borderRadius: _botRadius,
@@ -712,7 +746,8 @@ class _TranscriptViewState extends State<TranscriptView> {
               child: SelectableText(
                 m.text,
                 style: TextStyle(
-                  color: cs.error,
+                  // 浅色 error 原色在淡红底上只有 4.0:1,用加深的 dangerText
+                  color: context.palette.dangerText,
                   fontSize: T.fsBody,
                   height: T.lhRead,
                 ),
@@ -729,6 +764,49 @@ class _TranscriptViewState extends State<TranscriptView> {
     final p = context.palette;
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
       p: const TextStyle(fontSize: T.fsRead, height: T.lhRead),
+      // 标题层级:MarkdownSheet.fromTheme 的 h1-h6 全是正文样式,没有层级感;逐级补上
+      h1: TextStyle(
+        fontSize: 22,
+        height: 1.3,
+        fontWeight: FontWeight.w700,
+        color: cs.onSurface,
+      ),
+      h1Padding: const EdgeInsets.only(top: 20, bottom: 8),
+      h2: TextStyle(
+        fontSize: 19,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+        color: cs.onSurface,
+      ),
+      h2Padding: const EdgeInsets.only(top: 18, bottom: 6),
+      h3: TextStyle(
+        fontSize: 16.5,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+        color: cs.onSurface,
+      ),
+      h3Padding: const EdgeInsets.only(top: 14, bottom: 4),
+      h4: TextStyle(
+        fontSize: 14.5,
+        height: 1.3,
+        fontWeight: FontWeight.w700,
+        color: cs.onSurface,
+      ),
+      h4Padding: const EdgeInsets.only(top: 10, bottom: 2),
+      h5: TextStyle(
+        fontSize: 13.5,
+        height: 1.3,
+        fontWeight: FontWeight.w700,
+        color: cs.onSurfaceVariant,
+      ),
+      h5Padding: const EdgeInsets.only(top: 8, bottom: 2),
+      h6: TextStyle(
+        fontSize: 12.5,
+        height: 1.3,
+        fontWeight: FontWeight.w700,
+        color: cs.onSurfaceVariant,
+      ),
+      h6Padding: const EdgeInsets.only(top: 8, bottom: 2),
       a: TextStyle(
         color: cs.primary,
         decoration: TextDecoration.underline,
@@ -737,7 +815,8 @@ class _TranscriptViewState extends State<TranscriptView> {
       code: TextStyle(
         fontSize: 13,
         height: 1.4,
-        color: cs.primary,
+        // 行内代码与链接同色会被当成可点;改为正文色 + 代码底色
+        color: cs.onSurface,
         backgroundColor: cs.onSurface.withValues(alpha: 0.08),
       ),
       codeblockPadding: const EdgeInsets.symmetric(
@@ -762,6 +841,20 @@ class _TranscriptViewState extends State<TranscriptView> {
     final p = context.palette;
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
       p: const TextStyle(fontSize: T.fsLabel, height: T.lhRead),
+      h2: TextStyle(
+        fontSize: 16,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+        color: cs.onSurface,
+      ),
+      h2Padding: const EdgeInsets.only(top: 10, bottom: 4),
+      h3: TextStyle(
+        fontSize: 14.5,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+        color: cs.onSurface,
+      ),
+      h3Padding: const EdgeInsets.only(top: 8, bottom: 2),
       a: TextStyle(
         color: cs.primary,
         decoration: TextDecoration.underline,
@@ -770,7 +863,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       code: TextStyle(
         fontSize: 12,
         height: 1.4,
-        color: cs.primary,
+        color: cs.onSurface,
         backgroundColor: cs.onSurface.withValues(alpha: 0.08),
       ),
       codeblockPadding: const EdgeInsets.symmetric(
@@ -963,7 +1056,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         } else {
           final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
           rows.add((
-            _tlNode(toolIcon(label), t.isError ? cs.error : p.tool),
+            _tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
             _tlTool(context, t),
           ));
         }
@@ -971,7 +1064,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       final isLast = ti == turns.length - 1;
       if (m.text.isNotEmpty && !(isLast && skipLastText))
         rows.add((
-          _tlNode(Icons.chat_bubble_outline, cs.tertiary),
+          _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
           _tlText(context, m),
         ));
     }
@@ -981,9 +1074,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width - 24,
-        ),
+        constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
         decoration: BoxDecoration(
           color: cs.surfaceContainer,
           borderRadius: BorderRadius.circular(T.rPanel),
@@ -1151,7 +1242,10 @@ class _TranscriptViewState extends State<TranscriptView> {
               children: [
                 Expanded(
                   child: Text(
-                    label,
+                    // 折叠态就带上目标(bash 的命令/读写的路径),不用展开才知道干了什么
+                    (t.title.isNotEmpty && t.title != label)
+                        ? '$label · ${t.title}'
+                        : label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1308,11 +1402,11 @@ class _TranscriptViewState extends State<TranscriptView> {
                     o,
                     state: a.pending
                         ? (a.options.indexOf(o) == a.recommended
-                            ? _AskPillState.recommended
-                            : _AskPillState.normal)
+                              ? _AskPillState.recommended
+                              : _AskPillState.normal)
                         : a.answer == o
-                            ? _AskPillState.accent
-                            : _AskPillState.muted,
+                        ? _AskPillState.accent
+                        : _AskPillState.muted,
                   ),
                 if (a.answer != null && !a.options.contains(a.answer))
                   _askPill(context, a.answer!, state: _AskPillState.accent),
@@ -1325,8 +1419,11 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   /// 选项小胶囊:accent=浅底+勾(选中/自定义答案);recommended=线框高亮(挂起中的推荐项,
   /// 没勾,免得像已选);normal=线框;muted=灰化
-  Widget _askPill(BuildContext context, String label,
-      {required _AskPillState state}) {
+  Widget _askPill(
+    BuildContext context,
+    String label, {
+    required _AskPillState state,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final accent = state == _AskPillState.accent;
@@ -1481,7 +1578,18 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
   late final AnimationController _ac = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
-  )..repeat(reverse: true);
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rm = reduceMotion(context);
+    if (rm && _ac.isAnimating) {
+      _ac.stop();
+    } else if (!rm && !_ac.isAnimating) {
+      _ac.repeat(reverse: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -1492,6 +1600,18 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    // 无障碍:系统开启“减少动画”时,光标不闪烁只常显
+    if (reduceMotion(context)) {
+      return Container(
+        width: 3,
+        height: 18,
+        margin: const EdgeInsets.only(left: 1),
+        decoration: BoxDecoration(
+          color: cs.primary,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: _ac,
       builder: (_, _) {
@@ -1532,40 +1652,57 @@ abstract class _Block {
 }
 
 int _assistantFp(AssistantMsg a) => Object.hash(
-      identityHashCode(a.text),
-      identityHashCode(a.thinking),
-      a.thinkSegs,
-      a.thinkOpen,
-      a.streaming,
-      identityHashCode(a.stopNote),
-      a.metaOpen,
-      a.textOpen,
-      a.ts,
-      identityHashCode(a.usage),
-      a.tools.fold(a.tools.length, (acc, t) => Object.hash(acc, identityHashCode(t.title), identityHashCode(t.preview), identityHashCode(t.result), t.running, t.isError, t.open)),
-    );
+  identityHashCode(a.text),
+  identityHashCode(a.thinking),
+  a.thinkSegs,
+  a.thinkOpen,
+  a.streaming,
+  identityHashCode(a.stopNote),
+  a.metaOpen,
+  a.textOpen,
+  a.ts,
+  identityHashCode(a.usage),
+  a.tools.fold(
+    a.tools.length,
+    (acc, t) => Object.hash(
+      acc,
+      identityHashCode(t.title),
+      identityHashCode(t.preview),
+      identityHashCode(t.result),
+      t.running,
+      t.isError,
+      t.open,
+    ),
+  ),
+);
 
-int _userFp(UserMsg u) => Object.hash(
-      identityHashCode(u.text),
-      u.runOpen,
-      u.failed,
-      u.steered,
-      u.ts,
-    );
+int _userFp(UserMsg u) =>
+    Object.hash(identityHashCode(u.text), u.runOpen, u.failed, u.steered, u.ts);
 
 /// 折叠条/时间轴摘要视角的轮指纹:不含 text——流式出字只改文本,
 /// 折叠条只画图标/计数/状态,不该跟着重建
 int _stripTurnFp(AssistantMsg a) => Object.hash(
-      identityHashCode(a.thinking),
-      a.thinkSegs,
-      a.thinkOpen,
-      a.streaming,
-      identityHashCode(a.stopNote),
-      a.metaOpen,
-      a.ts,
-      identityHashCode(a.usage),
-      a.tools.fold(a.tools.length, (acc, t) => Object.hash(acc, identityHashCode(t.title), identityHashCode(t.preview), identityHashCode(t.result), t.running, t.isError, t.open)),
-    );
+  identityHashCode(a.thinking),
+  a.thinkSegs,
+  a.thinkOpen,
+  a.streaming,
+  identityHashCode(a.stopNote),
+  a.metaOpen,
+  a.ts,
+  identityHashCode(a.usage),
+  a.tools.fold(
+    a.tools.length,
+    (acc, t) => Object.hash(
+      acc,
+      identityHashCode(t.title),
+      identityHashCode(t.preview),
+      identityHashCode(t.result),
+      t.running,
+      t.isError,
+      t.open,
+    ),
+  ),
+);
 
 class _UserBlock extends _Block {
   final UserMsg m;
@@ -1734,12 +1871,12 @@ class _StripBlock extends _Block {
   Key get key => ValueKey('strip#${user?.hashCode}');
   @override
   int get fingerprint => Object.hash(
-        identityHashCode(user),
-        user?.runOpen,
-        waiting,
-        lastTs,
-        turns.fold(turns.length, (acc, a) => Object.hash(acc, _stripTurnFp(a))),
-      );
+    identityHashCode(user),
+    user?.runOpen,
+    waiting,
+    lastTs,
+    turns.fold(turns.length, (acc, a) => Object.hash(acc, _stripTurnFp(a))),
+  );
 }
 
 /// 展开的中间过程时间轴(仅在 runOpen 时存在)
@@ -1752,11 +1889,11 @@ class _TimelineBlock extends _Block {
   Key get key => ValueKey('tl#${user?.hashCode}');
   @override
   int get fingerprint => Object.hash(
-        identityHashCode(user),
-        user?.runOpen,
-        skipText,
-        turns.fold(turns.length, (acc, a) => Object.hash(acc, _assistantFp(a))),
-      );
+    identityHashCode(user),
+    user?.runOpen,
+    skipText,
+    turns.fold(turns.length, (acc, a) => Object.hash(acc, _assistantFp(a))),
+  );
 }
 
 /// 一轮 assistant:答案气泡(过程在折叠条里)
@@ -1791,7 +1928,18 @@ class _CompactDotsState extends State<_CompactDots>
   late final AnimationController _ac = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),
-  )..repeat();
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rm = reduceMotion(context);
+    if (rm && _ac.isAnimating) {
+      _ac.stop();
+    } else if (!rm && !_ac.isAnimating) {
+      _ac.repeat();
+    }
+  }
 
   @override
   void dispose() {
@@ -1802,38 +1950,44 @@ class _CompactDotsState extends State<_CompactDots>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final dots = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < 3; i++)
+          AnimatedBuilder(
+            animation: _ac,
+            builder: (_, _) {
+              // 三角波呼吸,三点相位错开 0.18
+              final t = ((_ac.value - i * 0.18) % 1.0 + 1.0) % 1.0;
+              final o = 0.25 + 0.75 * (1 - (2 * t - 1).abs());
+              return Opacity(
+                opacity: o,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  margin: const EdgeInsets.only(right: 5),
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+    // 无障碍:减少动画时三点静态等亮,仍是“等待中”信号
+    if (!reduceMotion(context))
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: dots,
+      );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < 3; i++)
-            AnimatedBuilder(
-              animation: _ac,
-              builder: (_, _) {
-                // 三角波呼吸,三点相位错开 0.18
-                final t = ((_ac.value - i * 0.18) % 1.0 + 1.0) % 1.0;
-                final o = 0.25 + 0.75 * (1 - (2 * t - 1).abs());
-                return Opacity(
-                  opacity: o,
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    margin: const EdgeInsets.only(right: 5),
-                    decoration: BoxDecoration(
-                      color: cs.primary,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                );
-              },
-            ),
-        ],
-      ),
+      child: Opacity(opacity: 0.85, child: dots),
     );
   }
 }
-
 
 /// 工作中的图标弹跳:小皮球原地上下蹦,落地压扁、空中拉伸,active=false 时静态图标。
 /// 弹跳高度走真抛物线 hop=4t(1-t)(离地快、顶点飘,像受重力),落地瞬间 scaleX 挤宽/
@@ -1843,7 +1997,11 @@ class _Breath extends StatefulWidget {
   final IconData icon;
   final Color color;
   final bool active;
-  const _Breath({required this.icon, required this.color, required this.active});
+  const _Breath({
+    required this.icon,
+    required this.color,
+    required this.active,
+  });
 
   @override
   State<_Breath> createState() => _BreathState();
@@ -1862,11 +2020,25 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final rm = reduceMotion(context);
+    if (widget.active && !rm && !_ctl.isAnimating) {
+      _ctl.repeat();
+    } else if ((!widget.active || rm) && _ctl.isAnimating) {
+      _ctl
+        ..stop()
+        ..value = 1;
+    }
+  }
+
+  @override
   void didUpdateWidget(_Breath old) {
     super.didUpdateWidget(old);
-    if (widget.active && !_ctl.isAnimating) {
+    final rm = reduceMotion(context);
+    if (widget.active && !rm && !_ctl.isAnimating) {
       _ctl.repeat();
-    } else if (!widget.active && _ctl.isAnimating) {
+    } else if ((!widget.active || rm) && _ctl.isAnimating) {
       _ctl
         ..stop()
         ..value = 1;
@@ -1887,10 +2059,17 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final icon = Icon(widget.icon, size: 13, color: widget.color);
-    if (!widget.active) return icon;
+    // 无障碍:减少动画时不弹跳,但保留轮廓→实心的状态信号
+    if (!widget.active || reduceMotion(context)) {
+      return Icon(
+        widget.active ? _filledOf(widget.icon) : widget.icon,
+        size: 13,
+        color: widget.color,
+      );
+    }
     // 工作中:轮廓变实心(实心/轮廓的形状差远比亮度差醒目)+ 皮球弹跳。
     // t 每周期 0→1:hop 抛物线 0→1→0,起跳/落地都在周期首尾,repeat() 无缝循环。
+    final icon = Icon(_filledOf(widget.icon), size: 13, color: widget.color);
     return AnimatedBuilder(
       animation: _ctl,
       builder: (context, child) {
@@ -1898,20 +2077,20 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
         final hop = 4 * t * (1 - t); // 真抛物线:重力感,离地加速、顶点飘
         final squash = math.pow(1 - hop, 4).toDouble();
         // 不再加 Opacity 脉动:明暗循环读起来是闪烁;跳动+压扁已足够表达工作态
-      return Transform.translate(
-        offset: Offset(0, -_hopHeight * hop),
-        child: Transform(
-          alignment: Alignment.bottomCenter, // 压扁锚在地面,像球着地
-          transform: Matrix4.diagonal3Values(
-            1 + _stretchX * squash,
-            1 - _squashY * squash,
-            1,
+        return Transform.translate(
+          offset: Offset(0, -_hopHeight * hop),
+          child: Transform(
+            alignment: Alignment.bottomCenter, // 压扁锚在地面,像球着地
+            transform: Matrix4.diagonal3Values(
+              1 + _stretchX * squash,
+              1 - _squashY * squash,
+              1,
+            ),
+            child: child,
           ),
-          child: child,
-        ),
-      );
+        );
       },
-      child: Icon(_filledOf(widget.icon), size: 13, color: widget.color),
+      child: icon,
     );
   }
 
@@ -1924,4 +2103,221 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
     Icons.chat_bubble_outline => Icons.chat_bubble,
     _ => i,
   };
+}
+
+// ---------------- 用户气泡长文折叠 / 技能注入芯片 ----------------
+
+/// 超过 8 行的用户消息默认折起,点“展开全文”再看;
+/// 折叠高度用 TextPainter 预估(纯展示,不参与布局几何判断,安全)
+class _UserFoldText extends StatefulWidget {
+  const _UserFoldText(this.text, this.style, {this.onEditResend});
+
+  final String text;
+  final TextStyle style;
+
+  /// 长按菜单里的“编辑重发”(放回输入框);由气泡层注入 ChatController
+  final VoidCallback? onEditResend;
+
+  @override
+  State<_UserFoldText> createState() => _UserFoldTextState();
+}
+
+class _UserFoldTextState extends State<_UserFoldText> {
+  static const _foldAt = 8;
+  bool _expanded = false;
+
+  /// 可选择的正文 + 中文长按菜单(系统默认菜单英文且缺“编辑重发”)
+  Widget _selectable() {
+    // 每个自定义项都要自己收工具条(hideToolbar),否则菜单挂在原地不关
+    void close(EditableTextState editable) => editable.hideToolbar();
+    return SelectableText(
+      widget.text,
+      style: widget.style,
+      contextMenuBuilder: (ctx, editable) =>
+          AdaptiveTextSelectionToolbar.buttonItems(
+            anchors: editable.contextMenuAnchors,
+            buttonItems: [
+              ContextMenuButtonItem(
+                label: '全选',
+                onPressed: () =>
+                    editable.selectAll(SelectionChangedCause.toolbar),
+              ),
+              ContextMenuButtonItem(
+                label: '复制选中',
+                onPressed: () {
+                  editable.copySelection(SelectionChangedCause.toolbar);
+                  close(editable);
+                  toastSmall(ctx, '已复制选中');
+                },
+              ),
+              ContextMenuButtonItem(
+                label: '复制全文',
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: widget.text));
+                  close(editable);
+                  toastSmall(ctx, '已复制全文');
+                },
+              ),
+              if (widget.onEditResend != null)
+                ContextMenuButtonItem(
+                  label: '编辑重发',
+                  onPressed: () {
+                    close(editable);
+                    widget.onEditResend!();
+                  },
+                ),
+            ],
+          ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 超长文本(未剥干净的注入等)不做行数预估,直接全量展示,避免卡顿
+    final count = widget.text.length < 6000 ? _countLines(context) : 0;
+    if (count <= _foldAt || _expanded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _selectable(),
+          if (count > _foldAt)
+            _foldToggle(context, '收起', Icons.expand_less_rounded),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 折叠态用 Text(SelectableText 不支持 overflow);展开后才可长按选择
+        Text(
+          widget.text,
+          style: widget.style,
+          maxLines: _foldAt,
+          overflow: TextOverflow.ellipsis,
+        ),
+        _foldToggle(context, '展开全文 · $count 行', Icons.expand_more_rounded),
+      ],
+    );
+  }
+
+  Widget _foldToggle(BuildContext context, String label, IconData icon) {
+    final ink = widget.style.color ?? Theme.of(context).colorScheme.onSurface;
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: () => setState(() => _expanded = !_expanded),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: T.fsLabel,
+                fontWeight: FontWeight.w600,
+                color: ink.withValues(alpha: 0.85),
+              ),
+            ),
+            Icon(icon, size: 16, color: ink.withValues(alpha: 0.85)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  int _countLines(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width - 24 - 32; // 减去气泡边距与内边距
+    final tp = TextPainter(
+      text: TextSpan(text: widget.text, style: widget.style),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: width.clamp(80, 2000));
+    final n = tp.computeLineMetrics().length;
+    tp.dispose();
+    return n;
+  }
+}
+
+/// 用户消息开头的 <skill …>注入块 → 一颗芯片,点开滚动区里看源文
+class _SkillChip extends StatefulWidget {
+  const _SkillChip({required this.name, required this.full});
+
+  final String name;
+  final String full;
+
+  @override
+  State<_SkillChip> createState() => _SkillChipState();
+}
+
+class _SkillChipState extends State<_SkillChip> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _open = !_open),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.bolt_rounded, size: 14, color: T.textOnGradient),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    '技能 · ${widget.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: T.fsLabel,
+                      fontWeight: FontWeight.w600,
+                      color: T.textOnGradient,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Icon(
+                  _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  size: 15,
+                  color: T.textOnGradient.withValues(alpha: 0.8),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_open)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                widget.full,
+                style: TextStyle(
+                  fontSize: T.fsMicroDecor,
+                  height: 1.45,
+                  color: T.textOnGradient.withValues(alpha: 0.9),
+                  fontFamily: cs.brightness == Brightness.dark
+                      ? null
+                      : 'monospace',
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }

@@ -10,10 +10,21 @@ import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
 import 'skill_panel.dart';
-import 'sessions_sheet.dart';
 import 'workspace_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
+
+/// 上报输入区整体高度给 util.inputCardHeight:toast 的底部边距要用它,
+/// 否则浮出的提示会被输入卡/候选面板遮住
+void _reportCardHeight(BuildContext context) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final ro = context.findRenderObject();
+    if (ro is RenderBox && ro.hasSize) {
+      final h = ro.size.height;
+      if ((inputCardHeight.value - h).abs() > 0.5) inputCardHeight.value = h;
+    }
+  });
+}
 
 /// 输入卡内的无边框胶囊按钮(工作区 / 历史 / 模型 / 思考等级):
 /// 淡底 + ink 反馈,统一字号字重;图标色区分语义,文字色区分层级
@@ -382,6 +393,11 @@ class InputBar extends StatelessWidget {
             ?.split('/')
             .last ??
         '模型';
+    // 思考等级合并进模型 chip:少一整行,底部操作区只留一行
+    final thinkTag = (c.thinkLevels.length > 1 && c.curThink != null)
+        ? ' · 思:${thinkZh[c.curThink] ?? c.curThink}'
+        : '';
+    _reportCardHeight(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
@@ -423,28 +439,36 @@ class InputBar extends StatelessWidget {
                               ),
                             ),
                           ),
+                          // 44×44 热区,视觉圈保持 20px
                           Positioned(
-                            top: -6,
-                            right: -6,
+                            top: -12,
+                            right: -12,
                             child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
                               onTap: () => c.removePendingImage(i),
-                              child: Container(
-                                width: 20,
-                                height: 20,
-                                decoration: BoxDecoration(
-                                  color: cs.surfaceContainerHighest,
-                                  shape: BoxShape.circle,
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x66000000),
-                                      blurRadius: 6,
+                              child: SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Center(
+                                  child: Container(
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                      color: cs.surfaceContainerHighest,
+                                      shape: BoxShape.circle,
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x66000000),
+                                          blurRadius: 6,
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                                child: Icon(
-                                  Icons.close,
-                                  size: 12,
-                                  color: cs.onSurface,
+                                    child: Icon(
+                                      Icons.close,
+                                      size: 12,
+                                      color: cs.onSurface,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -455,11 +479,11 @@ class InputBar extends StatelessWidget {
                   ),
                 ),
               ),
-              // / skill 联想:输入以 / 开头时出现在输入卡上方,与卡同缘;
-              // 显隐由面板自己监听 input/controller 判断,父层不参与
-              // 决策卡(ask_user)在技能联想之上:AI 等答案的优先级最高
-              AskCard(c),
-              SkillSuggestPanel(c),
+            // / skill 联想:输入以 / 开头时出现在输入卡上方,与卡同缘;
+            // 显隐由面板自己监听 input/controller 判断,父层不参与
+            // 决策卡(ask_user)在技能联想之上:AI 等答案的优先级最高
+            AskCard(c),
+            SkillSuggestPanel(c),
             Container(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               // 深色:低一级表面;浅色:纯白卡片,靠阴影浮起
@@ -474,49 +498,6 @@ class InputBar extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // 顶部工作区与环境信息;输入区/操作区收进同一张卡片
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // 工作区 chip:点击切到同目录的历史会话
-                            Flexible(
-                              child: _Chip(
-                                icon: c.temp
-                                    ? Icons.bolt_outlined
-                                    : Icons.folder_open_outlined,
-                                iconColor: c.temp
-                                    ? cs.primary
-                                    : cs.onSurfaceVariant,
-                                label: ws,
-                                labelColor: cs.onSurface,
-                                tooltip: c.temp
-                                    ? '临时会话(点击切换工作区)'
-                                    : '${c.settings.cwd}(点击切换)',
-                                onTap: () => showWorkspaceSheet(context, c),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            _Chip(
-                              icon: Icons.history_outlined,
-                              iconColor: cs.onSurfaceVariant,
-                              label: '历史',
-                              labelColor: cs.onSurfaceVariant,
-                              tooltip: '历史会话(切换/恢复)',
-                              onTap: () => showSessionsSheet(context, c),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (c.sessionId != null) ...[
-                        const SizedBox(width: 8),
-                        _ctxMeter(context),
-                      ],
-                    ],
-                  ),
                   // 已选 skill tag:发送时拼 /skill:name;✕ 只卸技能,参数文本原样保留
                   AnimatedSwitcher(
                     duration: T.durBase,
@@ -571,7 +552,7 @@ class InputBar extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: SizedBox(
-                        height: 30,
+                        height: 40,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: c.pendingQ.length,
@@ -586,7 +567,7 @@ class InputBar extends StatelessWidget {
                                 borderRadius: r,
                                 onTap: () => c.unqueue(i), // 点按撤回,文本放回输入框
                                 child: SizedBox(
-                                  height: 30,
+                                  height: 40,
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 10,
@@ -637,9 +618,12 @@ class InputBar extends StatelessWidget {
                     controller: c.input,
                     minLines: 1,
                     maxLines: 5,
-                    textInputAction: TextInputAction
-                        .send, // maxLines>1 默认是换行,永不触发 onSubmitted
-                    onSubmitted: (_) => c.send(),
+                    // 手机软键盘:回车即换行(不要“发送”键把回车抢走);
+                    // web/桌面有物理键盘,回车发送、Shift+Enter 换行
+                    textInputAction: kIsWeb
+                        ? TextInputAction.send
+                        : TextInputAction.newline,
+                    onSubmitted: kIsWeb ? (_) => c.send() : null,
                     style: TextStyle(
                       fontSize: T.fsRead,
                       height: 1.45,
@@ -670,23 +654,28 @@ class InputBar extends StatelessWidget {
                   ),
                   Row(
                     children: [
-                      if (c.thinkLevels.length > 1 && c.curThink != null) ...[
-                        _Chip(
-                          icon: Icons.psychology_alt,
-                          iconColor: cs.secondary,
-                          label: '思:${thinkZh[c.curThink] ?? c.curThink}',
-                          labelColor: cs.onSurface,
-                          onTap: () => _modelSheet(context),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
+                      // 工作区 chip:点击切换工作区/临时会话(收进底部行,高度减小)
+                      _Chip(
+                        icon: c.temp
+                            ? Icons.bolt_outlined
+                            : Icons.folder_open_outlined,
+                        iconColor: c.temp ? cs.primary : cs.onSurfaceVariant,
+                        label: ws,
+                        labelColor: cs.onSurface,
+                        dense: true,
+                        tooltip: c.temp
+                            ? '临时会话(点击切换工作区)'
+                            : '${c.settings.cwd}(点击切换)',
+                        onTap: () => showWorkspaceSheet(context, c),
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: _Chip(
                             icon: Icons.auto_awesome_outlined,
                             iconColor: cs.primary,
-                            label: modelName,
+                            label: '$modelName$thinkTag',
                             labelColor: cs.onSurface,
                             tooltip: '切换模型 / 思考等级',
                             onTap: () => _modelSheet(context),
@@ -698,9 +687,12 @@ class InputBar extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (c.sessionId != null) ...[
+                        const SizedBox(width: 4),
+                        _ctxMeter(context),
+                      ],
                       IconButton(
                         tooltip: '添加图片',
-                        visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.image_outlined, size: 22),
                         onPressed: () => _attach(context),
                       ),
@@ -887,4 +879,3 @@ class InputBar extends StatelessWidget {
     );
   }
 }
-

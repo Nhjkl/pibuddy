@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
+import '../error_log.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
@@ -290,6 +291,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _save() async {
     final act = _active;
     if (act == null) return; // 列表不许删空,activeId 必命中
+    Haptics.send();
     final p = await SharedPreferences.getInstance();
     await ServerProfile.save(p, _servers, _activeId);
     widget.settings
@@ -297,6 +299,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..token = act.token
       ..cwd = act.cwd;
     if (mounted) Navigator.pop(context);
+  }
+
+  /// 触感反馈开关:即时生效 + 持久化(main() 启动时读回)
+  Future<void> _toggleHaptics(bool v) async {
+    Haptics.enabled = v;
+    if (v) Haptics.light();
+    final p = await SharedPreferences.getInstance();
+    await p.setString('haptics', v ? 'on' : 'off');
+    if (mounted) setState(() {});
   }
 
   Future<void> _edit(ServerProfile s, {bool isNew = false}) async {
@@ -449,6 +460,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
+      // 保存按钮固定在底部(C5):不再埋在页面中间,拇指热区稳定
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: SizedBox(
+            height: 48,
+            child: FilledButton.icon(
+              onPressed: _save,
+              icon: const Icon(Icons.check_rounded, size: 19),
+              label: const Text('保存配置'),
+            ),
+          ),
+        ),
+      ),
       body: Container(
         decoration: BoxDecoration(gradient: context.palette.bgGradient),
         child: SafeArea(
@@ -542,12 +567,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              SizedBox(
-                height: 48,
-                child: FilledButton.icon(
-                  onPressed: _save,
-                  icon: const Icon(Icons.check_rounded, size: 19),
-                  label: const Text('保存'),
+              // 触感反馈:跟在外观行下面,同为体验类开关
+              _card(
+                context,
+                SwitchListTile(
+                  value: Haptics.enabled,
+                  onChanged: _toggleHaptics,
+                  secondary: Icon(
+                    Icons.vibration_outlined,
+                    size: 20,
+                    color: cs.primary,
+                  ),
+                  title: Text(
+                    '触感反馈',
+                    style: TextStyle(
+                      fontSize: T.fsBody,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '发送/删除等关键操作时轻微震动',
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
@@ -691,6 +736,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
   static const _failPrefix = '❌ ';
   String probe = '';
   bool obscure = true; // 令牌默认打码,可切换明文
+  String? urlErr; // 内联字段错误(C5):不用 SnackBar 派错
 
   @override
   void dispose() {
@@ -699,6 +745,19 @@ class _ServerEditPageState extends State<ServerEditPage> {
     token.dispose();
     cwd.dispose();
     super.dispose();
+  }
+
+  /// 探测失败转人话:常见网络错误给出修复方向,原始报错进错误日志
+  String _friendlyProbeError(Object e) {
+    final s = '$e';
+    ErrorLog.add('测试连接失败: $s');
+    if (s.contains('Connection refused')) return '连接被拒绝:服务未启动或端口不对';
+    if (s.contains('timed out') || s.contains('TimeoutException')) {
+      return '连接超时:检查地址与网络(跨网段需服务端开放端口)';
+    }
+    if (s.contains('401') || s.contains('403')) return '令牌校验失败:检查 Token 是否一致';
+    if (s.contains('404')) return '路径不对:确认这是 PiBuddy 服务端地址';
+    return '无法连接:$s';
   }
 
   /// 用当前填写的地址/令牌即时拼一个临时配置:测试与目录浏览都指向它
@@ -711,21 +770,18 @@ class _ServerEditPageState extends State<ServerEditPage> {
       await Api(_tmp()).get('/api/health');
       setState(() => probe = '$_okPrefix连接成功');
     } catch (e) {
-      setState(() => probe = '$_failPrefix$e');
+      setState(() => probe = '$_failPrefix${_friendlyProbeError(e)}');
     }
   }
 
   void _save() {
     final u = url.text.trim();
-    if (u.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('请填写服务器地址'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+    final err = _validateUrl(u);
+    if (err != null) {
+      setState(() => urlErr = err);
       return;
     }
+    if (urlErr != null) setState(() => urlErr = null);
     var n = name.text.trim();
     if (n.isEmpty) {
       final host = Uri.tryParse(u)?.host;
@@ -737,6 +793,17 @@ class _ServerEditPageState extends State<ServerEditPage> {
       ..token = token.text.trim()
       ..cwd = cwd.text.trim();
     Navigator.pop(context, true);
+  }
+
+  /// 地址格式校验:非空 + http(s) 头 + host 可解析
+  String? _validateUrl(String u) {
+    if (u.isEmpty) return '请填写服务器地址';
+    if (!u.startsWith('http://') && !u.startsWith('https://')) {
+      return '地址需以 http:// 或 https:// 开头';
+    }
+    final host = Uri.tryParse(u)?.host ?? '';
+    if (host.isEmpty) return '地址格式不完整:缺少主机名或端口';
+    return null;
   }
 
   Widget _probeView(BuildContext context) {
@@ -830,10 +897,15 @@ class _ServerEditPageState extends State<ServerEditPage> {
                       TextField(
                         controller: url,
                         style: field,
+                        onChanged: (_) {
+                          if (urlErr != null) setState(() => urlErr = null);
+                        },
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
                         decoration: deco(
                           '服务器地址',
                           hint: 'http://192.168.1.5:8788',
-                        ),
+                        ).copyWith(errorText: urlErr, errorMaxLines: 2),
                       ),
                       const SizedBox(height: 12),
                       TextField(
@@ -929,7 +1001,9 @@ class _ServerEditPageState extends State<ServerEditPage> {
 
 // ---------------- 通用资源列表页(MCP/Skill) ----------------
 
-class _AssetListPage extends StatelessWidget {
+/// MCP/Skill 只读列表:Stateful 持有 future(避免重建重复请求),
+/// 失败给出内联错误 + 重试按钮(C5)
+class _AssetListPage extends StatefulWidget {
   final Settings settings;
   final String title;
   final Future<List<(String, String)>> Function(Api api) fetch;
@@ -940,12 +1014,29 @@ class _AssetListPage extends StatelessWidget {
   });
 
   @override
+  State<_AssetListPage> createState() => _AssetListPageState();
+}
+
+class _AssetListPageState extends State<_AssetListPage> {
+  late Future<List<(String, String)>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.fetch(Api(widget.settings));
+  }
+
+  void _retry() {
+    setState(() => _future = widget.fetch(Api(widget.settings)));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(widget.title)),
       body: FutureBuilder<List<(String, String)>>(
-        future: fetch(Api(settings)),
+        future: _future,
         builder: (_, snap) {
           if (snap.connectionState != ConnectionState.done)
             return const Center(child: CircularProgressIndicator());
@@ -953,14 +1044,38 @@ class _AssetListPage extends StatelessWidget {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(
-                  '加载失败:${snap.error}',
-                  style: TextStyle(
-                    color: cs.error,
-                    fontSize: T.fsBody,
-                    height: 1.4,
-                  ),
-                  textAlign: TextAlign.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.cloud_off_outlined,
+                      size: 36,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '加载失败',
+                      style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${snap.error}',
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: T.fsLabel,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: _retry,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('重试'),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -969,14 +1084,14 @@ class _AssetListPage extends StatelessWidget {
           if (items.isEmpty)
             return Center(
               child: Text(
-                '暂无$title配置',
+                '暂无${widget.title}配置',
                 style: TextStyle(
                   color: cs.onSurfaceVariant,
                   fontSize: T.fsBody,
                 ),
               ),
             );
-          final isSkill = title.contains('Skill');
+          final isSkill = widget.title.contains('Skill');
           return ListView.builder(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
             itemCount: items.length,
@@ -1058,11 +1173,36 @@ class _CwdPickerState extends State<CwdPicker> {
   String? parent;
   String? err;
   String selected = '';
+  bool showHidden = false; // 隐藏目录默认折叠(C6)
+  List<String> recents = []; // 最近使用过的工作目录
 
   @override
   void initState() {
     super.initState();
     _load(cur);
+    _loadRecents();
+  }
+
+  Future<void> _loadRecents() async {
+    final p = await SharedPreferences.getInstance();
+    if (mounted)
+      setState(() => recents = p.getStringList('recentCwds') ?? const []);
+  }
+
+  /// 使用目录时回写最近记录(去重,最多 5 条)
+  Future<void> _rememberRecent(String p) async {
+    if (p.isEmpty || p == '/') return;
+    final next = [p, ...recents.where((r) => r != p)];
+    if (next.length > 5) next.removeRange(5, next.length);
+    final sp = await SharedPreferences.getInstance();
+    await sp.setStringList('recentCwds', next);
+  }
+
+  /// 面包屑只展示尾部两段(完整路径放 Tooltip),避免长路径被截头留尾
+  String get _crumbLabel {
+    final segs = cur.split('/').where((s) => s.isNotEmpty).toList();
+    if (segs.length <= 2) return cur;
+    return '…/${segs.sublist(segs.length - 2).join('/')}';
   }
 
   Future<void> _load(String p) async {
@@ -1094,6 +1234,15 @@ class _CwdPickerState extends State<CwdPicker> {
         title: const Text('选择工作目录'),
         actions: [
           IconButton(
+            tooltip: showHidden ? '隐藏隐藏目录' : '显示隐藏目录',
+            icon: Icon(
+              showHidden
+                  ? Icons.visibility_rounded
+                  : Icons.visibility_off_outlined,
+            ),
+            onPressed: () => setState(() => showHidden = !showHidden),
+          ),
+          IconButton(
             tooltip: '根目录',
             icon: const Icon(Icons.home_outlined),
             onPressed: () => _load('/'),
@@ -1113,42 +1262,49 @@ class _CwdPickerState extends State<CwdPicker> {
                 borderRadius: BorderRadius.circular(T.rBubble),
                 onTap: parent != null ? () => _load(parent!) : null,
                 child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                child: Row(
-                  children: [
-                    Icon(
-                      parent != null
-                          ? Icons.arrow_upward_rounded
-                          : Icons.folder_rounded,
-                      size: 16,
-                      color: parent != null ? cs.primary : cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        cur,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: T.fsLabel,
-                          height: 1.3,
-                          color: cs.onSurface,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  child: Row(
+                    children: [
+                      Icon(
+                        parent != null
+                            ? Icons.arrow_upward_rounded
+                            : Icons.folder_rounded,
+                        size: 16,
+                        color: parent != null
+                            ? cs.primary
+                            : cs.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Tooltip(
+                          message: cur,
+                          child: Text(
+                            _crumbLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: T.fsLabel,
+                              height: 1.3,
+                              color: cs.onSurface,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    if (parent != null)
-                      Text(
-                        '上一级',
-                        style: TextStyle(
-                          fontSize: T.fsMicro,
-                          color: cs.onSurfaceVariant,
+                      if (parent != null)
+                        Text(
+                          '上一级',
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
             ),
           ),
           Expanded(
@@ -1164,9 +1320,14 @@ class _CwdPickerState extends State<CwdPicker> {
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                    itemCount: dirs!.length,
+                    itemCount: dirs!
+                        .where((d) => showHidden || !d.startsWith('.'))
+                        .length,
                     itemBuilder: (_, i) {
-                      final d = dirs![i];
+                      final visible = dirs!.where(
+                        (d) => showHidden || !d.startsWith('.'),
+                      );
+                      final d = visible.elementAt(i);
                       final hidden = d.startsWith('.');
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 6),
@@ -1174,32 +1335,35 @@ class _CwdPickerState extends State<CwdPicker> {
                           color: context.palette.fillSubtle,
                           borderRadius: BorderRadius.circular(T.rBubble),
                           child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 2,
-                        ),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBubble)),
-                        leading: Icon(
-                          hidden
-                              ? Icons.folder_special_outlined
-                              : Icons.folder_outlined,
-                          size: 20,
-                          color: hidden ? cs.onSurfaceVariant : cs.tertiary,
-                        ),
-                        title: Text(
-                          d,
-                          style: TextStyle(
-                            fontSize: T.fsBody,
-                            height: 1.3,
-                            color: cs.onSurface,
-                          ),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        onTap: () => _load('$cur/${d}'.replaceAll('/+', '/')),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 2,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(T.rBubble),
+                            ),
+                            leading: Icon(
+                              hidden
+                                  ? Icons.folder_special_outlined
+                                  : Icons.folder_outlined,
+                              size: 20,
+                              color: hidden ? cs.onSurfaceVariant : cs.tertiary,
+                            ),
+                            title: Text(
+                              d,
+                              style: TextStyle(
+                                fontSize: T.fsBody,
+                                height: 1.3,
+                                color: cs.onSurface,
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            onTap: () =>
+                                _load('$cur/${d}'.replaceAll('/+', '/')),
                           ),
                         ),
                       );
@@ -1211,10 +1375,48 @@ class _CwdPickerState extends State<CwdPicker> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
-            icon: const Icon(Icons.check_rounded, size: 19),
-            label: const Text('使用此目录'),
-            onPressed: () => Navigator.pop(context, cur),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 最近使用:点击直接选用,省去重新导航(C6)
+              if (recents.isNotEmpty && cur == widget.initial)
+                Container(
+                  height: 44,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: recents.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final r = recents[i];
+                      final segs = r.split('/').where((s) => s.isNotEmpty);
+                      final label = segs.isEmpty ? r : segs.last;
+                      return ActionChip(
+                        label: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        tooltip: r,
+                        onPressed: () {
+                          _rememberRecent(r);
+                          Navigator.pop(context, r);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              FilledButton.icon(
+                icon: const Icon(Icons.check_rounded, size: 19),
+                label: const Text('使用此目录'),
+                onPressed: () {
+                  _rememberRecent(cur);
+                  Navigator.pop(context, cur);
+                },
+              ),
+            ],
           ),
         ),
       ),

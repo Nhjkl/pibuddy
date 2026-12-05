@@ -60,7 +60,8 @@ class ServerProfile {
     ],
     lastSession: {
       for (final e in ((j['lastSession'] ?? const {}) as Map).entries)
-        if (e.key is String && e.value is String) e.key as String: e.value as String,
+        if (e.key is String && e.value is String)
+          e.key as String: e.value as String,
     },
   );
   Map<String, dynamic> toJson() => {
@@ -189,6 +190,9 @@ class SessionInfo {
   final String modified;
   final int messageCount;
   final bool running, isTemp;
+
+  /// 末条消息摘要(服务端从 jsonl 提取;旧服务端没有 → '')
+  final String preview;
   SessionInfo(
     this.id,
     this.name,
@@ -198,6 +202,7 @@ class SessionInfo {
     this.running = false,
     this.cwd = '',
     this.isTemp = false,
+    this.preview = '',
   });
 }
 
@@ -297,8 +302,8 @@ List<WorkspaceInfo> orderWorkspaces(
   for (final r in recentCwds) {
     take(r);
   }
-  final rest =
-      pool.values.toList()..sort((a, b) => b.modified.compareTo(a.modified));
+  final rest = pool.values.toList()
+    ..sort((a, b) => b.modified.compareTo(a.modified));
   out.addAll(rest);
   return out;
 }

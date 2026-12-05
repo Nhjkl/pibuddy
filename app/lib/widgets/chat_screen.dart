@@ -11,6 +11,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'bubbles.dart';
 import 'input_bar.dart';
+import 'sessions_sheet.dart';
 import 'settings_screen.dart';
 
 /// 主聊天页:拥有 ChatController(业务)与 ScrollController(视图),
@@ -31,7 +32,8 @@ class _ChatScreenState extends State<ChatScreen>
   String? _lastSid; // 上次会话 id:切会话时重置贴底(stick 被历史浏览置 false 后,旧偏移会落在半空)
   String _lastSig = ''; // 结构签名:离散状态变化才整页重建,流式增量只驱动各自的监听者
   bool _dragging = false;
-  bool _chaseJumping = false; // 追逐自己的 jumpTo 期间抑制 stick 重算(旧估算 max 会误判) // 用户手指拖动中:期间暂停一切程序化贴底
+  bool _chaseJumping =
+      false; // 追逐自己的 jumpTo 期间抑制 stick 重算(旧估算 max 会误判) // 用户手指拖动中:期间暂停一切程序化贴底
   Ticker? _chase; // 置底逐帧追逐:目标每帧重读并夹住,永不越过真实内容
 
   @override
@@ -68,14 +70,16 @@ class _ChatScreenState extends State<ChatScreen>
     if (c.items.length != _lastItemCount) {
       _lastItemCount = c.items.length;
       if (c.items.isNotEmpty && c.items.last is UserMsg) {
-        if (!stick) setState(() {}); // FAB/TranscriptView 参数跟随,平时 stick 已是 true 不用重建
+        if (!stick)
+          setState(() {}); // FAB/TranscriptView 参数跟随,平时 stick 已是 true 不用重建
         stick = true;
       }
     }
     // 结构签名门控:每条 SSE 通知不再全页 setState(原来 AppBar/输入栏/整个 body 逐帧重建);
     // 流式增量由 TranscriptView(自订阅)与 InputBar(ListenableBuilder)各自重建,
     // 这里只在离散状态(忙闲/连接/会话/空态/更新角标/简洁模式)变化时整页重建
-    final sig = '${c.busy}|${c.connected}|${c.sessionId}|${c.sessionName}'
+    final sig =
+        '${c.busy}|${c.connected}|${c.sessionId}|${c.sessionName}'
         '|${c.items.isEmpty}|${c.updateAvail}|${c.temp}|${c.settings.compact}'
         // 决策卡与后台待答进签名:卡 id/数量变化才整页重建(reqId 变化驱动警示点/输入区层叠)
         '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}';
@@ -142,7 +146,8 @@ class _ChatScreenState extends State<ChatScreen>
           !scroll.hasClients ||
           !stick ||
           _dragging ||
-          _chase != null) return;
+          _chase != null)
+        return;
       final max = scroll.position.maxScrollExtent;
       final delta = max - scroll.offset;
       if (delta <= 0) return;
@@ -161,11 +166,8 @@ class _ChatScreenState extends State<ChatScreen>
   /// 所以落底后再检查一次,仍有余量就直接贴平;最多追 6 帧,避免与用户手动滚动打架。
   void _settleBottom([int tries = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          !scroll.hasClients ||
-          !stick ||
-          _dragging ||
-          tries >= 6) return;
+      if (!mounted || !scroll.hasClients || !stick || _dragging || tries >= 6)
+        return;
       final max = scroll.position.maxScrollExtent;
       if (max - scroll.offset <= 0.5) return;
       scroll.jumpTo(max);
@@ -251,6 +253,42 @@ class _ChatScreenState extends State<ChatScreen>
         : p.offline;
   }
 
+  /// 状态点对读屏的一句话说明(颜色不可达,得给文字)
+  String get _dotLabel => c.busy
+      ? '任务进行中'
+      : c.sessionId != null
+      ? (!c.connected ? '连接断开·重连中' : '已连接')
+      : '未连接';
+
+  /// AppBar 第二行“正在…”:流式时把当前动作写出来(思考中/工具名·目标/回答中),
+  /// 不用展开时间轴也知道它在干嘛。空闲/非流式返回 null 不占行。
+  String? _busyLine() {
+    if (!c.busy) return null;
+    AssistantMsg? turn;
+    for (final i in c.items.reversed) {
+      if (i is AssistantMsg) {
+        turn = i;
+        break;
+      }
+      if (i is UserMsg) break; // 倒着最近一条流式轮
+    }
+    if (turn == null || !turn.streaming) return '准备中…';
+    final running = turn.tools.lastWhere(
+      (t) => t.running,
+      orElse: () => ToolItem(id: '', name: ''),
+    );
+    if (running.id.isNotEmpty) {
+      final label = prettyTool(
+        running.name.isNotEmpty ? running.name : running.id,
+      );
+      final target = running.title.isNotEmpty ? ' · ${running.title}' : '';
+      return '$label$target';
+    }
+    if (turn.thinkOpen) return '思考中…';
+    if (turn.text.isNotEmpty) return '回答中…';
+    return '等待响应…';
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -260,57 +298,79 @@ class _ChatScreenState extends State<ChatScreen>
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _StatusDot(color: _dotColor(context), pulse: c.busy),
-                  // 后台会话待答警示点:稳定不呼吸(等待人输入,不是进行态);
-                  // 断线副标题仍是最高优先级(连接状态单独占行)
-                  if (c.bgAsks.isNotEmpty) ...[
-                    const SizedBox(width: 6),
+          // 标题整块可点 = 历史会话(C1 从输入卡挪上来的入口,热区更高)
+          title: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => showSessionsSheet(context, c),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     _StatusDot(
-                      color: context.palette.warn,
-                      pulse: false,
-                      tooltip: '后台会话等待你的选择',
+                      color: _dotColor(context),
+                      pulse: c.busy,
+                      semLabel: _dotLabel,
                     ),
-                  ],
-                  const SizedBox(width: 10),
-                  // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
-                  Expanded(
-                    child: ShaderMask(
-                      blendMode: BlendMode.srcIn,
-                      shaderCallback: (r) => p.brandGradient.createShader(r),
-                      child: Text(
-                        c.sessionName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.3,
-                          height: 1.2,
+                    // 后台会话待答警示点:稳定不呼吸(等待人输入,不是进行态);
+                    // 断线副标题仍是最高优先级(连接状态单独占行)
+                    if (c.bgAsks.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      _StatusDot(
+                        color: context.palette.warn,
+                        pulse: false,
+                        tooltip: '后台会话等待你的选择',
+                        semLabel: '后台会话等待你的选择',
+                      ),
+                    ],
+                    const SizedBox(width: 10),
+                    // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
+                    Expanded(
+                      child: ShaderMask(
+                        blendMode: BlendMode.srcIn,
+                        shaderCallback: (r) => p.brandGradient.createShader(r),
+                        child: Text(
+                          c.sessionName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.3,
+                            height: 1.2,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              if (!c.connected && c.sessionId != null)
-                Text(
-                  '连接断开·重连中…',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    fontWeight: FontWeight.w500,
-                    color: cs.error,
-                    height: 1.3,
-                  ),
+                  ],
                 ),
-            ],
+                if (!c.connected && c.sessionId != null)
+                  Text(
+                    '连接断开·重连中…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      fontWeight: FontWeight.w500,
+                      color: cs.error,
+                      height: 1.3,
+                    ),
+                  ),
+                if (_busyLine() != null)
+                  Text(
+                    _busyLine()!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      fontWeight: FontWeight.w500,
+                      color: cs.onSurfaceVariant,
+                      height: 1.3,
+                    ),
+                  ),
+              ],
+            ),
           ),
           actions: [
             IconButton(
@@ -403,15 +463,58 @@ class _ChatScreenState extends State<ChatScreen>
                     Positioned(
                       right: 12,
                       bottom: 12,
-                      child: FloatingActionButton.small(
-                        backgroundColor: cs.surfaceContainerHighest,
-                        foregroundColor: cs.onSurface,
-                        elevation: 3,
-                        highlightElevation: 6,
-                        onPressed: _toBottom,
-                        child: const Icon(
-                          Icons.arrow_downward_rounded,
-                          size: 18,
+                      // 44×44 热区(FAB.small 只有 40);流式时上方浮“有新内容”提示点
+                      child: Semantics(
+                        label: '回到最新消息',
+                        button: true,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            if (c.busy)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: 6,
+                                  right: 2,
+                                ),
+                                child: Material(
+                                  color: cs.primary.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    child: Text(
+                                      '有新内容',
+                                      style: TextStyle(
+                                        fontSize: T.fsMicroDecor,
+                                        fontWeight: FontWeight.w600,
+                                        color: cs.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Material(
+                              color: cs.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(22),
+                              elevation: 3,
+                              shadowColor: Colors.black.withValues(alpha: 0.4),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(22),
+                                onTap: _toBottom,
+                                child: const SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: Icon(
+                                    Icons.arrow_downward_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -419,10 +522,7 @@ class _ChatScreenState extends State<ChatScreen>
                 ],
               ),
             ),
-            ListenableBuilder(
-              listenable: c,
-              builder: (_, _) => InputBar(c),
-            ),
+            ListenableBuilder(listenable: c, builder: (_, _) => InputBar(c)),
           ],
         ),
       ),
@@ -435,7 +535,15 @@ class _StatusDot extends StatefulWidget {
   final Color color;
   final bool pulse;
   final String? tooltip;
-  const _StatusDot({required this.color, required this.pulse, this.tooltip});
+
+  /// 读屏可读的状态文字(颜色不可达)
+  final String? semLabel;
+  const _StatusDot({
+    required this.color,
+    required this.pulse,
+    this.tooltip,
+    this.semLabel,
+  });
 
   @override
   State<_StatusDot> createState() => _StatusDotState();
@@ -449,8 +557,8 @@ class _StatusDotState extends State<_StatusDot>
   );
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _sync();
   }
 
@@ -461,9 +569,10 @@ class _StatusDotState extends State<_StatusDot>
   }
 
   void _sync() {
-    if (widget.pulse && !_ctl.isAnimating) {
+    // 无障碍:系统开启“减少动画”时不呼吸,只静态显示
+    if (widget.pulse && !reduceMotion(context) && !_ctl.isAnimating) {
       _ctl.repeat(reverse: true);
-    } else if (!widget.pulse && _ctl.isAnimating) {
+    } else if ((!widget.pulse || reduceMotion(context)) && _ctl.isAnimating) {
       _ctl
         ..stop()
         ..value = 0;
@@ -504,7 +613,12 @@ class _StatusDotState extends State<_StatusDot>
         ),
       ),
     );
-    return widget.tooltip == null ? dot : Tooltip(message: widget.tooltip!, child: dot);
+    return Semantics(
+      label: widget.semLabel ?? (widget.tooltip ?? ''),
+      child: widget.tooltip == null
+          ? dot
+          : Tooltip(message: widget.tooltip!, child: dot),
+    );
   }
 }
 
@@ -520,9 +634,12 @@ class _EmptyState extends StatefulWidget {
 
 class _EmptyStateState extends State<_EmptyState>
     with SingleTickerProviderStateMixin {
+  // 无障碍:系统开启“减少动画”时直接落位,不做逐个浮出
   late final AnimationController _ctl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 600),
+    duration: reduceMotion(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 600),
   )..forward();
 
   /// 最近 3 条正式会话;null=加载中,[]=无历史或加载失败(不显示该区域)
@@ -718,7 +835,7 @@ class _EmptyStateState extends State<_EmptyState>
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
-                            vertical: 10,
+                            vertical: 12,
                           ),
                           child: Text(
                             p,
@@ -793,7 +910,7 @@ class _RecentSessionTile extends StatelessWidget {
         borderRadius: r,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Row(
             children: [
               Icon(Icons.history_rounded, size: 16, color: cs.onSurfaceVariant),
@@ -862,8 +979,7 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
   // 显示与滚动位置解耦:只要还有展开中的折叠条就常驻,点它或条全部折叠才消失。
   // (滚动不隐藏;简洁模式本就看不到过程,不出胶囊)
   bool get _shouldShow =>
-      !widget.c.settings.compact &&
-      widget.c.strips.keys.any((u) => u.runOpen);
+      !widget.c.settings.compact && widget.c.strips.keys.any((u) => u.runOpen);
 
   // 滚动/数据回调发生在本帧布局之前,localToGlobal 还是旧几何 → 帧后再算;
   // 顺带把仍在视口附近的折叠条位置刷进 anchor(列表懒加载,滑远卸载后只能靠缓存值)。
@@ -913,11 +1029,13 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
     final t = target.value.top ?? 0.0; // 折叠不改变其列表坐标
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.scroll.hasClients) return;
-      widget.scroll.animateTo(
-        t.clamp(0.0, widget.scroll.position.maxScrollExtent),
-        duration: T.durBase,
-        curve: T.curve,
-      );
+      final off = t.clamp(0.0, widget.scroll.position.maxScrollExtent);
+      // 无障碍:减少动画时直接定位
+      if (reduceMotion(context)) {
+        widget.scroll.jumpTo(off);
+        return;
+      }
+      widget.scroll.animateTo(off, duration: T.durBase, curve: T.curve);
     });
   }
 
@@ -933,10 +1051,10 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
         ignoring: !show,
         child: AnimatedOpacity(
           opacity: show ? 1 : 0,
-          duration: T.durFast,
+          duration: reduceMotion(context) ? Duration.zero : T.durFast,
           child: AnimatedSlide(
             offset: show ? Offset.zero : const Offset(0, 0.4),
-            duration: T.durBase,
+            duration: reduceMotion(context) ? Duration.zero : T.durBase,
             curve: T.curve,
             child: Center(
               child: Material(

@@ -131,8 +131,9 @@ class _AskCardBodyState extends State<_AskCardBody>
     if (mounted) setState(() {});
   }
 
-  /// 卡上任何按下:有倒计时且还没转手动 → 撤服务端倒计时(一次),再让原控件处理点击/滚动
-  void _onPointerDown(PointerDownEvent _) {
+  /// 真实交互(点选项/展开输入框/聚焦输入框)才转手动;
+  /// 卡上随手一按或滚动不再撤倒计时(C9)——减少误触导致的倒计时损失
+  void _interacted() {
     if (!_auto || _manual || _expired || _sending) return;
     _setManual();
     widget.c.manualUi();
@@ -189,184 +190,183 @@ class _AskCardBodyState extends State<_AskCardBody>
         border: Border.all(color: p.hairline),
         boxShadow: p.shadowLift,
       ),
-      // Listener 不进手势竞技场:只旁听按下,InkWell/TextField/滚动照常
-      child: Listener(
-        onPointerDown: _onPointerDown,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 标题行:问号图标(品牌色)+ 问题本体 + 取消✕(热区≥40,无二次确认)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Icon(Icons.call_split, size: 16, color: p.accent),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      req.title,
-                      style: TextStyle(
-                        fontSize: T.fsBody,
-                        height: 1.4,
-                        fontWeight: FontWeight.w700,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      iconSize: 16,
-                      tooltip: '取消,不回答(可稍后在对话里补充)',
-                      icon: Icon(Icons.close, color: cs.onSurfaceVariant),
-                      onPressed: _cancel,
-                    ),
-                  ),
-                ],
-              ),
-              // 背景说明(hint):解释语境,不是第二个问题
-              if (req.message != null && req.message!.isNotEmpty)
+      // C9:不再整卡 Listener 旁听按下——滚动/碰一下标题不再撤倒计时,
+      // 只有真交互(选项/输入入口/输入框聚焦)才转手动
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 标题行:问号图标(品牌色)+ 问题本体 + 取消✕(热区≥40,无二次确认)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 2, 0, 0),
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(Icons.call_split, size: 16, color: p.accent),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
                   child: Text(
-                    req.message!,
+                    req.title,
                     style: TextStyle(
-                      fontSize: T.fsLabel,
-                      height: 1.45,
-                      color: cs.onSurfaceVariant,
+                      fontSize: T.fsBody,
+                      height: 1.4,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
                     ),
                   ),
                 ),
-              // 计时条:只有服务端给了倒计时的卡才有
-              if (_auto) _caption(cs, p),
-              // 选项:整行竖排,文字换行不省略;推荐项高亮;视觉即热区(≥44)
-              for (var i = 0; i < req.options.length; i++) _option(i, cs, p),
-              // 自定义回答:收起为入口胶囊,展开为输入行;返回选项时草稿保留(State 不销毁)
-              AnimatedSwitcher(
-                duration: T.durFast,
-                switchInCurve: T.curve,
-                switchOutCurve: T.curve,
-                transitionBuilder: (child, anim) =>
-                    FadeTransition(opacity: anim, child: child),
-                child: _customOpen
-                    ? Padding(
-                        key: const ValueKey('customOpen'),
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _custom,
-                                focusNode: _focus,
-                                minLines: 1,
-                                maxLines: 4,
-                                maxLength: 1000,
-                                autofocus: true,
-                                style: TextStyle(
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: IconButton(
+                    padding: EdgeInsets.zero,
+                    iconSize: 16,
+                    tooltip: '取消,不回答(可稍后在对话里补充)',
+                    icon: Icon(Icons.close, color: cs.onSurfaceVariant),
+                    onPressed: _cancel,
+                  ),
+                ),
+              ],
+            ),
+            // 背景说明(hint):解释语境,不是第二个问题
+            if (req.message != null && req.message!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 2, 0, 0),
+                child: Text(
+                  req.message!,
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.45,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            // 计时条:只有服务端给了倒计时的卡才有
+            if (_auto) _caption(cs, p),
+            // 选项:整行竖排,文字换行不省略;推荐项高亮;视觉即热区(≥44)
+            for (var i = 0; i < req.options.length; i++) _option(i, cs, p),
+            // 自定义回答:收起为入口胶囊,展开为输入行;返回选项时草稿保留(State 不销毁)
+            AnimatedSwitcher(
+              duration: T.durFast,
+              switchInCurve: T.curve,
+              switchOutCurve: T.curve,
+              transitionBuilder: (child, anim) =>
+                  FadeTransition(opacity: anim, child: child),
+              child: _customOpen
+                  ? Padding(
+                      key: const ValueKey('customOpen'),
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _custom,
+                              focusNode: _focus,
+                              minLines: 1,
+                              maxLines: 4,
+                              maxLength: 1000,
+                              autofocus: true,
+                              style: TextStyle(
+                                fontSize: T.fsBody,
+                                height: 1.4,
+                                color: cs.onSurface,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                counterText: '',
+                                hintText: '输入你自己的答案…',
+                                hintStyle: TextStyle(
                                   fontSize: T.fsBody,
-                                  height: 1.4,
-                                  color: cs.onSurface,
-                                ),
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  counterText: '',
-                                  hintText: '输入你自己的答案…',
-                                  hintStyle: TextStyle(
-                                    fontSize: T.fsBody,
-                                    color: cs.onSurfaceVariant.withValues(
-                                      alpha: 0.6,
-                                    ),
-                                  ),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  filled: true,
-                                  fillColor: p.fillSubtle,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(
-                                      T.rCard,
-                                    ),
-                                    borderSide: BorderSide.none,
+                                  color: cs.onSurfaceVariant.withValues(
+                                    alpha: 0.6,
                                   ),
                                 ),
-                                onChanged: (_) => setState(() {}),
-                                onSubmitted: canSend
-                                    ? (_) => _answer(_custom.text.trim())
-                                    : null,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                filled: true,
+                                fillColor: p.fillSubtle,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(T.rCard),
+                                  borderSide: BorderSide.none,
+                                ),
                               ),
+                              onChanged: (_) => setState(() {}),
+                              onSubmitted: canSend
+                                  ? (_) => _answer(_custom.text.trim())
+                                  : null,
                             ),
-                            const SizedBox(width: 8),
-                            // 空白禁发送:按钮禁用态;防双击由 _sending 兜底
-                            SizedBox(
-                              width: 44,
-                              height: 44,
-                              child: IconButton(
-                                padding: EdgeInsets.zero,
-                                icon: Icon(
-                                  Icons.arrow_upward_rounded,
-                                  size: 20,
-                                  color: canSend
-                                      ? cs.onPrimary
-                                      : cs.onSurfaceVariant.withValues(
-                                          alpha: 0.5,
-                                        ),
-                                ),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: canSend
-                                      ? cs.primary
-                                      : p.fillSubtle,
-                                ),
-                                tooltip: '发送自定义回答',
-                                onPressed: canSend
-                                    ? () => _answer(_custom.text.trim())
-                                    : null,
+                          ),
+                          const SizedBox(width: 8),
+                          // 空白禁发送:按钮禁用态;防双击由 _sending 兜底
+                          SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                Icons.arrow_upward_rounded,
+                                size: 20,
+                                color: canSend
+                                    ? cs.onPrimary
+                                    : cs.onSurfaceVariant.withValues(
+                                        alpha: 0.5,
+                                      ),
                               ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: canSend
+                                    ? cs.primary
+                                    : p.fillSubtle,
+                              ),
+                              tooltip: '发送自定义回答',
+                              onPressed: canSend
+                                  ? () => _answer(_custom.text.trim())
+                                  : null,
                             ),
-                          ],
-                        ),
-                      )
-                    : Padding(
-                        key: const ValueKey('customClosed'),
-                        padding: const EdgeInsets.only(top: 8),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => setState(() => _customOpen = true),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.edit_outlined,
-                                  size: 14,
+                          ),
+                        ],
+                      ),
+                    )
+                  : Padding(
+                      key: const ValueKey('customClosed'),
+                      padding: const EdgeInsets.only(top: 8),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          _interacted();
+                          setState(() => _customOpen = true);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 14,
+                                color: cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '自定义回答',
+                                style: TextStyle(
+                                  fontSize: T.fsLabel,
+                                  fontWeight: FontWeight.w600,
                                   color: cs.onSurfaceVariant,
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '自定义回答',
-                                  style: TextStyle(
-                                    fontSize: T.fsLabel,
-                                    fontWeight: FontWeight.w600,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-              ),
-            ],
-          ),
+                    ),
+            ),
+          ],
         ),
       ),
     );

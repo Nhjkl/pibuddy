@@ -1,3 +1,7 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+
 // ---------------- 纯格式化工具 ----------------
 
 String relTime(String iso) {
@@ -62,6 +66,66 @@ const thinkZh = {
   'xhigh': '超高',
   'max': '最高',
 };
+
+// ---------------- 感知与反馈 ----------------
+
+/// 系统开了「减弱动态效果」→ 持续动画退化为静态(打字机直出、呼吸点静止)
+bool reduceMotion(BuildContext ctx) => MediaQuery.disableAnimationsOf(ctx);
+
+/// 震动反馈;设置里可关(SharedPreferences 'haptics',默认开)
+class Haptics {
+  static bool enabled = true;
+
+  static void _go(Future<void> Function() f) {
+    if (!enabled) return;
+    if (SchedulerBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    f();
+  }
+
+  /// 发送、选中
+  static void send() => _go(HapticFeedback.selectionClick);
+
+  /// 轻交互:长按菜单、弹层到达
+  static void light() => _go(HapticFeedback.lightImpact);
+
+  /// 重要到达:决策卡、删除确认
+  static void impact() => _go(HapticFeedback.mediumImpact);
+
+  /// 告警:决策卡倒计时结束
+  static void alert() => _go(HapticFeedback.heavyImpact);
+}
+
+/// 输入卡实测高度(逻辑像素);InputBar 每帧回报,toast 据此定位。
+/// 聊天页外的 SnackBar 用 [toastSmall]。
+final ValueNotifier<double> inputCardHeight = ValueNotifier(120);
+
+/// 统一 SnackBar 入口:浮在输入卡上方,高度随条件行(图片/排队/skill)自动让位
+void toast(BuildContext context, String text, {bool error = false}) {
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(text),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(16, 0, 16, inputCardHeight.value + 10),
+      duration: Duration(milliseconds: error ? 3500 : 1800),
+    ),
+  );
+}
+
+/// 无输入卡的页面(设置、弹层、全屏页)用小偏移
+void toastSmall(BuildContext context, String text, {bool error = false}) {
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(text),
+      behavior: SnackBarBehavior.floating,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      duration: Duration(milliseconds: error ? 3500 : 1800),
+    ),
+  );
+}
 
 // ---------------- 悬浮层防重入 ----------------
 

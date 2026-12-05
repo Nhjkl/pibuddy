@@ -246,3 +246,22 @@ export function createSimplifyCache() {
     return out.filter(Boolean);
   };
 }
+
+// ---------- 会话命名工具 ----------
+// 剥掉客户端展开的 <skill …>…</skill> 注入块与其它 XML 标签:标题/预览不展示原始标记
+export function stripTitleNoise(raw) {
+  return String(raw || "")
+    .replace(/<skill\b[^>]*>[\s\S]*?<\/skill\s*>/gi, " ")
+    .replace(/<skill\b[^>]*>[\s\S]*$/i, " ") // 只有开头(首轮未完成/被截断)也剥
+    .replace(/<\/?[a-zA-Z][^\s>/]{0,40}[^>]*>/g, " ");
+}
+
+export function sanitizeTitle(raw) {
+  const t = stripTitleNoise(raw)
+    .split("\n")[0]
+    .replace(/^[\s"'“”«»「」『』:：、,，]+/, "")
+    .replace(/[\s"'“”«»「」『』:：、,，。.]+$/, "")
+    .trim()
+    .slice(0, 24);
+  return t || "新会话"; // 全是标签/符号 → 兜底名,不再显示原始 XML
+}

@@ -25,6 +25,8 @@ class Palette extends ThemeExtension<Palette> {
   final Color success; // 在线点、测试通过
   final Color warn; // 停止提示、上下文 >70%
   final Color danger; // 错误、失败
+  final Color dangerText; // 彩底/淡底上的错误文字(浅色需更深)
+  final Color microInk; // meta/时间戳文字(浅色不透明保证 4.5:1)
   final Color offline; // 空闲点
   final Color thinking; // 思考 meta
   final Color tool; // 工具 meta
@@ -46,6 +48,8 @@ class Palette extends ThemeExtension<Palette> {
     required this.success,
     required this.warn,
     required this.danger,
+    required this.dangerText,
+    required this.microInk,
     required this.offline,
     required this.thinking,
     required this.tool,
@@ -75,6 +79,8 @@ class Palette extends ThemeExtension<Palette> {
     success: Color(0xFF34D399),
     warn: Color(0xFFFBBF24),
     danger: Color(0xFFF87171),
+    dangerText: Color(0xFFF87171),
+    microInk: Color(0xBFE6EAF6), // onSurface α.75
     offline: Color(0xFF64748B),
     thinking: Color(0xFFA78BFA),
     tool: Color(0xFF2DD4BF),
@@ -105,9 +111,11 @@ class Palette extends ThemeExtension<Palette> {
     accent: Color(0xFF0E7490),
     violet: Color(0xFF7C3AED),
     accentPurpleLight: Color(0xFF6D28D9),
-    success: Color(0xFF059669),
-    warn: Color(0xFFD97706),
+    success: Color(0xFF047857), // 白底 5.5:1
+    warn: Color(0xFFB45309), // 白底 5.0:1
     danger: Color(0xFFDC2626),
+    dangerText: Color(0xFFB91C1C), // 白底 6.5:1、errorContainer 5.7:1
+    microInk: Color(0xFF475569), // = inkMuted,白底 7.6:1
     offline: Color(0xFF64748B),
     thinking: Color(0xFF7C3AED),
     tool: Color(0xFF0D9488),
@@ -137,6 +145,8 @@ class Palette extends ThemeExtension<Palette> {
     Color? success,
     Color? warn,
     Color? danger,
+    Color? dangerText,
+    Color? microInk,
     Color? offline,
     Color? thinking,
     Color? tool,
@@ -157,6 +167,8 @@ class Palette extends ThemeExtension<Palette> {
     success: success ?? this.success,
     warn: warn ?? this.warn,
     danger: danger ?? this.danger,
+    dangerText: dangerText ?? this.dangerText,
+    microInk: microInk ?? this.microInk,
     offline: offline ?? this.offline,
     thinking: thinking ?? this.thinking,
     tool: tool ?? this.tool,
@@ -189,6 +201,8 @@ class Palette extends ThemeExtension<Palette> {
       success: l(success, other.success),
       warn: l(warn, other.warn),
       danger: l(danger, other.danger),
+      dangerText: l(dangerText, other.dangerText),
+      microInk: l(microInk, other.microInk),
       offline: l(offline, other.offline),
       thinking: l(thinking, other.thinking),
       tool: l(tool, other.tool),
@@ -251,12 +265,17 @@ abstract final class T {
       Colors.white; // text & icons over brand gradients
 
   // ---- type scale:五种角色,层级差要够大 ----
-  static const fsMicro = 11.0; // 时间戳、计数、provider 名
-  static const fsLabel = 12.5; // chips、折叠条、时间线行
+  // 信息性文字下限 12(4.5:1 才可读);纯装饰(行号、徽章)用 fsMicroDecor
+  static const fsMicro = 12.0; // 时间戳、计数、provider 名
+  static const fsMicroDecor = 10.0; // 代码行号、语言徽章(非信息性)
+  static const fsLabel = 13.0; // chips、折叠条、时间线行
   static const fsBody = 14.0; // 设置页标题、弹层正文
   static const fsRead = 15.0; // 对话正文、输入框
   static const fsTitle = 24.0; // 空状态标题
   static const lhRead = 1.5; // 长阅读行高
+
+  // ---- touch:热区下限(视觉尺寸不变,用 Padding/ConstrainedBox 扩热区) ----
+  static const tapMin = 44.0;
 
   // ---- spacing scale ----
   static const sp1 = 4.0;

@@ -406,31 +406,41 @@ void main() {
     expect(posts.single.body, {'id': 'r1', 'value': 'staging', 'auto': true});
   });
 
-  testWidgets('AskCard:倒计时卡上任何按下 → 转手动(撤服务端倒计时),之后不会自动应答', (tester) async {
+  testWidgets('AskCard:倒计时卡 — 碰卡身不转手动(C9),真交互(点选项)才撤倒计时', (tester) async {
     final (:server, :c) = await bootWithCard(tester, 'r1', req: _autoReq('r1'), settle: false);
-    // 碰卡身(背景说明文字,非选项非 ✕):只转手动,不应答
+    // C9:碰背景说明文字不再转手动,倒计时继续走
     await tester.runAsync(() async {
       await tester.tap(find.text('背景说明'));
       await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 150));
     });
-    expect(posts.single.body, {'id': 'r1', 'manual': true});
-    expect(c.pendingReqHeld, isTrue);
-    expect(c.pendingReq, isNotNull);
-    expect(find.text('已改为手动，等你选择'), findsOneWidget);
-    expect(find.textContaining('秒后按推荐继续'), findsNothing);
-    // 快进很久也不会自动应答
-    await tester.pump(const Duration(seconds: 20));
-    expect(c.pendingReq, isNotNull);
-    expect(posts.length, 1);
-    // 转手动后点选项照常应答
+    expect(posts, isEmpty);
+    expect(find.textContaining('秒后按推荐继续'), findsOneWidget);
+    // 点选项 = 真实选择,直接应答(无需先转手动)
     await tester.runAsync(() async {
       await tester.tap(find.text('production'));
       await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 150));
     });
-    expect(posts.last.body, {'id': 'r1', 'value': 'production'});
+    expect(posts.single.body, {'id': 'r1', 'value': 'production'});
     expect(c.pendingReq, isNull);
+  });
+
+  testWidgets('AskCard:展开自定义输入入口 → 转手动(撤服务端倒计时)但不应答', (tester) async {
+    final (:server, :c) = await bootWithCard(tester, 'r1', req: _autoReq('r1'), settle: false);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('自定义回答'));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    });
+    expect(posts.single.body, {'id': 'r1', 'manual': true});
+    expect(c.pendingReqHeld, isTrue);
+    expect(find.text('已改为手动，等你选择'), findsOneWidget);
+    expect(find.textContaining('秒后按推荐继续'), findsNothing);
+    // 转手动后快进很久也不会自动应答
+    await tester.pump(const Duration(seconds: 20));
+    expect(c.pendingReq, isNotNull);
+    expect(posts.length, 1);
   });
 
   testWidgets('AskCard:无倒计时的卡(不可逆决策)只有推荐标,没有计时条', (tester) async {

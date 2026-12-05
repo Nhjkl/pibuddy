@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../chat_controller.dart';
 import '../tokens.dart';
+import '../util.dart';
 
 /// 忙时发送键:点击沿左上弧线展开插话/排队/终止,点空白或中心关闭。
 /// 空闲时是主操作键:按下有 0.94 的"咔嗒"缩放,输入为空时整体变淡。
@@ -66,6 +67,7 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               hasText
                   ? () {
                       _close();
+                      Haptics.send();
                       widget.c.send();
                     }
                   : null,
@@ -79,6 +81,7 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               hasText
                   ? () {
                       _close();
+                      Haptics.send();
                       widget.c.send(steer: true);
                     }
                   : null,
@@ -91,6 +94,7 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               cs.error,
               () {
                 _close();
+                Haptics.alert();
                 widget.c.stop();
               },
             ),
@@ -121,7 +125,8 @@ class _RadialSendButtonState extends State<RadialSendButton> {
       top: center.dy + offset.dy - 20,
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: T.durBase,
+        // 无障碍:减少动画时动作直接落位
+        duration: reduceMotion(context) ? Duration.zero : T.durBase,
         curve: T.curveSpring,
         builder: (_, v, child) => Transform.translate(
           offset: -offset * (1 - v),
@@ -135,14 +140,25 @@ class _RadialSendButtonState extends State<RadialSendButton> {
           children: [
             Opacity(
               opacity: disabled ? 0.35 : 1,
-              child: FloatingActionButton.small(
-                heroTag: null,
-                tooltip: label,
-                backgroundColor: cs.surfaceContainerHighest,
-                foregroundColor: color,
-                elevation: 4,
-                onPressed: onTap,
-                child: Icon(icon, size: 20),
+              // 44×44 热区(FAB.small 只有 40),视觉仍是小圆钮
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: FloatingActionButton.small(
+                      heroTag: null,
+                      tooltip: label,
+                      backgroundColor: cs.surfaceContainerHighest,
+                      foregroundColor: color,
+                      elevation: 4,
+                      onPressed: onTap,
+                      child: Icon(icon, size: 20),
+                    ),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 6),
@@ -198,20 +214,32 @@ class _RadialSendButtonState extends State<RadialSendButton> {
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: widget.c.input,
       builder: (_, v, _) {
-        // 忙时始终可点(展开选项);空闲时输入为空且无 skill tag 则变淡
+        // 忙时始终可点(展开选项);空闲时输入为空且无 skill/图片则变淡
         final ready =
             widget.c.busy ||
             v.text.trim().isNotEmpty ||
+            widget.c.pendingImages.isNotEmpty ||
             widget.c.selectedSkill != null;
         return Opacity(
           opacity: ready ? 1 : 0.55,
-          child: _mainButton(
-            context,
-            widget.c.busy
-                ? Icons.unfold_more_rounded
-                : Icons.arrow_upward_rounded,
-            widget.c.busy ? '发送选项' : '发送',
-            () => widget.c.busy ? _open() : widget.c.send(),
+          child: Semantics(
+            label: widget.c.busy ? '发送选项' : '发送',
+            button: true,
+            child: _mainButton(
+              context,
+              widget.c.busy
+                  ? Icons.unfold_more_rounded
+                  : Icons.arrow_upward_rounded,
+              widget.c.busy ? '发送选项' : '发送',
+              () {
+                if (widget.c.busy) {
+                  _open();
+                } else {
+                  Haptics.send();
+                  widget.c.send();
+                }
+              },
+            ),
           ),
         );
       },

@@ -16,6 +16,7 @@
  *   GET    /api/sessions/:id/events           SSE stream
  *   POST   /api/sessions/:id/message {text}   send prompt (async, stream via SSE)
  *   POST   /api/sessions/:id/abort
+ *   POST   /api/sessions/:id/rename {name}    rename session (?path= for unloaded files)
  *   DELETE /api/sessions/:id?file=1&cwd=...   unload from memory; file=1 also deletes the .jsonl
  */
 import http from "node:http";
@@ -24,7 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
-import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge, closeClients } from "./lib.mjs";
+import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge, closeClients, sanitizeTitle, stripTitleNoise } from "./lib.mjs";
 import { Type } from "typebox"; // ask_user 参数 schema(与 SDK 同一 typebox)
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
@@ -169,13 +170,35 @@ function touch(entry) {
 // ---------- 会话自动命名 ----------
 // 首轮 agent_settled 后,用一次性 in-memory 会话(与会话同模型、零工具)生成 ≤16 字标题,
 // appendSessionInfo 写入原生 session_info 条目(pi CLI 与列表接口都能读到),整个生命周期只命名一次
-function sanitizeTitle(raw) {
-  return String(raw || "")
-    .split("\n")[0]
-    .replace(/^[\s"'“”«»「」『』:：、,，]+/, "")
-    .replace(/[\s"'“”«»「」『』:：、,，。.]+$/, "")
-    .trim()
-    .slice(0, 24);
+
+
+// 列表预览:读会话 jsonl 尾部最近一条消息,限 60 字(轻量,每次列表调 50 次内可接受)
+async function lastMessagePreview(file) {
+  try {
+    const fh = await fs.promises.open(file, "r");
+    try {
+      const size = (await fh.stat()).size;
+      const len = Math.min(size, 8192);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, size - len);
+      const lines = buf.toString("utf8").split("\n").filter(Boolean);
+      for (let i = lines.length - 1; i >= 0; i--) {
+        let e;
+        try {
+          e = JSON.parse(lines[i]);
+        } catch {
+          continue;
+        }
+        if (e?.type !== "message" || !e.message) continue;
+        const text = extractText(e.message.content ?? "").replace(/\s+/g, " ").trim();
+        if (!text) continue;
+        return stripTitleNoise(text).trim().slice(0, 60);
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch {}
+  return "";
 }
 
 async function autoName(entry, id) {
@@ -865,20 +888,20 @@ async function route(req, res) {
         const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
         const list = await SessionManager.list(cwd);
         const runningPaths = new Set([...live.values()].filter((e) => e.s.isStreaming).map((e) => e.s.sessionFile));
-        return send(res, 200, {
-          sessions: list
-            .sort((a, b) => b.modified - a.modified)
-            .slice(0, 50)
-            .map((s) => ({
-              id: s.id,
-              name: s.name || s.firstMessage.slice(0, 60),
-              path: s.path,
-              cwd: s.cwd,
-              modified: s.modified,
-              messageCount: s.messageCount,
-              running: runningPaths.has(s.path),
-            })),
-        });
+        const raw = list
+          .sort((a, b) => b.modified - a.modified)
+          .slice(0, 50)
+          .map((s) => ({
+            id: s.id,
+            name: s.name ? sanitizeTitle(s.name) : sanitizeTitle(s.firstMessage),
+            path: s.path,
+            cwd: s.cwd,
+            modified: s.modified,
+            messageCount: s.messageCount,
+            running: runningPaths.has(s.path),
+          }));
+        await Promise.all(raw.map(async (s) => { s.preview = await lastMessagePreview(s.path); })); // 尾部消息预览,并发读
+        return send(res, 200, { sessions: raw });
       }
 
       if (!id && req.method === "POST") {
@@ -890,6 +913,56 @@ async function route(req, res) {
       if (id) {
         const entry = live.get(id);
         const sub = parts[idx + 1];
+
+        // 重命名:加载中的走 appendSessionInfo(与 autoName 同机制);
+        // 未加载的向 jsonl 追加 session_info 行(pi CLI 同样读最新一条)
+        if (sub === "rename" && req.method === "POST") {
+          const body = await readBody(req);
+          const name = sanitizeTitle(String(body?.name || ""));
+          if (entry) {
+            entry.sm.appendSessionInfo(name);
+            broadcast(id, { t: "session_name", name });
+            gSend({ t: "session_name", id, name });
+            return send(res, 200, { ok: true, name });
+          }
+          const file = url.searchParams.get("path") || String(body?.path || "");
+          if (!file || !fs.existsSync(file)) return send(res, 404, { error: "session file not found" });
+          try {
+            const fh = await fs.promises.open(file, "r+");
+            try {
+              const size = (await fh.stat()).size;
+              const tail = Buffer.alloc(Math.min(size, 4096));
+              await fh.read(tail, 0, tail.length, size - tail.length);
+              let lastId = null;
+              for (const line of tail.toString("utf8").split("\n").filter(Boolean)) {
+                try {
+                  const e = JSON.parse(line);
+                  if (e?.id && e.type !== "session") lastId = e.id;
+                } catch {}
+              }
+              const info = {
+                type: "session_info",
+                id: "rn" + randomUUID().slice(0, 8),
+                ...(lastId ? { parentId: lastId } : {}),
+                timestamp: new Date().toISOString(),
+                name,
+              };
+              let needsNl = size > 0;
+              if (needsNl) {
+                const lastByte = Buffer.alloc(1);
+                await fh.read(lastByte, 0, 1, size - 1);
+                needsNl = lastByte[0] !== 0x0a;
+              }
+              await fh.appendFile((needsNl ? "\n" : "") + JSON.stringify(info) + "\n");
+            } finally {
+              await fh.close();
+            }
+            gSend({ t: "session_name", id, name });
+            return send(res, 200, { ok: true, name });
+          } catch (e) {
+            return send(res, 500, { error: `rename failed: ${e?.message || e}` });
+          }
+        }
 
         if (sub === "events" && req.method === "GET") {
           if (!entry) return send(res, 404, { error: "session not loaded" });

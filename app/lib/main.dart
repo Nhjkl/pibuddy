@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,6 +7,7 @@ import 'chat_controller.dart' show ChatController;
 import 'error_log.dart';
 import 'notify.dart';
 import 'tokens.dart';
+import 'util.dart';
 import 'widgets/chat_screen.dart';
 
 Future<void> main() async {
@@ -29,10 +31,11 @@ Future<void> main() async {
       return true;
     };
   }
-  // 外观模式先于首帧读出,避免深浅闪一下
+  // 外观模式先于首帧读出,避免深浅闪一下;震动开关一并读出
   try {
     final p = await SharedPreferences.getInstance();
     appThemeMode.value = parseThemeMode(p.getString('themeMode'));
+    Haptics.enabled = p.getString('haptics') != 'off';
   } catch (_) {}
   await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload
   runApp(const PiBuddyApp());
@@ -45,7 +48,8 @@ ThemeData buildTheme(Brightness brightness) {
   final p = Palette.of(brightness);
   final ink = dark ? const Color(0xFFE6EAF6) : const Color(0xFF0F172A);
   final inkMuted = dark ? const Color(0xFFA5B1CC) : const Color(0xFF475569);
-  final inkFaint = dark ? const Color(0xFF7484A8) : const Color(0xFF94A3B8);
+  // 浅色 hint/未选中态从 2.6:1 提到 4.8:1;深色不动
+  final inkFaint = dark ? const Color(0xFF7484A8) : const Color(0xFF64748B);
   final cs = ColorScheme(
     brightness: brightness,
     primary: p.accent,
@@ -299,7 +303,8 @@ ThemeData buildTheme(Brightness brightness) {
       filled: true,
       fillColor: p.fillSubtle,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      hintStyle: TextStyle(fontSize: T.fsBody, color: inkFaint),
+      // hint 属信息性文字:两套主题都用 inkMuted 保证 ≥4.5:1
+      hintStyle: TextStyle(fontSize: T.fsBody, color: inkMuted),
       labelStyle: TextStyle(fontSize: T.fsBody, color: inkMuted),
       floatingLabelStyle: TextStyle(fontSize: T.fsLabel, color: cs.primary),
       border: rField,
@@ -363,6 +368,15 @@ class PiBuddyApp extends StatelessWidget {
         theme: light,
         darkTheme: dark,
         themeMode: mode,
+        // 系统文案(选词菜单/日期/对话框按钮)全中文
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        supportedLocales: const [Locale('zh')],
+        locale: const Locale('zh'),
+        // 无障碍:超大系统字体钳到 1.4×,避免固定高度布局崩坏
+        builder: (ctx, child) => MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.4,
+          child: child!,
+        ),
         home: const ChatScreen(),
       ),
     );

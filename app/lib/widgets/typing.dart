@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 
+import '../util.dart';
+
 /// 把后端一阵一阵推来的文本平滑地"打"出来:
 /// - 基础速度按"视觉宽度"计:44 宽度/秒,中文/全角按 2 宽度、拉丁/代码按 1 宽度
 ///   → 中文约 22 字/秒,英文/代码约 44 字符/秒;
@@ -73,6 +75,19 @@ class _TypewriterState extends State<Typewriter>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 无障碍:系统开启“减少动画”时全文直接落位,不打字
+    if (reduceMotion(context)) {
+      if (_ticker.isActive) _ticker.stop();
+      _scan();
+      _wPos = _wTarget;
+      _wShown = _wTarget;
+      _len = widget.text.length;
+    }
+  }
+
+  @override
   void didUpdateWidget(Typewriter old) {
     super.didUpdateWidget(old);
     // 流式中文本反而变短 = 换了一条消息(会话切换/重发),从头开始打
@@ -80,6 +95,15 @@ class _TypewriterState extends State<Typewriter>
       _wPos = 0;
       _wShown = 0;
       _len = 0;
+    }
+    // 减少动画模式下不做逐帧打字
+    if (reduceMotion(context)) {
+      if (_ticker.isActive) _ticker.stop();
+      _scan();
+      _wPos = _wTarget;
+      _wShown = _wTarget;
+      _len = widget.text.length;
+      return;
     }
     _sync();
   }
