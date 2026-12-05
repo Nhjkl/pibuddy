@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'error_log.dart';
 import 'models.dart';
+import 'notify.dart';
 import 'util.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
@@ -105,6 +106,7 @@ class ChatController extends ChangeNotifier {
   // ---- 决策卡(ask_user)状态 ----
   UiRequest? pendingReq; // 当前会话挂起的决策卡(服务端 sequential,至多一张)
   final Map<String, String> bgAsks = {}; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
+  final Map<String, Map<String, String>> bgAskMeta = {}; // 同上会话的回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
 
   // ---- 工作区切换 ----
   /// 最近切换过的工作目录(最新在前):内存镜像启用的 ServerProfile.recentCwds
@@ -205,6 +207,45 @@ class ChatController extends ChangeNotifier {
       applySettings(restoreLast: true);
     }
     if (!kIsWeb) unawaited(checkVersion()); // Android 启动静默查新版(web 永远是最新)
+    Notifier.onOpen = openAsk; // 通知点击回跳(含冷启动 payload)
+    unawaited(Notifier.consumeLaunch());
+  }
+
+  /// 通知点击回跳:payload 'sessionId|reqId|cwd|path',按 cwd+path 重开会话后
+  /// 待答卡由快照 pendingUi 恢复;服务器重启后旧 sessionId 失效,cwd/path 是可靠凭据
+  Future<void> openAsk(String payload) async {
+    final parts = payload.split('|');
+    if (parts.length < 4 || api == null) return;
+    final sid = parts[0];
+    final cwd = parts[2];
+    final path = parts.sublist(3).join('|'); // 路径本身理论可含 '|',合并回去
+    if (sid == sessionId) return; // 就在这个会话里,卡已在屏上
+    try {
+      final r = await api!.get('/api/sessions', {'cwd': cwd});
+      Map<String, dynamic>? hit;
+      for (final s in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
+        if (s['id'] == sid || s['path'] == path) {
+          hit = s;
+          break;
+        }
+      }
+      if (hit == null) {
+        notice = '该会话已不存在,无法打开';
+        _notify();
+        return;
+      }
+      final nr = await api!.post('/api/sessions', {'cwd': cwd, 'path': hit['path']});
+      await useSession(
+        nr['id'] as String,
+        (hit['name'] ?? '后台会话') as String,
+        running: nr['running'] == true,
+        cwd: cwd,
+        path: hit['path'] as String?,
+      );
+    } catch (_) {
+      notice = '打开会话失败,请重试';
+      _notify();
+    }
   }
 
   // ---- 版本更新检查(/api/version 由 dl 目录文件名自动推导) ----
@@ -805,18 +846,33 @@ TextFormField(
           final title = (ev['title'] ?? '') as String;
           if (bgAsks[gid] != title) {
             bgAsks[gid] = title;
+            final meta = bgAskMeta[gid] = {
+              'reqId': (ev['reqId'] ?? '') as String,
+              'cwd': (ev['cwd'] ?? '') as String,
+              'path': (ev['path'] ?? '') as String,
+            };
+            Notifier.showAsk(
+              sessionKey: gid,
+              title: title,
+              payload: [gid, meta['reqId'], meta['cwd'], meta['path']].join('|'),
+            );
             _notify();
           }
           return;
         }
         if (ev['t'] == 'ui_resolve' && gid is String) {
-          if (bgAsks.remove(gid) != null) _notify();
+          if (bgAsks.remove(gid) != null) {
+            bgAskMeta.remove(gid);
+            Notifier.cancelAsk(gid);
+            _notify();
+          }
           return;
         }
         if (ev['t'] == 'task_done' &&
             gid is String &&
             gid != sessionId) {
           bgAsks.remove(gid); // 任务收尾时卡必然已解决(模型不答不继续),警示点同步摘除
+          if (bgAskMeta.remove(gid) != null) Notifier.cancelAsk(gid);
           _notifyBgDone(
             gid,
             name: ev['name'] as String?,

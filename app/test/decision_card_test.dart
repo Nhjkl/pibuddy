@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
-import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/ask_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,6 +19,7 @@ void main() {
   HttpResponse? sseRes;
   HttpResponse? gRes;
   final posts = <({String path, Map<String, dynamic> body})>[];
+  final gets = <String>[]; // GET 请求路径,回跳测试用
   int uiResponseStatus = 200; // 每个用例自设
 
   Future<void> push(Map<String, dynamic> ev) async {
@@ -36,6 +36,7 @@ void main() {
     sseRes = null;
     gRes = null;
     posts.clear();
+    gets.clear();
     uiResponseStatus = 200;
   });
 
@@ -60,6 +61,17 @@ void main() {
         await res.flush();
       } else if (path.endsWith('/messages')) {
         await json2(req, snapshot ?? {'messages': [], 'lastSeq': 5, 'running': false, 'queued': 0});
+      } else if (path == '/api/sessions' && req.method == 'GET') {
+        gets.add(req.uri.toString());
+        await json2(req, {
+          'sessions': [
+            {'id': 'bg1', 'name': '后台会话', 'path': '/w/.pi/sessions/bg1.jsonl', 'cwd': '/w'},
+            {'id': 's9', 'name': '本会话', 'path': '/w/.pi/sessions/s9.jsonl', 'cwd': '/w'},
+          ],
+        });
+      } else if (path == '/api/sessions' && req.method == 'POST') {
+        posts.add((path: path, body: (jsonDecode(await utf8.decoder.bind(req).join()) as Map).cast<String, dynamic>()));
+        await json2(req, {'id': 'bg1', 'running': false});
       } else if (path.endsWith('/ui_response') && req.method == 'POST') {
         final raw = await utf8.decoder.bind(req).join();
         posts.add((path: path, body: (jsonDecode(raw) as Map).cast<String, dynamic>()));
@@ -176,15 +188,39 @@ void main() {
     expect(c.pendingReq, isNull);
   });
 
+  test('openAsk 通知回跳:按 cwd+path 重开会话并切换;本会话 payload 直接忽略', () async {
+    final server = await startServer();
+    addTearDown(server.close);
+    final c = await attach(server);
+    addTearDown(c.dispose);
+
+    // 本会话 payload:直接忽略,不发任何请求
+    await c.openAsk('s9|q9|/w|/w/.pi/sessions/s9.jsonl');
+    expect(gets, isEmpty);
+    expect(posts, isEmpty);
+
+    // 后台会话 payload:GET 列表 → POST {cwd,path} → useSession 切换
+    await c.openAsk('bg1|q1|/w|/w/.pi/sessions/bg1.jsonl');
+    expect(gets.single.contains('cwd=%2Fw'), isTrue); // /api/sessions?cwd=/w
+    expect(posts.single.body, {'cwd': '/w', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    expect(c.sessionId, 'bg1'); // stub POST 返回新 id
+    expect(c.sessionName, '后台会话');
+  });
+
   test('全局流:后台会话 ui_request 进 bgAsks,ui_resolve/task_done 摘除;本会话不进', () async {
     final server = await startServer();
     addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
 
-    await pushG({'t': 'ui_request', 'id': 'other1', 'reqId': 'q1', 'title': '选哪个?'});
+    await pushG({'t': 'ui_request', 'id': 'other1', 'reqId': 'q1', 'title': '选哪个?', 'cwd': '/w', 'path': '/w/.pi/sessions/other1.jsonl'});
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(c.bgAsks['other1'], '选哪个?');
+    expect(c.bgAskMeta['other1'], {
+      'reqId': 'q1',
+      'cwd': '/w',
+      'path': '/w/.pi/sessions/other1.jsonl',
+    }); // 通知回跳凭据
 
     // 当前会话的卡不进 bgAsks(自己正看着)
     await pushG({'t': 'ui_request', 'id': 's9', 'reqId': 'q2', 'title': '本会话'});
@@ -194,6 +230,7 @@ void main() {
     await pushG({'t': 'ui_resolve', 'id': 'other1', 'reqId': 'q1'});
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(c.bgAsks.containsKey('other1'), isFalse);
+    expect(c.bgAskMeta.containsKey('other1'), isFalse); // 凭据同步摘除
 
     // task_done 兜底摘除
     await pushG({'t': 'ui_request', 'id': 'other2', 'reqId': 'q3', 'title': 't'});

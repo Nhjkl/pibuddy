@@ -42,6 +42,7 @@ dependencies:
   url_launcher: ^6.3.1
   image_picker: ^1.2.4
   package_info_plus: ^10.2.2
+  flutter_local_notifications: ^19.4.0 # 决策卡后台提醒(Android)
 
 dev_dependencies:
   flutter_test:

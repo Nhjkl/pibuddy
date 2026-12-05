@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_controller.dart' show ChatController;
 import 'error_log.dart';
+import 'notify.dart';
 import 'tokens.dart';
 import 'widgets/chat_screen.dart';
 
@@ -33,6 +34,7 @@ Future<void> main() async {
     final p = await SharedPreferences.getInstance();
     appThemeMode.value = parseThemeMode(p.getString('themeMode'));
   } catch (_) {}
+  await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload
   runApp(const PiBuddyApp());
 }
 
