@@ -239,6 +239,7 @@ function makeUiContext(entry, id) {
     ttlMs: UI_ASK_TTL_MS,
     broadcast: (obj) => broadcast(id, obj),
     gSend,
+    meta: () => ({ cwd: entry.cwd, path: entry.s.sessionFile }), // 通知回跳凭据,广播时才取(值在会话建后才完整)
   });
   entry.askBridge = bridge; // 快照/应答/生命周期都从这里取
   return new Proxy(

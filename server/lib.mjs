@@ -138,7 +138,7 @@ export function pickToolImage(messages, toolCallId, idx = 0) {
 //  - 一次提问恰好一个终态:选项/自定义 value、取消、24h 兕底、生命周期 dispose 全走同一 settle;
 //  - settle 幂等:先查 Map 再删,重入/迟到应答直接丢弃(客户端收 410);
 //  - 永不业务超时:ttlMs 仅 24h 资源兕底,按取消解决,不向用户展示倒计时。
-export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 * 60 * 1000, genId }) {
+export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 * 60 * 1000, genId, meta }) {
   const pending = new Map(); // reqId -> { req, settle, timer }
   const idOf = genId || (() => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const requestAsk = (title, options, hint) =>
@@ -162,7 +162,7 @@ export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 *
       const timer = setTimeout(() => settle({ cancelled: true }), ttlMs); // 资源兕底,非业务倒计时
       pending.set(req.id, { req, settle, timer });
       broadcast({ t: "ui_request", req }); // 会话流:正在看这个会话的客户端出卡片
-      gSend?.({ t: "ui_request", id: sessionId, reqId: req.id, title: req.title }); // 全局流:后台提醒
+      gSend?.({ t: "ui_request", id: sessionId, reqId: req.id, title: req.title, ...(meta?.() ?? {}) }); // 全局流:后台提醒;cwd/path 供通知点击回跳(服务器重启后旧 sessionId 失效,靠这两个凭据重开会话)
     });
   return {
     pending, // 快照用:[...pending.values()].map((h) => h.req)
