@@ -368,6 +368,9 @@ class PiBuddyApp extends StatelessWidget {
         theme: light,
         darkTheme: dark,
         themeMode: mode,
+        // 外观切换不做渐变:渐变中途(亮度刚翻转那帧)重建的子树会烘进插值色,
+        // 且 200ms 内每帧都要重烘全部可见气泡(markdown 重解析);直接瞬切
+        themeAnimationDuration: Duration.zero,
         // 系统文案(选词菜单/日期/对话框按钮)全中文
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         supportedLocales: const [Locale('zh')],

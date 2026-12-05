@@ -30,31 +30,33 @@ void main() {
       theme: PiBuddyApp.light,
       darkTheme: PiBuddyApp.dark,
       themeMode: mode,
-      // MaterialApp 切主题默认带 300ms AnimatedTheme 渐变,插值期间亮度不变;
-      // 归零让切换当帧即生效,测试不用额外等待
-      themeAnimationDuration: Duration.zero,
+      // 故意保留 MaterialApp 默认的主题渐变动画(200ms):真机复现的正是动画中途
+      // (亮度刚翻转那一帧)把插值色烘进块缓存、之后被短路永久停留的问题
       home: Scaffold(body: TranscriptView(c)),
     );
 
     await tester.pumpWidget(host(ThemeMode.light));
     await tester.pump();
     final lightColor = answerRich(tester).text.style?.color;
-    expect(lightColor, isNotNull);
+    expect(lightColor, PiBuddyApp.light.colorScheme.onSurface);
 
     await tester.pumpWidget(host(ThemeMode.dark));
-    await tester.pump();
+    await tester.pump(); // 动画起点(仍是浅色)
+    await tester.pump(const Duration(milliseconds: 120)); // 过半:亮度已翻转,颜色仍是插值中间态
+    await tester.pumpAndSettle(); // 动画走完
     final darkColor = answerRich(tester).text.style?.color;
     expect(
       darkColor,
-      isNot(lightColor),
-      reason: '切深色后气泡文字应立即换色,不应停留在浅色',
+      PiBuddyApp.dark.colorScheme.onSurface,
+      reason: '动画走完后应是深色主题的最终色,不能停在渐变中途烘进的插值色',
     );
 
     await tester.pumpWidget(host(ThemeMode.light));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
     expect(
       answerRich(tester).text.style?.color,
-      lightColor,
+      PiBuddyApp.light.colorScheme.onSurface,
       reason: '切回浅色后应恢复原色(往返一致性)',
     );
   });

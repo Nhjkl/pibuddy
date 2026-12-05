@@ -209,9 +209,12 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   @override
   Widget build(BuildContext context) {
-    // 订阅主题亮度:切换深浅外观时本 build 重跑,配合指纹里的亮度分量
-    // 让所有块重烘 palette(见 _buildBlockCached)
-    final bright = Theme.of(context).brightness;
+    // 订阅主题:切换深浅外观(含 AnimatedTheme 渐变的每一帧)时本 build 重跑,
+    // 配合指纹里的主题分量让所有块重烘 palette(见 _buildBlockCached)
+    final theme = Theme.of(context);
+    // ThemeData 是结构相等的深对象:hash 一次算好,每块只混入这个 int(2000 条历史
+    // 流式期间每帧都要过一遍全部块,逐块深算 hash 会把增量预算吃光)
+    final themeHash = theme.hashCode;
     final blocks = _blocks();
     // 结构收缩(切会话/删轮次)→ 缓存全部作废,防止旧 key 撞新对象
     if (blocks.length < _lastBlocks) _wCache.clear();
@@ -228,7 +231,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       // 同时让本 build 订阅主题变化,缺了它指纹再准也不会触发重建)
       itemBuilder: (context, i) => KeyedSubtree(
         key: blocks[i].key,
-        child: _buildBlockCached(context, blocks[i], bright),
+        child: _buildBlockCached(context, blocks[i], themeHash),
       ),
     );
   }
@@ -238,9 +241,13 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   /// 指纹命中 → 返回上次物化的同一 widget 实例(子树短路);
   /// 未命中才真构建并入库。缓存规模兜底:超界(久远陈旧条目)整体清空重建。
-  /// 指纹混入亮度:切深浅外观时所有块失效,重物化时烘入新 palette。
-  Widget _buildBlockCached(BuildContext context, _Block b, Brightness bright) {
-    final fp = Object.hash(b.fingerprint, bright);
+  ///
+  /// 指纹混入整个 ThemeData(结构相等):切外观时所有块失效,重物化时烘入新 palette。
+  /// 不能只按亮度判:AnimatedTheme 渐变中途(亮度刚过半翻转那一帧)就会触发重物化,
+  /// 把当时的插值色烘进去,之后亮度不再变 → 指纹稳定 → 后续帧全被短路,
+  /// 气泡永久停在半深半浅的中间色(真机 60/120fps 必现;主题动画归零则无中间帧)。
+  Widget _buildBlockCached(BuildContext context, _Block b, int themeHash) {
+    final fp = Object.hash(b.fingerprint, themeHash);
     final hit = _wCache[b.key];
     if (hit != null && hit.key == fp) return hit.value;
     final w = _buildBlock(context, b);
