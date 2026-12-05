@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
-import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/sessions_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
