@@ -480,6 +480,8 @@ class _TranscriptViewState extends State<TranscriptView> {
     final replies = turns.where((a) => a.text.isNotEmpty).length;
     // 工具不分类:bash/读写/搜索/MCP 全算一个 ⚧,条上只看"调了几次、有没有在跑"
     final fails = tools.where((t) => t.isError).length;
+    // 轮内结果图总数:折叠条上给 📷 chip,不然用户根本不知道哪轮藏了图
+    final imgs = tools.fold<int>(0, (s, t) => s + t.imgs);
     final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
         ? fmtDur(lastTs - user.ts!)
         : null;
@@ -516,6 +518,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         ),
       if (fails > 0)
         _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
+      if (imgs > 0) _actChip(cs, Icons.photo_outlined, p.violet, imgs),
       if (replies > 0)
         _actChip(
           cs,
@@ -532,6 +535,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       if (asks.isNotEmpty) '询问×${asks.length}',
       if (plain.isNotEmpty) '工具×${plain.length}',
       if (fails > 0) '失败×$fails',
+      if (imgs > 0) '图片×$imgs',
       if (replies > 0) '回复×$replies',
       if (dur != null) '用时$dur',
     ].join(' ');
@@ -1273,6 +1277,20 @@ class _TranscriptViewState extends State<TranscriptView> {
                   ),
                 ),
                 trailing,
+                // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不再重复标)
+                if (t.imgs > 0 && !t.open) ...[
+                  const SizedBox(width: 6),
+                  Icon(Icons.photo_outlined, size: 13, color: p.violet),
+                  const SizedBox(width: 2),
+                  Text(
+                    '${t.imgs}',
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      fontWeight: FontWeight.w600,
+                      color: p.violet,
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 4),
                 Icon(
                   t.open ? Icons.expand_less : Icons.expand_more,
