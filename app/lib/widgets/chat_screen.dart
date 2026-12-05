@@ -447,58 +447,27 @@ class _ChatScreenState extends State<ChatScreen>
                     Positioned(
                       right: 12,
                       bottom: 12,
-                      // 44×44 热区(FAB.small 只有 40);流式时上方浮“有新内容”提示点
+                      // 44×44 热区(FAB.small 只有 40)
                       child: Semantics(
                         label: '回到最新消息',
                         button: true,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            if (c.busy)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: 6,
-                                  right: 2,
-                                ),
-                                child: Material(
-                                  color: cs.primary.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    child: Text(
-                                      '有新内容',
-                                      style: TextStyle(
-                                        fontSize: T.fsMicroDecor,
-                                        fontWeight: FontWeight.w600,
-                                        color: cs.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            Material(
-                              color: cs.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(22),
-                              elevation: 3,
-                              shadowColor: Colors.black.withValues(alpha: 0.4),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(22),
-                                onTap: _toBottom,
-                                child: const SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: Icon(
-                                    Icons.arrow_downward_rounded,
-                                    size: 20,
-                                  ),
-                                ),
+                        child: Material(
+                          color: cs.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(22),
+                          elevation: 3,
+                          shadowColor: Colors.black.withValues(alpha: 0.4),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(22),
+                            onTap: _toBottom,
+                            child: const SizedBox(
+                              width: 44,
+                              height: 44,
+                              child: Icon(
+                                Icons.arrow_downward_rounded,
+                                size: 20,
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
