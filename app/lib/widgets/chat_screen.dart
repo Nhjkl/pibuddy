@@ -10,6 +10,7 @@ import '../error_log.dart';
 import '../tokens.dart';
 import '../util.dart';
 import 'bubbles.dart';
+import 'history_skeleton.dart';
 import 'input_bar.dart';
 import 'sessions_sheet.dart';
 import 'settings_screen.dart';
@@ -80,7 +81,8 @@ class _ChatScreenState extends State<ChatScreen>
     // 这里只在离散状态(忙闲/连接/会话/空态/更新角标/简洁模式)变化时整页重建
     final sig =
         '${c.busy}|${c.connected}|${c.sessionId}|${c.sessionName}'
-        '|${c.items.isEmpty}|${c.updateAvail}|${c.temp}|${c.settings.compact}'
+        '|${c.items.isEmpty}|${c.loadingHistory}|${c.historyFailed}'
+        '|${c.updateAvail}|${c.temp}|${c.settings.compact}'
         // 决策卡与后台待答进签名:卡 id/数量变化才整页重建(reqId 变化驱动警示点/输入区层叠)
         '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}';
     if (sig != _lastSig) {
@@ -426,13 +428,24 @@ class _ChatScreenState extends State<ChatScreen>
             Expanded(
               child: Stack(
                 children: [
-                  if (c.items.isEmpty)
-                    _EmptyState(
-                      c: c,
-                      onPrompt: (p) {
-                        c.input.text = p;
-                        _doSend();
-                      },
+                  if (c.items.isEmpty && c.loadingHistory)
+                    // 切到历史会话、快照还没回来:骨架屏占位,不停在"新会话"空态
+                    const HistorySkeleton()
+                  else if (c.items.isEmpty)
+                    Column(
+                      children: [
+                        if (c.historyFailed)
+                          _HistoryFailedBanner(onRetry: c.retryHistory),
+                        Expanded(
+                          child: _EmptyState(
+                            c: c,
+                            onPrompt: (p) {
+                              c.input.text = p;
+                              _doSend();
+                            },
+                          ),
+                        ),
+                      ],
                     )
                   else
                     NotificationListener<ScrollNotification>(
@@ -623,6 +636,39 @@ class _StatusDotState extends State<_StatusDot>
 }
 
 /// 空状态:徽标 → 名称 → 副标 → 提示词,首次进入依次浮出(总长 600ms)。
+/// 历史快照重试耗尽:空态顶部给一条可重试的提示(之前只是永远空白)
+class _HistoryFailedBanner extends StatelessWidget {
+  const _HistoryFailedBanner({required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.error.withValues(alpha: 0.12),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off_outlined, size: 18, color: cs.error),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '历史消息载入失败',
+                  style: TextStyle(fontSize: T.fsLabel, color: cs.error),
+                ),
+              ),
+              TextButton(onPressed: onRetry, child: const Text('重试')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyState extends StatefulWidget {
   final ChatController c; // 拉最近会话 + 点击恢复
   final void Function(String prompt) onPrompt;

@@ -87,6 +87,11 @@ class ChatController extends ChangeNotifier {
   bool seenOpen = false; // 本次订阅是否已收到 _open(区分首连/重连)
   bool _snapshotOk = false; // 当前会话是否已有对齐过的快照(keepLocal 路径本地即真相):首连 _open 时仍为 false 就补拉
   int _syncInFlight = 0; // 在途快照数:_open 触发补拉前确认没有在途的,免得每次进会话都拉两遍
+  bool historyFailed = false; // 历史快照重试耗尽(弱网/服务端不可达):UI 给出"载入失败·重试"而非骨架屏
+  // 进入已有会话/重连补拉时历史快照还没到:此时 transcript 为空,UI 用骨架屏占位,
+  // 而不是停在"新会话"空态(新会话 sessionId 为空;懒创建首发 keepLocal 本地即真相,都为 false);
+  // 重试已耗尽就不再"在载入",交给失败横幅
+  bool get loadingHistory => sessionId != null && !_snapshotOk && !historyFailed;
   int reconnectBackoffMs = 1000; // 阶梯秒数 × 该系数;测试压缩到 20 让重连几拍内走完
   bool needsSetup = false; // 缺服务器配置,UI 应弹出设置页
   StreamSubscription? sseSub;
@@ -808,6 +813,7 @@ TextFormField(
     connected = false;
     seenOpen = false;
     _snapshotOk = false;
+    historyFailed = false;
     _lastSeq = 0; // 新会话 = 新序号空间
     _resyncTimer?.cancel();
     _resyncTries = 0;
@@ -1090,6 +1096,8 @@ TextFormField(
     if (_disposed || sessionId == null) return;
     if (_resyncTries >= 6) {
       ErrorLog.add('快照同步失败,已停止重试(重新进入会话可恢复)');
+      historyFailed = true;
+      _notify();
       return;
     }
     final d = Duration(milliseconds: resyncBackoffMs << (_resyncTries < 5 ? _resyncTries : 5));
@@ -1099,6 +1107,16 @@ TextFormField(
       _buffering = true; // 重试拉取期间事件先暂存,拉到后按 seq 门统一应用,不丢窗口内事件
       unawaited(_syncSnapshot());
     });
+  }
+
+  /// 历史载入失败后手动重试:清零退避计数,重新拉快照(期间事件照旧暂存)
+  void retryHistory() {
+    if (sessionId == null || _syncInFlight > 0) return;
+    historyFailed = false;
+    _resyncTries = 0;
+    _buffering = true;
+    _notify();
+    unawaited(_syncSnapshot());
   }
 
   void _drainBuffer() {
@@ -1142,6 +1160,7 @@ TextFormField(
       _resyncTimer?.cancel();
       _resyncTries = 0;
       _snapshotOk = true;
+      historyFailed = false;
       if (r['running'] == true) {
         for (final it in items.reversed) {
           if (it is AssistantMsg) {
