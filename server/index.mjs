@@ -24,7 +24,8 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
-import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache } from "./lib.mjs";
+import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge } from "./lib.mjs";
+import { Type } from "typebox"; // ask_user 参数 schema(与 SDK 同一 typebox)
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
@@ -36,16 +37,17 @@ const DEFAULT_CWD = process.env.PIBUDDY_HOME || process.env.HOME;
 // 临时会话工作目录(与客户端 ChatController.tempCwd 同值):/tmp 下独占一层,不和系统临时目录里的杂项混在一起
 const TEMP_CWD = path.join(os.tmpdir(), "pibuddy-scratch");
 
-// id -> { s: AgentSession, clients: Set<ServerResponse>, cwd, naming, seq, used }
+// id -> { s: AgentSession, clients: Set<ServerResponse>, cwd, naming, seq, used, askBridge }
 const live = new Map();
 const cmdLock = createCmdLock(); // 会话级命令串行:发送/中止/撤回排队按到达顺序互斥执行,防交错
 const openInflight = createInflight(); // 同一文件的 openSession 在途去重:并发重连/懒创建只建一次
-// live 会话 TTL 回收:30 分钟未用且不在跑 → dispose 并断开 SSE(客户端感知断流后 _tryRevive 按路径自愈重开)
+// live 会话 TTL 回收:30 分钟未用且不在跑、无待答决策 → dispose 并断开 SSE(客户端感知断流后 _tryRevive 按路径自愈重开)
 const IDLE_TTL = 30 * 60_000;
 const sessionSweeper = setInterval(() => {
   const now = Date.now();
   for (const [id, e] of live) {
-    if (e.s.isStreaming || now - (e.used || 0) < IDLE_TTL) continue;
+    // 有待答决策卡的会话不回收:用户可能挂着问题离开半天,卡没了 AI 就永远等不到答案
+    if (e.s.isStreaming || e.askBridge?.pending.size || now - (e.used || 0) < IDLE_TTL) continue;
     live.delete(id);
     for (const res of e.clients) res.end();
     e.clients.clear();
@@ -227,6 +229,80 @@ async function autoName(entry, id) {
   }
 }
 
+// ---------- 决策卡桥:ask_user 的真分叉提问转 SSE 卡片,在手机上点选 ----------
+// 永不业务超时;24h 仅为资源兕底(Map/Promise 不悬挂),按取消解决,不向用户展示倒计时
+const UI_ASK_TTL_MS = 24 * 60 * 60 * 1000;
+
+function makeUiContext(entry, id) {
+  const bridge = createAskBridge({
+    sessionId: id,
+    ttlMs: UI_ASK_TTL_MS,
+    broadcast: (obj) => broadcast(id, obj),
+    gSend,
+  });
+  entry.askBridge = bridge; // 快照/应答/生命周期都从这里取
+  return new Proxy(
+    {
+      // 只桥 select → ask 卡(单选+自定义);confirm/input 不桥接:PiBuddy 没有工具审批,也没有多问表单
+      select: (title, options, opts) => bridge.requestAsk(title, options, opts?.hint),
+      notify: (message, type) => broadcast(id, { t: "ui_notify", message: String(message ?? ""), type: type ?? "info" }),
+    },
+    { get: (t, p) => (p in t ? t[p] : () => {}) }, // confirm/editor/custom/setStatus 等终端方法一律 no-op
+  );
+}
+
+function settleAllPendingUi(entry) {
+  entry.askBridge?.settleAll();
+}
+
+// 进程内 ask_user 扩展:只在真正分叉点把选择权交给人。不写 ~/.pi 扩展文件,不污染全局目录
+function makeAskUserExtension() {
+  return {
+    name: "pibuddy-ask-user",
+    factory: (pi) => {
+      pi.registerTool({
+        name: "ask_user",
+        label: "Ask user",
+        description:
+          "Ask the user ONE decision question with 2-4 mutually exclusive options when the work reaches a real fork that changes the outcome. The user taps one option or types a custom answer in the PiBuddy app; the answer comes back as text.",
+        promptSnippet: "ask_user: put a real decision fork in front of the user as tappable options",
+        // 注意:guidelines 平铺进 <rules>,每条必须自带 ask_user 名字,不能写 "use this tool when..."
+        promptGuidelines: [
+          "Use ask_user only at a real fork: the choice changes architecture/data/product outcome, an action is irreversible or costly and the right choice is unclear, or required information cannot be inferred from context. Do not use ask_user for naming, formatting, or details you can decide yourself.",
+          "ask_user asks exactly ONE question with 2-4 short, mutually exclusive options (each within 12 Chinese characters / 40 chars). Never split one topic into multiple ask_user calls.",
+          "Never use ask_user for tool approval or permission (allow/deny of bash/edit/write); such approval does not exist in PiBuddy.",
+          "If ask_user returns no answer (user cancelled), do not immediately repeat the same question: adopt a safe default and state the assumption, or explain what is still missing.",
+        ],
+        parameters: Type.Object({
+          question: Type.String({ minLength: 1, maxLength: 200, description: "The single question to answer. Self-contained, 1-200 chars." }),
+          options: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 2, maxItems: 4, description: "2-4 mutually exclusive options, each 1-40 chars." }),
+          hint: Type.Optional(Type.String({ maxLength: 300, description: "Optional background for the question (not a second question), max 300 chars." })),
+        }),
+        executionMode: "sequential", // 一次只挂一张卡:并行调用会让用户同时面对多个分叉
+        async execute(toolCallId, params, signal, onUpdate, ctx) {
+          // schema 已管类型/数量/长度;这里再防 trim 后空白与重复选项,不给半合法卡片
+          const question = String(params.question ?? "").trim();
+          const options = (Array.isArray(params.options) ? params.options : []).map((o) => String(o ?? "").trim()).filter(Boolean);
+          const hint = params.hint ? String(params.hint).trim() : "";
+          if (!question || question.length > 200) throw new Error("ask_user: question must be 1-200 characters after trim");
+          if (options.length < 2 || options.length > 4) throw new Error("ask_user: options must contain 2-4 non-empty items");
+          if (options.some((o) => o.length > 40)) throw new Error("ask_user: each option must be at most 40 characters");
+          if (new Set(options).size !== options.length) throw new Error("ask_user: options must not repeat");
+          if (hint.length > 300) throw new Error("ask_user: hint must be at most 300 characters");
+          if (signal?.aborted) return { content: [{ type: "text", text: "ask_user cancelled: the task was stopped before the question was shown." }], details: { cancelled: true } };
+          const answer = await ctx.ui.select(question, options, hint ? { hint } : undefined);
+          if (answer === undefined)
+            return {
+              content: [{ type: "text", text: "用户取消了这次选择，没有给出答案。不要立即用 ask_user 重复同一问题；如有安全默认方案可自行采用并说明假设，或说明还缺什么信息。" }],
+              details: { cancelled: true },
+            };
+          return { content: [{ type: "text", text: `用户选择了：${answer}` }], details: { answer } };
+        },
+      });
+    },
+  };
+}
+
 // ---------- session lifecycle ----------
 async function openSessionUncached({ cwd, path }) {
   // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
@@ -249,15 +325,16 @@ async function openSessionUncached({ cwd, path }) {
   opts.resourceLoader = new DefaultResourceLoader({
     cwd: workdir,
     agentDir: getAgentDir(),
-    extensionFactories: [createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
+    extensionFactories: [makeAskUserExtension(), createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
   });
   await opts.resourceLoader.reload();
 
   const { session } = await createAgentSession(opts);
   const id = session.sessionId;
   const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false, seq: 0, used: Date.now() };
-  // mode:"rpc" 必须显式声明,否则 hasUI=false,扩展的 confirm 静默吞掉(默认 print 模式的坑)
-  await session.bindExtensions({}); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
+  // mode:"rpc" 必须显式声明,否则 hasUI=false,ask_user 会被静默吞掉(默认 print 模式的坑);
+  // uiContext 把工具里的 ctx.ui.select 接到 SSE 决策卡,空 {} 则 MCP 的 select 也会无声消失
+  await session.bindExtensions({ uiContext: makeUiContext(entry, id), mode: "rpc" }); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   live.set(id, entry);
   wsCache = null; // 新会话文件落盘:工作区派生缓存失效
 
@@ -707,6 +784,7 @@ async function route(req, res) {
         real = await fs.promises.realpath(e.cwd);
       } catch {}
       if (!real || !want.has(real)) continue;
+      settleAllPendingUi(e); // 工作区清理顺带卸载会话:先解决未决决策卡
       try {
         await e.s.dispose();
       } catch {}
@@ -803,6 +881,7 @@ async function route(req, res) {
         if (!sub && req.method === "DELETE") {
           const delFile = url.searchParams.get("file") === "1";
           if (entry) {
+            settleAllPendingUi(entry); // 卸载前解决未决决策卡,别让工具 Promise 吊死
             await entry.s.dispose();
             live.delete(id);
           } else if (!delFile) {
@@ -823,9 +902,28 @@ async function route(req, res) {
 
         if (sub === "messages" && req.method === "GET") {
           touch(entry);
+          // 读序:seq → pendingUi → 返回。pendingUi 在 seq 之后读,窗口内的 ui_request 会从
+          // SSE buffer 重放(seq>lastSeq),快照重复项由客户端按 reqId 去重;反向顺序会丢卡
+          const lastSeq = entry.seq;
           // 先取消息再取 seq:seq>lastSeq 的事件都可安全重放;当前流式半截消息由 message_end 全量覆盖自愈
           const messages = simplifiedMessages(entry);
-          return send(res, 200, { messages, lastSeq: entry.seq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount });
+          const pendingUi = [...(entry.askBridge?.pending.values() ?? [])].map((h) => h.req); // 断线重连恢复未决决策卡
+          return send(res, 200, { messages, lastSeq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount, pendingUi });
+        }
+
+        // 决策卡应答:选项/自定义 {id,value} 或取消 {id,cancelled:true};不存在的 reqId 返 410(已超时/已应答/会话已重开)
+        if (sub === "ui_response" && req.method === "POST") {
+          const body = await readBody(req);
+          const cancelled = body.cancelled === true;
+          const value = typeof body.value === "string" ? body.value.trim() : "";
+          if (cancelled && value) return send(res, 400, { error: "cancelled and value are mutually exclusive" });
+          if (!cancelled && !value) return send(res, 400, { error: "value (1-1000 chars) or cancelled:true required" });
+          if (!cancelled && value.length > 1000) return send(res, 400, { error: "value too long (max 1000 chars)" });
+          const hit = entry.askBridge?.pending.get(String(body.id ?? ""));
+          if (!hit) return send(res, 410, { error: "request expired or already answered" });
+          touch(entry);
+          hit.settle(cancelled ? { cancelled: true } : { value }); // 唯一 settle:后续重复应答自然落到 410
+          return send(res, 200, { ok: true });
         }
 
         if (sub === "message" && req.method === "POST") {
@@ -879,6 +977,7 @@ async function route(req, res) {
           // 锁内串行:摘队列→停当前轮→重排续跑。与并发发送互斥,防「消息在 abort 与重排之间插队/被误停」
           const { requeued } = await cmdLock.run(id, async () => {
             const q = entry.s.clearQueue();
+            settleAllPendingUi(entry); // 同步解决挂着的提问(按取消):必须在 abort 前完成,否则模型可能在取消后、中止前继续跑
             await entry.s.abort();
             for (const t of q.followUp) runPrompt(id, t);
             return { requeued: q.followUp.length };
@@ -934,7 +1033,10 @@ server.listen(PORT, HOST, () => {
 
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, async () => {
-    for (const [, e] of live) e.s.dispose();
+    for (const [, e] of live) {
+      settleAllPendingUi(e); // 退出前解决未决决策卡,工具 Promise 不悬挂到进程死
+      e.s.dispose();
+    }
     process.exit(0);
   });
 }

@@ -2,6 +2,7 @@
 //  - createCmdLock: per-key 命令串行链（FIFO，失败不毒化后续）
 //  - createInflight: 同 key 在途 Promise 去重（settle 后删除 key）
 //  - simplifyMessage: SDK 消息 → 客户端精简结构（index.mjs 增量缓存复用）
+//  - createAskBridge: 决策卡(ask_user)桥的纯逻辑：pending 登记、唯一 settle、24h 兕底
 
 // 每个 key 一条 FIFO Promise 链。run(key, fn) 把 fn 追加到链尾，前一个完成
 // （无论成败）后才开始执行 fn。fn 若抛错，只影响本次 run 的返回值，
@@ -129,6 +130,55 @@ export function pickToolImage(messages, toolCallId, idx = 0) {
     return { buffer, mime };
   }
   return null;
+}
+
+// ---------- 决策卡桥:ask_user / ui.select → pending → 手机点选 → 原工具 Promise 解析 ----------
+// 纯逻辑无 IO 依赖,广播器由调用方注入(index.mjs 的 broadcast/gSend),定时器真实 setTimeout。
+// 语义(见 docs/prd-decision-card-detailed.md §9/§11):
+//  - 一次提问恰好一个终态:选项/自定义 value、取消、24h 兕底、生命周期 dispose 全走同一 settle;
+//  - settle 幂等:先查 Map 再删,重入/迟到应答直接丢弃(客户端收 410);
+//  - 永不业务超时:ttlMs 仅 24h 资源兕底,按取消解决,不向用户展示倒计时。
+export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 * 60 * 1000, genId }) {
+  const pending = new Map(); // reqId -> { req, settle, timer }
+  const idOf = genId || (() => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const requestAsk = (title, options, hint) =>
+    new Promise((resolve) => {
+      const req = {
+        id: idOf(),
+        kind: "ask",
+        title: String(title ?? ""),
+        ...(hint ? { message: String(hint) } : {}), // 无 hint 不发 message 字段,不凭空塞 null/undefined
+        options: (options ?? []).map(String),
+        allowCustom: true, // 永远允许自定义文本回答
+      };
+      const settle = (payload) => {
+        if (!pending.has(req.id)) return; // 已应答/已超时/已卸载:后来的应答丢弃,不二次 resolve
+        clearTimeout(timer);
+        pending.delete(req.id);
+        broadcast({ t: "ui_resolve", id: req.id, ...payload }); // 会话流:各端摘卡
+        gSend?.({ t: "ui_resolve", id: sessionId, reqId: req.id }); // 全局流:撤后台通知
+        resolve(payload.cancelled ? undefined : payload.value); // select 契约:文本或 undefined(取消)
+      };
+      const timer = setTimeout(() => settle({ cancelled: true }), ttlMs); // 资源兕底,非业务倒计时
+      pending.set(req.id, { req, settle, timer });
+      broadcast({ t: "ui_request", req }); // 会话流:正在看这个会话的客户端出卡片
+      gSend?.({ t: "ui_request", id: sessionId, reqId: req.id, title: req.title }); // 全局流:后台提醒
+    });
+  return {
+    pending, // 快照用:[...pending.values()].map((h) => h.req)
+    requestAsk,
+    // HTTP 应答入口:终态唯一,返回是否有未决请求被本调用解决(没有 → 调用方回 410)
+    respond(reqId, payload) {
+      const hit = pending.get(String(reqId ?? ""));
+      if (!hit) return false;
+      hit.settle(payload);
+      return true;
+    },
+    // 生命周期清理:停止/删除/卸载/退出/TTL 全部按取消解决,不悬挂工具 Promise
+    settleAll() {
+      for (const [, h] of [...pending]) h.settle({ cancelled: true });
+    },
+  };
 }
 
 // 增量简化缓存工厂:返回 simplify(messages) → 精简数组。
