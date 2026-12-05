@@ -84,6 +84,9 @@ class ChatController extends ChangeNotifier {
   String? pendingThink; // thinking chosen before a session exists
   bool connected = false; // SSE 流是否存活
   bool seenOpen = false; // 本次订阅是否已收到 _open(区分首连/重连)
+  bool _snapshotOk = false; // 当前会话是否已有对齐过的快照(keepLocal 路径本地即真相):首连 _open 时仍为 false 就补拉
+  int _syncInFlight = 0; // 在途快照数:_open 触发补拉前确认没有在途的,免得每次进会话都拉两遍
+  int reconnectBackoffMs = 1000; // 阶梯秒数 × 该系数;测试压缩到 20 让重连几拍内走完
   bool needsSetup = false; // 缺服务器配置,UI 应弹出设置页
   StreamSubscription? sseSub;
   void Function()? cancelSse;
@@ -620,6 +623,7 @@ TextFormField(
     busy = false;
     connected = false;
     seenOpen = false;
+    _snapshotOk = false;
     _notify();
     await restoreDraft(); // 新会话草稿键为 draft.new;临时会话为 draft.temp
   }
@@ -655,6 +659,7 @@ TextFormField(
     openCwd = null;
     connected = false;
     seenOpen = false;
+    _snapshotOk = false;
     busy = false;
     _appliedCwd = cwd;
     _touchCwd(cwd);
@@ -799,6 +804,7 @@ TextFormField(
     busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
     connected = false;
     seenOpen = false;
+    _snapshotOk = false;
     _lastSeq = 0; // 新会话 = 新序号空间
     _resyncTimer?.cancel();
     _resyncTries = 0;
@@ -814,6 +820,8 @@ TextFormField(
       // 懒创建首发:本地 transcript 即真相,不拉快照;hello 的 lastSeq 作序号基线
       _subscribeSse();
       _drainBuffer();
+      // 首个 _open 也不补拉:此刻服务端可能还没落盘刚发的用户消息,拉了反而抹掉气泡
+      _snapshotOk = true;
     }
     if (_disposed || gen != _sessGen) return;
     if (!keepLocal) await restoreDraft();
@@ -934,30 +942,39 @@ TextFormField(
     ErrorLog.add('SSE 断开: $err');
     connected = false;
     _notify();
+    final gen = _sessGen;
     final d = [2, 3, 5, 8, 13, 21, 30][rTries < 6 ? rTries : 6];
-    rTimer = Timer(Duration(seconds: d), () async {
+    rTimer = Timer(Duration(milliseconds: reconnectBackoffMs * d), () async {
       rTimer = null;
+      if (_disposed || gen != _sessGen) return; // 排队期间切了会话:新会话自带订阅
       // 连不上但服务端可达:多为服务重启丢了内存会话 → 按文件找回
       if (rTries >= 2 && await _tryRevive()) return;
+      if (_disposed || gen != _sessGen) return; // revive 期间切了会话:别给新会话 rTries++/重订阅
       rTries++;
       reconnect();
     });
   }
 
+  /// 服务端丢了内存会话(重启/TTL 回收/另一端删除)时按 cwd+path 找回并重开。
+  /// 进入时冻结代际与会话 id:每个 await 后检查,用户已切走就不再碰新会话的状态。
+  /// 返回 true 让阶梯停手(已恢复,或新会话有自己的订阅);false 继续退避重连
   Future<bool> _tryRevive() async {
+    final gen = _sessGen, sid = sessionId, cwd = _cwd, name = sessionName;
+    if (sid == null) return false;
+    bool stale() => _disposed || gen != _sessGen || sessionId != sid;
     try {
-      final r = await api!.get('/api/sessions', {'cwd': _cwd});
+      final r = await api!.get('/api/sessions', {'cwd': cwd});
+      if (stale()) return true;
       Map<String, dynamic>? hit;
       for (final s
           in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
-        if (s['id'] == sessionId) {
+        if (s['id'] == sid) { // 用冻结的 sid:此刻 sessionId 可能已是用户刚切过去的新会话
           hit = s;
           break;
         }
       }
       if (hit == null) {
-        error('服务端已重启且找不到当前会话，请开新会话');
-        if (_disposed) return true;
+        error('会话已不在服务端（已删除或服务端已重启），请新建会话');
         sessionId = null;
         sessionName = '新会话';
         connected = false;
@@ -966,19 +983,19 @@ TextFormField(
         _notify();
         return true;
       }
-      final nr = await api!.post('/api/sessions', {
-        'cwd': _cwd,
-        'path': hit['path'],
-      });
+      final nr = await api!.post('/api/sessions', {'cwd': cwd, 'path': hit['path']});
+      if (stale()) return true;
       ErrorLog.add('服务端重启，已按文件恢复会话');
       await useSession(
         nr['id'] as String,
-        sessionName,
+        name,
         running: nr['running'] == true,
+        cwd: cwd,
+        path: hit['path'] as String?,
       );
       return true;
     } catch (_) {
-      return false; // 服务端仍不可达，继续退避重连
+      return stale(); // 服务端仍不可达 → false 继续退避;已切走 → true 停阶梯
     }
   }
 
@@ -1045,6 +1062,7 @@ TextFormField(
       _drainBuffer();
       return;
     }
+    _syncInFlight++;
     try {
       final r = await api!.get('/api/sessions/$id/messages');
       if (_disposed || myGen != _sessGen || gen != _syncGen) return; // 更新的同步接管
@@ -1064,6 +1082,7 @@ TextFormField(
       pendingReqHeld = false;
       _resyncTimer?.cancel();
       _resyncTries = 0;
+      _snapshotOk = true;
       if (r['running'] == true) {
         for (final it in items.reversed) {
           if (it is AssistantMsg) {
@@ -1076,8 +1095,11 @@ TextFormField(
       _notify();
     } catch (e) {
       // 快照拉不到(网络抖动/机器负载饿死事件循环):退化为按 hello 的 lastSeq
-      // 直接放行暂存事件,并安排退避重试 —— 否则恢复阶段会静默空 transcript 且永不自愈
-      _scheduleResync();
+      // 直接放行暂存事件,并安排退避重试 —— 否则恢复阶段会静默空 transcript 且永不自愈。
+      // 只给仍是当前代际的会话排重试:被更新一次同步接管的失败不该再排一次重建
+      if (!_disposed && myGen == _sessGen && gen == _syncGen) _scheduleResync();
+    } finally {
+      _syncInFlight--;
     }
     if (_disposed || myGen != _sessGen || gen != _syncGen) return;
     _drainBuffer();
@@ -1113,9 +1135,16 @@ TextFormField(
       rTimer?.cancel();
       rTimer = null;
       _notify();
+      // 新连接 = 新的快照预算:之前离线期间耗尽的重试次数不该让这次对齐只剩一次机会
+      _resyncTries = 0;
       if (wasDown) {
         ErrorLog.add('已重连');
         unawaited(_syncSnapshot()); // 订阅时已开暂存,对齐后统一应用
+      } else if (!_snapshotOk && _syncInFlight == 0) {
+        // 首连但快照还没对齐过(进会话时的快照预算已耗尽/仍在退避):借这次连接补拉,
+        // 否则显示已连接却永久空 transcript。订阅时可能已放行过暂存,这里重新开暂存
+        _buffering = true;
+        unawaited(_syncSnapshot());
       }
       seenOpen = true;
       return;
@@ -1737,6 +1766,7 @@ TextFormField(
   void clearAfterDelete() {
     _sessGen++;
     _syncGen++;
+    _snapshotOk = false;
     _lastSeq = 0;
     _resyncTimer?.cancel();
     _resyncTries = 0;

@@ -2,9 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'sse_error.dart';
+
 /// SSE over dart:io HttpClient (Android/iOS/desktop).
-/// Emits {'t':'_open'} once connected; a dropped/closed stream surfaces as an
-/// error so the caller can reconnect.
+/// Emits {'t':'_open'} once the response status is 200; a dropped/closed stream
+/// surfaces as an error so the caller can reconnect. Non-200 responses become
+/// [SseHttpException] (dart:io does not throw on 404/401), transport failures
+/// become [SseUnreachable].
 ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
 connectSse(String url, String token) {
   final c = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -15,6 +19,15 @@ connectSse(String url, String token) {
       final req = await c.getUrl(Uri.parse(url));
       req.headers.set('authorization', 'Bearer $token');
       final res = await req.close();
+      if (res.statusCode != 200) {
+        // dart:io 对 404/401 不抛错:不检查就把错误响当成流打开,控制器以为连上了
+        // (Android 端曾因此对 404 的 /events 每 2s 发一次 _open,永远走不到 revive)
+        var body = '';
+        try {
+          body = await res.transform(utf8.decoder).join();
+        } catch (_) {}
+        throw SseHttpException(res.statusCode, body);
+      }
       if (!cancelled) ctrl.add({'t': '_open'});
       var buf = '';
       await for (final chunk in res.transform(utf8.decoder)) {
@@ -36,7 +49,14 @@ connectSse(String url, String token) {
       }
       if (!cancelled) ctrl.addError(StateError('SSE 连接被关闭'));
     } catch (e) {
-      if (!cancelled) ctrl.addError(e);
+      // 连接层错误归一成类型化异常:控制器不能 import dart:io,靠类型区分"服务不可达"
+      if (!cancelled) {
+        ctrl.addError(
+          e is SocketException || e is TimeoutException
+              ? SseUnreachable('$e')
+              : e,
+        );
+      }
     } finally {
       await ctrl.close();
       c.close();
