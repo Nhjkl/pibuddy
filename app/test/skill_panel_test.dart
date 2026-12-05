@@ -48,7 +48,7 @@ List<Map<String, dynamic>> fakeSkills() => [
       },
     ];
 
-/// 进程内假 Api:widget 测试不走真 socket(见 workspace_sheet_test.dart 注释)
+/// 进程内假 Api:widget 测试不走真 socket(见 workspace_tree_sheet_test.dart 注释)
 class _FakeApi extends Api {
   _FakeApi(super.s);
 

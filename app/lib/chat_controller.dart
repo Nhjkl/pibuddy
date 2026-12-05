@@ -127,6 +127,10 @@ class ChatController extends ChangeNotifier {
   /// 最近切换过的工作目录(最新在前):内存镜像启用的 ServerProfile.recentCwds
   List<String> recentCwds = [];
 
+  /// 服务端的 home 目录(/api/workspaces 返回),路径条把 /home/<u> 折成 ~ 用;
+  /// 空表示未知,显示层会按路径形态推断
+  String serverHome = '';
+
   /// cwd → 最近打开的会话文件:切回工作区时恢复现场(镜像 ServerProfile.lastSession)
   Map<String, String> lastSession = {};
 
@@ -752,10 +756,15 @@ TextFormField(
     await newSession();
   }
 
-  /// 预热服务端工作区列表(派生扫描 + 30s 缓存),首次打开弹层不用等
+  /// 预热服务端工作区列表(派生扫描 + 30s 缓存),首次打开弹层不用等;顺带记下 home
   Future<void> prefetchWorkspaces() async {
     try {
-      await api?.get('/api/workspaces', {'recent': jsonEncode(recentCwds)});
+      final r = await api?.get('/api/workspaces', {'recent': jsonEncode(recentCwds)});
+      final home = r?['home'];
+      if (home is String && home.isNotEmpty && home != serverHome) {
+        serverHome = home;
+        notifyListeners();
+      }
     } catch (_) {}
   }
 

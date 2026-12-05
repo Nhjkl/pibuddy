@@ -127,6 +127,33 @@ void toastSmall(BuildContext context, String text, {bool error = false}) {
   );
 }
 
+// ---------------- 路径显示 ----------------
+
+/// 把 home 前缀折成 `~`:优先用服务端返回的 home(/api/workspaces 的 home 字段),
+/// 未知时按 /home/<u>、/Users/<u>、/root 推断。
+String shortHome(String p, String home) {
+  if (p.isEmpty) return p;
+  if (home.isNotEmpty) {
+    if (p == home) return '~';
+    if (p.startsWith('$home/')) return '~${p.substring(home.length)}';
+    return p;
+  }
+  final m = RegExp(r'^/(home|Users)/[^/]+').firstMatch(p);
+  if (m != null) return '~${p.substring(m.end)}';
+  if (p == '/root') return '~';
+  if (p.startsWith('/root/')) return '~${p.substring(5)}';
+  return p;
+}
+
+/// 路径条用:超过 [max] 字符时丢掉前面的层级只留末两段(末段最有信息量),
+/// 比 Text 的尾部省略号更能保住项目名。
+String compactPath(String p, {int max = 36}) {
+  if (p.length <= max) return p;
+  final last = p.lastIndexOf('/');
+  final prev = last <= 0 ? -1 : p.lastIndexOf('/', last - 1);
+  return prev <= 0 ? '…$p' : '…${p.substring(prev)}';
+}
+
 // ---------------- 悬浮层防重入 ----------------
 
 /// 底部弹层/全屏页入口防重入:同名层已打开(或正在打开)时返回 false,调用方直接忽略本次点击。

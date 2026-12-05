@@ -1,28 +1,60 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // C1/A10:输入卡紧凑化 — 思考档并入模型芯片("思:"前缀);
 // 手机上回车换行(不发消息),发送交给径向发送按钮。
-// 拇指弧改版(v1.2.36):历史会话芯片回到底行左一,工作区芯片移入历史层。
+// C-v2:工作区 + 历史合并成树,入口是输入卡顶部路径条;底行只留模型/图片/发送。
 
 void main() {
-  testWidgets('底行拇指弧:历史芯片在最左,工作区芯片不再占底行', (tester) async {
+  testWidgets('顶部路径条是工作区/历史唯一入口:底行不再有历史芯片', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
+    c.settings.cwd = '/home/u/proj-a';
+    c.serverHome = '/home/u';
     c.thinkLevels = ['minimal', 'high'];
     c.curThink = 'low';
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: InputBar(c))));
-    expect(find.text('历史'), findsOneWidget);
-    // 工作区芯片已移除(入口在历史层头部)
-    expect(find.text('pibuddy'), findsNothing);
-    // 历史芯片在模型芯片左侧
-    final hist = tester.getCenter(find.text('历史'));
+    expect(find.byKey(const ValueKey('path-bar')), findsOneWidget);
+    // 路径折 ~、monospace 小字,右侧「切换」
+    expect(find.text('~/proj-a'), findsOneWidget);
+    expect(find.text('切换'), findsOneWidget);
+    // 历史芯片已去掉(入口上移到路径条)
+    expect(find.text('历史'), findsNothing);
+    // 路径条在模型芯片上方、独立成行
+    final bar = tester.getCenter(find.byKey(const ValueKey('path-bar')));
     final model = tester.getCenter(find.textContaining('思:低'));
-    expect(hist.dx, lessThan(model.dx));
+    expect(bar.dy, lessThan(model.dy));
+  });
+
+  testWidgets('临时会话时路径条显示 ⚡ 标记而不是文件夹', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.temp = true;
+    c.thinkLevels = ['minimal', 'high'];
+    c.curThink = 'low';
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InputBar(c))));
+    final bar = find.byKey(const ValueKey('path-bar'));
+    expect(bar, findsOneWidget);
+    expect(
+      find.descendant(of: bar, matching: find.byIcon(Icons.bolt_rounded)),
+      findsOneWidget,
+    );
+  });
+
+  test('shortHome / compactPath:折 ~ 与长路径截尾', () {
+    expect(shortHome('/home/u/a/b', '/home/u'), '~/a/b');
+    expect(shortHome('/home/u', '/home/u'), '~');
+    expect(shortHome('/opt/x', '/home/u'), '/opt/x');
+    expect(compactPath('~/a/b'), '~/a/b');
+    final long = compactPath('~/dev/mobile/flutter/apps/demo/very-long-name');
+    expect(long, startsWith('…'));
+    expect(long, endsWith('/very-long-name'));
   });
 
   testWidgets('模型芯片合并思考档:显示 思:低', (tester) async {

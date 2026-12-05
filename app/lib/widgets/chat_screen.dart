@@ -12,7 +12,7 @@ import '../util.dart';
 import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
-import 'sessions_sheet.dart';
+import 'workspace_tree_sheet.dart';
 import 'settings_screen.dart';
 
 /// 主聊天页:拥有 ChatController(业务)与 ScrollController(视图),
@@ -300,10 +300,10 @@ class _ChatScreenState extends State<ChatScreen>
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          // 标题整块可点 = 历史会话(C1 从输入卡挪上来的入口,热区更高)
+          // 标题整块可点 = 工作区/历史树(与输入卡路径条同一入口,这里热区更高)
           title: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => showSessionsSheet(context, c),
+            onTap: () => showWorkspaceTreeSheet(context, c),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

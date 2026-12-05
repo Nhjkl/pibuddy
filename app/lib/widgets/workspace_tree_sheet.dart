@@ -1,0 +1,1494 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../chat_controller.dart';
+import '../error_log.dart';
+import '../models.dart';
+import '../tokens.dart';
+import '../util.dart';
+import 'settings_screen.dart' show CwdPicker;
+
+/// 工作区 + 历史会话合并为一棵树(输入卡顶部路径条 / AppBar 标题的唯一入口):
+/// - 工作区 = 父节点:点行展开/收起;行尾箭头切换过去(恢复上次会话);
+///   长按 → 切换 / 置顶 / 移除(隐藏记录 或 删会话并隐藏);左滑 → 移除
+/// - 会话 = 子节点:点按恢复;长按或「⋯」→ 重命名 / 置顶 / 删除;左滑 → 删除
+/// - 临时会话(/tmp)作为末尾一个伪工作区节点;已隐藏工作区在底部可展开恢复/彻底删除
+/// - 顶部搜索框跨工作区过滤会话(首次输入时自动拉全部子列表)
+Future<void> showWorkspaceTreeSheet(
+  BuildContext context,
+  ChatController c,
+) async {
+  if (c.api == null) return;
+  if (!LayerGuard.begin('workspaceTree')) return;
+  try {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _TreeSheet(c: c),
+    );
+  } finally {
+    LayerGuard.end('workspaceTree');
+  }
+}
+
+class _TreeSheet extends StatefulWidget {
+  final ChatController c;
+  const _TreeSheet({required this.c});
+
+  @override
+  State<_TreeSheet> createState() => _TreeSheetState();
+}
+
+class _TreeSheetState extends State<_TreeSheet> {
+  ChatController get c => widget.c;
+
+  bool _loading = true;
+  String? _error;
+  String _home = '';
+  List<WorkspaceInfo> _items = [];
+  List<String> _pins = [];
+  List<String> _hidden = [];
+  List<WorkspaceInfo> _ordered = [];
+  final Set<String> _expanded = {};
+  // cwd → 子会话列表(已加载);临时目录也走这张表,key 固定为 tempCwd
+  final Map<String, List<SessionInfo>> _sessions = {};
+  final Map<String, String> _wsErr = {};
+  final Set<String> _loadingWs = {};
+  bool _hiddenOpen = false;
+  Set<String> _pinned = {};
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
+  String get _cur =>
+      c.openCwd ?? (c.temp ? ChatController.tempCwd : c.settings.cwd);
+  bool get _searching => _query.trim().isNotEmpty;
+  static bool _isTemp(String cwd) => cwd == ChatController.tempCwd;
+
+  /// 临时会话伪工作区节点(列表里排在最后;当前是临时会话时排最前)
+  WorkspaceInfo get _tempWs {
+    final list = _sessions[ChatController.tempCwd] ?? const <SessionInfo>[];
+    return WorkspaceInfo(
+      cwd: ChatController.tempCwd,
+      name: '临时会话',
+      parent: '/tmp',
+      sessionCount: list.length,
+      running: list.where((s) => s.running).length,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPins();
+    _reload();
+    _loadTemp();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  // ---------------- 数据 ----------------
+
+  Future<void> _loadPins() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _pinned = {...?p.getStringList('pinnedSessions')};
+      // 置顶决定子列表分组, pins 可能晚于列表到达:到齐后重排一次
+      _sessions.updateAll((_, v) => _sortSess(v));
+    });
+  }
+
+  Future<void> _savePins() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('pinnedSessions', _pinned.toList());
+  }
+
+  /// 置顶在前(保持存储顺序),其余维持服务端的 modified 倒序
+  List<SessionInfo> _sortSess(List<SessionInfo> list) => [
+    ...list.where((s) => _pinned.contains(s.id)),
+    ...list.where((s) => !_pinned.contains(s.id)),
+  ];
+
+  SessionInfo _mk(Map j, {bool temp = false}) => SessionInfo(
+    (j['id'] ?? '') as String,
+    (j['name'] ?? '') as String,
+    (j['path'] ?? '') as String,
+    (j['modified'] ?? '') as String,
+    ((j['messageCount'] ?? 0) as num).toInt(),
+    running: j['running'] == true,
+    cwd: (j['cwd'] ?? '') as String,
+    isTemp: temp,
+    preview: (j['preview'] ?? '') as String,
+  );
+
+  static List<String> _strs(Map r, String k) =>
+      ((r[k] as List?) ?? const []).cast<String>();
+
+  void _rerank() => _ordered = orderWorkspaces(_items, _pins, c.recentCwds);
+
+  Future<void> _reload() async {
+    try {
+      final r = await c.api!.get('/api/workspaces', {
+        'recent': jsonEncode(c.recentCwds),
+      });
+      if (!mounted) return;
+      final home = (r['home'] ?? '') as String;
+      _pins = _strs(r, 'pins');
+      _hidden = _strs(r, 'hidden');
+      _home = home;
+      if (home.isNotEmpty && home != c.serverHome) {
+        c.serverHome = home;
+        c.refresh();
+      }
+      _items = [
+        for (final j in ((r['workspaces'] as List?) ?? const []))
+          WorkspaceInfo.fromJson((j as Map).cast<String, dynamic>()),
+      ];
+      // 当前目录刚切过去还没会话时,服务端派生列表里没有它:补一个占位节点
+      final cur = _cur;
+      if (!c.temp && !_items.any((w) => w.cwd == cur)) {
+        final cut = cur.lastIndexOf('/');
+        _items = [
+          WorkspaceInfo(
+            cwd: cur,
+            name: cut < 0 ? cur : cur.substring(cut + 1),
+            parent: cut < 0 ? '' : cur.substring(0, cut),
+            fromRecent: true,
+          ),
+          ..._items,
+        ];
+      }
+      _rerank();
+      _expanded.add(cur);
+      setState(() => _loading = false);
+      if (!_isTemp(cur)) _loadSessions(cur);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  Future<void> _loadSessions(String cwd) async {
+    if (_sessions.containsKey(cwd) || _loadingWs.contains(cwd)) return;
+    _loadingWs.add(cwd);
+    try {
+      final r = await c.api!.get('/api/sessions', {'cwd': cwd});
+      if (!mounted) return;
+      final list = [
+        for (final j in ((r['sessions'] as List?) ?? const [])) _mk(j),
+      ];
+      setState(() {
+        _sessions[cwd] = _sortSess(list);
+        _wsErr.remove(cwd);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _wsErr[cwd] = '$e');
+    } finally {
+      _loadingWs.remove(cwd);
+    }
+  }
+
+  /// 临时会话 = tempCwd 下的 + 早期直接落在 /tmp 的,合并按时间倒序
+  Future<void> _loadTemp() async {
+    Future<Map<String, dynamic>> quiet(String cwd) async {
+      try {
+        return await c.api!.get('/api/sessions', {'cwd': cwd});
+      } catch (_) {
+        return <String, dynamic>{};
+      }
+    }
+
+    final rs = await Future.wait([
+      quiet(ChatController.tempCwd),
+      quiet('/tmp'),
+    ]);
+    if (!mounted) return;
+    final list = [
+      for (final r in rs)
+        for (final j in ((r['sessions'] as List?) ?? const []))
+          _mk(j, temp: true),
+    ];
+    list.sort((a, b) => b.modified.compareTo(a.modified));
+    setState(() {
+      _sessions[ChatController.tempCwd] = _sortSess(list);
+      _wsErr.remove(ChatController.tempCwd);
+    });
+  }
+
+  void _onQuery(String v) {
+    setState(() => _query = v);
+    if (v.trim().isEmpty) return;
+    // 搜索跨工作区:把还没拉的子列表都拉起来
+    for (final w in _ordered) {
+      _loadSessions(w.cwd);
+    }
+  }
+
+  // ---------------- 工作区动作 ----------------
+
+  void _toggleWs(WorkspaceInfo w) {
+    Haptics.light();
+    setState(() {
+      if (!_expanded.remove(w.cwd)) _expanded.add(w.cwd);
+    });
+    if (_expanded.contains(w.cwd)) _loadSessions(w.cwd);
+  }
+
+  void _switchTo(WorkspaceInfo w) {
+    Navigator.pop(context);
+    if (w.cwd == _cur) return;
+    if (_isTemp(w.cwd)) {
+      c.newSession(temp: true);
+      return;
+    }
+    c.switchWorkspace(w.cwd);
+  }
+
+  Future<void> _togglePinWs(WorkspaceInfo w) async {
+    final target = !_pins.contains(w.cwd);
+    final before = _pins;
+    setState(() {
+      _pins = target
+          ? [w.cwd, ..._pins.where((p) => p != w.cwd)]
+          : _pins.where((p) => p != w.cwd).toList();
+      _rerank();
+    });
+    try {
+      final r = await c.api!.post('/api/workspaces/pin', {
+        'cwd': w.cwd,
+        'pinned': target,
+      });
+      if (!mounted) return;
+      setState(() {
+        _pins = _strs(r, 'pins');
+        _rerank();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pins = before;
+        _rerank();
+      });
+      c.error('置顶失败: $e');
+    }
+  }
+
+  Future<void> _setHidden(List<String> cwds, {required bool value}) async {
+    try {
+      final r = await c.api!.post('/api/workspaces/hide', {
+        'cwds': cwds,
+        'hidden': value,
+      });
+      if (!mounted) return;
+      _pins = _strs(r, 'pins');
+      _hidden = _strs(r, 'hidden');
+      await _reload();
+    } catch (e) {
+      c.error('操作失败: $e');
+    }
+  }
+
+  /// 删会话并重拉列表;返回 {deleted, skipped},失败返回 null
+  Future<Map<String, int>?> _clearSessions(List<String> cwds) async {
+    try {
+      final r = await c.api!.post('/api/workspaces/clear-sessions', {
+        'cwds': cwds,
+      });
+      if (!mounted) return null;
+      await _reload();
+      return {
+        'deleted': (r['deleted'] as num?)?.toInt() ?? 0,
+        'skipped': (r['skipped'] as num?)?.toInt() ?? 0,
+      };
+    } catch (e) {
+      c.error('删除会话失败: $e');
+      return null;
+    }
+  }
+
+  void _wsActions(WorkspaceInfo w) {
+    Haptics.light();
+    final cs = Theme.of(context).colorScheme;
+    final cur = w.cwd == _cur;
+    final temp = _isTemp(w.cwd);
+    final pinned = _pins.contains(w.cwd);
+    final sub = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
+    showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!cur)
+              ListTile(
+                leading: const Icon(Icons.arrow_forward_rounded),
+                title: Text(temp ? '新建临时会话' : '切换到此工作区'),
+                subtitle: temp ? null : Text('恢复上次的会话', style: sub),
+                onTap: () => Navigator.pop(sheetCtx, 'switch'),
+              ),
+            if (!temp)
+              ListTile(
+                leading: Icon(
+                  pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                ),
+                title: Text(pinned ? '取消置顶' : '置顶'),
+                onTap: () => Navigator.pop(sheetCtx, 'pin'),
+              ),
+            if (!cur && !temp)
+              ListTile(
+                leading: const Icon(Icons.visibility_off_outlined),
+                title: const Text('移除…'),
+                onTap: () => Navigator.pop(sheetCtx, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    ).then((v) {
+      if (v == null || !mounted) return;
+      if (v == 'switch') {
+        _switchTo(w);
+      } else if (v == 'pin') {
+        _togglePinWs(w);
+      } else if (v == 'remove') {
+        _askRemove(w);
+      }
+    });
+  }
+
+  /// 左滑/长按移除:仅隐藏记录(会话文件保留,可在「已隐藏」恢复)或 删会话并隐藏
+  Future<void> _askRemove(WorkspaceInfo w) async {
+    final cs = Theme.of(context).colorScheme;
+    final v = await showDialog<String>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text('移除「${w.name}」'),
+        content: const Text(
+          '仅隐藏记录:会话文件保留,工作区从列表消失,可在「已隐藏」里恢复。\n'
+          '删会话并隐藏:先删除该目录下所有会话(运行中的保留),再隐藏。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, 'hide'),
+            child: const Text('仅隐藏记录'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: cs.onError,
+            ),
+            onPressed: () => Navigator.pop(dctx, 'purge'),
+            child: const Text('删会话并隐藏'),
+          ),
+        ],
+      ),
+    );
+    if (v == null || !mounted) return;
+    if (v == 'hide') {
+      await _setHidden([w.cwd], value: true);
+      return;
+    }
+    final res = await _clearSessions([w.cwd]);
+    if (res == null || !mounted) return;
+    await _setHidden([w.cwd], value: true);
+    if (!mounted) return;
+    final skipped = res['skipped'] ?? 0;
+    final deleted = res['deleted'] ?? 0;
+    if (skipped > 0) {
+      toastSmall(context, '已删 $deleted 个会话,保留运行中 $skipped 个');
+    } else {
+      toastSmall(context, '已删 $deleted 个会话,移除「${w.name}」');
+      c.forgetWorkspace(w.cwd);
+    }
+  }
+
+  /// 「已隐藏」里的彻底删除:删光会话 + 抹掉客户端记忆 + 移除隐藏记录
+  Future<void> _purgeHidden(String cwd) async {
+    final cs = Theme.of(context).colorScheme;
+    final name = _basename(cwd);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text('彻底删除「$name」?'),
+        content: const Text('删除该目录下所有会话文件(运行中的保留),并抹掉客户端对它的记忆。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: cs.onError,
+            ),
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final res = await _clearSessions([cwd]);
+    if (res == null || !mounted) return;
+    final skipped = res['skipped'] ?? 0;
+    if (skipped > 0) {
+      toastSmall(context, '保留运行中 $skipped 个会话,未彻底删除');
+      return;
+    }
+    toastSmall(context, '已删 ${res['deleted'] ?? 0} 个会话');
+    c.forgetWorkspace(cwd);
+    await _setHidden([cwd], value: false);
+  }
+
+  Future<void> _pickDir() async {
+    final nav = Navigator.of(context);
+    Navigator.pop(context);
+    final dir = await nav.push<String>(
+      MaterialPageRoute(
+        builder: (_) =>
+            CwdPicker(settings: c.settings, initial: c.settings.cwd),
+      ),
+    );
+    if (dir != null && dir.trim().isNotEmpty) await c.switchWorkspace(dir);
+  }
+
+  static String _basename(String p) {
+    final i = p.lastIndexOf('/');
+    return i < 0 || i == p.length - 1 ? p : p.substring(i + 1);
+  }
+
+  // ---------------- 会话动作 ----------------
+
+  void _actions(SessionInfo s) {
+    Haptics.light();
+    final cs = Theme.of(context).colorScheme;
+    final pinned = _pinned.contains(s.id);
+    showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.drive_file_rename_outline_rounded),
+              title: const Text('重命名'),
+              onTap: () => Navigator.pop(sheetCtx, 'rename'),
+            ),
+            ListTile(
+              leading: Icon(
+                pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+              ),
+              title: Text(pinned ? '取消置顶' : '置顶'),
+              onTap: () => Navigator.pop(sheetCtx, 'pin'),
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: cs.error),
+              title: Text('删除', style: TextStyle(color: cs.error)),
+              onTap: () => Navigator.pop(sheetCtx, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    ).then((v) {
+      if (v == null || !mounted) return;
+      if (v == 'rename') {
+        _rename(s);
+      } else if (v == 'pin') {
+        _togglePin(s);
+      } else if (v == 'delete') {
+        _deleteOne(s);
+      }
+    });
+  }
+
+  void _togglePin(SessionInfo s) {
+    Haptics.light();
+    setState(() {
+      if (!_pinned.remove(s.id)) _pinned.add(s.id);
+      _sessions.updateAll((_, v) => _sortSess(v));
+    });
+    _savePins();
+  }
+
+  SessionInfo _renamed(SessionInfo x, String name) => SessionInfo(
+    x.id,
+    name,
+    x.path,
+    x.modified,
+    x.messageCount,
+    running: x.running,
+    cwd: x.cwd,
+    isTemp: x.isTemp,
+    preview: x.preview,
+  );
+
+  Future<void> _rename(SessionInfo s) async {
+    final v = await showDialog<String>(
+      context: context,
+      builder: (dctx) => _RenameDialog(initial: s.name),
+    );
+    final name = v?.trim() ?? '';
+    if (name.isEmpty || name == s.name || !mounted) return;
+    try {
+      await c.api!.post(
+        '/api/sessions/${s.id}/rename?path=${Uri.encodeComponent(s.path)}',
+        {'name': name},
+      );
+      if (!mounted) return;
+      setState(() {
+        _sessions.updateAll(
+          (_, v) => [for (final x in v) x.id == s.id ? _renamed(x, name) : x],
+        );
+      });
+      if (s.id == c.sessionId) {
+        c.sessionName = name;
+        c.refresh();
+      }
+      toastSmall(context, '已重命名');
+    } catch (e) {
+      ErrorLog.add('rename failed: $e');
+      if (mounted) toast(context, '重命名失败: $e', error: true);
+    }
+  }
+
+  Future<void> _deleteOne(SessionInfo s) async {
+    final cs = Theme.of(context).colorScheme;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('删除会话'),
+        content: Text('删除「${s.name}」?此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: cs.onError,
+            ),
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    Haptics.alert();
+    try {
+      final cwd = s.cwd.isEmpty ? c.settings.cwd : s.cwd;
+      await c.api!.delete(
+        '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(cwd)}',
+      );
+      if (!mounted) return;
+      setState(() {
+        _sessions.updateAll((_, v) => v.where((x) => x.id != s.id).toList());
+      });
+      if (s.id == c.sessionId) {
+        Navigator.pop(context);
+        c.clearAfterDelete();
+      }
+    } catch (e) {
+      ErrorLog.add('delete failed: $e');
+      if (mounted) toast(context, '删除「${s.name}」失败', error: true);
+    }
+  }
+
+  void _resume(SessionInfo s) {
+    Navigator.pop(context);
+    final cwd = s.cwd.isEmpty ? c.settings.cwd : s.cwd;
+    unawaited(() async {
+      try {
+        final r = await c.api!.post('/api/sessions', {
+          'cwd': cwd,
+          'path': s.path,
+        });
+        await c.useSession(
+          r['id'] as String,
+          s.name,
+          temp: s.isTemp,
+          running: r['running'] == true,
+          cwd: s.cwd,
+        );
+      } catch (e) {
+        c.error('$e');
+      }
+    }());
+  }
+
+  // ---------------- 布局 ----------------
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final h = mq.size.height;
+    final kb = mq.viewInsets.bottom;
+    // 键盘弹出时给搜索框让位,列表区随之压缩但不低于 220
+    final sheetH = math.max(220.0, math.min(h * 0.82, h - kb - kToolbarHeight));
+    return Padding(
+      padding: EdgeInsets.only(bottom: kb),
+      child: SizedBox(
+        height: sheetH,
+        child: Column(
+          children: [
+            _header(context),
+            _searchField(context),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: T.durBase,
+                switchInCurve: T.curve,
+                switchOutCurve: T.curve,
+                child: _body(context),
+              ),
+            ),
+            _footer(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final showTemp =
+        _sessions.containsKey(ChatController.tempCwd) &&
+        ((_sessions[ChatController.tempCwd]?.isNotEmpty ?? false) || c.temp);
+    final totalWs = _ordered.length + (showTemp ? 1 : 0);
+    var totalSess = 0;
+    for (final w in _ordered) {
+      totalSess += _sessions[w.cwd]?.length ?? w.sessionCount;
+    }
+    if (showTemp) totalSess += _sessions[ChatController.tempCwd]?.length ?? 0;
+    final sub = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+      child: Row(
+        children: [
+          Icon(Icons.account_tree_outlined, size: 20, color: cs.primary),
+          const SizedBox(width: 8),
+          Text(
+            _searching ? '搜索结果' : '工作区 / 历史',
+            style: const TextStyle(
+              fontSize: 15,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _loading ? '' : '$totalWs 个工作区 · $totalSess 个会话',
+              textAlign: TextAlign.right,
+              style: sub,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _searchField(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: TextField(
+        controller: _search,
+        onChanged: _onQuery,
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          hintText: '搜索所有工作区的会话…',
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          suffixIcon: _searching
+              ? IconButton(
+                  tooltip: '清空',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.clear_rounded, size: 18),
+                  onPressed: () {
+                    _search.clear();
+                    _onQuery('');
+                  },
+                )
+              : null,
+          isDense: true,
+          filled: true,
+          fillColor: p.fillSubtle,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(T.rInner),
+            borderSide: BorderSide.none,
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    if (_loading) return const _RowsSkeleton(key: ValueKey('loading'));
+    if (_error != null) {
+      return Padding(
+        key: const ValueKey('error'),
+        padding: const EdgeInsets.only(bottom: 24),
+        child: _errorView(context),
+      );
+    }
+    if (_searching) {
+      return KeyedSubtree(
+        key: const ValueKey('search'),
+        child: _searchResults(context),
+      );
+    }
+    return KeyedSubtree(key: const ValueKey('tree'), child: _tree(context));
+  }
+
+  Widget _errorView(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.cloud_off_rounded, size: 36, color: cs.onSurfaceVariant),
+          const SizedBox(height: 10),
+          Text(
+            '加载失败',
+            style: TextStyle(fontSize: T.fsBody, color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => setState(() {
+              _loading = true;
+              _error = null;
+              _reload();
+            }),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('重试'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tree(BuildContext context) {
+    final temp = _tempWs;
+    final showTemp =
+        _sessions.containsKey(temp.cwd) &&
+        ((_sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp);
+    final children = <Widget>[];
+    if (c.temp && showTemp) children.addAll(_wsNodes(temp));
+    for (final w in _ordered) {
+      children.addAll(_wsNodes(w));
+    }
+    if (!c.temp && showTemp) children.addAll(_wsNodes(temp));
+    if (_hidden.isNotEmpty) {
+      children.add(_hiddenHeader(context));
+      if (_hiddenOpen) {
+        children.addAll([for (final cwd in _hidden) _hiddenRow(context, cwd)]);
+      }
+    }
+    children.add(const SizedBox(height: 8));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+      children: children,
+    );
+  }
+
+  Widget _searchResults(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final q = _query.trim().toLowerCase();
+    final pending = _ordered.any(
+      (w) => !_sessions.containsKey(w.cwd) && !_wsErr.containsKey(w.cwd),
+    );
+    final groups = <Widget>[];
+    var hits = 0;
+    final temp = _tempWs;
+    for (final w in [..._ordered, if (_sessions.containsKey(temp.cwd)) temp]) {
+      final list = _sessions[w.cwd] ?? const <SessionInfo>[];
+      final m = [
+        for (final s in list)
+          if (s.name.toLowerCase().contains(q) ||
+              s.preview.toLowerCase().contains(q))
+            s,
+      ];
+      if (m.isEmpty) continue;
+      hits += m.length;
+      groups.add(_wsHeaderLite(context, w));
+      for (var i = 0; i < m.length; i++) {
+        groups.add(_sessRow(m[i], last: i == m.length - 1));
+      }
+    }
+    final muted = TextStyle(fontSize: T.fsBody, color: cs.onSurfaceVariant);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      children: [
+        if (pending)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        if (!pending && hits == 0)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.search_off_rounded,
+                  size: 36,
+                  color: cs.onSurfaceVariant,
+                ),
+                const SizedBox(height: 8),
+                Text('没有匹配“$_query”的会话', style: muted),
+              ],
+            ),
+          ),
+        ...groups,
+      ],
+    );
+  }
+
+  /// 搜索结果里的工作区小标题(不可点,只做归属标识)
+  Widget _wsHeaderLite(BuildContext context, WorkspaceInfo w) {
+    final cs = Theme.of(context).colorScheme;
+    final muted = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
+      child: Row(
+        children: [
+          Icon(
+            _isTemp(w.cwd) ? Icons.bolt_rounded : Icons.folder_rounded,
+            size: 14,
+            color: cs.primary,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            w.name,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              shortHome(w.cwd, _home),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _wsNodes(WorkspaceInfo w) {
+    final open = _expanded.contains(w.cwd);
+    final list = _sessions[w.cwd];
+    final nodes = <Widget>[_wsRow(w, open)];
+    if (!open) return nodes;
+    if (list == null) {
+      nodes.add(_wsErr.containsKey(w.cwd) ? _errRow(w) : _loadingRow(w));
+    } else if (list.isEmpty) {
+      nodes.add(_emptyRow(w));
+    } else {
+      for (var i = 0; i < list.length; i++) {
+        nodes.add(_sessRow(list[i], last: i == list.length - 1));
+      }
+    }
+    return nodes;
+  }
+
+  Widget _wsRow(WorkspaceInfo w, bool open) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final cur = w.cwd == _cur;
+    final temp = _isTemp(w.cwd);
+    final pinned = _pins.contains(w.cwd);
+    final count = _sessions[w.cwd]?.length ?? w.sessionCount;
+    final muted = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
+    final radius = BorderRadius.circular(T.rBubble);
+    return _slideDelete(
+      key: ValueKey('ws-${w.cwd}'),
+      enabled: !cur && !pinned && !temp,
+      onDismiss: () => _askRemove(w),
+      child: Material(
+        color: cur ? cs.primary.withValues(alpha: 0.10) : p.fillSubtle,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => _toggleWs(w),
+          onLongPress: () => _wsActions(w),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+            child: Row(
+              children: [
+                AnimatedRotation(
+                  turns: open ? 0.25 : 0,
+                  duration: T.durBase,
+                  curve: T.curve,
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 22,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+                CircleAvatar(
+                  radius: 17,
+                  backgroundColor: cs.primary.withValues(alpha: 0.10),
+                  child: Icon(
+                    temp
+                        ? Icons.bolt_rounded
+                        : pinned
+                        ? Icons.push_pin_rounded
+                        : Icons.folder_rounded,
+                    size: 16,
+                    color: cs.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        w.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 1.3,
+                          fontWeight: cur ? FontWeight.w700 : FontWeight.w600,
+                          color: cur ? cs.primary : cs.onSurface,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          if (w.running > 0) ...[
+                            Icon(
+                              Icons.play_circle_rounded,
+                              size: 12,
+                              color: cs.primary,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+                          Expanded(
+                            child: Text(
+                              '${shortHome(w.cwd, _home)}'
+                              '${count == 0 ? ' · 还没有会话' : ' · $count 个会话'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                if (cur)
+                  _tag(context, '当前')
+                else
+                  IconButton(
+                    tooltip: temp ? '新建临时会话' : '切换到此工作区',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                    icon: Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 20,
+                      color: cs.primary,
+                    ),
+                    onPressed: () => _switchTo(w),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tag(BuildContext context, String text) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: cs.primary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(T.rInner),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: T.fsMicro,
+          fontWeight: FontWeight.w600,
+          color: cs.primary,
+        ),
+      ),
+    );
+  }
+
+  Widget _sessRow(SessionInfo s, {bool last = false}) {
+    final cs = Theme.of(context).colorScheme;
+    final cur = s.id == c.sessionId;
+    final pinned = _pinned.contains(s.id);
+    final accent = cur || s.running;
+    final radius = BorderRadius.only(
+      topRight: Radius.circular(T.rBubble),
+      bottomRight: Radius.circular(T.rBubble),
+    );
+    return _treeChild(
+      last: last,
+      child: _slideDelete(
+        key: ValueKey('sess-${s.id}'),
+        onDismiss: () => _deleteOne(s),
+        child: Material(
+          color: cur ? cs.primary.withValues(alpha: 0.10) : Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => _resume(s),
+            onLongPress: () => _actions(s),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 10, 2, 10),
+              child: Row(
+                children: [
+                  Icon(
+                    s.running
+                        ? Icons.play_circle_rounded
+                        : pinned
+                        ? Icons.push_pin_rounded
+                        : Icons.chat_bubble_outline_rounded,
+                    size: 15,
+                    color: accent ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      s.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.3,
+                        fontWeight: cur ? FontWeight.w600 : FontWeight.w500,
+                        color: cur ? cs.primary : cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    relTime(s.modified),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  if (cur)
+                    _tag(context, '当前')
+                  else
+                    IconButton(
+                      tooltip: '更多',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
+                      ),
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 18,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      onPressed: () => _actions(s),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _loadingRow(WorkspaceInfo w) => _treeChild(
+    last: true,
+    child: const Padding(
+      padding: EdgeInsets.fromLTRB(8, 14, 8, 14),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          SizedBox(width: 10),
+          Text('加载会话…', style: TextStyle(fontSize: T.fsMicro)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _errRow(WorkspaceInfo w) {
+    final cs = Theme.of(context).colorScheme;
+    return _treeChild(
+      last: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(T.rInner),
+        onTap: () {
+          setState(() => _wsErr.remove(w.cwd));
+          _loadSessions(w.cwd);
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+          child: Row(
+            children: [
+              Icon(Icons.error_outline_rounded, size: 16, color: cs.error),
+              const SizedBox(width: 8),
+              Text(
+                '会话加载失败,点此重试',
+                style: TextStyle(fontSize: T.fsMicro, color: cs.error),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyRow(WorkspaceInfo w) {
+    final cs = Theme.of(context).colorScheme;
+    return _treeChild(
+      last: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(T.rInner),
+        onTap: () => _switchTo(w),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+          child: Row(
+            children: [
+              Icon(Icons.add_rounded, size: 16, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Text(
+                _isTemp(w.cwd) ? '还没有临时会话 · 点此新建' : '还没有会话 · 切换过去开始新对话',
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 子节点缩进 + 树线:竖线对齐父行文件夹图标中心(8 内边距 + 22 箭头 + 17 半径),
+  /// 末行只画到中线
+  Widget _treeChild({required bool last, required Widget child}) {
+    // 用 Stack 而不是 Row+stretch:ListView 里高度无界,stretch 会让固定宽的
+    // 树线列拿到无限高而报错;Positioned(top/bottom=0) 则直接跟随子行高度。
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 56,
+          child: CustomPaint(
+            painter: _TreeLinePainter(
+              last: last,
+              color: context.palette.stroke,
+            ),
+          ),
+        ),
+        Padding(padding: const EdgeInsets.only(left: 56), child: child),
+      ],
+    );
+  }
+
+  /// 左滑删除/移除:确认后不真的 dismiss(列表由我们自己更新)
+  Widget _slideDelete({
+    required Key key,
+    required Future<void> Function() onDismiss,
+    required Widget child,
+    bool enabled = true,
+  }) {
+    if (!enabled) return child;
+    final cs = Theme.of(context).colorScheme;
+    return Dismissible(
+      key: key,
+      direction: DismissDirection.endToStart,
+      confirmDismiss: (_) async {
+        await onDismiss();
+        return false;
+      },
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        decoration: BoxDecoration(
+          color: cs.errorContainer,
+          borderRadius: BorderRadius.circular(T.rBubble),
+        ),
+        child: Icon(Icons.delete_outline_rounded, color: cs.onErrorContainer),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _hiddenHeader(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(T.rInner),
+      onTap: () => setState(() => _hiddenOpen = !_hiddenOpen),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.visibility_off_outlined,
+              size: 18,
+              color: cs.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '已隐藏 (${_hidden.length})',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+            const Spacer(),
+            Icon(
+              _hiddenOpen
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+              size: 20,
+              color: cs.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _hiddenRow(BuildContext context, String cwd) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: p.fillSubtle,
+        borderRadius: BorderRadius.circular(T.rBubble),
+        child: ListTile(
+          contentPadding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
+          leading: CircleAvatar(
+            radius: 17,
+            backgroundColor: p.stroke,
+            child: Icon(
+              Icons.folder_off_outlined,
+              size: 16,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          title: Text(
+            _basename(cwd),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, height: 1.3),
+          ),
+          subtitle: Text(
+            shortHome(cwd, _home),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => _setHidden([cwd], value: false),
+                child: const Text('恢复'),
+              ),
+              IconButton(
+                tooltip: '彻底删除',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  Icons.delete_forever_rounded,
+                  size: 20,
+                  color: cs.error,
+                ),
+                onPressed: () => _purgeHidden(cwd),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _footer(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.palette.hairline)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: InkWell(
+          onTap: _pickDir,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
+            child: Row(
+              children: [
+                Icon(Icons.add_rounded, size: 22, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(
+                  '添加工作区',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: cs.primary,
+                  ),
+                ),
+                const Spacer(),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TreeLinePainter extends CustomPainter {
+  final bool last;
+  final Color color;
+  _TreeLinePainter({required this.last, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    const x = 46.5;
+    final mid = size.height / 2;
+    canvas.drawLine(Offset(x, 0), Offset(x, last ? mid : size.height), paint);
+    canvas.drawLine(Offset(x, mid), Offset(size.width, mid), paint);
+  }
+
+  @override
+  bool shouldRepaint(_TreeLinePainter old) =>
+      old.last != last || old.color != color;
+}
+
+/// 首次加载的占位:几条工作区形状的灰条,避免闪一下"空"
+class _RowsSkeleton extends StatelessWidget {
+  const _RowsSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget bar(double w, double h, double r) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: p.fillHover,
+        borderRadius: BorderRadius.circular(r),
+      ),
+    );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      children: [
+        for (var i = 0; i < 6; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Container(
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              decoration: BoxDecoration(
+                color: p.fillSubtle,
+                borderRadius: BorderRadius.circular(T.rBubble),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [bar(120, 10, 5), bar(i.isEven ? 200 : 160, 8, 4)],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// 重命名对话框:输入框自持 controller,弹层退场动画期间外部 dispose 不会炸到它
+class _RenameDialog extends StatefulWidget {
+  final String initial;
+  const _RenameDialog({required this.initial});
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final TextEditingController _ctl = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('重命名会话'),
+      content: TextField(
+        controller: _ctl,
+        autofocus: true,
+        decoration: const InputDecoration(hintText: '会话名称'),
+        onSubmitted: (v) => Navigator.pop(context, v),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctl.text),
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
+}

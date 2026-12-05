@@ -9,8 +9,8 @@ import 'ask_card.dart';
 import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
-import 'sessions_sheet.dart';
 import 'skill_panel.dart';
+import 'workspace_tree_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
 
@@ -106,6 +106,66 @@ class _Chip extends StatelessWidget {
       ),
     );
     return tooltip == null ? w : Tooltip(message: tooltip, child: w);
+  }
+}
+
+/// 输入卡顶部路径条:当前工作区(目录)常驻可见,点按打开工作区/历史树。
+/// 完整路径折 ~ 、过长保留末两段(末段最有信息量),右侧「切换 ▾」提示可点。
+class _PathBar extends StatelessWidget {
+  final ChatController c;
+  const _PathBar(this.c);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final cwd = c.openCwd ?? (c.temp ? ChatController.tempCwd : c.settings.cwd);
+    final temp = c.temp && c.openCwd == null;
+    final path = compactPath(shortHome(cwd, c.serverHome));
+    final radius = BorderRadius.circular(T.rInner);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('path-bar'),
+        borderRadius: radius,
+        onTap: () => showWorkspaceTreeSheet(context, c),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+          child: Row(
+            children: [
+              Icon(
+                temp ? Icons.bolt_rounded : Icons.folder_rounded,
+                size: 13,
+                color: cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    height: 1.2,
+                    fontFamily: 'monospace',
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '切换',
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  fontWeight: FontWeight.w600,
+                  color: cs.primary,
+                ),
+              ),
+              Icon(Icons.expand_more_rounded, size: 16, color: cs.primary),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -530,6 +590,8 @@ class InputBar extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // 顶部路径条:当前工作区常驻可见,是工作区/历史树的唯一入口(C 方案)
+                  _PathBar(c),
                   // 已选 skill tag:发送时拼 /skill:name;✕ 只卸技能,参数文本原样保留
                   AnimatedSwitcher(
                     duration: T.durBase,
@@ -684,20 +746,10 @@ class InputBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                  // 拇指弧布局:高频动作(历史/模型/图片/发送)全在一行,
-                  // 热区全部 ≥44dp、8px 间距;低频的工作区入口移入历史层
+                  // 底行只留高频动作(模型/图片/发送):热区全部 ≥44dp、8px 间距;
+                  // 历史 + 工作区入口已上移到顶部路径条,模型 chip 不再被挤压
                   Row(
                     children: [
-                      _Chip(
-                        icon: Icons.history_rounded,
-                        iconColor: cs.onSurfaceVariant,
-                        label: '历史',
-                        labelColor: cs.onSurface,
-                        dense: true,
-                        tooltip: '历史会话(切换/恢复)',
-                        onTap: () => showSessionsSheet(context, c),
-                      ),
-                      const SizedBox(width: 8),
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,

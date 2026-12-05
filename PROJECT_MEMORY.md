@@ -17,7 +17,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
   - `readBody` 1MiB 上限;http 回调 route().catch 全局兜错;`touch(entry)` 维护 used 时间戳
   - task_done 全局事件带 `{id,cwd,name}`(老客户端按 id 反查)
 - `server/lib.mjs`: `createCmdLock()`(per-key FIFO 链,前序失败不毒化) + `createInflight()`(同 key 在途合并);`server/test/lib.test.mjs` 7 测试(node --test test/lib.test.mjs,目录形式在 Node 22 会 MODULE_NOT_FOUND)
-- `app/lib/`: `models.dart`(Msg/UserMsg(failed)/AssistantMsg/T…), `api.dart`, `chat_controller.dart`(~1530行, ChangeNotifier,SSE 解析/pendingQ/strips/**命令链/seq 门**), `util.dart`, `error_log.dart`, `tokens.dart`(T.* 设计令牌), `widgets/`(chat_screen, bubbles, input_bar, radial_send_button, sessions_sheet, settings, cwd_picker, mdl_sheet)
+- `app/lib/`: `models.dart`(Msg/UserMsg(failed)/AssistantMsg/T…), `api.dart`, `chat_controller.dart`(~1530行, ChangeNotifier,SSE 解析/pendingQ/strips/**命令链/seq 门**), `util.dart`, `error_log.dart`, `tokens.dart`(T.* 设计令牌), `widgets/`(chat_screen, bubbles, input_bar, radial_send_button, workspace_tree_sheet(工作区+历史树,入口=输入卡路径条/AppBar 标题), settings, cwd_picker, mdl_sheet)
 - `app/test/`: 22 个文件 87 个测试,全部通过
 
 ## 核心机制(易忘)
