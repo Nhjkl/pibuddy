@@ -99,8 +99,8 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               },
             ),
             Positioned(
-              left: center.dx - 22,
-              top: center.dy - 22,
+              left: center.dx - 20,
+              top: center.dy - 20,
               child: _mainButton(context, Icons.close, '关闭发送选项', _close),
             ),
           ],
@@ -195,14 +195,14 @@ class _RadialSendButtonState extends State<RadialSendButton> {
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
           child: Container(
-            width: 48,
-            height: 48,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
               gradient: T.bubbleGradient,
               shape: BoxShape.circle,
               boxShadow: context.palette.shadowBrand,
             ),
-            child: Icon(icon, color: T.textOnGradient, size: 24),
+            child: Icon(icon, color: T.textOnGradient, size: 20),
           ),
         ),
       ),

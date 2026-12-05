@@ -288,11 +288,11 @@ abstract final class T {
   // ---- corner radii:一套语法 ----
   static const rCode = 10.0; // code block(嵌在 16 圆角的气泡里)
   static const rInner = 10.0; // collapsible strip / meta chip / inset box
-  static const rCard = 12.0; // tool card, dialog
+  static const rCard = 12.0; // tool card, dialog, input card
   static const rBubble = 16.0; // chat bubbles, list rows
   static const rChip = 20.0; // chips(高度 ≤40 时呈胶囊)
   static const rPanel = 18.0; // panels, bottom-sheet top
-  static const rSheet = 24.0; // input card, bottom sheet
+  static const rSheet = 24.0; // bottom sheet
 
   // ---- motion:按动作选参数 ----
   static const durFast = Duration(milliseconds: 150); // 按下、选中
