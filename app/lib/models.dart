@@ -201,6 +201,34 @@ class SessionInfo {
   });
 }
 
+/// 决策卡(ask_user):SSE ui_request 的 req 载荷 → 输入区上方的单选卡片。
+/// 服务端 sequential 保证同会话至多一张挂起;应答走 ui_response,取消 resolve undefined。
+class UiRequest {
+  final String id; // reqId:应答回传、旧回调免疫、快照/SSE 重复投递去重
+  final String title; // 问题本体
+  final String? message; // 可选背景说明(hint),非第二问
+  final List<String> options; // 2-4 个互斥选项
+  final bool allowCustom; // 服务端恒 true:永远允许自定义文本回答
+  UiRequest({
+    required this.id,
+    required this.title,
+    this.message,
+    required this.options,
+    this.allowCustom = true,
+  });
+
+  factory UiRequest.fromJson(Map<String, dynamic> j) => UiRequest(
+    id: (j['id'] ?? '') as String,
+    title: (j['title'] ?? '') as String,
+    message: j['message'] is String ? j['message'] as String : null,
+    options: [
+      for (final o in (j['options'] ?? const []) as List)
+        if (o is String && o.isNotEmpty) o,
+    ],
+    allowCustom: j['allowCustom'] != false,
+  );
+}
+
 /// 工作区一行(GET /api/workspaces 的 workspaces[] 项):
 /// 服务端从会话文件派生,fromRecent = 客户端刚切、服务端还没有会话
 class WorkspaceInfo {

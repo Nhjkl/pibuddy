@@ -102,6 +102,10 @@ class ChatController extends ChangeNotifier {
   Timer? gRetry;
   String? notice; // 前台轻提示,由 ChatScreen 消费后置 null
 
+  // ---- 决策卡(ask_user)状态 ----
+  UiRequest? pendingReq; // 当前会话挂起的决策卡(服务端 sequential,至多一张)
+  final Map<String, String> bgAsks = {}; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
+
   // ---- 工作区切换 ----
   /// 最近切换过的工作目录(最新在前):内存镜像启用的 ServerProfile.recentCwds
   List<String> recentCwds = [];
@@ -387,12 +391,13 @@ TextFormField(
     _toolIdx[t.id] = t;
   }
 
-  /// 清空当前会话内容(消息/队列/锚点/工具索引),换会话/重置统一走这里
+  /// 清空当前会话内容(消息/队列/锚点/工具索引/决策卡),换会话/重置统一走这里
   void _clearTranscript() {
     items.clear();
     pendingQ.clear();
     strips.clear();
     _toolIdx.clear();
+    pendingReq = null; // 决策卡属于会话,切走即清(重进由快照 pendingUi 恢复)
     _queueJustSynced = false;
   }
 
@@ -783,7 +788,8 @@ TextFormField(
     } catch (_) {}
   }
 
-  /// 全局事件流:别的会话完成任务时提醒(当前会话由自身 done 事件处理)
+  /// 全局事件流:别的会话完成任务时提醒(当前会话由自身 done 事件处理);
+  /// 附带决策卡提醒:后台会话挂起提问时记入 bgAsks(AppBar 警示点),resolve/task_done 摘除
   void _watchGlobal() {
     gSub?.cancel();
     gCancel?.call();
@@ -792,11 +798,27 @@ TextFormField(
     gCancel = g.cancel;
     gSub = g.events.listen(
       (ev) {
+        final gid = ev['id'];
+        if (ev['t'] == 'ui_request' &&
+            gid is String &&
+            gid != sessionId) {
+          final title = (ev['title'] ?? '') as String;
+          if (bgAsks[gid] != title) {
+            bgAsks[gid] = title;
+            _notify();
+          }
+          return;
+        }
+        if (ev['t'] == 'ui_resolve' && gid is String) {
+          if (bgAsks.remove(gid) != null) _notify();
+          return;
+        }
         if (ev['t'] == 'task_done' &&
-            ev['id'] is String &&
-            ev['id'] != sessionId) {
+            gid is String &&
+            gid != sessionId) {
+          bgAsks.remove(gid); // 任务收尾时卡必然已解决(模型不答不继续),警示点同步摘除
           _notifyBgDone(
-            ev['id'] as String,
+            gid,
             name: ev['name'] as String?,
             cwd: ev['cwd'] as String?,
           );
@@ -970,6 +992,12 @@ TextFormField(
       pendingQ.addAll(kept);
       loadHistory(r['messages'] as List);
       _lastSeq = ((r['lastSeq'] ?? 0) as num).toInt();
+      // 决策卡快照:断线重连/重进会话恢复挂起的提问;读序在 lastSeq 之后,窗口内
+      // 重复投递的 ui_request 由 SSE 重放路径按同 id 覆盖,内容一致不闪
+      final pu = (r['pendingUi'] ?? const []) as List;
+      pendingReq = pu.isNotEmpty && pu.first is Map
+          ? UiRequest.fromJson((pu.first as Map).cast<String, dynamic>())
+          : null;
       _resyncTimer?.cancel();
       _resyncTries = 0;
       if (r['running'] == true) {
@@ -1159,12 +1187,61 @@ TextFormField(
     } else if (t == 'queue') {
       // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡
       _syncQueue(((ev['n'] ?? 0) as num).toInt());
+    } else if (t == 'ui_request') {
+      // 决策卡:快照+重放可能同 id 重复投递,同 id 直接覆盖,内容一致无闪烁
+      final req = ev['req'];
+      if (req is Map) {
+        pendingReq = UiRequest.fromJson(req.cast<String, dynamic>());
+        _notify();
+      }
+    } else if (t == 'ui_resolve') {
+      // 唯一终态摘卡:选项/自定义 value、取消、24h 兕底、生命周期 settle 都走这里;
+      // 非本卡的 resolve(跨会话/迟到旧卡)直接忽略,reqId 免疫旧回调
+      if (pendingReq != null && ev['id'] == pendingReq!.id) {
+        pendingReq = null;
+        _notify();
+      }
     } else if (t == 'done') {
       _finishTurn();
     } else if (t == 'error') {
       // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不再粗暴 busy=false
       items.add(ErrorMsg('${ev['message']}'));
       _finishTurn();
+    }
+  }
+
+  /// 应答决策卡(选项/自定义文本):乐观摘卡,失败按语义恢复。
+  /// 410 静默:已被应答/已过期/会话已重开 —— 摘卡本身就是正确终态;
+  /// 其他错误恢复卡片可重试。reqId 快照在闭包里,恢复时不会误写新卡
+  Future<void> answerUi(String value) => _answerUi(value: value);
+
+  /// 取消决策卡(✕):同链路,cancelled:true
+  Future<void> cancelUi() => _answerUi(cancelled: true);
+
+  Future<void> _answerUi({String? value, bool cancelled = false}) async {
+    final req = pendingReq;
+    final sid = sessionId;
+    if (req == null || sid == null || api == null) return;
+    final body = <String, dynamic>{
+      'id': req.id,
+      // AC-08:首尾空格自动 trim 后提交
+      if (cancelled) 'cancelled': true else 'value': value!.trim(),
+    };
+    pendingReq = null; // 乐观摘卡:发请求前先摘,失败再恢复
+    _notify();
+    try {
+      await _chain(() => api!.post('/api/sessions/$sid/ui_response', body));
+    } on ApiException catch (e) {
+      if (_disposed || sessionId != sid) return;
+      if (e.status == 410) return; // 已被应答/已过期:另一端已处理,静默
+      pendingReq = req;
+      notice = '决策卡提交失败（HTTP ${e.status}），请重试';
+      _notify();
+    } catch (e) {
+      if (_disposed || sessionId != sid) return;
+      pendingReq = req;
+      notice = '决策卡提交失败，请重试';
+      _notify();
     }
   }
 

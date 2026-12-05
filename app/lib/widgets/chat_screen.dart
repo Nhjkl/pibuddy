@@ -76,7 +76,9 @@ class _ChatScreenState extends State<ChatScreen>
     // 流式增量由 TranscriptView(自订阅)与 InputBar(ListenableBuilder)各自重建,
     // 这里只在离散状态(忙闲/连接/会话/空态/更新角标/简洁模式)变化时整页重建
     final sig = '${c.busy}|${c.connected}|${c.sessionId}|${c.sessionName}'
-        '|${c.items.isEmpty}|${c.updateAvail}|${c.temp}|${c.settings.compact}';
+        '|${c.items.isEmpty}|${c.updateAvail}|${c.temp}|${c.settings.compact}'
+        // 决策卡与后台待答进签名:卡 id/数量变化才整页重建(reqId 变化驱动警示点/输入区层叠)
+        '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}';
     if (sig != _lastSig) {
       _lastSig = sig;
       setState(() {});
@@ -265,6 +267,16 @@ class _ChatScreenState extends State<ChatScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _StatusDot(color: _dotColor(context), pulse: c.busy),
+                  // 后台会话待答警示点:稳定不呼吸(等待人输入,不是进行态);
+                  // 断线副标题仍是最高优先级(连接状态单独占行)
+                  if (c.bgAsks.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    _StatusDot(
+                      color: context.palette.warn,
+                      pulse: false,
+                      tooltip: '后台会话等待你的选择',
+                    ),
+                  ],
                   const SizedBox(width: 10),
                   // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
                   Expanded(
@@ -422,7 +434,8 @@ class _ChatScreenState extends State<ChatScreen>
 class _StatusDot extends StatefulWidget {
   final Color color;
   final bool pulse;
-  const _StatusDot({required this.color, required this.pulse});
+  final String? tooltip;
+  const _StatusDot({required this.color, required this.pulse, this.tooltip});
 
   @override
   State<_StatusDot> createState() => _StatusDotState();
@@ -465,7 +478,7 @@ class _StatusDotState extends State<_StatusDot>
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    final dot = SizedBox(
       width: 12,
       height: 16,
       child: Center(
@@ -491,6 +504,7 @@ class _StatusDotState extends State<_StatusDot>
         ),
       ),
     );
+    return widget.tooltip == null ? dot : Tooltip(message: widget.tooltip!, child: dot);
   }
 }
 

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../chat_controller.dart';
 import '../models.dart';
 import '../tokens.dart';
+import 'ask_card.dart';
 import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
@@ -456,6 +457,8 @@ class InputBar extends StatelessWidget {
               ),
               // / skill 联想:输入以 / 开头时出现在输入卡上方,与卡同缘;
               // 显隐由面板自己监听 input/controller 判断,父层不参与
+              // 决策卡(ask_user)在技能联想之上:AI 等答案的优先级最高
+              AskCard(c),
               SkillSuggestPanel(c),
             Container(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
