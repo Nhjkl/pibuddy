@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:http/http.dart' as http;
@@ -16,6 +17,40 @@ class ApiException implements Exception {
   ApiException(this.status, this.body);
   @override
   String toString() => 'HTTP $status: ${body.isEmpty ? '(空响应)' : body}';
+}
+
+/// POST 请求体按 64KiB 分块、由消费端拉取(async* 生成器跟随 socket 背压):
+/// 每块真正送出时回调累计字节数,上行进度不会一上来就跳满。
+class _ProgressRequest extends http.StreamedRequest {
+  final List<int> _bytes;
+  final void Function(int sent)? _onSent;
+  static const _chunk = 64 * 1024;
+
+  _ProgressRequest(Uri url, this._bytes, this._onSent) : super('POST', url) {
+    contentLength = _bytes.length;
+  }
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    var sent = 0;
+    return http.ByteStream(() async* {
+      for (var i = 0; i < _bytes.length; i += _chunk) {
+        final c = _bytes.sublist(i, min(i + _chunk, _bytes.length));
+        sent += c.length;
+        _onSent?.call(sent);
+        yield c;
+      }
+    }());
+  }
+}
+
+/// 上传结果:服务器绝对路径(拼进消息)+ 字节数 + 服务端落地文件名(已消毒)
+class Uploaded {
+  final String path;
+  final int size;
+  final String name;
+  const Uploaded({required this.path, required this.size, required this.name});
 }
 
 class Api {
@@ -99,21 +134,35 @@ class Api {
     return _decode(res);
   }
 
-  /// 上传图片字节到服务器临时目录,返回绝对路径(拼进消息文本发给 AI)
-  Future<String> upload(String name, List<int> bytes) async {
-    final res = await http
-        .post(
-          uri('/api/upload', {'name': name}),
-          headers: {
-            'authorization': 'Bearer ${s.token}',
-            'content-type': 'application/octet-stream',
-          },
-          body: bytes,
-        )
+  /// 上传附件(图片 / 任意文件)到服务器临时目录,返回服务器路径、大小与落地文件名
+  /// (服务端会消毒文件名)。分块流式发送,[onProgress] 回调已送出的字节数
+  /// (web 端 http 实现不暴露上行进度,只在收尾时跳一次)。
+  Future<Uploaded> upload(
+    String name,
+    List<int> bytes, {
+    void Function(int sent)? onProgress,
+  }) async {
+    final req = _ProgressRequest(
+      uri('/api/upload', {'name': name}),
+      bytes,
+      onProgress,
+    )..headers.addAll({
+      'authorization': 'Bearer ${s.token}',
+      'content-type': 'application/octet-stream',
+    });
+    final res = await req.send().timeout(const Duration(seconds: 120));
+    final body = await res.stream
+        .toBytes()
         .timeout(const Duration(seconds: 30));
-    if (res.statusCode >= 400) throw ApiException(res.statusCode, res.body);
-    final data = _decode(res);
-    return data['path'] as String;
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, utf8.decode(body, allowMalformed: true));
+    }
+    final data = _decode(http.Response.bytes(body, res.statusCode));
+    return Uploaded(
+      path: data['path'] as String,
+      size: (data['size'] as num?)?.toInt() ?? bytes.length,
+      name: (data['name'] as String?) ?? name,
+    );
   }
 
   /// 拉取服务器上已上传的图片字节(用于气泡内回显)

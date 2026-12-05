@@ -64,6 +64,9 @@ class ChatController extends ChangeNotifier {
   String get _cwd => openCwd ?? (temp ? tempCwd : settings.cwd);
   final List<ChatItem> items = [];
   final List<PendingImage> pendingImages = []; // 待发送图片缩略图区
+  final List<PendingFile> pendingFiles = []; // 待发送文件 chip 区(非图片)
+  /// 在途上传的进度(同一时刻只传一个);null = 没有上传在途
+  final ValueNotifier<UploadProgress?> uploading = ValueNotifier(null);
   final input = TextEditingController();
   // ---- skill 联想(/ 命令)状态 ----
   List<SkillInfo> skills = const [];
@@ -156,6 +159,7 @@ class ChatController extends ChangeNotifier {
     gCancel?.call();
     gRetry?.cancel();
     input.dispose();
+    uploading.dispose();
     super.dispose();
   }
 
@@ -632,6 +636,7 @@ TextFormField(
     thinkLevels = [];
     _clearTranscript();
     pendingImages.clear();
+    pendingFiles.clear();
     busy = false;
     connected = false;
     seenOpen = false;
@@ -1477,22 +1482,28 @@ TextFormField(
     final sk = selectedSkill;
     final text = input.text.trim();
     final imgs = List<PendingImage>.of(pendingImages);
+    final files = List<PendingFile>.of(pendingFiles);
     // 有 skill tag 时 skill 本身就是内容:空参数也放行,发送键可用的前提
-    if (text.isEmpty && imgs.isEmpty && sk == null) return true; // 忙时不拦:发送=排队插队
+    if (text.isEmpty && imgs.isEmpty && files.isEmpty && sk == null) {
+      return true; // 忙时不拦:发送=排队插队
+    }
     if (api == null) return false;
     // skill tag → /skill:name 前缀;SDK 按第一个空格切命令与参数
     // (agent-session.js _expandSkillCommand),args 内可含换行,客户端不发结构化数据
     final cmd = sk == null ? '' : '/skill:${sk.name}';
+    // 附件(图片/文件)各占一行 `[附件] <服务器绝对路径>`:图片 AI 用 read 直接看,
+    // 其它文件按扩展名选工具读;前缀让 AI 一眼分清附件与正文,气泡也据此渲染
     final rest = [
       if (text.isNotEmpty) text,
-      ...imgs.map((p) => p.serverPath),
+      for (final p in imgs) '$attachMark ${p.serverPath}',
+      for (final f in files) '$attachMark ${f.serverPath}',
     ].join('\n');
     final full = cmd.isEmpty
         ? rest
         : rest.isEmpty
             ? cmd
             : '$cmd $rest';
-    if (sk != null && text.isEmpty && imgs.isEmpty) {
+    if (sk != null && text.isEmpty && imgs.isEmpty && files.isEmpty) {
       notice = '已按 ${sk.name} 的指令执行'; // 空参数发出有轻提示,消息不拦
     }
     // SSE 已断时先试探重连(HTTP 可能仍通,POST 会成功,流靠重连补回)
@@ -1512,6 +1523,7 @@ TextFormField(
       ),
     );
     pendingImages.clear();
+    pendingFiles.clear();
     selectedSkill = null;
     // 排队消息不进消息体:先挂到输入栏上方的待发队列,轮到它开跑才落进气泡(插话/首发不受影响)
     // 懒创建在途(_creating)时后续消息也按排队处理:等链轮到它时才有会话可发。
@@ -1550,11 +1562,14 @@ TextFormField(
             sessionId ??= newId; // 已切走:只保证消息进刚建的会话,不再抢写 UI
           } else {
             // keepLocal:不清本地 transcript(刚加的用户气泡不闪没),不拉空历史,不 restoreDraft
+            final label = text.isNotEmpty
+                ? text
+                : (files.isNotEmpty ? files.first.name : '图片'); // 纯附件首发:用文件名当会话名
             await useSession(
               newId,
               temp
                   ? '临时会话'
-                  : (text.length > 20 ? '${text.substring(0, 20)}…' : text),
+                  : (label.length > 20 ? '${label.substring(0, 20)}…' : label),
               running: true,
               keepLocal: true,
               path: r['sessionFile'] as String?,
@@ -1617,6 +1632,9 @@ TextFormField(
           if (sk != null && selectedSkill == null) selectedSkill = sk;
           if (pendingImages.isEmpty && imgs.isNotEmpty) {
             pendingImages.addAll(imgs);
+          }
+          if (pendingFiles.isEmpty && files.isNotEmpty) {
+            pendingFiles.addAll(files);
           }
           input.text = text;
           input.selection = TextSelection.collapsed(offset: input.text.length);
@@ -1846,6 +1864,11 @@ TextFormField(
 
   void removePendingImage(int i) {
     pendingImages.removeAt(i);
+    _notify();
+  }
+
+  void removePendingFile(int i) {
+    pendingFiles.removeAt(i);
     _notify();
   }
 

@@ -1,3 +1,6 @@
+import os from "node:os";
+import path from "node:path";
+
 // PiBuddy server 纯工具库（零依赖，可单测）：
 //  - createCmdLock: per-key 命令串行链（FIFO，失败不毒化后续）
 //  - createInflight: 同 key 在途 Promise 去重（settle 后删除 key）
@@ -264,4 +267,51 @@ export function sanitizeTitle(raw) {
     .trim()
     .slice(0, 24);
   return t || "新会话"; // 全是标签/符号 → 兜底名,不再显示原始 XML
+}
+
+// ---------- 附件上传 ----------
+// 上传目录:系统临时目录下独占一层(AI 用绝对路径读;48h 清理)
+export const UPLOAD_DIR = path.join(os.tmpdir(), "pibuddy");
+export const UPLOAD_MAX = 15 * 1024 * 1024;
+export const UPLOAD_TTL_MS = 48 * 3600e3;
+
+// 保留扩展名 + 中文等 Unicode(原名对 AI 有信息量);只去掉会让路径出错的部分:
+// 路径分隔符 / 控制字符 / 空白(消息里路径按空白切分,bash 里也要引号)。限长防超 NAME_MAX。
+export function safeUploadName(raw) {
+  let name = String(raw ?? "")
+    .trim()
+    .replace(/[\\/]/g, "_")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, "_")
+    .replace(/^[.]+/, "") // 不允许隐藏文件 / ..
+    .replace(/^_+|_+$/g, "");
+  if (name.length > 120) {
+    const ext = path.extname(name).slice(0, 16);
+    name = name.slice(0, 120 - ext.length) + ext;
+  }
+  return name || "file"; // 全是空白/点 → 兜底名(扩展名丢失也无妨,AI 用 file 辨类型)
+}
+
+export function uploadMime(name) {
+  return (
+    {
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png",
+      ".gif": "image/gif",
+      ".webp": "image/webp",
+      ".bmp": "image/bmp",
+      ".pdf": "application/pdf",
+      ".txt": "text/plain",
+      ".md": "text/markdown",
+      ".csv": "text/csv",
+      ".json": "application/json",
+      ".zip": "application/zip",
+      ".mp3": "audio/mpeg",
+      ".mp4": "video/mp4",
+      ".wav": "audio/wav",
+      ".ogg": "audio/ogg",
+      ".m4a": "audio/mp4",
+    }[path.extname(name).toLowerCase()] || "application/octet-stream"
+  );
 }

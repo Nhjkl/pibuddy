@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-05, 当前版本 v1.2.28 (commit 44be9610,已发版+服务已重启)
+> 最后更新: 2026-12-06, 当前版本 v1.2.45 (已发版+服务已重启)
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -40,6 +40,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - 截图分析(当前模型看不了图)可用 zai MCP `analyze_image` 带明确问题清单
 
 ## 近期已交付
+- v1.2.45: 附件上传(文件)——①输入栏图片键改为「+」附件键(attach_button.dart),点开沿弧线弹出 相册/拍照/文件 三个悬浮按钮,与忙时发送键同一套菜单(抽出 radial_menu.dart:openRadialMenu/BrandDotButton,radial_send_button 改为复用,文案不变) ②文件选择用 file_selector(openFile,Android SAF 无需存储权限,web 走浏览器选择器),单文件≤15MiB(与服务端一致,超限 commandError 提示) ③Api.upload 改流式分块(_ProgressRequest 64KB,进度经 c.uploading ValueNotifier → PendingFileStrip 进度 chip),返回 Uploaded{path,size,name} ④消息格式:每个附件一行 `[附件] <绝对路径>` 跟在正文后(图片同样,旧消息裸图片路径仍可解析:models.parseAttachments/isImagePath/fileExt);发送失败 pendingFiles 与图片/正文一起还原 ⑤气泡:附件图片仍走 RemoteImage,其它文件渲染 FileCard(file_chip.fileIcon 按扩展名选图标),点开底部详情面板:复制服务器路径 / 下载或打开(url_launcher → /api/file) ⑥服务端 /api/upload 接受任意扩展名,文件名 safeUploadName(去路径与控制字符、空白→_、保留中文、≤120 带 ext),落盘 `<14位id>-<name>`,返回 {path,size,name};/api/file 服务任意上传文件(越界 404,image/* inline,其它 attachment; filename*=UTF-8''),MIME 表 uploadMime 在 lib.mjs 可单测 ⑦测试:server lib.test +2(safeUploadName/uploadMime),app attach_test 10 例(解析/拼接/失败还原/气泡/附件键菜单/发送键 ready)
 - v1.2.25(未发版): 并发/一致性修复包——①客户端发送串行化(命令链+懒创建去重,懒创建窗口内第二条不再双开会话/乱序) ②SSE seq 快照同步协议(服务端盖 seq+hello/messages 带 lastSeq;客户端暂存+seq 门+半截消息标回 streaming;重连走 _syncSnapshot 替代旧 _reconcile) ③error/commandError 分离(命令失败不再误置 busy=false) ④服务端命令锁(cmdLock 串行 message/abort/queue-delete,锁内 abort 重排)+openSession 在途去重 ⑤stop 按 requeued 对齐 ⑥批量删除只移除成功项(sessions_sheet) ⑦live 会话 TTL 30min 回收 ⑧图片缓存字节预算 64MiB(key 含 serverUrl) ⑨task_done 带 name/cwd ⑩release.sh 两阶段化 ⑨个新回归测试(send_order/error_split/stop/reconcile_seq)
 - v1.2.13: 折叠条布局调整:chips 贴左(FittedBox 加 alignment centerLeft,原为盒内居中),耗时贴右(移出 FittedBox,窄屏时 chips 等比缩、时间不缩),轮次删除(tail=dur,无 lastTs 时不显示;strip_icons_test 四处断言同步改)
 - v1.1.x: 多服务器管理;工具命令/结果代码块化(全屏查看/按行截断 8行500字);时间轴文本折叠标签;一批健壮性修复(会话代际防抢写/队列重连/ApiException+GET重试/图片LRU降采样)

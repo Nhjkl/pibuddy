@@ -18,6 +18,8 @@
  *   POST   /api/sessions/:id/abort
  *   POST   /api/sessions/:id/rename {name}    rename session (?path= for unloaded files)
  *   DELETE /api/sessions/:id?file=1&cwd=...   unload from memory; file=1 also deletes the .jsonl
+ *   POST   /api/upload?name=<文件名>           body = raw bytes (image or any file, ≤15MB) → {path, size, name}
+ *   GET    /api/file?path=/abs/path           echo an uploaded file (upload dir only; images inline, others attachment)
  */
 import http from "node:http";
 import fs from "node:fs";
@@ -25,7 +27,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
-import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge, closeClients, sanitizeTitle, stripTitleNoise } from "./lib.mjs";
+import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge, closeClients, sanitizeTitle, stripTitleNoise, UPLOAD_DIR, UPLOAD_MAX, UPLOAD_TTL_MS, safeUploadName, uploadMime } from "./lib.mjs";
 import { Type } from "typebox"; // ask_user 参数 schema(与 SDK 同一 typebox)
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
@@ -699,31 +701,38 @@ async function route(req, res) {
     return send(res, 200, out);
   }
 
-  // 图片上传:存临时目录返回绝对路径,消息里以路径引用(AI 用 read 工具看图)
+  // 附件上传(图片 / 任意文件):存临时目录返回绝对路径,消息里以路径引用
+  // (图片 AI 用 read 工具直接看;其它文件 AI 按扩展名选工具:pdftotext / unzip / read …)
   if (url.pathname === "/api/upload" && req.method === "POST") {
-    const rawName = (url.searchParams.get("name") || "").replace(/[^-.A-Za-z0-9]/g, "");
-    const ext = rawName.match(/\.(jpe?g|png|gif|webp|bmp)$/i)?.[0]?.toLowerCase() || ".jpg";
-    const dir = path.join(os.tmpdir(), "pibuddy");
-    await fs.promises.mkdir(dir, { recursive: true });
-    // 顺手清理 48h 前的旧图,防临时目录无限膨胀
-    for (const f of await fs.promises.readdir(dir)) {
-      const p = path.join(dir, f);
+    const name = safeUploadName(url.searchParams.get("name"));
+    await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
+    // 顺手清理 48h 前的旧附件,防临时目录无限膨胀
+    for (const f of await fs.promises.readdir(UPLOAD_DIR)) {
+      const p = path.join(UPLOAD_DIR, f);
       const st = await fs.promises.stat(p).catch(() => null);
-      if (st?.isFile() && Date.now() - st.mtimeMs > 48 * 3600e3) await fs.promises.rm(p, { force: true });
+      if (st?.isFile() && Date.now() - st.mtimeMs > UPLOAD_TTL_MS) await fs.promises.rm(p, { force: true });
     }
-    const buf = await readRaw(req, 15 * 1024 * 1024);
-    const file = path.join(dir, `${Date.now().toString(36)}${randomBytes(3).toString("hex")}${ext}`);
-    await fs.promises.writeFile(file, buf);
-    return send(res, 200, { path: file, size: buf.length });
+    const buf = await readRaw(req, UPLOAD_MAX);
+    const id = `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+    const file = path.join(UPLOAD_DIR, `${id}-${name}`);
+    await fs.promises.writeFile(file, buf, { flag: "wx" });
+    return send(res, 200, { path: file, size: buf.length, name });
   }
 
-  // 回显已上传的图片(仅限上传目录内,防任意文件读取)
+  // 回显已上传的附件(仅限上传目录内,防任意文件读取):图片内联,其它类型按下载处理
   if (url.pathname === "/api/file" && req.method === "GET") {
-    const dir = path.join(os.tmpdir(), "pibuddy");
-    const file = path.resolve(dir, path.basename(url.searchParams.get("path") || ""));
-    const mime = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" }[path.extname(file).toLowerCase()];
-    if (!mime || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
-    res.writeHead(200, { "content-type": mime, "content-length": fs.statSync(file).size });
+    const base = path.basename(url.searchParams.get("path") || "");
+    const file = path.resolve(UPLOAD_DIR, base);
+    const mime = uploadMime(file);
+    if (!file.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      return send(res, 404, { error: "not found" });
+    }
+    const inline = mime.startsWith("image/");
+    res.writeHead(200, {
+      "content-type": mime,
+      "content-length": fs.statSync(file).size,
+      "content-disposition": inline ? "inline" : `attachment; filename*=UTF-8''${encodeURIComponent(base)}`,
+    });
     return fs.createReadStream(file).pipe(res);
   }
 

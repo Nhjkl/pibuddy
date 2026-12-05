@@ -1,11 +1,10 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../chat_controller.dart';
-import '../models.dart';
 import '../tokens.dart';
 import 'ask_card.dart';
+import 'attach_button.dart';
 import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
@@ -314,54 +313,6 @@ class InputBar extends StatelessWidget {
     }
   }
 
-  // 拍照/选图 → 上传到服务器临时目录 → 缩略图挂在输入框上方,发送时路径随消息带给 AI
-  Future<void> _attach(BuildContext context) async {
-    if (!LayerGuard.begin('attach')) return; // 连点防重:选图/上传期间忽略再次点击
-    try {
-      final api = c.api;
-      if (api == null) return;
-      final src = await showModalBottomSheet<ImageSource>(
-        context: context,
-        showDragHandle: true,
-        builder: (ctx) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.photo_outlined),
-                title: const Text('相册'),
-                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('拍照'),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
-              ),
-              const SizedBox(height: T.sp2),
-            ],
-          ),
-        ),
-      );
-      if (src == null) return;
-      try {
-        final f = await ImagePicker().pickImage(
-          source: src,
-          maxWidth: 2048,
-          imageQuality: 85,
-        );
-        if (f == null) return;
-        final bytes = await f.readAsBytes();
-        final p = await api.upload(f.name, bytes);
-        c.pendingImages.add(PendingImage(p, bytes));
-        c.refresh();
-      } catch (e) {
-        c.error('上传失败: $e');
-      }
-    } finally {
-      LayerGuard.end('attach');
-    }
-  }
-
   // 模型/思考等级切换:底部弹层,点空白处关闭(与上下文用量弹层一致)
   Future<void> _modelSheet(BuildContext context) async {
     if (!LayerGuard.begin('modelSheet')) return; // 连点防重
@@ -618,6 +569,8 @@ class InputBar extends StatelessWidget {
                   ),
                 ),
               ),
+            // 待发送文件(非图片)chip 区 + 在途上传进度,紧贴图片缩略图区下方
+            PendingFileStrip(c),
             // / skill 联想:输入以 / 开头时出现在输入卡上方,与卡同缘;
             // 显隐由面板自己监听 input/controller 判断,父层不参与
             // 决策卡(ask_user)在技能联想之上:AI 等答案的优先级最高
@@ -821,34 +774,9 @@ class InputBar extends StatelessWidget {
                               ),
                             ),
                           ),
-                          // 图片键:淡底胶囊,与模型 chip 同款(input-polish)
-                          Material(
-                            color: context.palette.fillSubtle,
-                            borderRadius: BorderRadius.circular(T.rChip),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(T.rChip),
-                              onTap: () => _attach(context),
-                              child: Tooltip(
-                                message: '添加图片',
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    minHeight: 40,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    child: Icon(
-                                      Icons.image_outlined,
-                                      size: 28,
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                          // 附件键(相册 / 拍照 / 文件):淡底胶囊,与模型 chip 同款;
+                          // 点开沿弧线弹出三个动作,与忙时发送键同一套浮动菜单
+                          AttachButton(c),
                           const SizedBox(width: 8),
                           RadialSendButton(c),
                         ],

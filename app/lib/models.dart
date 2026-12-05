@@ -146,6 +146,72 @@ class PendingImage {
   PendingImage(this.serverPath, this.thumb);
 }
 
+/// 单个附件上限(与服务端 UPLOAD_MAX 一致;超限在前端就拦,不白传一遍)
+const int attachMaxBytes = 15 * 1024 * 1024;
+
+/// 已上传待发送的文件(非图片):原名 + 大小 + 服务器路径。
+/// 发送时与图片一样以 `[附件] <path>` 行拼进消息,AI 按扩展名选工具读。
+class PendingFile {
+  final String name;
+  final int size;
+  final String serverPath;
+  PendingFile(this.name, this.size, this.serverPath);
+}
+
+/// 在途上传进度(输入栏 chip 显示)
+class UploadProgress {
+  final String name;
+  final int sent;
+  final int total;
+  const UploadProgress(this.name, this.sent, this.total);
+}
+
+/// 附件消息行前缀:气泡按 `<前缀> <绝对路径>` 识别附件,其余文字原样显示
+const attachMark = '[附件]';
+
+final _attachPathRe = RegExp(r'^/\S+$');
+final _imgPathRe = RegExp(
+  r'^/\S+\.(?:jpe?g|png|gif|webp|bmp)$',
+  caseSensitive: false,
+);
+
+/// 文件名里的扩展名(小写,不含点;无扩展名返回 '')
+String fileExt(String name) {
+  final base = name.split('/').last;
+  final i = base.lastIndexOf('.');
+  return i > 0 ? base.substring(i + 1).toLowerCase() : '';
+}
+
+/// 路径是 AI 能直接看的图片(read 工具支持 jpg/png/gif/webp/bmp)
+bool isImagePath(String p) => _imgPathRe.hasMatch(p);
+
+/// 用户消息文本 → (剩余文字, 附件路径列表)。每行按空白切分:
+/// `[附件] <绝对路径>` 两个 token 合成一个附件;裸图片路径(旧消息)也算附件。
+({String text, List<String> attachments}) parseAttachments(String raw) {
+  final attachments = <String>[];
+  final lines = <String>[];
+  for (final line in raw.split('\n')) {
+    final toks = line.split(RegExp(r'\s+'));
+    final words = <String>[];
+    for (var i = 0; i < toks.length; i++) {
+      final w = toks[i];
+      if (w.isEmpty) continue;
+      if (w == attachMark && i + 1 < toks.length && _attachPathRe.hasMatch(toks[i + 1])) {
+        i++;
+        attachments.add(toks[i]);
+        continue;
+      }
+      if (_imgPathRe.hasMatch(w)) {
+        attachments.add(w);
+        continue;
+      }
+      words.add(w);
+    }
+    lines.add(words.join(' '));
+  }
+  return (text: lines.join('\n'), attachments: attachments);
+}
+
 class AssistantMsg extends ChatItem {
   String text = '';
   String thinking = ''; // reasoning content

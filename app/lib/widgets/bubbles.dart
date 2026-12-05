@@ -10,6 +10,7 @@ import '../chat_controller.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import 'attach_button.dart';
 import 'code_block.dart';
 import 'typing.dart';
 import 'remote_image.dart';
@@ -108,13 +109,6 @@ void assistantActions(BuildContext context, ChatController c, AssistantMsg m) {
     ),
   );
 }
-
-// 独立成行的绝对路径且以图片扩展名结尾 → 视为上传图片,气泡内回显
-final _imgPathRe = RegExp(
-  r'^/\S+\.(?:jpe?g|png|gif|webp|bmp)$',
-  caseSensitive: false,
-);
-final _wsRe = RegExp(r'\s+');
 
 /// 工具名 → 专属图标:折叠条/时间轴统一,识别不了的回退通用工具图标
 IconData toolIcon(String n) {
@@ -644,20 +638,12 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   Widget _userBubble(BuildContext context, UserMsg m) {
     final cs = Theme.of(context).colorScheme;
-    final imgs = <String>[];
-    // 逐行提取图片路径后按行重组:保留用户消息里的换行,
+    // 逐行提取附件(`[附件] 路径` / 裸图片路径)后按行重组:保留用户消息里的换行,
     // 不再把多行输入拍平成一行(存量 bug,B3 折叠测试暴露)
-    final restLines = <String>[];
-    for (final line in m.text.split('\n')) {
-      final words = <String>[];
-      for (final w in line.split(_wsRe)) {
-        if (w.isEmpty) continue;
-        (_imgPathRe.hasMatch(w) ? imgs : words).add(w);
-      }
-      restLines.add(words.join(' '));
-    }
-    var rest = restLines
-        .join('\n')
+    final parsed = parseAttachments(m.text);
+    final imgs = parsed.attachments.where(isImagePath).toList();
+    final files = parsed.attachments.where((p) => !isImagePath(p)).toList();
+    var rest = parsed.text
         .replaceAll(RegExp('\n{3,}'), '\n\n')
         .trim();
     // 开头的 <skill name="…">注入块 → 折成芯片,点开才展开源文
@@ -695,6 +681,14 @@ class _TranscriptViewState extends State<TranscriptView> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: RemoteImage(c.api, p, key: ValueKey(p)),
+                  ),
+                for (final p in files)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FileCard(c, p, key: ValueKey(p)),
+                    ),
                   ),
                 if (skillName != null && skillFull != null)
                   Align(

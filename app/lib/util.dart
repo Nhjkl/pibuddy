@@ -35,6 +35,18 @@ String fmtTok(int n) => n < 1000
 
 String fmtNum(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
 
+/// 文件大小:1024 进制,KB/MB 保留 1 位小数到两位数为止(1.5 MB / 12 MB)
+String fmtBytes(int n) {
+  if (n < 1024) return '$n B';
+  if (n < 1024 * 1024) {
+    return '${(n / 1024).toStringAsFixed(n < 10240 ? 1 : 0)} KB';
+  }
+  if (n < 1024 * 1024 * 1024) {
+    return '${(n / 1024 / 1024).toStringAsFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB';
+  }
+  return '${(n / 1024 / 1024 / 1024).toStringAsFixed(1)} GB';
+}
+
 // semver 比较:a 严格大于 b 才 true("1.2.10" > "1.2.9")
 bool isNewer(String a, String b) {
   final x = a.split('.').map((s) => int.tryParse(s) ?? 0).toList();

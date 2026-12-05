@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCmdLock, createInflight, closeClients } from '../lib.mjs';
+import { createCmdLock, createInflight, closeClients, safeUploadName, uploadMime } from '../lib.mjs';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -250,4 +250,26 @@ test("index.mjs 卸载会话的三处(DELETE/clear-sessions/sweeper)都走 close
     /const hb = setInterval\(\(\) => \{\s*touch\(entry\);\s*res\.write\(": hb/.test(idx),
     "会话 SSE 心跳回调里要 touch(entry):连着的客户端 = 在用",
   );
+});
+
+test('safeUploadName: 保留中文与扩展名,去掉分隔符/控制字符/空白,不允许隐藏文件', () => {
+  assert.equal(safeUploadName('需求文档 v2.pdf'), '需求文档_v2.pdf');
+  assert.equal(safeUploadName('a/b\\c.txt'), 'a_b_c.txt');
+  assert.equal(safeUploadName('x\u0000y\n\t z.md'), 'xy_z.md');
+  assert.equal(safeUploadName('..\\..\\etc\\passwd'), '.._etc_passwd'); // 分隔符先变 _,不可能是路径遍历
+  assert.equal(safeUploadName('.bashrc'), 'bashrc');
+  assert.equal(safeUploadName('  '), 'file');
+  assert.equal(safeUploadName(undefined), 'file');
+  const long = '很'.repeat(200) + '.pdf';
+  const cut = safeUploadName(long);
+  assert.ok(cut.length <= 120, `超长名要截到 120,实际 ${cut.length}`);
+  assert.ok(cut.endsWith('.pdf'), '截断后保住扩展名');
+});
+
+test('uploadMime: 图片内联类型、常见文档类型、未知走 octet-stream', () => {
+  assert.equal(uploadMime('a.JPG'), 'image/jpeg');
+  assert.equal(uploadMime('/tmp/pibuddy/x-y报告.PDF'), 'application/pdf');
+  assert.equal(uploadMime('data.csv'), 'text/csv');
+  assert.equal(uploadMime('archive.bin'), 'application/octet-stream');
+  assert.equal(uploadMime('noext'), 'application/octet-stream');
 });
