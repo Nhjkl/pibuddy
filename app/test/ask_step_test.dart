@@ -181,6 +181,64 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets('时间轴问答行:挂起中推荐项线框高亮(无勾);自动应答=「自动」小标+推荐项选中', (
+    tester,
+  ) async {
+    const rec = '{"question":"部署到哪个环境?","options":["staging","production"],"recommended":1}';
+    final c = await pump(
+      tester,
+      build(open: true, tools: [askTool(running: true, preview: rec)]),
+      settle: false,
+    );
+    // 挂起:推荐项 production 线框高亮但没勾(免得像已选);staging 普通线框
+    BoxDecoration pillOf(String label) => (tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.text(label),
+                matching: find.descendant(
+                  of: find.byType(Wrap),
+                  matching: find.byType(Container),
+                ),
+              )
+              .first,
+        ).decoration as BoxDecoration);
+    expect((pillOf('production').border as Border).top.color, isNot((pillOf('staging').border as Border).top.color));
+    expect(find.byIcon(Icons.check), findsNothing);
+    expect(find.text('自动'), findsNothing);
+
+    // 到点服务端自动应答:「自动」小标代替勾;推荐项选中带勾,其余灰化
+    c.items.whereType<AssistantMsg>().first.tools.first
+      ..running = false
+      ..result = '用户未操作，已按推荐自动选择：production。这是用户没有及时回应时的默认选择，按它继续并说明这一假设。';
+    c.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('自动'), findsOneWidget);
+    expect(find.text('已取消'), findsNothing);
+    expect(find.byIcon(Icons.check), findsOneWidget); // 只有选中胶囊的勾
+    expect(pillOf('production').color, isNotNull);
+    expect(pillOf('staging').color, isNull);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('时间轴问答行:长选项(40 字)胶囊换行不溢出', (tester) async {
+    final long = '新建表双写切换，改动量最大但可以随时回滚到旧表不影响线上流量，需要一天工作量';
+    await pump(
+      tester,
+      build(
+        open: true,
+        tools: [
+          askTool(
+            running: true,
+            preview: '{"question":"迁移方案选哪个?","options":["$long","$long"]}',
+          ),
+        ],
+      ),
+      settle: false,
+    );
+    expect(find.text(long), findsNWidgets(2));
+    expect(tester.takeException(), isNull); // 无 RenderFlex/溢出异常
+  });
+
   testWidgets('preview 解析失败回退:无选项也出标题行,不崩', (tester) async {
     await pump(
       tester,
@@ -218,6 +276,26 @@ void main() {
         .cancelled, isTrue);
     // 挂起
     expect(AskStep.of(askTool(running: true))!.pending, isTrue);
+    // 自动应答(倒计时到点按推荐项):answer 取推荐项,auto 标记;recommended 从 preview 解析
+    final auto = AskStep.of(askTool(
+      preview: '{"question":"q","options":["a","b"],"recommended":1}',
+      result: '用户未操作，已按推荐自动选择：b',
+    ))!;
+    expect(auto.answer, 'b');
+    expect(auto.auto, isTrue);
+    expect(auto.cancelled, isFalse);
+    expect(ok.auto, isFalse);
+    final pending = AskStep.of(askTool(
+      running: true,
+      preview: '{"question":"q","options":["a","b"],"recommended":1}',
+    ))!;
+    expect(pending.recommended, 1);
+    expect(AskStep.of(askTool(running: true))!.recommended, -1); // 没给 recommended:不标
+    final oob = AskStep.of(askTool(
+      running: true,
+      preview: '{"question":"q","options":["a"],"recommended":3}',
+    ))!;
+    expect(oob.recommended, -1); // 越界:不标
     // 无结果且未跑(历史截断):按未答收场
     expect(AskStep.of(askTool())!.cancelled, isTrue);
     // preview 坏 JSON:标题回退,不抛

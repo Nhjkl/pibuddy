@@ -230,7 +230,8 @@ async function autoName(entry, id) {
 }
 
 // ---------- 决策卡桥:ask_user 的真分叉提问转 SSE 卡片,在手机上点选 ----------
-// 永不业务超时;24h 仅为资源兕底(Map/Promise 不悬挂),按取消解决,不向用户展示倒计时
+// 默认永不业务超时;24h 仅为资源兜底(Map/Promise 不悬挂),按取消解决。
+// 模型显式传 autoDelaySec(仅限可低成本撤销的决策)时才有服务端倒计时,到点按推荐项自动应答;客户端 {manual:true} 可撤掉倒计时。
 const UI_ASK_TTL_MS = 24 * 60 * 60 * 1000;
 
 function makeUiContext(entry, id) {
@@ -245,7 +246,11 @@ function makeUiContext(entry, id) {
   return new Proxy(
     {
       // 只桥 select → ask 卡(单选+自定义);confirm/input 不桥接:PiBuddy 没有工具审批,也没有多问表单
-      select: (title, options, opts) => bridge.requestAsk(title, options, opts?.hint),
+      // SDK 契约 select:解决为文本或 undefined(取消);倒计时/推荐等完整结果走下面的 selectAsk
+      select: (title, options, opts) => bridge.requestAsk(title, options, opts?.hint, opts).then((r) => (r.cancelled ? undefined : r.value)),
+      // 完整结果 { value, auto? } | { cancelled: true }。必须挂在本对象上:runner 用 {...ui} 展开 uiContext,
+      // 只有自有属性能透传到工具里的 ctx.ui(Proxy 的 get 兜底不算)
+      selectAsk: (title, options, opts) => bridge.requestAsk(title, options, opts?.hint, opts),
       notify: (message, type) => broadcast(id, { t: "ui_notify", message: String(message ?? ""), type: type ?? "info" }),
     },
     { get: (t, p) => (p in t ? t[p] : () => {}) }, // confirm/editor/custom/setStatus 等终端方法一律 no-op
@@ -265,19 +270,23 @@ function makeAskUserExtension() {
         name: "ask_user",
         label: "Ask user",
         description:
-          "Ask the user ONE decision question with 2-4 mutually exclusive options when the work reaches a real fork that changes the outcome. The user taps one option or types a custom answer in the PiBuddy app; the answer comes back as text.",
+          "Ask the user ONE decision question with 2-4 mutually exclusive options when the work reaches a real fork that changes the outcome. The user taps one option or types a custom answer in the PiBuddy app; the answer comes back as text. Set `recommended` to the option you advise; set `autoDelaySec` only when every option is cheap to undo so the user's silence means 'go with your recommendation' after a short countdown.",
         promptSnippet: "ask_user: put a real decision fork in front of the user as tappable options",
         // 注意:guidelines 平铺进 <rules>,每条必须自带 ask_user 名字,不能写 "use this tool when..."
         promptGuidelines: [
           "Use ask_user only at a real fork: the choice changes architecture/data/product outcome, an action is irreversible or costly and the right choice is unclear, or required information cannot be inferred from context. Do not use ask_user for naming, formatting, or details you can decide yourself.",
           "ask_user asks exactly ONE question with 2-4 short, mutually exclusive options (each within 12 Chinese characters / 40 chars). Never split one topic into multiple ask_user calls.",
+          "ask_user options must be written in full so each one is understandable on its own (the card wraps long text, never truncates). Put the option you recommend in `recommended` and explain why in one `hint` sentence.",
+          "Set ask_user `autoDelaySec` (about 3) ONLY when every option is cheap to undo or redo (picking an approach, a config value, whether to add a step). Leave it unset for anything irreversible or costly (deleting data, publishing, spending money, breaking changes) so the card waits for the user.",
           "Never use ask_user for tool approval or permission (allow/deny of bash/edit/write); such approval does not exist in PiBuddy.",
-          "If ask_user returns no answer (user cancelled), do not immediately repeat the same question: adopt a safe default and state the assumption, or explain what is still missing.",
+          "If ask_user returns no answer (user cancelled), do not immediately repeat the same question: adopt a safe default and state the assumption, or explain what is still missing. If it says the choice was auto-selected, the user did not respond yet, so keep going and mention the assumption.",
         ],
         parameters: Type.Object({
           question: Type.String({ minLength: 1, maxLength: 200, description: "The single question to answer. Self-contained, 1-200 chars." }),
-          options: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 2, maxItems: 4, description: "2-4 mutually exclusive options, each 1-40 chars." }),
-          hint: Type.Optional(Type.String({ maxLength: 300, description: "Optional background for the question (not a second question), max 300 chars." })),
+          options: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 2, maxItems: 4, description: "2-4 mutually exclusive options, each 1-40 chars, written in full." }),
+          hint: Type.Optional(Type.String({ maxLength: 300, description: "Optional background for the question (not a second question), max 300 chars. One sentence on why you lean to an option." })),
+          recommended: Type.Optional(Type.Integer({ minimum: 0, maximum: 3, description: "0-based index of the option you advise. Defaults to 0." })),
+          autoDelaySec: Type.Optional(Type.Integer({ minimum: 2, maximum: 60, description: "Countdown seconds before the recommended option is taken automatically. Only set when every option is cheap to undo; omit to wait indefinitely." })),
         }),
         executionMode: "sequential", // 一次只挂一张卡:并行调用会让用户同时面对多个分叉
         async execute(toolCallId, params, signal, onUpdate, ctx) {
@@ -291,13 +300,27 @@ function makeAskUserExtension() {
           if (new Set(options).size !== options.length) throw new Error("ask_user: options must not repeat");
           if (hint.length > 300) throw new Error("ask_user: hint must be at most 300 characters");
           if (signal?.aborted) return { content: [{ type: "text", text: "ask_user cancelled: the task was stopped before the question was shown." }], details: { cancelled: true } };
-          const answer = await ctx.ui.select(question, options, hint ? { hint } : undefined);
-          if (answer === undefined)
+          const recommended = params.recommended ?? 0;
+          if (!Number.isInteger(recommended) || recommended < 0 || recommended >= options.length) throw new Error(`ask_user: recommended must be an index into options (0-${options.length - 1})`);
+          const autoDelaySec = params.autoDelaySec;
+          if (autoDelaySec !== undefined && (!Number.isInteger(autoDelaySec) || autoDelaySec < 2 || autoDelaySec > 60)) throw new Error("ask_user: autoDelaySec must be an integer between 2 and 60");
+          const uiOpts = { ...(hint ? { hint } : {}), recommended, ...(autoDelaySec !== undefined ? { autoDelaySec } : {}) };
+          // selectAsk 拿完整结果(含 auto 标记);没有时(非本服务端的 uiContext)退回 SDK 契约 select
+          const pick =
+            typeof ctx.ui?.selectAsk === "function"
+              ? await ctx.ui.selectAsk(question, options, uiOpts)
+              : await ctx.ui.select(question, options, uiOpts).then((v) => (v === undefined ? { cancelled: true } : { value: v }));
+          if (pick.cancelled)
             return {
               content: [{ type: "text", text: "用户取消了这次选择，没有给出答案。不要立即用 ask_user 重复同一问题；如有安全默认方案可自行采用并说明假设，或说明还缺什么信息。" }],
               details: { cancelled: true },
             };
-          return { content: [{ type: "text", text: `用户选择了：${answer}` }], details: { answer } };
+          if (pick.auto)
+            return {
+              content: [{ type: "text", text: `用户未操作，已按推荐自动选择：${pick.value}。这是用户没有及时回应时的默认选择，按它继续并说明这一假设。` }],
+              details: { answer: pick.value, auto: true, recommended },
+            };
+          return { content: [{ type: "text", text: `用户选择了：${pick.value}` }], details: { answer: pick.value, recommended } };
         },
       });
     },
@@ -912,18 +935,26 @@ async function route(req, res) {
           return send(res, 200, { messages, lastSeq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount, pendingUi });
         }
 
-        // 决策卡应答:选项/自定义 {id,value} 或取消 {id,cancelled:true};不存在的 reqId 返 410(已超时/已应答/会话已重开)
+        // 决策卡应答:选项/自定义 {id,value} 或取消 {id,cancelled:true} 或转手动 {id,manual:true};不存在的 reqId 返 410(已超时/已应答/会话已重开)
         if (sub === "ui_response" && req.method === "POST") {
           const body = await readBody(req);
+          const reqId = String(body.id ?? "");
+          if (body.manual === true) {
+            // 转手动:只撤业务倒计时,卡继续挂着;服务端已到期应答 → 410,客户端静默等 ui_resolve
+            if (body.value !== undefined || body.cancelled !== undefined) return send(res, 400, { error: "manual cannot be combined with value or cancelled" });
+            if (!entry.askBridge?.hold(reqId)) return send(res, 410, { error: "request expired or already answered" });
+            return send(res, 200, { ok: true });
+          }
           const cancelled = body.cancelled === true;
           const value = typeof body.value === "string" ? body.value.trim() : "";
           if (cancelled && value) return send(res, 400, { error: "cancelled and value are mutually exclusive" });
           if (!cancelled && !value) return send(res, 400, { error: "value (1-1000 chars) or cancelled:true required" });
           if (!cancelled && value.length > 1000) return send(res, 400, { error: "value too long (max 1000 chars)" });
-          const hit = entry.askBridge?.pending.get(String(body.id ?? ""));
+          const hit = entry.askBridge?.pending.get(reqId);
           if (!hit) return send(res, 410, { error: "request expired or already answered" });
           touch(entry);
-          hit.settle(cancelled ? { cancelled: true } : { value }); // 唯一 settle:后续重复应答自然落到 410
+          const auto = body.auto === true; // 客户端倒计时到点的兜底应答(服务端通常已先到期,这里落 410)
+          hit.settle(cancelled ? { cancelled: true } : auto ? { value, auto: true } : { value }); // 唯一 settle:后续重复应答自然落到 410
           return send(res, 200, { ok: true });
         }
 

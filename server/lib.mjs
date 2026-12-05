@@ -137,30 +137,50 @@ export function pickToolImage(messages, toolCallId, idx = 0) {
 // 语义(见 docs/prd-decision-card-detailed.md §9/§11):
 //  - 一次提问恰好一个终态:选项/自定义 value、取消、24h 兕底、生命周期 dispose 全走同一 settle;
 //  - settle 幂等:先查 Map 再删,重入/迟到应答直接丢弃(客户端收 410);
-//  - 永不业务超时:ttlMs 仅 24h 资源兕底,按取消解决,不向用户展示倒计时。
+//  - 不设倒计时的卡永不业务超时:ttlMs 仅 24h 资源兕底,按取消解决,不向用户展示;
+//  - 模型给了 autoDelaySec(所有选项都能低成本撤销)才有业务倒计时:服务端到期按推荐项应答(auto:true),
+//    用户端任何操作先 hold() 撤掉倒计时再从容选择。倒计时由服务端单点驱动,手机退后台/被杀也照常继续。
+
+// 倒计时有效秒数:模型建议值 vs 阅读下限(问题+选项总字数按 18 字/秒 + 1s 决策,夹在 3-10s),取大者,上限 60s。
+// 阅读下限保证用户正在看卡时来得及读完——要更多时间碰一下卡片即转手动。
+export function askAutoDelaySec(autoDelaySec, title, options) {
+  if (!Number.isFinite(autoDelaySec)) return null; // 未设置/非法 = 不倒计时,一直等
+  const chars = [String(title ?? ""), ...(options ?? []).map(String)].join("").length;
+  const floor = Math.min(10, Math.max(3, Math.ceil(chars / 18) + 1));
+  return Math.min(60, Math.max(Math.round(autoDelaySec), floor));
+}
+
 export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 * 60 * 1000, genId, meta }) {
-  const pending = new Map(); // reqId -> { req, settle, timer }
+  const pending = new Map(); // reqId -> { req, settle, timer, autoTimer }
   const idOf = genId || (() => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
-  const requestAsk = (title, options, hint) =>
+  // requestAsk 解决为结果对象:{ value, auto? } | { cancelled: true };SDK select 契约(文本/undefined)由调用方映射
+  const requestAsk = (title, options, hint, { recommended, autoDelaySec } = {}) =>
     new Promise((resolve) => {
+      const opts = (options ?? []).map(String);
+      const rec = Number.isInteger(recommended) && recommended >= 0 && recommended < opts.length ? recommended : 0;
+      const delay = opts.length ? askAutoDelaySec(autoDelaySec, title, opts) : null;
       const req = {
         id: idOf(),
         kind: "ask",
         title: String(title ?? ""),
         ...(hint ? { message: String(hint) } : {}), // 无 hint 不发 message 字段,不凭空塞 null/undefined
-        options: (options ?? []).map(String),
+        options: opts,
         allowCustom: true, // 永远允许自定义文本回答
+        recommended: rec, // 推荐项索引:卡片高亮 + 倒计时到期的默认选择
+        ...(delay != null ? { autoDelaySec: delay, deadline: Date.now() + delay * 1000 } : {}), // 有倒计时才发字段
       };
       const settle = (payload) => {
         if (!pending.has(req.id)) return; // 已应答/已超时/已卸载:后来的应答丢弃,不二次 resolve
         clearTimeout(timer);
+        clearTimeout(autoTimer);
         pending.delete(req.id);
         broadcast({ t: "ui_resolve", id: req.id, ...payload }); // 会话流:各端摘卡
         gSend?.({ t: "ui_resolve", id: sessionId, reqId: req.id }); // 全局流:撤后台通知
-        resolve(payload.cancelled ? undefined : payload.value); // select 契约:文本或 undefined(取消)
+        resolve(payload.cancelled ? { cancelled: true } : { value: payload.value, ...(payload.auto ? { auto: true } : {}) });
       };
       const timer = setTimeout(() => settle({ cancelled: true }), ttlMs); // 资源兕底,非业务倒计时
-      pending.set(req.id, { req, settle, timer });
+      const autoTimer = delay != null ? setTimeout(() => settle({ value: opts[rec], auto: true }), delay * 1000) : null; // 业务倒计时:到期按推荐继续
+      pending.set(req.id, { req, settle, timer, autoTimer });
       broadcast({ t: "ui_request", req }); // 会话流:正在看这个会话的客户端出卡片
       gSend?.({ t: "ui_request", id: sessionId, reqId: req.id, title: req.title, ...(meta?.() ?? {}) }); // 全局流:后台提醒;cwd/path 供通知点击回跳(服务器重启后旧 sessionId 失效,靠这两个凭据重开会话)
     });
@@ -172,6 +192,17 @@ export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 *
       const hit = pending.get(String(reqId ?? ""));
       if (!hit) return false;
       hit.settle(payload);
+      return true;
+    },
+    // 转手动:撤掉业务倒计时(卡继续挂着等用户),各端同步停表;没有未决请求 → false(410:服务端已到期应答)
+    hold(reqId) {
+      const hit = pending.get(String(reqId ?? ""));
+      if (!hit) return false;
+      if (hit.autoTimer) {
+        clearTimeout(hit.autoTimer);
+        hit.autoTimer = null;
+        broadcast({ t: "ui_hold", id: String(reqId) });
+      }
       return true;
     },
     // 生命周期清理:停止/删除/卸载/退出/TTL 全部按取消解决,不悬挂工具 Promise

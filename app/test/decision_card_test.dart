@@ -240,19 +240,31 @@ void main() {
     expect(c.bgAsks.containsKey('other2'), isFalse);
   });
 
-  Future<({HttpServer server, ChatController c})> bootWithCard(WidgetTester tester, String id, {int seq = 8}) async {
+  /// [settle]=false 给带倒计时的卡:ticker 常驻时 pumpAndSettle 永不收敛,改走定长 pump
+  Future<({HttpServer server, ChatController c})> bootWithCard(
+    WidgetTester tester,
+    String id, {
+    int seq = 8,
+    Map<String, dynamic>? req,
+    bool settle = true,
+  }) async {
     late HttpServer server;
     late ChatController c;
     await tester.runAsync(() async {
       server = await startServer();
       c = await attach(server);
-      await push({'t': 'ui_request', 'req': _req(id), 'seq': seq});
+      await push({'t': 'ui_request', 'req': req ?? _req(id), 'seq': seq});
       await Future<void>.delayed(const Duration(milliseconds: 80));
     });
     addTearDown(() => tester.runAsync(() => server.close()));
     addTearDown(c.dispose);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: AskCard(c))));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // 入场动画走完
+    }
     return (server: server, c: c);
   }
 
@@ -309,7 +321,139 @@ void main() {
     expect(c.pendingReq, isNull);
     expect(posts.single.body, {'id': 'r1', 'value': 'staging'});
   });
+
+  test('ui_resolve(auto) 延迟 450ms 摘卡(推荐行闪选中可见);ui_hold → pendingReqHeld', () async {
+    final server = await startServer();
+    addTearDown(server.close);
+    final c = await attach(server);
+    addTearDown(c.dispose);
+    await push({'t': 'ui_request', 'req': _autoReq('r1'), 'seq': 8});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(c.pendingReq?.id, 'r1');
+    expect(c.pendingReqLive, isTrue); // 现场到达:倒计时从满格起
+    expect(c.pendingReqHeld, isFalse);
+
+    // 另一端碰了卡:服务端撤倒计时 → 本机一起停表
+    await push({'t': 'ui_hold', 'id': 'r1'});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(c.pendingReqHeld, isTrue);
+    expect(c.pendingReq, isNotNull); // 不摘卡,等用户
+
+    // 服务端到点自动应答:先停 450ms 让"选了哪个"看得见,再收
+    await push({'t': 'ui_resolve', 'id': 'r1', 'value': 'staging', 'auto': true});
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(c.pendingReq?.id, 'r1');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(c.pendingReq, isNull);
+
+    // 非自动 resolve 立即摘,不等
+    await push({'t': 'ui_request', 'req': _autoReq('r2'), 'seq': 10});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await push({'t': 'ui_resolve', 'id': 'r2', 'value': 'production'});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(c.pendingReq, isNull);
+  });
+
+  test('manualUi:POST {id,manual} 只发一次;410 静默;500 提示倒计时可能继续', () async {
+    final server = await startServer();
+    addTearDown(server.close);
+    final c = await attach(server);
+    addTearDown(c.dispose);
+    await push({'t': 'ui_request', 'req': _autoReq('r1'), 'seq': 8});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await c.manualUi();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(posts.single.body, {'id': 'r1', 'manual': true});
+    expect(c.pendingReqHeld, isTrue);
+    expect(c.pendingReq, isNotNull);
+    await c.manualUi(); // 已是手动:不重复发
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(posts.length, 1);
+
+    uiResponseStatus = 410; // 服务端已到期应答:静默,ui_resolve 马上到
+    await push({'t': 'ui_request', 'req': _autoReq('r2'), 'seq': 10});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await c.manualUi();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(c.notice, isNot(contains('410')));
+
+    uiResponseStatus = 500;
+    await push({'t': 'ui_request', 'req': _autoReq('r3'), 'seq': 12});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await c.manualUi();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(c.notice, contains('HTTP 500'));
+    expect(c.pendingReq?.id, 'r3'); // 卡不动
+  });
+
+  testWidgets('AskCard:倒计时卡=推荐标+秒数+改手动提示;到点闪选中,ui_resolve 不来则兜底 POST auto', (tester) async {
+    final (:server, :c) = await bootWithCard(tester, 'r1', req: _autoReq('r1'), settle: false);
+    expect(find.text('推荐'), findsOneWidget);
+    expect(find.textContaining('秒后按推荐继续'), findsOneWidget);
+    expect(find.textContaining('点一下改手动'), findsOneWidget);
+    // 快进到倒计时走完:推荐行进入"选中"态,文案变"已按推荐继续",卡先留着等服务端。
+    // 在 runAsync 里快进:到期后的兜底 Timer 与 HTTP 都落在真实异步区(fake 区里发起的 I/O 不会回来)
+    await tester.runAsync(() async {
+      await tester.pump(const Duration(milliseconds: 3100));
+      expect(find.text('已按推荐继续'), findsOneWidget);
+      expect(find.textContaining('点一下改手动'), findsNothing);
+      expect(c.pendingReq?.id, 'r1');
+      expect(posts, isEmpty); // 还在等服务端 ui_resolve
+      // 1.5s 内 ui_resolve 仍没来(SSE 断了):客户端兜底 POST,带 auto 标记,乐观摘卡
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
+    });
+    expect(c.pendingReq, isNull);
+    expect(posts.single.body, {'id': 'r1', 'value': 'staging', 'auto': true});
+  });
+
+  testWidgets('AskCard:倒计时卡上任何按下 → 转手动(撤服务端倒计时),之后不会自动应答', (tester) async {
+    final (:server, :c) = await bootWithCard(tester, 'r1', req: _autoReq('r1'), settle: false);
+    // 碰卡身(背景说明文字,非选项非 ✕):只转手动,不应答
+    await tester.runAsync(() async {
+      await tester.tap(find.text('背景说明'));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    });
+    expect(posts.single.body, {'id': 'r1', 'manual': true});
+    expect(c.pendingReqHeld, isTrue);
+    expect(c.pendingReq, isNotNull);
+    expect(find.text('已改为手动，等你选择'), findsOneWidget);
+    expect(find.textContaining('秒后按推荐继续'), findsNothing);
+    // 快进很久也不会自动应答
+    await tester.pump(const Duration(seconds: 20));
+    expect(c.pendingReq, isNotNull);
+    expect(posts.length, 1);
+    // 转手动后点选项照常应答
+    await tester.runAsync(() async {
+      await tester.tap(find.text('production'));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    });
+    expect(posts.last.body, {'id': 'r1', 'value': 'production'});
+    expect(c.pendingReq, isNull);
+  });
+
+  testWidgets('AskCard:无倒计时的卡(不可逆决策)只有推荐标,没有计时条', (tester) async {
+    final req = {..._req('r1'), 'recommended': 1};
+    await bootWithCard(tester, 'r1', req: req);
+    expect(find.text('推荐'), findsOneWidget);
+    expect(find.textContaining('秒后按推荐继续'), findsNothing);
+    expect(find.textContaining('点一下改手动'), findsNothing);
+  });
 }
+
+/// 带倒计时的卡:服务端给了 autoDelaySec(阅读下限已算进去)与推荐索引
+Map<String, dynamic> _autoReq(String id) => {
+  'id': id,
+  'kind': 'ask',
+  'title': '部署到哪个环境?',
+  'message': '背景说明',
+  'options': ['staging', 'production'],
+  'allowCustom': true,
+  'recommended': 0,
+  'autoDelaySec': 3,
+  'deadline': DateTime.now().millisecondsSinceEpoch + 3000,
+};
 
 Map<String, dynamic> _req(String id) => {
   'id': id,

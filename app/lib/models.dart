@@ -209,13 +209,24 @@ class UiRequest {
   final String? message; // 可选背景说明(hint),非第二问
   final List<String> options; // 2-4 个互斥选项
   final bool allowCustom; // 服务端恒 true:永远允许自定义文本回答
+  final int recommended; // 推荐项索引:卡片高亮 + 倒计时到期的默认选择(旧服务端没发 → 0)
+  final int? autoDelaySec; // 倒计时秒数;null = 服务端不倒计时,卡一直等用户
+  final int? deadline; // 服务端时钟的到期 epoch ms(快照恢复时折算剩余;手机时钟可能与服务端有偏差,只做夹紧)
   UiRequest({
     required this.id,
     required this.title,
     this.message,
     required this.options,
     this.allowCustom = true,
+    this.recommended = 0,
+    this.autoDelaySec,
+    this.deadline,
   });
+
+  /// 推荐项(索引越界退回第一项;无选项 null)
+  String? get recommendedOption => options.isEmpty
+      ? null
+      : options[recommended.clamp(0, options.length - 1)];
 
   factory UiRequest.fromJson(Map<String, dynamic> j) => UiRequest(
     id: (j['id'] ?? '') as String,
@@ -226,6 +237,13 @@ class UiRequest {
         if (o is String && o.isNotEmpty) o,
     ],
     allowCustom: j['allowCustom'] != false,
+    recommended: j['recommended'] is int && (j['recommended'] as int) > 0
+        ? j['recommended'] as int
+        : 0,
+    autoDelaySec: j['autoDelaySec'] is int && (j['autoDelaySec'] as int) > 0
+        ? j['autoDelaySec'] as int
+        : null,
+    deadline: j['deadline'] is int ? j['deadline'] as int : null,
   );
 }
 

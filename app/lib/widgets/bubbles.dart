@@ -1242,6 +1242,26 @@ class _TranscriptViewState extends State<TranscriptView> {
     } else {
       status = Icon(Icons.check, size: 14, color: p.success);
     }
+    // 自动应答:状态位换成「自动」小标,提醒这不是用户亲手选的
+    if (!t.running && a.auto && !a.cancelled) {
+      status = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        decoration: BoxDecoration(
+          color: p.thinkingBg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: p.thinking),
+        ),
+        child: Text(
+          '自动',
+          style: TextStyle(
+            fontSize: T.fsMicro,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+            color: cs.onSurface,
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1281,13 +1301,15 @@ class _TranscriptViewState extends State<TranscriptView> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                // 挂起=线框原色;已答未选/取消=灰化;选中=浅底+勾
+                // 挂起=线框原色(推荐项高亮);已答未选/取消=灰化;选中=浅底+勾
                 for (final o in a.options)
                   _askPill(
                     context,
                     o,
                     state: a.pending
-                        ? _AskPillState.normal
+                        ? (a.options.indexOf(o) == a.recommended
+                            ? _AskPillState.recommended
+                            : _AskPillState.normal)
                         : a.answer == o
                             ? _AskPillState.accent
                             : _AskPillState.muted,
@@ -1301,21 +1323,25 @@ class _TranscriptViewState extends State<TranscriptView> {
     );
   }
 
-  /// 选项小胶囊:accent=浅底+勾(选中/自定义答案);normal=线框; muted=灰化
+  /// 选项小胶囊:accent=浅底+勾(选中/自定义答案);recommended=线框高亮(挂起中的推荐项,
+  /// 没勾,免得像已选);normal=线框;muted=灰化
   Widget _askPill(BuildContext context, String label,
       {required _AskPillState state}) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final accent = state == _AskPillState.accent;
+    final rec = state == _AskPillState.recommended;
     final muted = state == _AskPillState.muted;
+    final strong = accent || rec;
     return Container(
-      height: 26,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      // 最小高而非定高:长选项(最多 40 字)换行也不会溢出
+      constraints: const BoxConstraints(minHeight: 26),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: accent ? p.thinkingBg : null,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: accent ? p.thinking : p.hairline),
+        border: Border.all(color: strong ? p.thinking : p.hairline),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1324,17 +1350,16 @@ class _TranscriptViewState extends State<TranscriptView> {
             Icon(Icons.check, size: 12, color: p.thinking),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: T.fsMicro,
-              height: 1.2,
-              fontWeight: accent ? FontWeight.w600 : FontWeight.w400,
-              color: accent
-                  ? cs.onSurface
-                  : muted
-                      ? cs.onSurfaceVariant
-                      : cs.onSurface,
+          Flexible(
+            child: Text(
+              label,
+              softWrap: true,
+              style: TextStyle(
+                fontSize: T.fsMicro,
+                height: 1.2,
+                fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
+                color: muted ? cs.onSurfaceVariant : cs.onSurface,
+              ),
             ),
           ),
         ],
@@ -1597,12 +1622,16 @@ class AskStep {
   final String? hint;
   final String? answer; // 非空=已答;不在 options 里即自定义回答
   final bool cancelled;
+  final bool auto; // 倒计时到点按推荐项自动应答(用户没操作),不是用户亲手选的
+  final int recommended; // 推荐项索引(preview 的 recommended,越界则 -1 不标)
   const AskStep({
     required this.question,
     this.options = const [],
     this.hint,
     this.answer,
     this.cancelled = false,
+    this.auto = false,
+    this.recommended = -1,
   });
   bool get pending => !cancelled && answer == null;
 
@@ -1612,6 +1641,7 @@ class AskStep {
     var question = t.title.isNotEmpty ? t.title : '决策询问';
     var options = const <String>[];
     String? hint;
+    var recommended = -1;
     if (t.preview.isNotEmpty) {
       try {
         final v = jsonDecode(t.preview);
@@ -1627,15 +1657,25 @@ class AskStep {
           }
           final h = v['hint'];
           if (h is String && h.isNotEmpty) hint = h;
+          final rec = v['recommended'];
+          if (rec is int && rec >= 0) recommended = rec;
         }
       } catch (_) {}
     }
     if (t.running) {
-      return AskStep(question: question, options: options, hint: hint);
+      return AskStep(
+        question: question,
+        options: options,
+        hint: hint,
+        recommended: recommended < options.length ? recommended : -1,
+      );
     }
     const picked = '用户选择了：';
+    const autoPicked = '用户未操作，已按推荐自动选择：';
     const gaveUp = '用户取消了这次选择';
     final r = t.result.trim();
+    final isAuto = r.startsWith(autoPicked);
+    final prefix = isAuto ? autoPicked : picked;
     if (r.startsWith(gaveUp) || r.startsWith('ask_user cancelled')) {
       return AskStep(
         question: question,
@@ -1644,12 +1684,19 @@ class AskStep {
         cancelled: true,
       );
     }
-    if (r.startsWith(picked)) {
+    if (r.startsWith(picked) || isAuto) {
+      var answer = r.substring(prefix.length).trim();
+      if (isAuto) {
+        // 自动应答文案=选项 + 一句给模型的说明:只取选项本体(优先对回 options,否则截到句号)
+        final hit = options.where((o) => answer.startsWith(o)).firstOrNull;
+        answer = hit ?? answer.split('。').first.trim();
+      }
       return AskStep(
         question: question,
         options: options,
         hint: hint,
-        answer: r.substring(picked.length).trim(),
+        answer: answer,
+        auto: isAuto,
       );
     }
     if (r.isNotEmpty) {
@@ -1671,8 +1718,8 @@ class AskStep {
   }
 }
 
-/// 决策步骤选项胶囊态:挂起=线框原色;已答未选/取消=灰化;选中=浅底+勾
-enum _AskPillState { normal, accent, muted }
+/// 决策步骤选项胶囊态:挂起=线框原色(推荐项线框高亮无勾);已答未选/取消=灰化;选中=浅底+勾
+enum _AskPillState { normal, recommended, accent, muted }
 
 /// 折叠条(某轮用户消息的全部中间过程摘要)
 class _StripBlock extends _Block {
