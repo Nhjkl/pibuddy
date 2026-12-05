@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCmdLock, createInflight } from '../lib.mjs';
+import { createCmdLock, createInflight, closeClients } from '../lib.mjs';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -218,4 +218,36 @@ test("index.mjs 不在 dispose() 返回值上直接链 .catch(SDK dispose 返回
   // dispose 调用点必须用 ?. 或裸调/await,不得直接链任何方法(promise 或否)
   const bad = [...idx.matchAll(/dispose\(\)\s*\.\s*(\w+)/g)].map((m) => `dispose().${m[1]}`);
   assert.deepEqual(bad, [], "dispose() 后直接链方法会在 undefined 上炸(SDK dispose 非 promise)");
+});
+
+test("closeClients: 逐个 end 全部客户端流并清空;个别 end 抛错不影响其他(删会话不留僵尸连接)", () => {
+  const entry = { clients: new Set() };
+  const made = [];
+  for (let i = 0; i < 3; i++) {
+    const res = {
+      ended: false,
+      end() {
+        this.ended = true;
+        if (i === 1) throw new Error("socket already destroyed");
+      },
+    };
+    made.push(res);
+    entry.clients.add(res);
+  }
+  closeClients(entry);
+  assert.deepEqual(made.map((r) => r.ended), [true, true, true], "抛错的那个之后仍要 end 下一个");
+  assert.equal(entry.clients.size, 0);
+  closeClients(entry); // 空集合幂等
+});
+
+test("index.mjs 卸载会话的三处(DELETE/clear-sessions/sweeper)都走 closeClients;/events 心跳刷新 used(挂机查看不被 TTL 回收)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const idx = readFileSync(new URL("../index.mjs", import.meta.url), "utf8");
+  const calls = [...idx.matchAll(/closeClients\(/g)].length;
+  assert.ok(calls >= 3, `closeClients( 调用应 ≥3 处(sweeper/DELETE/clear-sessions),实际 ${calls}`);
+  assert.ok(!/for \(const res of \w+\.clients\) res\.end\(\)/.test(idx), "手写循环已由 closeClients 取代");
+  assert.ok(
+    /const hb = setInterval\(\(\) => \{\s*touch\(entry\);\s*res\.write\(": hb/.test(idx),
+    "会话 SSE 心跳回调里要 touch(entry):连着的客户端 = 在用",
+  );
 });

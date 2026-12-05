@@ -24,7 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
-import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge } from "./lib.mjs";
+import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge, closeClients } from "./lib.mjs";
 import { Type } from "typebox"; // ask_user 参数 schema(与 SDK 同一 typebox)
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
@@ -49,8 +49,7 @@ const sessionSweeper = setInterval(() => {
     // 有待答决策卡的会话不回收:用户可能挂着问题离开半天,卡没了 AI 就永远等不到答案
     if (e.s.isStreaming || e.askBridge?.pending.size || now - (e.used || 0) < IDLE_TTL) continue;
     live.delete(id);
-    for (const res of e.clients) res.end();
-    e.clients.clear();
+    closeClients(e);
     e.s.dispose()?.catch(() => {}); // SDK dispose() 返回 undefined(非 promise),?. 防炸——此前曾把进程崩死
   }
 }, 5 * 60_000);
@@ -578,7 +577,15 @@ async function route(req, res) {
       connection: "keep-alive",
       "access-control-allow-origin": "*",
     });
-    res.write(`data: ${JSON.stringify({ t: "hello" })}\n\n`);
+    // 重连对齐快照:各会话仍待答的决策卡。全局流没有 seq/回放,断线期间错过的
+    // ui_request/ui_resolve 靠这份快照在客户端 reconcile(徽标不丢不多);不带 asks 的旧客户端照旧忽略
+    const asks = [];
+    for (const [id, e] of live) {
+      for (const [, h] of e.askBridge?.pending ?? []) {
+        asks.push({ id, reqId: h.req.id, title: h.req.title, cwd: e.cwd, path: e.s.sessionFile });
+      }
+    }
+    res.write(`data: ${JSON.stringify({ t: "hello", asks })}\n\n`);
     gClients.add(res);
     const hb = setInterval(() => res.write(": hb\n\n"), 15000);
     req.on("close", () => {
@@ -809,6 +816,7 @@ async function route(req, res) {
       } catch {}
       if (!real || !want.has(real)) continue;
       settleAllPendingUi(e); // 工作区清理顺带卸载会话:先解决未决决策卡
+      closeClients(e); // 再断流:正在看这些会话的客户端立刻走重连阶梯,而非对着僵尸连接假在线
       try {
         await e.s.dispose();
       } catch {}
@@ -894,7 +902,12 @@ async function route(req, res) {
           });
           res.write(`data: ${JSON.stringify({ t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount, lastSeq: entry.seq })}\n\n`);
           entry.clients.add(res);
-          const hb = setInterval(() => res.write(": hb\n\n"), 15000);
+          // 心跳即活跃:还连着收心跳的客户端算"在用",TTL sweeper 不回收它(断开后恢复 30 min 计时);
+          // 否则挂机查看的会话每 30 min 被强制断流 → 客户端 revive → 整段 transcript 重建
+          const hb = setInterval(() => {
+            touch(entry);
+            res.write(": hb\n\n");
+          }, 15000);
           req.on("close", () => {
             clearInterval(hb);
             entry.clients.delete(res);
@@ -906,6 +919,7 @@ async function route(req, res) {
           const delFile = url.searchParams.get("file") === "1";
           if (entry) {
             settleAllPendingUi(entry); // 卸载前解决未决决策卡,别让工具 Promise 吊死
+            closeClients(entry); // 先断流再 dispose:其他端立刻走重连阶梯(404 → revive → 文件已删 → 清场)
             await entry.s.dispose();
             live.delete(id);
           } else if (!delFile) {

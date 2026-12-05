@@ -1,6 +1,6 @@
 # 重连机制修复 · 动工计划
 
-状态：草案 v1（待确认）· 2026-12-05 · 目标版本 1.2.32（客户端）+ 服务端同步重启
+状态：已落地（A → v1.2.32，C → v1.2.33；B+C 服务端随 v1.2.33 发版后重启一次生效）· 2026-12-05
 范围：`app/lib/sse/sse_io.dart`、`app/lib/chat_controller.dart`、`server/index.mjs`、`server/lib.mjs`
 
 ## 1. 背景
@@ -259,3 +259,13 @@ rTimer = Timer(Duration(milliseconds: reconnectBackoffMs * d), () async {
 - `Last-Event-ID` 服务端回放缓冲：现有 seq 水位线 + 快照已够用，且不占服务端内存
 - 退避抖动：单客户端场景无 thundering herd
 - 跨设备会话状态同步（另一台设备发送/完成的增量）：需要服务端事件日志，另立计划
+
+## 8. 落地记录
+
+| 批次 | 版本 / commit | 内容 | 测试 |
+|---|---|---|---|
+| A | v1.2.32 `643961ee` | 2.1 状态码检查 + `SseHttpException`/`SseUnreachable`；2.2 `_tryRevive` 代际守卫；2.3 `_snapshotOk` 首连补快照；2.9 的 `reconnectBackoffMs` 可调 | `reconnect_revive_test` T1–T4 |
+| B | 服务端（随 C 发版） | 2.4 `closeClients()` 覆盖 sweeper/DELETE/clear-sessions；2.5 心跳 `touch(entry)` | `lib.test.mjs` 单测 + 静态守护 |
+| C | v1.2.33 | 2.6 hello 带 `asks` 快照 + `_reconcileBgAsks` + `reconnectNow` 覆盖全局流；2.7 `idleTimeout` 45s 看门狗；2.8 404 第一级即找回、连接层失败跳过探测 | T9/T10、`sse_idle_test`、`global_events_test` |
+
+与计划的偏差：批次 B 与 C 的服务端重启合并为一次（发版后空闲时重启），避免两次中断运行中的任务。

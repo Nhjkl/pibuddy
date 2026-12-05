@@ -11,6 +11,7 @@ import 'api.dart';
 import 'error_log.dart';
 import 'models.dart';
 import 'notify.dart';
+import 'sse/sse_error.dart';
 import 'util.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
@@ -114,6 +115,8 @@ class ChatController extends ChangeNotifier {
   bool pendingReqHeld = false;
   final Map<String, String> bgAsks = {}; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
   final Map<String, Map<String, String>> bgAskMeta = {}; // 同上会话的回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
+  bool gConnected = false; // 全局事件流在线(hello 起、断开止):reconnectNow 据此立即重连,不等 10s 固定退避
+  bool _gSawHello = false; // 进程内收到过 hello:重连对齐补回的"新"卡才弹通知,首连只补徽标
 
   // ---- 工作区切换 ----
   /// 最近切换过的工作目录(最新在前):内存镜像启用的 ServerProfile.recentCwds
@@ -849,10 +852,17 @@ TextFormField(
     gSub?.cancel();
     gCancel?.call();
     gRetry?.cancel();
+    gConnected = false;
     final g = api!.globalEvents();
     gCancel = g.cancel;
     gSub = g.events.listen(
       (ev) {
+        if (ev['t'] == 'hello') {
+          gConnected = true;
+          // 重连/首连对齐:hello 带各会话仍待答的决策卡快照(旧服务端不带 asks → 跳过,维持旧行为)
+          if (ev.containsKey('asks')) _reconcileBgAsks(ev['asks'] as List);
+          return;
+        }
         final gid = ev['id'];
         if (ev['t'] == 'ui_request' &&
             gid is String &&
@@ -901,10 +911,50 @@ TextFormField(
 
   void _retryGlobal() {
     if (_disposed) return;
+    gConnected = false;
     gSub?.cancel();
     gCancel?.call();
     gRetry?.cancel();
     gRetry = Timer(const Duration(seconds: 10), _watchGlobal);
+  }
+
+  /// 全局流(重)连后按服务端快照对齐后台决策卡:断线期间错过的 ui_request 补上、
+  /// 错过的 ui_resolve/task_done 摘掉。当前会话的卡走自身事件流,不计入徽标
+  void _reconcileBgAsks(List asks) {
+    final seen = <String>{};
+    var changed = false;
+    for (final a in asks.cast<Map<String, dynamic>>()) {
+      final id = a['id'];
+      if (id is! String || id == sessionId) continue;
+      seen.add(id);
+      final title = (a['title'] ?? '') as String;
+      if (bgAsks[id] == title && bgAskMeta.containsKey(id)) continue;
+      final isNew = !bgAsks.containsKey(id);
+      bgAsks[id] = title;
+      final meta = bgAskMeta[id] = {
+        'reqId': (a['reqId'] ?? '') as String,
+        'cwd': (a['cwd'] ?? '') as String,
+        'path': (a['path'] ?? '') as String,
+      };
+      if (isNew && _gSawHello) {
+        // 重连补回的卡才弹通知;首连 hello 只补徽标(启动时静默)
+        Notifier.showAsk(
+          sessionKey: id,
+          title: title,
+          payload: [id, meta['reqId'], meta['cwd'], meta['path']].join('|'),
+        );
+      }
+      changed = true;
+    }
+    for (final id in bgAsks.keys.toList()) {
+      if (seen.contains(id)) continue;
+      bgAsks.remove(id);
+      bgAskMeta.remove(id);
+      Notifier.cancelAsk(id);
+      changed = true;
+    }
+    _gSawHello = true;
+    if (changed) _notify();
   }
 
   Future<void> _notifyBgDone(String id, {String? name, String? cwd}) async {
@@ -943,12 +993,16 @@ TextFormField(
     connected = false;
     _notify();
     final gen = _sessGen;
+    // 404 = 服务端可达但内存里没这个会话(重启/TTL 回收/另一端删除):第一级就按文件找回,不必空转两级;
+    // 连接层失败 = 服务端不可达:探测也是白等(GET 最长 ~20s),直接退避重连
+    final gone = err is SseHttpException && err.status == 404;
+    final unreachable = err is SseUnreachable;
     final d = [2, 3, 5, 8, 13, 21, 30][rTries < 6 ? rTries : 6];
     rTimer = Timer(Duration(milliseconds: reconnectBackoffMs * d), () async {
       rTimer = null;
       if (_disposed || gen != _sessGen) return; // 排队期间切了会话:新会话自带订阅
       // 连不上但服务端可达:多为服务重启丢了内存会话 → 按文件找回
-      if (rTries >= 2 && await _tryRevive()) return;
+      if ((gone || (!unreachable && rTries >= 2)) && await _tryRevive()) return;
       if (_disposed || gen != _sessGen) return; // revive 期间切了会话:别给新会话 rTries++/重订阅
       rTries++;
       reconnect();
@@ -1006,12 +1060,17 @@ TextFormField(
     _subscribeSse();
   }
 
-  /// 切回前台时若已断线,立即重连不等退避
+  /// 切回前台时若已断线,立即重连不等退避(会话流与全局流各看各的在线标志)
   void reconnectNow() {
     if (!connected && sessionId != null) {
       rTimer?.cancel();
       rTimer = null;
       reconnect();
+    }
+    if (!gConnected && api != null && !_disposed) {
+      gRetry?.cancel();
+      gRetry = null;
+      _watchGlobal();
     }
   }
 

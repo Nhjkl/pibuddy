@@ -5,9 +5,14 @@ import 'dart:html' show EventSource;
 /// SSE over browser EventSource (H5). Auth token goes in the query string —
 /// EventSource cannot set headers; server accepts ?token= for this.
 /// Emits {'t':'_open'} on open. Native auto-retry is disabled (es.close on
-/// error) so the caller's backoff owns reconnection.
+/// error) so the caller's backoff owns reconnection. [idleTimeout] is accepted
+/// for signature parity only: browsers surface dead EventSources via onError.
 ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
-connectSse(String url, String token) {
+connectSse(
+  String url,
+  String token, {
+  Duration idleTimeout = const Duration(seconds: 45),
+}) {
   final ctrl = StreamController<Map<String, dynamic>>();
   final es = EventSource('$url?token=$token');
   var errored = false;

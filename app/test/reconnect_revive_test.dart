@@ -33,15 +33,16 @@ void main() {
   });
   tearDown(() => fake.close());
 
-  test('T1 /events 404(服务端丢了内存会话)→ 阶梯 → 按文件找回 → 重连成功', () async {
-    fake.eventsFailCount = 3; // 前三次 404,revive 的 POST 之后恢复
+  test('T1 /events 404(服务端丢了内存会话)→ 第一级就按文件找回 → 重连成功', () async {
+    fake.eventsFailFor = 's9';
+    fake.eventsFailCount = 999; // s9 永远 404;revive 的 POST 之后换成 n1 才正常
     final c = mk();
     addTearDown(c.dispose);
 
     await c.useSession('s9', '旧会话');
     expect(await _until(() => c.connected), isTrue, reason: '应自动重连成功');
 
-    expect(fake.eventsHits, 4, reason: '三次 404 + 一次成功,不该 2s 一次无限打');
+    expect(fake.eventsHits, 2, reason: '一次 404 + 一次成功,不该 2s 一次无限打');
     expect(fake.listHits, 1, reason: 'GET /api/sessions 按文件找一次');
     expect(fake.postHits, 1, reason: 'POST /api/sessions 重开一次');
     expect(c.sessionId, 'n1', reason: '切到服务端重开后的新 id');
@@ -49,6 +50,36 @@ void main() {
     expect(ErrorLog.entries.any((e) => e.contains('已按文件恢复会话')), isTrue);
     expect(ErrorLog.entries.any((e) => e.contains('SSE HTTP 404')), isTrue,
         reason: '404 应带状态码进日志');
+  });
+
+  test('T9 404 = 服务端可达但会话没了:第一级(仅一次失败后)就探测找回,不等阶梯第三级', () async {
+    fake.eventsFailFor = 's9';
+    fake.eventsFailCount = 999;
+    final c = mk();
+    addTearDown(c.dispose);
+
+    await c.useSession('s9', '旧会话');
+    expect(await _until(() => fake.listHits == 1), isTrue, reason: '探测 GET /api/sessions');
+    expect(fake.eventsHits, 1, reason: '探测发生在第 1 次 /events 失败之后、第 2 次之前');
+    expect(await _until(() => c.connected), isTrue);
+  });
+
+  test('T10 连接被掐(服务不可达)→ 不做探测白等,纯退避重连;恢复后一次连通并补快照', () async {
+    fake.eventsResetCount = 3; // 前三次 /events 不回任何字节直接断开
+    final c = mk();
+    addTearDown(c.dispose);
+
+    await c.useSession('s9', '旧会话');
+    expect(await _until(() => c.connected), isTrue, reason: '服务端恢复后阶梯重连');
+
+    expect(fake.eventsHits, 4);
+    expect(fake.listHits, 0, reason: '连接层失败期间不该探测(GET 也是白等)');
+    expect(fake.postHits, 0);
+    expect(c.sessionId, 's9', reason: '会话没丢,不该 revive');
+    expect(c.items, hasLength(2), reason: '首连 _open 补拉快照');
+    expect(ErrorLog.entries.any((e) => e.contains('不可达')), isTrue,
+        reason: '连接层错误归一成 SseUnreachable');
+    expect(ErrorLog.entries.any((e) => e.contains('SSE HTTP')), isFalse);
   });
 
   test('T2 /events 401 → 不假在线,阶梯间隔递增不被清零;服务端恢复后一次连通', () async {
@@ -154,6 +185,7 @@ class _Fake {
   final List<HttpResponse> _sse = [];
   int eventsHits = 0, listHits = 0, postHits = 0;
   final List<int> eventsAt = []; // 每次 /events 命中的毫秒时间戳:验证阶梯间隔
+  int eventsResetCount = 0; // 前 N 次 /events 不回字节直接掐断连接(服务不可达)
   int eventsFailCount = 0; // 前 N 次 /events 返回 eventsStatus
   String? eventsFailFor; // 非 null 时只对该会话 id 失败
   int eventsStatus = 404;
@@ -176,10 +208,25 @@ class _Fake {
 
   Future<void> _handle(HttpRequest req) async {
     final p = req.uri.path;
+    if (p == '/api/events') {
+      // 全局流:本文件不测它,给个合法 hello 挂着即可(不能落进下面的会话 /events 分支)
+      final res = req.response;
+      res.headers.contentType = ContentType('text', 'event-stream');
+      res.bufferOutput = false;
+      _sse.add(res);
+      res.add(utf8.encode('data: ${jsonEncode({'t': 'hello', 'asks': []})}\n\n'));
+      await res.flush();
+      return;
+    }
     final seg = p.split('/'); // ''/api/sessions/<id>/events
     if (p.endsWith('/events')) {
       eventsHits++;
       eventsAt.add(_sw.elapsedMilliseconds);
+      if (eventsHits <= eventsResetCount) {
+        final sock = await req.response.detachSocket(writeHeaders: false);
+        sock.destroy();
+        return;
+      }
       final fail = (eventsFailFor == null || eventsFailFor == seg[3]) &&
           eventsHits <= eventsFailCount;
       if (fail) return _json(req, eventsStatus, {'error': 'session not loaded'});
