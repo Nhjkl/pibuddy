@@ -195,14 +195,14 @@ class _RadialSendButtonState extends State<RadialSendButton> {
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
           child: Container(
-            width: 44,
-            height: 44,
+            width: 48,
+            height: 48,
             decoration: BoxDecoration(
               gradient: T.bubbleGradient,
               shape: BoxShape.circle,
               boxShadow: context.palette.shadowBrand,
             ),
-            child: Icon(icon, color: T.textOnGradient, size: 22),
+            child: Icon(icon, color: T.textOnGradient, size: 24),
           ),
         ),
       ),

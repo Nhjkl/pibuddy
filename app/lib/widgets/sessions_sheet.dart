@@ -6,6 +6,7 @@ import '../error_log.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import 'workspace_sheet.dart';
 
 // ---------------- 历史会话抽屉 ----------------
 // 打开即弹层(A5):列表在层内异步加载,加载期显示骨架屏,不再阻塞弹层出现。
@@ -417,6 +418,31 @@ class _SessionsBodyState extends State<_SessionsBody> {
                       ),
                     ),
                   ),
+                  if (!_selecting)
+                    // 工作区入口(原输入卡芯片移到这里):切换后列表会变,
+                    // 先收历史层再开工作区层,避免两层叠加后内容过期
+                    TextButton.icon(
+                      onPressed: () async {
+                        final nav = Navigator.of(context); // 活跃时先取引用
+                        nav.pop(); // 收历史层
+                        await Future.delayed(const Duration(milliseconds: 260));
+                        if (!nav.mounted) return;
+                        showWorkspaceSheet(
+                          nav.context,
+                          c,
+                        ); // 用根导航 context 开工作区层
+                      },
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(44, 40),
+                      ),
+                      icon: const Icon(Icons.folder_open_outlined, size: 16),
+                      label: const Text(
+                        '工作区',
+                        style: TextStyle(fontSize: T.fsLabel),
+                      ),
+                    ),
                   if (_selecting)
                     TextButton(
                       onPressed: () => setState(() {

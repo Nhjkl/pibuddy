@@ -9,8 +9,8 @@ import 'ask_card.dart';
 import '../util.dart';
 import 'image_viewer.dart';
 import 'radial_send_button.dart';
+import 'sessions_sheet.dart';
 import 'skill_panel.dart';
-import 'workspace_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
 
@@ -58,40 +58,49 @@ class _Chip extends StatelessWidget {
       child: InkWell(
         borderRadius: r,
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: dense ? 3.5 : 6,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: dense ? 13 : 15, color: iconColor),
-              const SizedBox(width: 6),
-              Flexible(
-                // 标签变化(切工作区/换模型)时淡入,不生硬跳变
-                child: AnimatedSwitcher(
-                  duration: T.durBase,
-                  switchInCurve: T.curve,
-                  switchOutCurve: T.curve,
-                  transitionBuilder: (child, anim) =>
-                      FadeTransition(opacity: anim, child: child),
-                  child: Text(
-                    label,
-                    key: ValueKey(label),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      height: 1.2,
-                      fontWeight: FontWeight.w600,
-                      color: labelColor,
+        child: ConstrainedBox(
+          // 拇指热区:胶囊不管内容多矮,点击区保底 40/44dp
+          constraints: BoxConstraints(minHeight: dense ? 40 : 44),
+          child: Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: dense ? 3.5 : 6,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: dense ? 13 : 15, color: iconColor),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    // 标签变化(切工作区/换模型)时淡入,不生硬跳变
+                    child: AnimatedSwitcher(
+                      duration: T.durBase,
+                      switchInCurve: T.curve,
+                      switchOutCurve: T.curve,
+                      transitionBuilder: (child, anim) =>
+                          FadeTransition(opacity: anim, child: child),
+                      child: Text(
+                        label,
+                        key: ValueKey(label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsLabel,
+                          height: 1.2,
+                          fontWeight: FontWeight.w600,
+                          color: labelColor,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 2),
+                    trailing!,
+                  ],
+                ],
               ),
-              if (trailing != null) ...[const SizedBox(width: 2), trailing!],
-            ],
+            ),
           ),
         ),
       ),
@@ -288,6 +297,9 @@ class InputBar extends StatelessWidget {
           sel ?? '',
         ]).first ??
         '';
+    // 当前会话用量:展示在头部右侧,点击展开用量明细(原底部 102k 入口移到这里)
+    final used = c.ctxUsed();
+    final selWin = sel == null ? null : c.modelCw[sel];
     final headerStyle = TextStyle(
       fontSize: 15,
       height: 1.3,
@@ -310,15 +322,37 @@ class InputBar extends StatelessWidget {
             Text('切换模型', style: headerStyle),
             const Spacer(),
             Flexible(
-              child: Text(
-                [
-                  selName,
-                  if (c.modelCw[sel] != null) fmtTok(c.modelCw[sel]!),
-                ].join(' · '),
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tailStyle.copyWith(color: cs.tertiary),
+              child: Tooltip(
+                message: '上下文用量明细',
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: used == null ? null : () => _ctxSheet(context),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        [
+                          selName,
+                          if (used != null && selWin != null)
+                            '${fmtTok(used)} / ${fmtTok(selWin)}'
+                          else if (used != null)
+                            fmtTok(used)
+                          else if (selWin != null)
+                            fmtTok(selWin),
+                        ].join(' · '),
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tailStyle.copyWith(color: cs.tertiary),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -384,8 +418,6 @@ class InputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final wsDir = c.temp ? ChatController.tempCwd : c.settings.cwd;
-    final ws = wsDir.split('/').where((s) => s.isNotEmpty).lastOrNull ?? '工作区';
     final modelName =
         (c.sessionId != null || c.pendingModel != null
                 ? (c.curModel ?? c.pendingModel)
@@ -648,139 +680,60 @@ class InputBar extends StatelessWidget {
                       filled: false,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 14,
+                        vertical: 10,
                       ),
                     ),
                   ),
-                  LayoutBuilder(
-                    builder: (context, box) {
-                      // 窄屏(小手机/大字号):省进度条,保证模型芯片有可视宽度
-                      final narrow = box.maxWidth < 340;
-                      return Row(
-                        children: [
-                          // 工作区 chip:点击切换工作区/临时会话;
-                          // 包 Flexible 窄屏时可收缩,不把模型芯片挤没
-                          Flexible(
-                            child: _Chip(
-                              icon: c.temp
-                                  ? Icons.bolt_outlined
-                                  : Icons.folder_open_outlined,
-                              iconColor: c.temp
-                                  ? cs.primary
-                                  : cs.onSurfaceVariant,
-                              label: ws,
-                              labelColor: cs.onSurface,
-                              dense: true,
-                              tooltip: c.temp
-                                  ? '临时会话(点击切换工作区)'
-                                  : '${c.settings.cwd}(点击切换)',
-                              onTap: () => showWorkspaceSheet(context, c),
+                  // 拇指弧布局:高频动作(历史/模型/图片/发送)全在一行,
+                  // 热区全部 ≥44dp、8px 间距;低频的工作区入口移入历史层
+                  Row(
+                    children: [
+                      _Chip(
+                        icon: Icons.history_rounded,
+                        iconColor: cs.onSurfaceVariant,
+                        label: '历史',
+                        labelColor: cs.onSurface,
+                        dense: true,
+                        tooltip: '历史会话(切换/恢复)',
+                        onTap: () => showSessionsSheet(context, c),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _Chip(
+                            icon: Icons.auto_awesome_outlined,
+                            iconColor: cs.primary,
+                            label: '$modelName$thinkTag',
+                            labelColor: cs.onSurface,
+                            tooltip: '切换模型 / 思考等级',
+                            onTap: () => _modelSheet(context),
+                            trailing: Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _Chip(
-                                icon: Icons.auto_awesome_outlined,
-                                iconColor: cs.primary,
-                                label: '$modelName$thinkTag',
-                                labelColor: cs.onSurface,
-                                tooltip: '切换模型 / 思考等级',
-                                onTap: () => _modelSheet(context),
-                                trailing: Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 18,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (c.sessionId != null) ...[
-                            const SizedBox(width: 4),
-                            _ctxMeter(context, compact: narrow),
-                          ],
-                          IconButton(
-                            tooltip: '添加图片',
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 44,
-                            ),
-                            icon: const Icon(Icons.image_outlined, size: 22),
-                            onPressed: () => _attach(context),
-                          ),
-                          const SizedBox(width: 4),
-                          RadialSendButton(c),
-                        ],
-                      );
-                    },
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '添加图片',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.image_outlined, size: 22),
+                        onPressed: () => _attach(context),
+                      ),
+                      const SizedBox(width: 8),
+                      RadialSendButton(c),
+                    ],
                   ),
                 ],
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  /// 上下文占用:used/window + 迷你进度条;
-  /// compact(窄屏)时只留数字,进度条省出来给模型芯片
-  Widget _ctxMeter(BuildContext context, {bool compact = false}) {
-    final cs = Theme.of(context).colorScheme;
-    final used = c.ctxUsed();
-    if (used == null) return const SizedBox.shrink();
-    final win = c.modelCw[c.curModel];
-    final ratio = (win != null && win > 0)
-        ? (used / win).clamp(0.0, 1.0)
-        : null;
-    final col = ratio == null
-        ? cs.onSurfaceVariant
-        : ratio > 0.9
-        ? cs.error
-        : ratio > 0.7
-        ? context.palette.warn
-        : cs.onSurfaceVariant;
-    final r = BorderRadius.circular(8);
-    return Material(
-      color: Colors.transparent,
-      borderRadius: r,
-      child: InkWell(
-        borderRadius: r,
-        onTap: () => _ctxSheet(context),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                win != null ? '${fmtTok(used)}/${fmtTok(win)}' : fmtTok(used),
-                style: TextStyle(
-                  fontSize: T.fsMicro,
-                  height: 1.2,
-                  color: col,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              if (ratio != null && !compact) ...[
-                const SizedBox(width: 6),
-                SizedBox(
-                  width: 40,
-                  height: 3,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: ratio,
-                      minHeight: 3,
-                      backgroundColor: context.palette.stroke,
-                      valueColor: AlwaysStoppedAnimation(col),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
         ),
       ),
     );

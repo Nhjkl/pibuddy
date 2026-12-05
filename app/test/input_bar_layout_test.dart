@@ -6,8 +6,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // C1/A10:输入卡紧凑化 — 思考档并入模型芯片("思:"前缀);
 // 手机上回车换行(不发消息),发送交给径向发送按钮。
+// 拇指弧改版(v1.2.36):历史会话芯片回到底行左一,工作区芯片移入历史层。
 
 void main() {
+  testWidgets('底行拇指弧:历史芯片在最左,工作区芯片不再占底行', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.thinkLevels = ['minimal', 'high'];
+    c.curThink = 'low';
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InputBar(c))));
+    expect(find.text('历史'), findsOneWidget);
+    // 工作区芯片已移除(入口在历史层头部)
+    expect(find.text('pibuddy'), findsNothing);
+    // 历史芯片在模型芯片左侧
+    final hist = tester.getCenter(find.text('历史'));
+    final model = tester.getCenter(find.textContaining('思:低'));
+    expect(hist.dx, lessThan(model.dx));
+  });
+
   testWidgets('模型芯片合并思考档:显示 思:低', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = ChatController();
