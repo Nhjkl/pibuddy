@@ -652,53 +652,69 @@ class InputBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Row(
-                    children: [
-                      // 工作区 chip:点击切换工作区/临时会话(收进底部行,高度减小)
-                      _Chip(
-                        icon: c.temp
-                            ? Icons.bolt_outlined
-                            : Icons.folder_open_outlined,
-                        iconColor: c.temp ? cs.primary : cs.onSurfaceVariant,
-                        label: ws,
-                        labelColor: cs.onSurface,
-                        dense: true,
-                        tooltip: c.temp
-                            ? '临时会话(点击切换工作区)'
-                            : '${c.settings.cwd}(点击切换)',
-                        onTap: () => showWorkspaceSheet(context, c),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: _Chip(
-                            icon: Icons.auto_awesome_outlined,
-                            iconColor: cs.primary,
-                            label: '$modelName$thinkTag',
-                            labelColor: cs.onSurface,
-                            tooltip: '切换模型 / 思考等级',
-                            onTap: () => _modelSheet(context),
-                            trailing: Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 18,
-                              color: cs.onSurfaceVariant,
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      // 窄屏(小手机/大字号):省进度条,保证模型芯片有可视宽度
+                      final narrow = box.maxWidth < 340;
+                      return Row(
+                        children: [
+                          // 工作区 chip:点击切换工作区/临时会话;
+                          // 包 Flexible 窄屏时可收缩,不把模型芯片挤没
+                          Flexible(
+                            child: _Chip(
+                              icon: c.temp
+                                  ? Icons.bolt_outlined
+                                  : Icons.folder_open_outlined,
+                              iconColor: c.temp
+                                  ? cs.primary
+                                  : cs.onSurfaceVariant,
+                              label: ws,
+                              labelColor: cs.onSurface,
+                              dense: true,
+                              tooltip: c.temp
+                                  ? '临时会话(点击切换工作区)'
+                                  : '${c.settings.cwd}(点击切换)',
+                              onTap: () => showWorkspaceSheet(context, c),
                             ),
                           ),
-                        ),
-                      ),
-                      if (c.sessionId != null) ...[
-                        const SizedBox(width: 4),
-                        _ctxMeter(context),
-                      ],
-                      IconButton(
-                        tooltip: '添加图片',
-                        icon: const Icon(Icons.image_outlined, size: 22),
-                        onPressed: () => _attach(context),
-                      ),
-                      const SizedBox(width: 4),
-                      RadialSendButton(c),
-                    ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _Chip(
+                                icon: Icons.auto_awesome_outlined,
+                                iconColor: cs.primary,
+                                label: '$modelName$thinkTag',
+                                labelColor: cs.onSurface,
+                                tooltip: '切换模型 / 思考等级',
+                                onTap: () => _modelSheet(context),
+                                trailing: Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (c.sessionId != null) ...[
+                            const SizedBox(width: 4),
+                            _ctxMeter(context, compact: narrow),
+                          ],
+                          IconButton(
+                            tooltip: '添加图片',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                            icon: const Icon(Icons.image_outlined, size: 22),
+                            onPressed: () => _attach(context),
+                          ),
+                          const SizedBox(width: 4),
+                          RadialSendButton(c),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -709,8 +725,9 @@ class InputBar extends StatelessWidget {
     );
   }
 
-  /// 上下文占用:used/window + 迷你进度条
-  Widget _ctxMeter(BuildContext context) {
+  /// 上下文占用:used/window + 迷你进度条;
+  /// compact(窄屏)时只留数字,进度条省出来给模型芯片
+  Widget _ctxMeter(BuildContext context, {bool compact = false}) {
     final cs = Theme.of(context).colorScheme;
     final used = c.ctxUsed();
     if (used == null) return const SizedBox.shrink();
@@ -746,7 +763,7 @@ class InputBar extends StatelessWidget {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              if (ratio != null) ...[
+              if (ratio != null && !compact) ...[
                 const SizedBox(width: 6),
                 SizedBox(
                   width: 40,
