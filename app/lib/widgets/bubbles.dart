@@ -419,6 +419,7 @@ class _TranscriptViewState extends State<TranscriptView> {
   }
 
   /// 无边框的可点胶囊底:折叠条 / 单轮 meta 共用,ink 波纹裁在圆角内
+  /// 内距横 6(间距原型 strip-spacing 2026-12-06 拍板;共用底一起收紧,用户已确认)
   Widget _chipSurface(
     BuildContext context,
     Widget child, {
@@ -432,7 +433,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         borderRadius: r,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           child: child,
         ),
       ),
@@ -440,9 +441,10 @@ class _TranscriptViewState extends State<TranscriptView> {
   }
 
   /// 折叠条:一轮的生命周期 chips ☁请求 → 🧠思考 → ⚧工具×N → 💬回复,耗时右对齐收尾。
-  /// 谁在工作谁的图标变实+皮球弹跳(同尺寸原地替换,宽度不变,零抖动);
-  /// chips 贴左单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小;耗时贴右不缩。
-  /// 次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
+  /// 弹跳权单一来源:运行期任何时刻有且只有一个图标变实+皮球弹跳(同尺寸原地替换,
+  /// 宽度不变,零抖动);阶段空隙(tool_end 后下个事件未到、报错空档)按住上一个不断档;
+  /// run 收敛后全部静止。chips 贴左单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小;
+  /// 耗时贴右不缩。次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   Widget _runStrip(
     BuildContext context,
     UserMsg? user,
@@ -468,6 +470,31 @@ class _TranscriptViewState extends State<TranscriptView> {
         !toolRunning &&
         !askRunning &&
         liveTurn.text.isNotEmpty;
+    // 单一弹跳源:任何时刻最多一个 chip 弹跳。事件流两阶段之间有空隙(tool_end 后
+    // 下一段思考/delta 还没来、脚本报错后的空档),按住上一个活动不断档(rule A);
+    // run 收敛(busy=false)后 breath 为 null,全部静止。
+    String? hold;
+    if (liveTurn != null) {
+      if (liveTurn.tools.isNotEmpty) {
+        final last = liveTurn.tools.last;
+        hold = last.name == 'ask_user' ? 'ask' : 'tool';
+      } else if (liveTurn.thinkSegs > 0) {
+        hold = 'think';
+      } else {
+        hold = 'req'; // 刚建轮还没有事件:视为等接口
+      }
+    }
+    final breath = waiting
+        ? 'req'
+        : thinking
+        ? 'think'
+        : toolRunning
+        ? 'tool'
+        : askRunning
+        ? 'ask'
+        : replying
+        ? 'reply'
+        : hold;
     // 请求数 = 已开始的轮数(一轮 = 一次 API 调用),正在等接口再 +1
     final requests = turns.length + (waiting ? 1 : 0);
     final segs = turns.fold<int>(0, (s, a) => s + a.thinkSegs);
@@ -489,10 +516,16 @@ class _TranscriptViewState extends State<TranscriptView> {
           Icons.cloud_outlined,
           cs.primary,
           requests,
-          running: waiting,
+          running: breath == 'req',
         ),
       if (segs > 0)
-        _actChip(cs, Icons.psychology_alt, p.thinking, segs, running: thinking),
+        _actChip(
+          cs,
+          Icons.psychology_alt,
+          p.thinking,
+          segs,
+          running: breath == 'think',
+        ),
       // 决策分岔独立 chip:与普通工具分开计数,挂起中由它呼吸(等回答也是"在工作")
       if (asks.isNotEmpty)
         _actChip(
@@ -500,7 +533,7 @@ class _TranscriptViewState extends State<TranscriptView> {
           Icons.alt_route,
           cs.primary,
           asks.length,
-          running: askRunning,
+          running: breath == 'ask',
         ),
       if (plain.isNotEmpty)
         _actChip(
@@ -508,7 +541,7 @@ class _TranscriptViewState extends State<TranscriptView> {
           Icons.build_outlined,
           p.warn, // 与 ☁ primary 色相拉开(原 p.tool 深色下与 primary 几乎同色)
           plain.length,
-          running: toolRunning,
+          running: breath == 'tool',
         ),
       if (fails > 0)
         _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
@@ -519,7 +552,7 @@ class _TranscriptViewState extends State<TranscriptView> {
           Icons.chat_bubble_outline,
           cs.onSurfaceVariant, // 已完成态用中性灰,不再和链接/选中色撞色
           replies,
-          running: replying,
+          running: breath == 'reply',
         ),
     ];
     // 无障碍:折叠条对读屏不是一串 meaningless “×31 ×20”,给一句可读摘要
@@ -562,9 +595,9 @@ class _TranscriptViewState extends State<TranscriptView> {
                           size: 14,
                           color: cs.onSurfaceVariant,
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 2),
                         for (var i = 0; i < chips.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 7),
+                          if (i > 0) const SizedBox(width: 2),
                           chips[i],
                         ],
                       ],
@@ -594,7 +627,7 @@ class _TranscriptViewState extends State<TranscriptView> {
     );
   }
 
-  /// 单个动作 chip:图标 + 计数(次数>1 才显示 ×N,失败恒显);
+  /// 单个动作 chip:图标 + 计数(次数>1 才显示 ×N,失败恒显),图标↔计数贴死(隙 0);
   /// running 时图标变实(轮廓→填充)+放大脉冲
   Widget _actChip(
     ColorScheme cs,
@@ -610,7 +643,6 @@ class _TranscriptViewState extends State<TranscriptView> {
       children: [
         _Breath(icon: icon, color: color, active: running),
         if (showCount) ...[
-          const SizedBox(width: 2),
           Text(
             '×$count',
             style: TextStyle(
