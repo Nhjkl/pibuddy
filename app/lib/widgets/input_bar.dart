@@ -784,6 +784,8 @@ class InputBar extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              // 模型 chip 与 + 键之间留 8px 缝隙(chip 文字长时不顶住)
+                              const SizedBox(width: 8),
                               // 附件键(相册 / 拍照 / 文件):淡底胶囊,与模型 chip 同款;
                               // 点开在上方弹出纵向栈动作,与忙时发送键同一套浮动菜单
                               AttachButton(c),
