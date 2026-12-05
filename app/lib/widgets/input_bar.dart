@@ -58,8 +58,8 @@ class _Chip extends StatelessWidget {
         borderRadius: r,
         onTap: onTap,
         child: ConstrainedBox(
-          // 拇指热区:胶囊不管内容多矮,点击区保底 40dp(input-polish 定值)
-          constraints: const BoxConstraints(minHeight: 40),
+          // 拇指热区:胶囊不管内容多矮,点击区保底 44dp(input-polish 定值)
+          constraints: const BoxConstraints(minHeight: 44),
           child: Center(
             child: Padding(
               padding: EdgeInsets.symmetric(
@@ -752,34 +752,46 @@ class InputBar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // 底行只留高频动作(模型/图片/发送):热区全部 ≥44dp、8px 间距;
+                      // 底行只留高频动作(模型/图片/发送):热区统一 44dp、6px 间距,
+                      // 与文字区之间加发丝线自成一层(input-bottom 原型 A+B 合体);
                       // 历史 + 工作区入口已上移到顶部路径条,模型 chip 不再被挤压
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _Chip(
-                                icon: Icons.auto_awesome_outlined,
-                                iconColor: cs.primary,
-                                label: '$modelName$thinkTag',
-                                labelColor: cs.onSurface,
-                                tooltip: '切换模型 / 思考等级',
-                                onTap: () => _modelSheet(context),
-                                trailing: Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 18,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(color: context.palette.hairline),
                             ),
                           ),
-                          // 附件键(相册 / 拍照 / 文件):淡底胶囊,与模型 chip 同款;
-                          // 点开沿弧线弹出三个动作,与忙时发送键同一套浮动菜单
-                          AttachButton(c),
-                          const SizedBox(width: 8),
-                          RadialSendButton(c),
-                        ],
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _Chip(
+                                    icon: Icons.auto_awesome_outlined,
+                                    iconColor: cs.primary,
+                                    label: '$modelName$thinkTag',
+                                    labelColor: cs.onSurface,
+                                    tooltip: '切换模型 / 思考等级',
+                                    onTap: () => _modelSheet(context),
+                                    trailing: Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 18,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              // 附件键(相册 / 拍照 / 文件):淡底胶囊,与模型 chip 同款;
+                              // 点开在上方弹出纵向栈动作,与忙时发送键同一套浮动菜单
+                              AttachButton(c),
+                              const SizedBox(width: 6),
+                              RadialSendButton(c),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),

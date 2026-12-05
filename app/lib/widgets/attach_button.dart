@@ -12,8 +12,10 @@ import '../util.dart';
 import 'file_chip.dart';
 import 'radial_menu.dart';
 
-/// 附件键(输入栏底行,发送键左侧):点开沿左上弧线弹出 相册 / 拍照 / 文件(与忙时发送键同一套弧线菜单)。
-/// 选中即上传到服务器临时目录:图片进缩略图区,其它文件进文件 chip 区,上传中显示进度;
+/// 底部 + 键(输入栏底行,发送键左侧):点开在上方弹出纵向栈菜单,两组 ——
+/// 会话组(简洁模式 / 临时会话 / 新会话)+ 附件组(相册 / 拍照 / 文件,发丝线分隔),
+/// 与忙时发送键同一套浮动菜单。原来顶栏的三个入口收归于此(顶栏只留设置)。
+/// 附件选中即上传到服务器临时目录:图片进缩略图区,其它文件进文件 chip 区,上传中显示进度;
 /// 发送时每个附件以 `[附件] 路径` 一行随消息带给 AI。
 class AttachButton extends StatefulWidget {
   final ChatController c;
@@ -41,25 +43,54 @@ class _AttachButtonState extends State<AttachButton> {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
     final cs = Theme.of(context).colorScheme;
+    final c = widget.c;
     _menu = openRadialMenu(
       context: context,
       center: box.localToGlobal(box.size.center(Offset.zero)),
       centerIcon: Icons.close,
-      centerTooltip: '关闭附件选项',
+      centerTooltip: '关闭菜单',
       onClosed: () => _menu = null,
       actions: [
+        // 会话组:原顶栏三入口收归于此(简洁开关/临时会话带状态高亮)
         RadialAction(
-          offset: const Offset(-112, -8),
+          icon: Icons.visibility_off_outlined,
+          label: '简洁模式',
+          color: c.settings.compact ? cs.primary : cs.onSurfaceVariant,
+          onTap: () {
+            _close();
+            c.toggleCompact();
+          },
+        ),
+        RadialAction(
+          icon: Icons.bolt_outlined,
+          label: '临时会话',
+          color: c.temp ? cs.primary : cs.onSurfaceVariant,
+          onTap: () {
+            _close();
+            c.newSession(temp: true);
+          },
+        ),
+        RadialAction(
+          icon: Icons.add_comment_outlined,
+          label: '新会话',
+          color: cs.onSurfaceVariant,
+          onTap: () {
+            _close();
+            c.newSession();
+          },
+        ),
+        // 附件组:与上组用发丝线分隔
+        RadialAction(
           icon: Icons.photo_library_outlined,
           label: '相册',
           color: cs.primary,
+          dividedAbove: true,
           onTap: () {
             _close();
             _pickImage(ImageSource.gallery);
           },
         ),
         RadialAction(
-          offset: const Offset(-82, -82),
           icon: Icons.photo_camera_outlined,
           label: '拍照',
           color: cs.tertiary,
@@ -69,7 +100,6 @@ class _AttachButtonState extends State<AttachButton> {
           },
         ),
         RadialAction(
-          offset: const Offset(-8, -112),
           icon: Icons.attach_file_rounded,
           label: '文件',
           color: cs.secondary,
@@ -154,9 +184,10 @@ class _AttachButtonState extends State<AttachButton> {
         onTap: _open,
         borderRadius: BorderRadius.circular(T.rChip),
         child: Tooltip(
-          message: '添加附件',
+          message: '更多操作',
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
+            // 底行按钮热区统一 44(input-polish 定值)
+            constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Icon(Icons.add_rounded, size: 28, color: cs.onSurfaceVariant),

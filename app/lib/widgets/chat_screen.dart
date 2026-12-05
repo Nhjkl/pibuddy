@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat_controller.dart';
 import '../models.dart';
@@ -113,15 +112,6 @@ class _ChatScreenState extends State<ChatScreen>
     c.dispose();
     scroll.dispose();
     super.dispose();
-  }
-
-  /// 简洁模式开关:隐藏中间过程,只看最终回答;持久化到 prefs
-  Future<void> _toggleCompact() async {
-    final v = !c.settings.compact;
-    c.settings.compact = v;
-    c.refresh();
-    final p = await SharedPreferences.getInstance();
-    await p.setBool('compact', v);
   }
 
   Future<void> _openSettings() async {
@@ -375,27 +365,8 @@ class _ChatScreenState extends State<ChatScreen>
             ),
           ),
           actions: [
-            IconButton(
-              icon: Icon(
-                Icons.visibility_off_outlined,
-                color: c.settings.compact ? cs.primary : null,
-              ),
-              tooltip: c.settings.compact ? '简洁模式:只看结果(点击关闭)' : '简洁模式:隐藏中间过程',
-              onPressed: _toggleCompact,
-            ),
-            IconButton(
-              icon: Icon(
-                Icons.bolt_outlined,
-                color: c.temp ? cs.primary : null,
-              ),
-              tooltip: '临时会话(${ChatController.tempCwd})',
-              onPressed: () => c.newSession(temp: true),
-            ),
-            IconButton(
-              icon: const Icon(Icons.add_comment_outlined),
-              tooltip: '新会话',
-              onPressed: c.newSession,
-            ),
+            // 简洁模式 / 临时会话 / 新会话已收归输入栏底部 + 菜单(会话组);
+            // 顶栏只留设置(带更新角标)
             IconButton(
               icon: Stack(
                 clipBehavior: Clip.none,

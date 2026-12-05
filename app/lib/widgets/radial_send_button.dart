@@ -4,7 +4,7 @@ import '../chat_controller.dart';
 import '../util.dart';
 import 'radial_menu.dart';
 
-/// 忙时发送键:点击沿左上弧线展开插话/排队/终止(radial_menu.dart),点空白或中心关闭。
+/// 忙时发送键:点击在上方展开纵向栈菜单 插话/排队/终止(radial_menu.dart),点空白或中心关闭。
 /// 空闲时是主操作键:按下有 0.94 的"咔嗒"缩放,输入为空时整体变淡。
 class RadialSendButton extends StatefulWidget {
   final ChatController c;
@@ -52,7 +52,6 @@ class _RadialSendButtonState extends State<RadialSendButton> {
       onClosed: () => _menu = null, // 点遮罩/中心钮收起时同步句柄(didUpdateWidget 收尾用)
       actions: [
         RadialAction(
-          offset: const Offset(-112, -8),
           icon: Icons.schedule,
           label: '排队发送',
           color: cs.primary,
@@ -65,7 +64,6 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               : null,
         ),
         RadialAction(
-          offset: const Offset(-82, -82),
           icon: Icons.bolt,
           label: '插话发送',
           color: cs.tertiary,
@@ -78,7 +76,6 @@ class _RadialSendButtonState extends State<RadialSendButton> {
               : null,
         ),
         RadialAction(
-          offset: const Offset(-8, -112),
           icon: Icons.stop_circle_outlined,
           label: '终止任务',
           color: cs.error,

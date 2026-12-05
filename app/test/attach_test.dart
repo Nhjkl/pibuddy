@@ -15,7 +15,7 @@ import 'package:pibuddy_app/widgets/radial_send_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // 附件(文件上传):消息里每个附件一行 `[附件] <绝对路径>`;气泡据此渲染图片 / 文件卡片;
-// 附件键复用忙时发送键的弧线浮动菜单(相册 / 拍照 / 文件)。
+// 附件键(现 + 键)复用忙时发送键的纵向栈浮动菜单(会话组 + 附件组)。
 
 const _pdf = '/tmp/pibuddy/abcdefghij1234-需求文档.pdf';
 
@@ -155,24 +155,38 @@ void main() {
     expect(FileCard.displayName('/tmp/pibuddy/oldformat.jpg'), 'oldformat.jpg');
   });
 
-  testWidgets('附件键:点开弧线菜单出现 相册/拍照/文件,中心为关闭;点遮罩收起', (
+  testWidgets('+键:纵向栈菜单两组(会话组+附件组),中心为关闭;点遮罩收起', (
     tester,
   ) async {
     final c = ChatController();
     addTearDown(c.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: InputBar(c))),
+      // 输入栏贴底,与真机一致:菜单要在锚点上方弹出需要上方有足够空间
+      MaterialApp(
+        home: Scaffold(
+          body: Column(children: [const Spacer(), InputBar(c)]),
+        ),
+      ),
     );
-    await tester.tap(find.byTooltip('添加附件'));
+    await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
+    // 会话组(原顶栏三入口收归于此)
+    expect(find.text('简洁模式'), findsOneWidget);
+    expect(find.text('临时会话'), findsOneWidget);
+    expect(find.text('新会话'), findsOneWidget);
+    // 附件组
     expect(find.text('相册'), findsOneWidget);
     expect(find.text('拍照'), findsOneWidget);
     expect(find.text('文件'), findsOneWidget);
-    expect(find.byTooltip('关闭附件选项'), findsOneWidget);
-    // 菜单弹出在锚点左上方:动作位置都偏左上
+    expect(find.byTooltip('关闭菜单'), findsOneWidget);
+    // 菜单弹出在锚点右上方:纵向栈,所有动作都在锚点上方、右缘对齐
     final anchor = tester.getCenter(find.byType(AttachButton));
     expect(tester.getCenter(find.text('文件')).dy, lessThan(anchor.dy));
-    expect(tester.getCenter(find.text('相册')).dx, lessThan(anchor.dx));
+    expect(tester.getCenter(find.text('拍照')).dy, lessThan(anchor.dy));
+    expect(tester.getCenter(find.text('相册')).dy, lessThan(anchor.dy));
+    expect(tester.getCenter(find.text('新会话')).dy, lessThan(anchor.dy));
+    expect(tester.getCenter(find.text('临时会话')).dy, lessThan(anchor.dy));
+    expect(tester.getCenter(find.text('简洁模式')).dy, lessThan(anchor.dy));
     await tester.tapAt(const Offset(5, 5)); // 遮罩
     await tester.pumpAndSettle();
     expect(find.text('相册'), findsNothing);

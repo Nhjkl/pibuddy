@@ -202,6 +202,15 @@ class ChatController extends ChangeNotifier {
     return p;
   }
 
+  /// 简洁模式开关:隐藏中间过程只看最终回答;prefs 持久化
+  /// (入口在输入栏 + 菜单的会话组,顶栏不再单独占一键)
+  Future<void> toggleCompact() async {
+    settings.compact = !settings.compact;
+    refresh();
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('compact', settings.compact);
+  }
+
   // ---- startup ----
 
   Future<void> load() async {
