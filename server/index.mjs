@@ -1038,6 +1038,8 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
       settleAllPendingUi(e); // 退出前解决未决决策卡,工具 Promise 不悬挂到进程死
       e.s.dispose();
     }
-    process.exit(0);
+    // res.write 异步落盘,立即 exit 会把缓冲里的 ui_resolve 截断(手机端收不到摘卡广播);
+    // 给 libuv 一轮 flush 时间再退
+    setTimeout(() => process.exit(0), 200);
   });
 }
