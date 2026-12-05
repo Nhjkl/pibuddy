@@ -794,13 +794,20 @@ class _TreeSheetState extends State<_TreeSheet> {
     final showTemp =
         _sessions.containsKey(temp.cwd) &&
         ((_sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp);
+    // 工作区卡片之间留呼吸感:组与组之间隔 8px;同组内的会话子行保持连续
+    // (树线逐行自绘,中间不能断,所以只在组间加间距,不在组内加)
+    final groups = <List<Widget>>[
+      if (c.temp && showTemp) _wsNodes(temp),
+      for (final w in _ordered) _wsNodes(w),
+      if (!c.temp && showTemp) _wsNodes(temp),
+    ];
     final children = <Widget>[];
-    if (c.temp && showTemp) children.addAll(_wsNodes(temp));
-    for (final w in _ordered) {
-      children.addAll(_wsNodes(w));
+    for (final g in groups) {
+      if (children.isNotEmpty) children.add(const SizedBox(height: 8));
+      children.addAll(g);
     }
-    if (!c.temp && showTemp) children.addAll(_wsNodes(temp));
     if (_hidden.isNotEmpty) {
+      if (children.isNotEmpty) children.add(const SizedBox(height: 8));
       children.add(_hiddenHeader(context));
       if (_hiddenOpen) {
         children.addAll([for (final cwd in _hidden) _hiddenRow(context, cwd)]);
@@ -808,7 +815,7 @@ class _TreeSheetState extends State<_TreeSheet> {
     }
     children.add(const SizedBox(height: 8));
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
       children: children,
     );
   }
@@ -936,7 +943,7 @@ class _TreeSheetState extends State<_TreeSheet> {
           onTap: () => _toggleWs(w),
           onLongPress: () => _wsActions(w),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+            padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
             child: Row(
               children: [
                 AnimatedRotation(

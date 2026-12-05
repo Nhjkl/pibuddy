@@ -187,6 +187,10 @@ void main() {
   SharedPreferences.setMockInitialValues({});
 
   Future<(_Ctl, _FakeApi)> pump(WidgetTester tester) async {
+    // 高个手机视口:默认 800px 高会裁掉列表尾部(临时节点/已隐藏段),点按落空
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final c = _Ctl();
     addTearDown(c.dispose);
     // 用例中途失败时弹层不会关,LayerGuard 会锁住后续用例,统一在 teardown 释放
