@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -468,9 +469,15 @@ class _TranscriptViewState extends State<TranscriptView> {
     final liveTurn = turns.isNotEmpty && turns.last.streaming ? turns.last : null;
     final thinking = liveTurn?.thinkOpen == true;
     final tools = turns.expand((a) => a.tools).toList();
-    final toolRunning = tools.any((t) => t.running);
-    final replying =
-        liveTurn != null && !thinking && !toolRunning && liveTurn.text.isNotEmpty;
+    final asks = tools.where((t) => t.name == 'ask_user').toList();
+    final plain = tools.where((t) => t.name != 'ask_user').toList();
+    final toolRunning = plain.any((t) => t.running);
+    final askRunning = asks.any((t) => t.running);
+    final replying = liveTurn != null &&
+        !thinking &&
+        !toolRunning &&
+        !askRunning &&
+        liveTurn.text.isNotEmpty;
     // 请求数 = 已开始的轮数(一轮 = 一次 API 调用),正在等接口再 +1
     final requests = turns.length + (waiting ? 1 : 0);
     final segs = turns.fold<int>(0, (s, a) => s + a.thinkSegs);
@@ -500,12 +507,21 @@ class _TranscriptViewState extends State<TranscriptView> {
           segs,
           running: thinking,
         ),
-      if (tools.isNotEmpty)
+      // 决策分岔独立 chip:与普通工具分开计数,挂起中由它呼吸(等回答也是"在工作")
+      if (asks.isNotEmpty)
+        _actChip(
+          cs,
+          Icons.alt_route,
+          cs.primary,
+          asks.length,
+          running: askRunning,
+        ),
+      if (plain.isNotEmpty)
         _actChip(
           cs,
           Icons.build_outlined,
           p.tool,
-          tools.length,
+          plain.length,
           running: toolRunning,
         ),
       if (fails > 0) _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
@@ -938,11 +954,19 @@ class _TranscriptViewState extends State<TranscriptView> {
         ));
       }
       for (final t in m.tools) {
-        final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
-        rows.add((
-          _tlNode(toolIcon(label), t.isError ? cs.error : p.tool),
-          _tlTool(context, t),
-        ));
+        final ask = AskStep.of(t);
+        if (ask != null) {
+          rows.add((
+            _tlNode(Icons.alt_route, t.isError ? cs.error : cs.primary),
+            _tlAsk(context, t, ask),
+          ));
+        } else {
+          final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
+          rows.add((
+            _tlNode(toolIcon(label), t.isError ? cs.error : p.tool),
+            _tlTool(context, t),
+          ));
+        }
       }
       final isLast = ti == turns.length - 1;
       if (m.text.isNotEmpty && !(isLast && skipLastText))
@@ -1197,6 +1221,127 @@ class _TranscriptViewState extends State<TranscriptView> {
     );
   }
 
+  /// 决策步骤行:问题 + 选项胶囊(选中高亮)/ 自定义回答 / 取消灰态;挂起中转圈。
+  /// 问答对本身就短,全部平铺,不做行内折叠,也不响应 toggleTool。
+  Widget _tlAsk(BuildContext context, ToolItem t, AskStep a) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final dim = cs.onSurfaceVariant;
+    Widget status;
+    if (t.running) {
+      status = const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    } else if (a.cancelled) {
+      status = Text(
+        '已取消',
+        style: TextStyle(fontSize: T.fsMicro, height: 1.3, color: dim),
+      );
+    } else {
+      status = Icon(Icons.check, size: 14, color: p.success);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  a.question,
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.3,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              status,
+            ],
+          ),
+        ),
+        if (a.hint != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Text(
+              a.hint!,
+              style: TextStyle(fontSize: T.fsMicro, height: 1.3, color: dim),
+            ),
+          ),
+        if (a.options.isNotEmpty || a.answer != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 3, bottom: 4),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                // 挂起=线框原色;已答未选/取消=灰化;选中=浅底+勾
+                for (final o in a.options)
+                  _askPill(
+                    context,
+                    o,
+                    state: a.pending
+                        ? _AskPillState.normal
+                        : a.answer == o
+                            ? _AskPillState.accent
+                            : _AskPillState.muted,
+                  ),
+                if (a.answer != null && !a.options.contains(a.answer))
+                  _askPill(context, a.answer!, state: _AskPillState.accent),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 选项小胶囊:accent=浅底+勾(选中/自定义答案);normal=线框; muted=灰化
+  Widget _askPill(BuildContext context, String label,
+      {required _AskPillState state}) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final accent = state == _AskPillState.accent;
+    final muted = state == _AskPillState.muted;
+    return Container(
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: accent ? p.thinkingBg : null,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent ? p.thinking : p.hairline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (accent) ...[
+            Icon(Icons.check, size: 12, color: p.thinking),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: T.fsMicro,
+              height: 1.2,
+              fontWeight: accent ? FontWeight.w600 : FontWeight.w400,
+              color: accent
+                  ? cs.onSurface
+                  : muted
+                      ? cs.onSurfaceVariant
+                      : cs.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 文本轮:可点开“回复 · N字”标签(与思考行同样式),展开后 markdown 渲染,长按复制
   Widget _tlText(BuildContext context, AssistantMsg m) {
     final cs = Theme.of(context).colorScheme;
@@ -1439,6 +1584,95 @@ String? _dayLabel(int? ts) {
   if (d.year == now.year) return '${d.month}月${d.day}日';
   return '${d.year}年${d.month}月${d.day}日';
 }
+
+// ---------------- 决策步骤(ask_user)----------------
+
+/// ask_user 步骤:从 ToolItem 还原问答对。渲染层解析,历史/live 同构——
+/// preview = toolPreview 的完整 args JSON(question/options/hint);
+/// result = 服务端稳定文案("用户选择了：X" / "用户取消了这次选择…" /
+/// "ask_user cancelled…")。解析失败回退普通工具行,不猜状态。
+class AskStep {
+  final String question;
+  final List<String> options;
+  final String? hint;
+  final String? answer; // 非空=已答;不在 options 里即自定义回答
+  final bool cancelled;
+  const AskStep({
+    required this.question,
+    this.options = const [],
+    this.hint,
+    this.answer,
+    this.cancelled = false,
+  });
+  bool get pending => !cancelled && answer == null;
+
+  /// 非 ask_user 返回 null,调用方回退普通工具行
+  static AskStep? of(ToolItem t) {
+    if (t.name != 'ask_user') return null;
+    var question = t.title.isNotEmpty ? t.title : '决策询问';
+    var options = const <String>[];
+    String? hint;
+    if (t.preview.isNotEmpty) {
+      try {
+        final v = jsonDecode(t.preview);
+        if (v is Map) {
+          final q = v['question'];
+          if (q is String && q.isNotEmpty) question = q;
+          final o = v['options'];
+          if (o is List) {
+            options = o
+                .map((e) => e.toString())
+                .where((e) => e.isNotEmpty)
+                .toList();
+          }
+          final h = v['hint'];
+          if (h is String && h.isNotEmpty) hint = h;
+        }
+      } catch (_) {}
+    }
+    if (t.running) {
+      return AskStep(question: question, options: options, hint: hint);
+    }
+    const picked = '用户选择了：';
+    const gaveUp = '用户取消了这次选择';
+    final r = t.result.trim();
+    if (r.startsWith(gaveUp) || r.startsWith('ask_user cancelled')) {
+      return AskStep(
+        question: question,
+        options: options,
+        hint: hint,
+        cancelled: true,
+      );
+    }
+    if (r.startsWith(picked)) {
+      return AskStep(
+        question: question,
+        options: options,
+        hint: hint,
+        answer: r.substring(picked.length).trim(),
+      );
+    }
+    if (r.isNotEmpty) {
+      // 未知文案(服务端格式未来变化):整段当答案展示
+      return AskStep(
+        question: question,
+        options: options,
+        hint: hint,
+        answer: r,
+      );
+    }
+    // 无结果且未在跑(历史截断等):按未答收场
+    return AskStep(
+      question: question,
+      options: options,
+      hint: hint,
+      cancelled: true,
+    );
+  }
+}
+
+/// 决策步骤选项胶囊态:挂起=线框原色;已答未选/取消=灰化;选中=浅底+勾
+enum _AskPillState { normal, accent, muted }
 
 /// 折叠条(某轮用户消息的全部中间过程摘要)
 class _StripBlock extends _Block {
