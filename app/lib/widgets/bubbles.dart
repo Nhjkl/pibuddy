@@ -209,6 +209,9 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   @override
   Widget build(BuildContext context) {
+    // 订阅主题亮度:切换深浅外观时本 build 重跑,配合指纹里的亮度分量
+    // 让所有块重烘 palette(见 _buildBlockCached)
+    final bright = Theme.of(context).brightness;
     final blocks = _blocks();
     // 结构收缩(切会话/删轮次)→ 缓存全部作废,防止旧 key 撞新对象
     if (blocks.length < _lastBlocks) _wCache.clear();
@@ -220,11 +223,12 @@ class _TranscriptViewState extends State<TranscriptView> {
       itemCount: blocks.length,
       // 块级 key:块顺序增删/合并态切换时只重排 diff,不整列表重建;
       // child 指纹未变时返回同一实例,Flutter 短路整棵子树(增量物化,
-      // 流式期间只有尾块真正重建)。代价:块内构建期烘入的 palette/字号
-      // 在主题运行时变化时不会重烘(本项目 palette 固定,可接受)
+      // 流式期间只有尾块真正重建)。指纹含亮度分量:切深浅外观时全部
+      // 失效重物化,块内烘入的 palette/字号才能跟上主题(bright 引用
+      // 同时让本 build 订阅主题变化,缺了它指纹再准也不会触发重建)
       itemBuilder: (context, i) => KeyedSubtree(
         key: blocks[i].key,
-        child: _buildBlockCached(context, blocks[i]),
+        child: _buildBlockCached(context, blocks[i], bright),
       ),
     );
   }
@@ -234,8 +238,9 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   /// 指纹命中 → 返回上次物化的同一 widget 实例(子树短路);
   /// 未命中才真构建并入库。缓存规模兜底:超界(久远陈旧条目)整体清空重建。
-  Widget _buildBlockCached(BuildContext context, _Block b) {
-    final fp = b.fingerprint;
+  /// 指纹混入亮度:切深浅外观时所有块失效,重物化时烘入新 palette。
+  Widget _buildBlockCached(BuildContext context, _Block b, Brightness bright) {
+    final fp = Object.hash(b.fingerprint, bright);
     final hit = _wCache[b.key];
     if (hit != null && hit.key == fp) return hit.value;
     final w = _buildBlock(context, b);
@@ -762,8 +767,12 @@ class _TranscriptViewState extends State<TranscriptView> {
   /// 答案气泡的 markdown 样式(每次 build 重建 sheet 很便宜;markdown 解析由 _MemoMarkdown 挡)
   MarkdownStyleSheet _answerSheet(BuildContext context, ColorScheme cs) {
     final p = context.palette;
+    // 主题色全部显式给定,不依赖 fromTheme 的默认色:
+    // flutter_markdown 的 Text(richText) 合并 DefaultTextStyle 时,若样式缺失颜色,
+    // 切主题动画(AnimatedTheme 300ms 插值)期间会烘出中间态颜色,之后默认样式不再通知,
+    // 文字就永久停在中间色(用户可见:切主题后气泡不跟手)。显式色在解析时直接落在 span 上,根治。
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-      p: const TextStyle(fontSize: T.fsRead, height: T.lhRead),
+      p: TextStyle(fontSize: T.fsRead, height: T.lhRead, color: cs.onSurface),
       // 标题层级:MarkdownSheet.fromTheme 的 h1-h6 全是正文样式,没有层级感;逐级补上
       h1: TextStyle(
         fontSize: 22,
@@ -830,9 +839,9 @@ class _TranscriptViewState extends State<TranscriptView> {
       blockquoteDecoration: BoxDecoration(
         border: Border(left: BorderSide(color: p.stroke, width: 3)),
       ),
-      listBullet: const TextStyle(fontSize: T.fsRead, height: T.lhRead),
-      tableHead: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-      tableBody: const TextStyle(fontSize: 13, height: 1.4),
+      listBullet: TextStyle(fontSize: T.fsRead, height: T.lhRead, color: cs.onSurface),
+      tableHead: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.onSurface),
+      tableBody: TextStyle(fontSize: 13, height: 1.4, color: cs.onSurface),
     );
   }
 
@@ -840,7 +849,7 @@ class _TranscriptViewState extends State<TranscriptView> {
   MarkdownStyleSheet _tlSheet(BuildContext context, ColorScheme cs) {
     final p = context.palette;
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-      p: const TextStyle(fontSize: T.fsLabel, height: T.lhRead),
+      p: TextStyle(fontSize: T.fsLabel, height: T.lhRead, color: cs.onSurface),
       h2: TextStyle(
         fontSize: 16,
         height: 1.3,
@@ -877,7 +886,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       blockquoteDecoration: BoxDecoration(
         border: Border(left: BorderSide(color: p.stroke, width: 3)),
       ),
-      listBullet: const TextStyle(fontSize: T.fsLabel, height: T.lhRead),
+      listBullet: TextStyle(fontSize: T.fsLabel, height: T.lhRead, color: cs.onSurface),
     );
   }
 
@@ -1526,7 +1535,8 @@ class _TranscriptViewState extends State<TranscriptView> {
 /// 已完成轮次的 markdown 缓存:内容不变时复用同一 MarkdownBody 实例。
 /// 父级每条 SSE 通知都重建,但返回同一实例时 Flutter 按“相同 widget 短路”直接跳过
 /// 整个子树,不再重复解析 markdown;流式中的轮次 data 每次都变,缓存自然失效重建。
-/// 注意:按 data + 主题亮度判新旧——切换深浅外观时样式表换掉,需要重建一次。
+/// 按 data + 亮度 + 样式表三重判新旧:切主题 AnimatedTheme 插值中途可能先烘出中间态,
+/// 只按亮度判断会漏掉插值期间的第二次刷新;把 sheet 也纳入比较,主题色变化即重建。
 class _MemoMarkdown extends StatefulWidget {
   final String data;
   final MarkdownStyleSheet sheet;
@@ -1544,22 +1554,35 @@ class _MemoMarkdown extends StatefulWidget {
 class _MemoMarkdownState extends State<_MemoMarkdown> {
   String? _data;
   Brightness? _brightness;
+  MarkdownStyleSheet? _sheet;
   Widget? _cached;
 
   @override
   Widget build(BuildContext context) {
     final b = Theme.of(context).brightness;
-    if (_cached == null || widget.data != _data || b != _brightness) {
+    if (_cached == null ||
+        widget.data != _data ||
+        b != _brightness ||
+        widget.sheet != _sheet) {
       _data = widget.data;
       _brightness = b;
-      _cached = MarkdownBody(
-        data: widget.data,
-        // selectable 会抢占长按弹系统选择菜单;这里关掉,交给外层气泡的长按操作菜单
-        // (复制全文 / 重新生成)。需要选词复制的场景用菜单里的“复制全文”。
-        selectable: false,
-        onTapLink: (_, href, __) => widget.onTapLink?.call(href),
-        builders: {'pre': CodeBlockBuilder()},
-        styleSheet: widget.sheet,
+      _sheet = widget.sheet;
+      // 正文样式显式绑到 DefaultTextStyle(主题 bodyMedium 为底、叠上 p 的字号/行高/色),
+      // 绕过框架在 AnimatedTheme 插值/零时长下 DefaultTextStyle 更新通知不传播的边界
+      // (否则 Text.rich 根样式停在旧主题色)。
+      final base = (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+          .merge(widget.sheet.p ?? const TextStyle());
+      _cached = DefaultTextStyle(
+        style: base,
+        child: MarkdownBody(
+          data: widget.data,
+          // selectable 会抢占长按弹系统选择菜单;这里关掉,交给外层气泡的长按操作菜单
+          // (复制全文 / 重新生成)。需要选词复制的场景用菜单里的“复制全文”。
+          selectable: false,
+          onTapLink: (_, href, __) => widget.onTapLink?.call(href),
+          builders: {'pre': CodeBlockBuilder()},
+          styleSheet: widget.sheet,
+        ),
       );
     }
     return _cached!;

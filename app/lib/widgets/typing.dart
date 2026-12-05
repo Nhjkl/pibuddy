@@ -74,9 +74,23 @@ class _TypewriterState extends State<Typewriter>
     _sync(initial: true);
   }
 
+  /// builder 闭包捕获外层 context(主题色);主题切换时外层气泡会重 build 并传入
+  /// 新的 Typewriter widget,但本 State 仍存活。这里监听主题亮度变化:变了就 setState
+  /// 强制重跑 builder,让闭包在新 context 下重取 Theme,避免子树停在旧主题。
+  Brightness? _brightness;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final b = Theme.of(context).brightness;
+    if (_brightness != null && _brightness != b) {
+      // 主题切换:重建(重跑 builder 闭包),子树拿到新样式
+      _brightness = b;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    _brightness = b;
     // 无障碍:系统开启“减少动画”时全文直接落位,不打字
     if (reduceMotion(context)) {
       if (_ticker.isActive) _ticker.stop();
@@ -90,6 +104,13 @@ class _TypewriterState extends State<Typewriter>
   @override
   void didUpdateWidget(Typewriter old) {
     super.didUpdateWidget(old);
+    // 主题/样式变化时外层传入的 builder 闭包已捕获新 context,
+    // 但本 State 不重 build 就不会调用它 —— 主动重建一次让闭包生效。
+    if (!identical(widget.builder, old.builder)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
     // 流式中文本反而变短 = 换了一条消息(会话切换/重发),从头开始打
     if (widget.streaming && widget.text.length < _len) {
       _wPos = 0;

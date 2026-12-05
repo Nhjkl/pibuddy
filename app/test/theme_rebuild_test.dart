@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/main.dart' show PiBuddyApp;
+import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/widgets/bubbles.dart';
+
+// 主题切换即时生效:切深浅外观后,块缓存(_wCache)按"内容指纹+亮度"失效,
+// _MemoMarkdown 按 data+亮度+样式表三重判新旧,且 p/列表/表格色显式绑定 cs.onSurface
+// (不依赖 fromTheme 默认色),气泡立即重烘 palette,不再需要点伸缩按钮才变色。
+
+RichText answerRich(WidgetTester tester) {
+  return tester
+      .widgetList<RichText>(find.byType(RichText))
+      .firstWhere((r) => r.text.toPlainText().contains('回答内容'));
+}
+
+void main() {
+  testWidgets('切换深浅主题:答案气泡文字颜色立即跟随,无需交互触发', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.items.add(
+      AssistantMsg()
+        ..streaming = false
+        ..text = '回答内容:validator 缺失。',
+    );
+
+    Widget host(ThemeMode mode) => MaterialApp(
+      // 用应用真实主题(自定义 Palette 扩展);裸 MaterialApp 深浅默认色相同,区分不出
+      theme: PiBuddyApp.light,
+      darkTheme: PiBuddyApp.dark,
+      themeMode: mode,
+      // MaterialApp 切主题默认带 300ms AnimatedTheme 渐变,插值期间亮度不变;
+      // 归零让切换当帧即生效,测试不用额外等待
+      themeAnimationDuration: Duration.zero,
+      home: Scaffold(body: TranscriptView(c)),
+    );
+
+    await tester.pumpWidget(host(ThemeMode.light));
+    await tester.pump();
+    final lightColor = answerRich(tester).text.style?.color;
+    expect(lightColor, isNotNull);
+
+    await tester.pumpWidget(host(ThemeMode.dark));
+    await tester.pump();
+    final darkColor = answerRich(tester).text.style?.color;
+    expect(
+      darkColor,
+      isNot(lightColor),
+      reason: '切深色后气泡文字应立即换色,不应停留在浅色',
+    );
+
+    await tester.pumpWidget(host(ThemeMode.light));
+    await tester.pump();
+    expect(
+      answerRich(tester).text.style?.color,
+      lightColor,
+      reason: '切回浅色后应恢复原色(往返一致性)',
+    );
+  });
+}

@@ -46,7 +46,7 @@ void main() {
     expect(fake.listHits, 1, reason: 'GET /api/sessions 按文件找一次');
     expect(fake.postHits, 1, reason: 'POST /api/sessions 重开一次');
     expect(c.sessionId, 'n1', reason: '切到服务端重开后的新 id');
-    expect(c.items, hasLength(2), reason: '重开后快照对齐');
+    expect(await _until(() => c.items.length == 2), isTrue, reason: '重开后快照对齐');
     expect(ErrorLog.entries.any((e) => e.contains('已按文件恢复会话')), isTrue);
     expect(ErrorLog.entries.any((e) => e.contains('SSE HTTP 404')), isTrue,
         reason: '404 应带状态码进日志');
@@ -59,8 +59,12 @@ void main() {
     addTearDown(c.dispose);
 
     await c.useSession('s9', '旧会话');
-    expect(await _until(() => fake.listHits == 1), isTrue, reason: '探测 GET /api/sessions');
-    expect(fake.eventsHits, 1, reason: '探测发生在第 1 次 /events 失败之后、第 2 次之前');
+    expect(await _until(() => fake.hitLog.contains('list')), isTrue, reason: '探测 GET /api/sessions');
+    // 按到达顺序断言(不用命中计数:轮询醒来时第 2 次 /events 可能已发出,计数会漂)
+    final li = fake.hitLog.indexOf('list');
+    final e2 = fake.hitLog.indexOf('events#2');
+    expect(e2 == -1 || e2 > li, isTrue,
+        reason: '探测发生在第 1 次 /events 失败之后、第 2 次之前: ${fake.hitLog}');
     expect(await _until(() => c.connected), isTrue);
   });
 
@@ -76,7 +80,7 @@ void main() {
     expect(fake.listHits, 0, reason: '连接层失败期间不该探测(GET 也是白等)');
     expect(fake.postHits, 0);
     expect(c.sessionId, 's9', reason: '会话没丢,不该 revive');
-    expect(c.items, hasLength(2), reason: '首连 _open 补拉快照');
+    expect(await _until(() => c.items.length == 2), isTrue, reason: '首连 _open 补拉快照');
     expect(ErrorLog.entries.any((e) => e.contains('不可达')), isTrue,
         reason: '连接层错误归一成 SseUnreachable');
     expect(ErrorLog.entries.any((e) => e.contains('SSE HTTP')), isFalse);
@@ -125,7 +129,7 @@ void main() {
 
     expect(c.sessionId, 's10');
     expect(c.connected, isTrue, reason: '新会话自己的订阅正常连上');
-    expect(c.items, hasLength(2), reason: '新会话内容完整');
+    expect(await _until(() => c.items.length == 2), isTrue, reason: '新会话内容完整');
     expect(c.items.whereType<ErrorMsg>(), isEmpty, reason: '不该误报"找不到当前会话"');
     expect(fake.postHits, 0, reason: '切走后不该再把 s9 重开');
     expect(ErrorLog.entries.any((e) => e.contains('已按文件恢复会话')), isFalse);
@@ -184,6 +188,7 @@ class _Fake {
   final _sw = Stopwatch();
   final List<HttpResponse> _sse = [];
   int eventsHits = 0, listHits = 0, postHits = 0;
+  final List<String> hitLog = []; // 请求到达顺序(events#N / list / post):断言先后关系不受轮询时机影响
   final List<int> eventsAt = []; // 每次 /events 命中的毫秒时间戳:验证阶梯间隔
   int eventsResetCount = 0; // 前 N 次 /events 不回字节直接掐断连接(服务不可达)
   int eventsFailCount = 0; // 前 N 次 /events 返回 eventsStatus
@@ -222,6 +227,7 @@ class _Fake {
     if (p.endsWith('/events')) {
       eventsHits++;
       eventsAt.add(_sw.elapsedMilliseconds);
+      hitLog.add('events#$eventsHits');
       if (eventsHits <= eventsResetCount) {
         final sock = await req.response.detachSocket(writeHeaders: false);
         sock.destroy();
@@ -242,12 +248,14 @@ class _Fake {
     }
     if (p == '/api/sessions' && req.method == 'GET') {
       listHits++;
+      hitLog.add('list');
       if (listDelay > Duration.zero) await Future<void>.delayed(listDelay);
       if (listStatus != 200) return _json(req, listStatus, {'error': 'unavailable'});
       return _json(req, 200, {'sessions': sessions});
     }
     if (p == '/api/sessions' && req.method == 'POST') {
       postHits++;
+      hitLog.add('post');
       return _json(req, 200, {'id': 'n1', 'running': false});
     }
     if (p.endsWith('/messages')) {
