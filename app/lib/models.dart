@@ -212,6 +212,84 @@ bool isImagePath(String p) => _imgPathRe.hasMatch(p);
   return (text: lines.join('\n'), attachments: attachments);
 }
 
+// ---------------- 选区引用 ----------------
+
+/// 输入框里待发送的一段引用(长按答案选区 →「引用」)。发送时序列化成引用块
+/// 放在正文前,气泡再按引用块渲染成卡片;服务端只当普通文本,零改动
+class Quote {
+  final String text;
+  final String source; // 'assistant' | 'user'
+  const Quote(this.text, this.source);
+  factory Quote.fromJson(Map<String, dynamic> j) =>
+      Quote((j['text'] ?? '') as String, (j['source'] ?? 'assistant') as String);
+  Map<String, dynamic> toJson() => {'text': text, 'source': source};
+
+  @override
+  bool operator ==(Object other) =>
+      other is Quote && other.text == text && other.source == source;
+  @override
+  int get hashCode => Object.hash(text, source);
+}
+
+const int quoteMaxLen = 2000; // 单条引用上限:超出截断(chip 标「已截断」)
+const int quoteMax = 3; // 每条消息最多带几段引用
+
+/// 引用块线格式(沿用 OhMyBuddy 的 blockquote,模型 / pi CLI / 网页端裸看都成立):
+/// ```
+/// > [Quoted text · assistant]
+/// > 被引用的那一段
+/// > 第二行
+///
+/// 正文……
+/// ```
+/// 只认消息开头的连续引用块(首行标记 + 若干 `> ` 行 + 空行),之后的文字原样返回
+final _quoteHeadRe = RegExp(r'^> \[Quoted text · (assistant|user)\]$');
+final _quoteLineRe = RegExp(r'^> ?(.*)$');
+
+/// 用户消息原文 → (引用列表, 其余文字)。其余文字含 `[附件]` 行,交由 parseAttachments
+({List<Quote> quotes, String text}) splitQuotes(String raw) {
+  final quotes = <Quote>[];
+  final lines = raw.split('\n');
+  var i = 0;
+  while (i < lines.length) {
+    final h = _quoteHeadRe.firstMatch(lines[i]);
+    if (h == null) break;
+    final buf = <String>[];
+    i++;
+    while (i < lines.length) {
+      final m = _quoteLineRe.firstMatch(lines[i]);
+      if (m == null) break;
+      buf.add(m.group(1)!);
+      i++;
+    }
+    quotes.add(Quote(buf.join('\n'), h.group(1)!));
+    // 块与正文(或下一块)之间的空行
+    if (i < lines.length && lines[i].trim().isEmpty) i++;
+  }
+  return (quotes: quotes, text: lines.sublist(i).join('\n'));
+}
+
+/// 引用列表 → 引用块文本;每块 = 标记行 + `> ` 逐行 + 空行。无引用返回 ''
+String serializeQuotes(List<Quote> quotes) {
+  final sb = StringBuffer();
+  for (final q in quotes) {
+    sb.writeln('> [Quoted text · ${q.source}]');
+    for (final line in q.text.split('\n')) {
+      sb.writeln('> $line');
+    }
+    sb.writeln();
+  }
+  return sb.toString();
+}
+
+/// 排队 chip 的标签:去掉 `/skill:` 前缀与引用块后的正文(换行折空);
+/// 只有引用没有正文时给个占位,不让 chip 空着
+String queueLabel(String raw) {
+  final body = splitQuotes(raw.replaceFirst(RegExp(r'^/skill:\S+\s*'), '')).text;
+  final l = body.replaceAll('\n', ' ').trim();
+  return l.isEmpty ? '(仅引用)' : l;
+}
+
 class AssistantMsg extends ChatItem {
   String text = '';
   String thinking = ''; // reasoning content

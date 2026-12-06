@@ -2,11 +2,13 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../chat_controller.dart';
+import '../models.dart';
 import '../tokens.dart';
 import 'ask_card.dart';
 import 'attach_button.dart';
 import '../util.dart';
 import 'image_viewer.dart';
+import 'quotes.dart';
 import 'radial_send_button.dart';
 import 'skill_panel.dart';
 import 'workspace_tree_sheet.dart';
@@ -571,6 +573,7 @@ class InputBar extends StatelessWidget {
               ),
             // 待发送文件(非图片)chip 区 + 在途上传进度,紧贴图片缩略图区下方
             PendingFileStrip(c),
+            PendingQuoteStrip(c),
             // / skill 联想:输入以 / 开头时出现在输入卡上方,与卡同缘;
             // 显隐由面板自己监听 input/controller 判断,父层不参与
             // 决策卡(ask_user)在技能联想之上:AI 等答案的优先级最高
@@ -658,7 +661,8 @@ class InputBar extends StatelessWidget {
                               separatorBuilder: (_, __) =>
                                   const SizedBox(width: 8),
                               itemBuilder: (_, i) {
-                                final q = c.pendingQ[i].replaceAll('\n', ' ');
+                                // 引用块 / skill 前缀不进标签,只留正文
+                                final q = queueLabel(c.pendingQ[i]);
                                 final r = BorderRadius.circular(T.rChip);
                                 return Material(
                                   color: context.palette.fillHover,

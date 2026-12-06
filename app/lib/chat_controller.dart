@@ -65,6 +65,7 @@ class ChatController extends ChangeNotifier {
   final List<ChatItem> items = [];
   final List<PendingImage> pendingImages = []; // 待发送图片缩略图区
   final List<PendingFile> pendingFiles = []; // 待发送文件 chip 区(非图片)
+  final List<Quote> pendingQuotes = []; // 待发送的选区引用 chip 区
   /// 在途上传的进度(同一时刻只传一个);null = 没有上传在途
   final ValueNotifier<UploadProgress?> uploading = ValueNotifier(null);
   final input = TextEditingController();
@@ -546,6 +547,7 @@ TextFormField(
         temp ? 'temp' : (sessionId ?? 'new'); // 捕获当下的 key,避免延迟写入串会话
     final txt = input.text;
     final sk = selectedSkill?.name;
+    final qs = [for (final q in pendingQuotes) q.toJson()];
     _draftTimer = Timer(const Duration(milliseconds: 600), () async {
       final p = await SharedPreferences.getInstance();
       await p.setString('draft.$key', txt);
@@ -555,6 +557,12 @@ TextFormField(
       } else {
         await p.remove('skill.$key');
       }
+      // 引用 chip 同理(纯文本,比图片/文件附件更适合持久化)
+      if (qs.isNotEmpty) {
+        await p.setString('quotes.$key', jsonEncode(qs));
+      } else {
+        await p.remove('quotes.$key');
+      }
     });
   }
 
@@ -563,12 +571,66 @@ TextFormField(
     if (_disposed) return;
     final key = temp ? 'temp' : (sessionId ?? 'new');
     final d = p.getString('draft.$key') ?? '';
+    // 引用 chip 先于正文装回:正文触发的草稿回写会把它一并带上
+    pendingQuotes.clear();
+    final qr = p.getString('quotes.$key');
+    if (qr != null && qr.isNotEmpty) {
+      try {
+        pendingQuotes.addAll(
+          (jsonDecode(qr) as List)
+              .whereType<Map>()
+              .map((j) => Quote.fromJson(j.cast<String, dynamic>())),
+        );
+      } catch (_) {} // 损坏就当没有
+    }
     if (input.text != d) input.text = d;
     final sk = p.getString('skill.$key');
     selectedSkill = sk == null
         ? null
         // 列表还没拉到时降级为仅名字:tag 照常显示,描述留空
         : skills.where((s) => s.name == sk).firstOrNull ?? SkillInfo(name: sk);
+  }
+
+  // ---- 选区引用 ----
+
+  /// 选区工具条「引用」:加入输入框 chip 区。超上限拒绝并轻提示(返回 false);
+  /// force 用于还原已发消息(撤回/编辑重发),不受上限约束
+  bool addQuote(Quote q, {bool force = false}) {
+    if (!force && pendingQuotes.length >= quoteMax) {
+      notice = '最多引用 $quoteMax 段';
+      _notify();
+      return false;
+    }
+    var t = q.text.trim();
+    if (t.isEmpty) return false;
+    if (t.length > quoteMaxLen) t = '${t.substring(0, quoteMaxLen)}…';
+    pendingQuotes.add(Quote(t, q.source));
+    _onDraftChanged();
+    _notify();
+    return true;
+  }
+
+  void removePendingQuote(int i) {
+    if (i < 0 || i >= pendingQuotes.length) return;
+    pendingQuotes.removeAt(i);
+    _onDraftChanged();
+    _notify();
+  }
+
+  /// 把一条已发出的消息原文还原到输入框:引用块拆回 chip(其余文字原样,含
+  /// `[附件]` 行);append = 追加到现有输入之后(撤回排队),否则覆盖(编辑重发)
+  void restoreToInput(String raw, {bool append = false}) {
+    final s = splitQuotes(raw);
+    for (final q in s.quotes) {
+      addQuote(q, force: true);
+    }
+    final body = s.text.trim();
+    if (!append || input.text.isEmpty) {
+      input.text = body;
+    } else if (body.isNotEmpty) {
+      input.text = '${input.text}\n$body';
+    }
+    input.selection = TextSelection.collapsed(offset: input.text.length);
   }
 
   // ---- skill 联想 ----
@@ -646,6 +708,7 @@ TextFormField(
     _clearTranscript();
     pendingImages.clear();
     pendingFiles.clear();
+    pendingQuotes.clear();
     busy = false;
     connected = false;
     seenOpen = false;
@@ -1492,8 +1555,9 @@ TextFormField(
     final text = input.text.trim();
     final imgs = List<PendingImage>.of(pendingImages);
     final files = List<PendingFile>.of(pendingFiles);
+    final quotes = List<Quote>.of(pendingQuotes);
     // 有 skill tag 时 skill 本身就是内容:空参数也放行,发送键可用的前提
-    if (text.isEmpty && imgs.isEmpty && files.isEmpty && sk == null) {
+    if (text.isEmpty && imgs.isEmpty && files.isEmpty && sk == null && quotes.isEmpty) {
       return true; // 忙时不拦:发送=排队插队
     }
     if (api == null) return false;
@@ -1502,17 +1566,25 @@ TextFormField(
     final cmd = sk == null ? '' : '/skill:${sk.name}';
     // 附件(图片/文件)各占一行 `[附件] <服务器绝对路径>`:图片 AI 用 read 直接看,
     // 其它文件按扩展名选工具读;前缀让 AI 一眼分清附件与正文,气泡也据此渲染
-    final rest = [
+    final body = [
       if (text.isNotEmpty) text,
       for (final p in imgs) '$attachMark ${p.serverPath}',
       for (final f in files) '$attachMark ${f.serverPath}',
     ].join('\n');
+    // 引用块在最前(块后自带空行),再正文,再附件行;只有引用时不留尾部空行
+    final rest = quotes.isEmpty
+        ? body
+        : '${serializeQuotes(quotes)}$body'.trimRight();
     final full = cmd.isEmpty
         ? rest
         : rest.isEmpty
             ? cmd
             : '$cmd $rest';
-    if (sk != null && text.isEmpty && imgs.isEmpty && files.isEmpty) {
+    if (sk != null &&
+        text.isEmpty &&
+        imgs.isEmpty &&
+        files.isEmpty &&
+        quotes.isEmpty) {
       notice = '已按 ${sk.name} 的指令执行'; // 空参数发出有轻提示,消息不拦
     }
     // SSE 已断时先试探重连(HTTP 可能仍通,POST 会成功,流靠重连补回)
@@ -1521,18 +1593,22 @@ TextFormField(
       rTimer = null;
       reconnect();
     }
+    // 草稿键在清空前定格:懒创建期间回调跑的时候 sessionId 可能已变成新 id,
+    // 否则 draft.new / draft.temp 删不掉,下次新会话又冒出来
+    final draftKey = temp ? 'temp' : (sessionId ?? 'new');
     input.clear();
-    // 发出即清草稿(文本 + skill tag 同步清)
+    // 发出即清草稿(文本 + skill tag + 引用 chip 同步清)
     unawaited(
-      SharedPreferences.getInstance().then(
-        (p) {
-          p.remove('draft.${sessionId ?? 'new'}');
-          p.remove('skill.${sessionId ?? 'new'}');
-        },
-      ),
+      SharedPreferences.getInstance().then((p) {
+        p
+          ..remove('draft.$draftKey')
+          ..remove('skill.$draftKey')
+          ..remove('quotes.$draftKey');
+      }),
     );
     pendingImages.clear();
     pendingFiles.clear();
+    pendingQuotes.clear();
     selectedSkill = null;
     // 排队消息不进消息体:先挂到输入栏上方的待发队列,轮到它开跑才落进气泡(插话/首发不受影响)
     // 懒创建在途(_creating)时后续消息也按排队处理:等链轮到它时才有会话可发。
@@ -1645,6 +1721,9 @@ TextFormField(
           if (pendingFiles.isEmpty && files.isNotEmpty) {
             pendingFiles.addAll(files);
           }
+          if (pendingQuotes.isEmpty && quotes.isNotEmpty) {
+            pendingQuotes.addAll(quotes);
+          }
           input.text = text;
           input.selection = TextSelection.collapsed(offset: input.text.length);
           _onDraftChanged();
@@ -1702,8 +1781,7 @@ TextFormField(
     }
     // 先装 tag 再写文本:input 监听器捕获两者,草稿一次写对
     if (qSkill != null) selectedSkill = qSkill;
-    input.text = input.text.isEmpty ? body : '${input.text}\n$body';
-    input.selection = TextSelection.collapsed(offset: input.text.length);
+    restoreToInput(body, append: true); // 引用块拆回 chip,其余文字回输入框
     _notify();
   }
 

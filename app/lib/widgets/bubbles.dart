@@ -12,6 +12,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'attach_button.dart';
 import 'code_block.dart';
+import 'quotes.dart';
 import 'typing.dart';
 import 'remote_image.dart';
 
@@ -57,57 +58,117 @@ void copyText(BuildContext context, String text) {
   toast(context, '已复制');
 }
 
-/// 长按答案气泡:复制全文 / 再问一次(拿它之前最近一条用户消息重发)
-void assistantActions(BuildContext context, ChatController c, AssistantMsg m) {
-  // 找到这条答案之前的最近一条用户消息,作为“再问一次”的提问
+/// 这条答案之前最近的一条用户消息(「再问一次」的提问)
+UserMsg? _questionBefore(ChatController c, AssistantMsg m) {
   final idx = c.items.indexOf(m);
-  UserMsg? q;
   for (var i = idx - 1; i >= 0; i--) {
-    if (c.items[i] is UserMsg) {
-      q = c.items[i] as UserMsg;
-      break;
-    }
+    final it = c.items[i];
+    if (it is UserMsg) return it;
   }
-  showModalBottomSheet(
-    context: context,
-    showDragHandle: true,
-    builder: (bctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.copy_outlined),
-            title: const Text('复制全文'),
-            subtitle: const Text('保留 Markdown 源码,可粘贴到编辑器'),
-            onTap: () {
-              Navigator.pop(bctx);
-              copyText(context, m.text);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.replay_rounded),
-            title: const Text('再问一次'),
-            subtitle: Text(
-              q == null
-                  ? '找不到对应的提问'
-                  : c.busy
-                  ? '任务进行中,先终止再重试'
-                  : '用同一条提问重新问一遍: “${q.text.length > 24 ? '${q.text.substring(0, 24)}…' : q.text}”',
+  return null;
+}
+
+/// 完成的答案卡:套 SelectionArea,长按选词 → 工具条(复制选中 / 引用 / 复制全文 /
+/// 再问一次),替代原先整卡长按的操作面板:引用只对「选中的那一段」有意义。
+/// 流式中不套(每帧重建 + 不该引用半截答案),直接透传。
+class _SelectableAnswer extends StatefulWidget {
+  final ChatController c;
+  final AssistantMsg m;
+  final bool enabled;
+  final Widget child;
+  const _SelectableAnswer({
+    required this.c,
+    required this.m,
+    required this.enabled,
+    required this.child,
+  });
+
+  @override
+  State<_SelectableAnswer> createState() => _SelectableAnswerState();
+}
+
+class _SelectableAnswerState extends State<_SelectableAnswer> {
+  // 当前选区;工具条弹出时已就位(选区回调先于 showToolbar)。SelectableRegionState
+  // 没有公开的取选区文字接口,只能这样自己记
+  String _sel = '';
+
+  void _askAgain(BuildContext ctx) {
+    final c = widget.c;
+    final q = _questionBefore(c, widget.m);
+    if (q == null) {
+      toastSmall(ctx, '找不到对应的提问');
+      return;
+    }
+    if (c.busy) {
+      toastSmall(ctx, '任务进行中,先终止再重试');
+      return;
+    }
+    c.restoreToInput(q.text);
+    c.send();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final m = widget.m;
+    // 工具条建在 Overlay 里,contextMenuBuilder 给的 context 在 QuoteScope 之外;
+    // 用自己的 context 取,别用回调那个
+    final quote = QuoteScope.maybeOf(context);
+    return SelectionArea(
+      onSelectionChanged: (s) => _sel = (s?.plainText ?? '').trim(),
+      contextMenuBuilder: (ctx, state) {
+        void close() {
+          state.hideToolbar();
+          state.clearSelection();
+        }
+
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: state.contextMenuAnchors,
+          buttonItems: [
+            ContextMenuButtonItem(
+              label: '全选',
+              onPressed: () => state.selectAll(SelectionChangedCause.toolbar),
             ),
-            enabled: q != null && !c.busy,
-            onTap: q == null || c.busy
-                ? null
-                : () {
-                    Navigator.pop(bctx);
-                    c.input.text = q!.text;
-                    c.send();
-                  },
-          ),
-          const SizedBox(height: T.sp2),
-        ],
-      ),
-    ),
-  );
+            if (_sel.isNotEmpty)
+              ContextMenuButtonItem(
+                label: '复制选中',
+                onPressed: () {
+                  state.copySelection(SelectionChangedCause.toolbar);
+                  toastSmall(ctx, '已复制选中');
+                },
+              ),
+            if (_sel.isNotEmpty && quote != null)
+              ContextMenuButtonItem(
+                label: '引用',
+                onPressed: () {
+                  final t = _sel;
+                  close();
+                  if (quote(t, 'assistant')) {
+                    toastSmall(ctx, '已加入输入框,发送时附在正文前');
+                  }
+                },
+              ),
+            ContextMenuButtonItem(
+              label: '复制全文',
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: m.text));
+                close();
+                toastSmall(ctx, '已复制全文');
+              },
+            ),
+            ContextMenuButtonItem(
+              label: '再问一次',
+              onPressed: () {
+                close();
+                _askAgain(ctx);
+              },
+            ),
+          ],
+        );
+      },
+      child: widget.child,
+    );
+  }
 }
 
 /// 工具名 → 专属图标:折叠条/时间轴统一,识别不了的回退通用工具图标
@@ -213,19 +274,23 @@ class _TranscriptViewState extends State<TranscriptView> {
     // 结构收缩(切会话/删轮次)→ 缓存全部作废,防止旧 key 撞新对象
     if (blocks.length < _lastBlocks) _wCache.clear();
     _lastBlocks = blocks.length;
-    return ListView.builder(
-      controller: widget.scroll,
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      addAutomaticKeepAlives: false, // 静态块离屏即卸载:滚动/流式期间只物化视口内的块
-      itemCount: blocks.length,
-      // 块级 key:块顺序增删/合并态切换时只重排 diff,不整列表重建;
-      // child 指纹未变时返回同一实例,Flutter 短路整棵子树(增量物化,
-      // 流式期间只有尾块真正重建)。指纹含亮度分量:切深浅外观时全部
-      // 失效重物化,块内烘入的 palette/字号才能跟上主题(bright 引用
-      // 同时让本 build 订阅主题变化,缺了它指纹再准也不会触发重建)
-      itemBuilder: (context, i) => KeyedSubtree(
-        key: blocks[i].key,
-        child: _buildBlockCached(context, blocks[i], themeHash),
+    // 选区工具条「引用」入口:整棵列表子树可见,回答/代码块工具条就近取用
+    return QuoteScope(
+      onQuote: (t, s) => c.addQuote(Quote(t, s)),
+      child: ListView.builder(
+        controller: widget.scroll,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        addAutomaticKeepAlives: false, // 静态块离屏即卸载:滚动/流式期间只物化视口内的块
+        itemCount: blocks.length,
+        // 块级 key:块顺序增删/合并态切换时只重排 diff,不整列表重建;
+        // child 指纹未变时返回同一实例,Flutter 短路整棵子树(增量物化,
+        // 流式期间只有尾块真正重建)。指纹含亮度分量:切深浅外观时全部
+        // 失效重物化,块内烘入的 palette/字号才能跟上主题(bright 引用
+        // 同时让本 build 订阅主题变化,缺了它指纹再准也不会触发重建)
+        itemBuilder: (context, i) => KeyedSubtree(
+          key: blocks[i].key,
+          child: _buildBlockCached(context, blocks[i], themeHash),
+        ),
       ),
     );
   }
@@ -670,23 +735,31 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   Widget _userBubble(BuildContext context, UserMsg m) {
     final cs = Theme.of(context).colorScheme;
+    // 引用块(`> [Quoted text · …]`)→ 卡片;带技能标签时引用块排在技能注入块
+    // 之后,所以拆两段:先拆裸露在开头的,剥掉技能块后再拆一次
+    final quotes = <Quote>[];
+    var sq = splitQuotes(m.text);
+    quotes.addAll(sq.quotes);
+    var body = sq.text.trim();
+    // 开头的 <skill name="…">注入块 → 折成芯片,点开才展开源文
+    String? skillName;
+    String? skillFull;
+    final sm = _skillRe.firstMatch(body);
+    if (sm != null) {
+      skillName = sm.group(1);
+      skillFull = sm.group(0);
+      body = body.substring(sm.end).trim();
+    }
+    sq = splitQuotes(body);
+    quotes.addAll(sq.quotes);
     // 逐行提取附件(`[附件] 路径` / 裸图片路径)后按行重组:保留用户消息里的换行,
     // 不再把多行输入拍平成一行(存量 bug,B3 折叠测试暴露)
-    final parsed = parseAttachments(m.text);
+    final parsed = parseAttachments(sq.text);
     final imgs = parsed.attachments.where(isImagePath).toList();
     final files = parsed.attachments.where((p) => !isImagePath(p)).toList();
     var rest = parsed.text
         .replaceAll(RegExp('\n{3,}'), '\n\n')
         .trim();
-    // 开头的 <skill name="…">注入块 → 折成芯片,点开才展开源文
-    String? skillName;
-    String? skillFull;
-    final sm = _skillRe.firstMatch(rest);
-    if (sm != null) {
-      skillName = sm.group(1);
-      skillFull = sm.group(0);
-      rest = rest.substring(sm.end).trim();
-    }
     final ts = fmtTs(m.ts);
     final tag = m.failed ? '发送失败' : (m.steered ? '已插入当前轮' : null);
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
@@ -730,6 +803,16 @@ class _TranscriptViewState extends State<TranscriptView> {
                       child: _SkillChip(name: skillName, full: skillFull),
                     ),
                   ),
+                for (var i = 0; i < quotes.length; i++)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        bottom: i == quotes.length - 1 && rest.isEmpty ? 0 : 6,
+                      ),
+                      child: QuoteCard(quotes[i]),
+                    ),
+                  ),
                 if (rest.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -740,7 +823,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                         fontSize: T.fsRead,
                         height: 1.45,
                       ),
-                      onEditResend: () => c.input.text = m.text,
+                      onEditResend: () => c.restoreToInput(m.text),
                     ),
                   ),
               ],
@@ -977,10 +1060,12 @@ class _TranscriptViewState extends State<TranscriptView> {
             if (m.text.isNotEmpty ||
                 (!m.streaming && m.stopNote.isNotEmpty) ||
                 (m.streaming && compact))
-              GestureDetector(
-                behavior: HitTestBehavior.opaque, // 整卡可长按,不止文字上
-                onLongPress: () =>
-                    m.text.isNotEmpty ? assistantActions(context, c, m) : null,
+              _SelectableAnswer(
+                c: c,
+                m: m,
+                // 流式中不套选区:每帧重建 + 不该引用半截答案;空卡(呼吸点 /
+                // 只有中止说明)同样透传
+                enabled: m.text.isNotEmpty && !m.streaming,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,

@@ -8,6 +8,7 @@ import 'package:markdown/markdown.dart' as md;
 import '../tokens.dart';
 import '../util.dart';
 import 'syntax.dart';
+import 'quotes.dart';
 
 // ---------------- markdown code block with copy ----------------
 
@@ -105,6 +106,8 @@ class _CodeBlockViewState extends State<CodeBlockView> {
           title: widget.language ?? widget.title,
           code: widget.code,
           language: widget.language,
+          // 从气泡里进来时把「引用」入口带过去(全屏页在路由外,拿不到气泡的 scope)
+          onQuote: QuoteScope.maybeOf(context),
         ),
       ),
     );
@@ -148,6 +151,8 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       child: SelectableText.rich(
         codeSpan(context, shown, widget.language, base: _mono()),
         style: _mono(),
+        contextMenuBuilder: (ctx, e) =>
+            codeContextMenu(ctx, e, full: widget.code),
       ),
     );
     if (!truncated && widget.maxHeight != null) {
@@ -191,7 +196,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
         ],
       );
     }
-    return Container(
+    final card = Container(
       width: double.infinity,
       decoration: BoxDecoration(
         color: context.palette.codeBg,
@@ -253,6 +258,9 @@ class _CodeBlockViewState extends State<CodeBlockView> {
         ],
       ),
     );
+    // 退出答案卡的 SelectionArea:代码块保留自己的 SelectableText 选区 + 横向拖动
+    // 滚动(不被外层选区接管),工具条单独加「引用」
+    return SelectionContainer.disabled(child: card);
   }
 
   Widget _expandBtn(ColorScheme cs) => IconButton(
@@ -296,11 +304,13 @@ class FullScreenCodePage extends StatefulWidget {
   final String title;
   final String code;
   final String? language; // 语法高亮用(B4)
+  final QuoteCallback? onQuote; // 选区工具条「引用」;null = 不提供
   const FullScreenCodePage({
     super.key,
     required this.title,
     required this.code,
     this.language,
+    this.onQuote,
   });
 
   @override
@@ -311,6 +321,9 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
   bool _wrap = false;
   bool _copied = false;
   bool _lineNumbers = false;
+
+  Widget _menu(BuildContext ctx, EditableTextState e) =>
+      codeContextMenu(ctx, e, full: widget.code);
 
   @override
   Widget build(BuildContext context) {
@@ -326,6 +339,7 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
     Widget codeText = SelectableText.rich(
       codeSpan(context, widget.code, widget.language, base: mono),
       style: mono,
+      contextMenuBuilder: _menu,
     );
     if (_lineNumbers) {
       final lines = widget.code.split('\n');
@@ -353,6 +367,7 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
           SelectableText.rich(
             codeSpan(context, widget.code, widget.language, base: mono),
             style: mono,
+            contextMenuBuilder: _menu,
           ),
         ],
       );
@@ -370,11 +385,12 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
         child: SelectableText.rich(
           codeSpan(context, widget.code, widget.language, base: mono),
           style: mono,
+          contextMenuBuilder: _menu,
         ),
       );
     }
     final codeBg = context.palette.codeBg;
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: codeBg,
       appBar: AppBar(
         backgroundColor: codeBg,
@@ -420,5 +436,8 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
       ),
       body: SafeArea(child: body),
     );
+    final onQuote = widget.onQuote;
+    if (onQuote == null) return page;
+    return QuoteScope(onQuote: onQuote, child: page);
   }
 }
