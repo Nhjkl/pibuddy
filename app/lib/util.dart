@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -85,28 +86,40 @@ const thinkZh = {
 bool reduceMotion(BuildContext ctx) => MediaQuery.disableAnimationsOf(ctx);
 
 /// 震动反馈;设置里可关(SharedPreferences 'haptics',默认开)
+/// Android 走原生通道 pibuddy/haptics(MainActivity.kt 直接调 Vibrator):Flutter 内置
+/// HapticFeedback 在 Android 上映射成最弱档系统常量(发送=CLOCK_TICK),且被系统「触摸反馈」
+/// 开关整体静默,所以绕过它、以 App 内开关为准;其他平台退回 Flutter 内置。
 class Haptics {
   static bool enabled = true;
 
-  static void _go(Future<void> Function() f) {
+  static const _ch = MethodChannel('pibuddy/haptics');
+  static bool get _native =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static void _go(String effect, Future<void> Function() fallback) {
     if (!enabled) return;
     if (SchedulerBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
-    f();
+    if (_native) {
+      // 原生端缺席(测试环境)时静默即可,不必再退回弱档
+      _ch.invokeMethod<void>('vibrate', {'effect': effect}).catchError((_) {});
+    } else {
+      fallback();
+    }
   }
 
   /// 发送、选中
-  static void send() => _go(HapticFeedback.selectionClick);
+  static void send() => _go('light', HapticFeedback.selectionClick);
 
   /// 轻交互:长按菜单、弹层到达
-  static void light() => _go(HapticFeedback.lightImpact);
+  static void light() => _go('light', HapticFeedback.lightImpact);
 
   /// 重要到达:决策卡、删除确认
-  static void impact() => _go(HapticFeedback.mediumImpact);
+  static void impact() => _go('medium', HapticFeedback.mediumImpact);
 
   /// 告警:决策卡倒计时结束
-  static void alert() => _go(HapticFeedback.heavyImpact);
+  static void alert() => _go('heavy', HapticFeedback.heavyImpact);
 }
 
 /// 输入卡实测高度(逻辑像素);InputBar 每帧回报,toast 据此定位。
