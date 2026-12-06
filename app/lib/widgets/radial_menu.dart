@@ -83,9 +83,9 @@ class _RadialMenuView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const pillH = 44.0;
-    const pillGap = 8.0;
-    const dividerH = 17.0; // 发丝线 + 上下各 8 呼吸
+    const pillH = 38.0;
+    const pillGap = 4.0;
+    const dividerH = 11.0; // 发丝线 + 上下各 5 呼吸
     // 栈高 = 胶囊 + 普通间隔;分组处用 dividerH 替代普通间隔
     var stackH = 0.0;
     for (var i = 0; i < actions.length; i++) {
@@ -138,9 +138,9 @@ class _RadialMenuView extends StatelessWidget {
                     if (i > 0 && actions[i].dividedAbove)
                       // 分组发丝线:右对齐短横线,宽同最小胶囊
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(vertical: 5),
                         child: Container(
-                          width: 132,
+                          width: 116,
                           height: 1,
                           color: context.palette.hairline,
                         ),
@@ -169,10 +169,10 @@ class _RadialMenuView extends StatelessWidget {
 
   Widget _pill(RadialAction a) {
     final disabled = a.onTap == null;
-    final r = BorderRadius.circular(14);
+    final r = BorderRadius.circular(12);
     return Opacity(
       opacity: disabled ? 0.35 : 1,
-      // 44 高热区;胶囊自带文字(input-bottom 原型:可读性优先)
+      // 紧凑胶囊(38 高,浮层属于瞬时操作,按压目标略小于底行按钮可接受)
       child: Material(
         color: cs.surfaceContainerHighest,
         borderRadius: r,
@@ -181,14 +181,14 @@ class _RadialMenuView extends StatelessWidget {
           borderRadius: r,
           onTap: a.onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44, minWidth: 132),
+            constraints: const BoxConstraints(minHeight: 38, minWidth: 116),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(a.icon, size: 18, color: a.color),
-                  const SizedBox(width: 10),
+                  Icon(a.icon, size: 16, color: a.color),
+                  const SizedBox(width: 8),
                   Text(
                     a.label,
                     style: TextStyle(
