@@ -18,6 +18,8 @@ import 'settings_screen.dart' show CwdPicker;
 /// - 会话 = 子节点:点按恢复;长按或「⋯」→ 重命名 / 置顶 / 删除;左滑 → 删除
 /// - 临时会话(/tmp)作为末尾一个伪工作区节点;已隐藏工作区在底部可展开恢复/彻底删除
 /// - 顶部搜索框跨工作区过滤会话(首次输入时自动拉全部子列表)
+/// - 数据缓存在弹层外(按 serverUrl 隔离):再次打开直接渲染缓存并后台静默刷新;
+///   标题栏右侧的刷新按钮可手动强刷所有已加载列表
 Future<void> showWorkspaceTreeSheet(
   BuildContext context,
   ChatController c,
@@ -47,17 +49,33 @@ class _TreeSheet extends StatefulWidget {
 class _TreeSheetState extends State<_TreeSheet> {
   ChatController get c => widget.c;
 
+  /// 弹层关闭后仍保留的内存缓存:状态字段直接落在这份缓存上,
+  /// 弹层内的增改自然写穿,下次打开瞬间渲染缓存再后台静默刷新。
+  static _TreeCache? _cache;
+  static bool get _hasCache => _cache != null && _cache!.items.isNotEmpty;
+
+  /// 缓存按服务端隔离:换 serverUrl 后旧数据作废
+  String get _apiIdent => c.api!.s.serverUrl;
+
+  _TreeCache get _c => _cache ??= _TreeCache(apiIdent: _apiIdent);
+
+  String get _home => _c.home;
+  set _home(String v) => _c.home = v;
+  List<WorkspaceInfo> get _items => _c.items;
+  set _items(List<WorkspaceInfo> v) => _c.items = v;
+  List<String> get _pins => _c.pins;
+  set _pins(List<String> v) => _c.pins = v;
+  List<String> get _hidden => _c.hidden;
+  set _hidden(List<String> v) => _c.hidden = v;
+  Set<String> get _expanded => _c.expanded;
+  // cwd → 子会话列表(已加载);临时目录也走这张表,key 固定为 tempCwd
+  Map<String, List<SessionInfo>> get _sessions => _c.sessions;
+  Map<String, String> get _wsErr => _c.wsErr;
+
+  bool _refreshing = false;
   bool _loading = true;
   String? _error;
-  String _home = '';
-  List<WorkspaceInfo> _items = [];
-  List<String> _pins = [];
-  List<String> _hidden = [];
   List<WorkspaceInfo> _ordered = [];
-  final Set<String> _expanded = {};
-  // cwd → 子会话列表(已加载);临时目录也走这张表,key 固定为 tempCwd
-  final Map<String, List<SessionInfo>> _sessions = {};
-  final Map<String, String> _wsErr = {};
   final Set<String> _loadingWs = {};
   bool _hiddenOpen = false;
   Set<String> _pinned = {};
@@ -84,9 +102,19 @@ class _TreeSheetState extends State<_TreeSheet> {
   @override
   void initState() {
     super.initState();
+    // 换了服务端连接:旧缓存作废,退回骨架屏冷加载
+    if (_cache != null && _cache!.apiIdent != _apiIdent) _cache = null;
+    _loading = !_hasCache;
+    if (_hasCache) _rerank(); // 缓存直接可用,先摆好列表再静默刷新
     _loadPins();
-    _reload();
+    _reload(silent: _hasCache);
     _loadTemp();
+    if (_hasCache) {
+      // 展开着的子列表后台重拉:打开瞬间是缓存,稍后自动变新
+      for (final cwd in _expanded.toList()) {
+        if (!_isTemp(cwd)) _loadSessions(cwd, force: true);
+      }
+    }
   }
 
   @override
@@ -135,7 +163,8 @@ class _TreeSheetState extends State<_TreeSheet> {
 
   void _rerank() => _ordered = orderWorkspaces(_items, _pins, c.recentCwds);
 
-  Future<void> _reload() async {
+  /// [silent] = 有缓存在展示,失败时保留旧数据不弹整屏错误
+  Future<void> _reload({bool silent = false}) async {
     try {
       final r = await c.api!.get('/api/workspaces', {
         'recent': jsonEncode(c.recentCwds),
@@ -173,6 +202,7 @@ class _TreeSheetState extends State<_TreeSheet> {
       if (!_isTemp(cur)) _loadSessions(cur);
     } catch (e) {
       if (!mounted) return;
+      if (silent && _items.isNotEmpty) return; // 静默刷新失败:继续用缓存
       setState(() {
         _loading = false;
         _error = '$e';
@@ -180,8 +210,9 @@ class _TreeSheetState extends State<_TreeSheet> {
     }
   }
 
-  Future<void> _loadSessions(String cwd) async {
-    if (_sessions.containsKey(cwd) || _loadingWs.contains(cwd)) return;
+  Future<void> _loadSessions(String cwd, {bool force = false}) async {
+    if (_loadingWs.contains(cwd)) return;
+    if (!force && _sessions.containsKey(cwd)) return;
     _loadingWs.add(cwd);
     try {
       final r = await c.api!.get('/api/sessions', {'cwd': cwd});
@@ -226,6 +257,26 @@ class _TreeSheetState extends State<_TreeSheet> {
       _sessions[ChatController.tempCwd] = _sortSess(list);
       _wsErr.remove(ChatController.tempCwd);
     });
+  }
+
+  /// 手动刷新:重拉工作区 + 所有已加载的子列表 + 临时会话,期间按钮转圈
+  Future<void> _manualRefresh() async {
+    if (_refreshing) return;
+    Haptics.light();
+    setState(() {
+      _refreshing = true;
+      _error = null;
+    });
+    final cwds = [
+      for (final cwd in _sessions.keys) if (!_isTemp(cwd)) cwd,
+    ];
+    await Future.wait<void>([
+      _reload(silent: true),
+      for (final cwd in cwds) _loadSessions(cwd, force: true),
+      _loadTemp(),
+    ]);
+    if (!mounted) return;
+    setState(() => _refreshing = false);
   }
 
   void _onQuery(String v) {
@@ -680,7 +731,7 @@ class _TreeSheetState extends State<_TreeSheet> {
     if (showTemp) totalSess += _sessions[ChatController.tempCwd]?.length ?? 0;
     final sub = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+      padding: const EdgeInsets.fromLTRB(20, 0, 8, 2),
       child: Row(
         children: [
           Icon(Icons.account_tree_outlined, size: 20, color: cs.primary),
@@ -701,15 +752,39 @@ class _TreeSheetState extends State<_TreeSheet> {
               style: sub,
             ),
           ),
+          _refreshControl(context),
         ],
       ),
+    );
+  }
+
+  /// 标题行右侧的主动刷新钮:刷新中转小圈,平时是普通图标
+  Widget _refreshControl(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    if (_refreshing) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8),
+        child: SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    return IconButton(
+      tooltip: '刷新',
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.refresh_rounded, size: 20, color: cs.onSurfaceVariant),
+      onPressed: _manualRefresh,
     );
   }
 
   Widget _searchField(BuildContext context) {
     final p = context.palette;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
       child: TextField(
         controller: _search,
         onChanged: _onQuery,
@@ -737,7 +812,7 @@ class _TreeSheetState extends State<_TreeSheet> {
           ),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 12,
-            vertical: 10,
+            vertical: 8,
           ),
         ),
       ),
@@ -803,17 +878,17 @@ class _TreeSheetState extends State<_TreeSheet> {
     ];
     final children = <Widget>[];
     for (final g in groups) {
-      if (children.isNotEmpty) children.add(const SizedBox(height: 8));
+      if (children.isNotEmpty) children.add(const SizedBox(height: 6));
       children.addAll(g);
     }
     if (_hidden.isNotEmpty) {
-      if (children.isNotEmpty) children.add(const SizedBox(height: 8));
+      if (children.isNotEmpty) children.add(const SizedBox(height: 6));
       children.add(_hiddenHeader(context));
       if (_hiddenOpen) {
         children.addAll([for (final cwd in _hidden) _hiddenRow(context, cwd)]);
       }
     }
-    children.add(const SizedBox(height: 8));
+    children.add(const SizedBox(height: 6));
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
       children: children,
@@ -943,7 +1018,7 @@ class _TreeSheetState extends State<_TreeSheet> {
           onTap: () => _toggleWs(w),
           onLongPress: () => _wsActions(w),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
+            padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
             child: Row(
               children: [
                 AnimatedRotation(
@@ -952,12 +1027,12 @@ class _TreeSheetState extends State<_TreeSheet> {
                   curve: T.curve,
                   child: Icon(
                     Icons.chevron_right_rounded,
-                    size: 22,
+                    size: 20,
                     color: cs.onSurfaceVariant,
                   ),
                 ),
                 CircleAvatar(
-                  radius: 17,
+                  radius: 14,
                   backgroundColor: cs.primary.withValues(alpha: 0.10),
                   child: Icon(
                     temp
@@ -965,11 +1040,11 @@ class _TreeSheetState extends State<_TreeSheet> {
                         : pinned
                         ? Icons.push_pin_rounded
                         : Icons.folder_rounded,
-                    size: 16,
+                    size: 15,
                     color: cs.primary,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1076,7 +1151,7 @@ class _TreeSheetState extends State<_TreeSheet> {
             onTap: () => _resume(s),
             onLongPress: () => _actions(s),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 10, 2, 10),
+              padding: const EdgeInsets.fromLTRB(6, 7, 2, 7),
               child: Row(
                 children: [
                   Icon(
@@ -1088,7 +1163,7 @@ class _TreeSheetState extends State<_TreeSheet> {
                     size: 15,
                     color: accent ? cs.primary : cs.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       s.name,
@@ -1209,7 +1284,7 @@ class _TreeSheetState extends State<_TreeSheet> {
     );
   }
 
-  /// 子节点缩进 + 树线:竖线对齐父行文件夹图标中心(8 内边距 + 22 箭头 + 17 半径),
+  /// 子节点缩进 + 树线:竖线对齐父行文件夹图标中心(6 内边距 + 20 箭头 + 14 半径),
   /// 末行只画到中线
   Widget _treeChild({required bool last, required Widget child}) {
     // 用 Stack 而不是 Row+stretch:ListView 里高度无界,stretch 会让固定宽的
@@ -1220,7 +1295,7 @@ class _TreeSheetState extends State<_TreeSheet> {
           left: 0,
           top: 0,
           bottom: 0,
-          width: 56,
+          width: 48,
           child: CustomPaint(
             painter: _TreeLinePainter(
               last: last,
@@ -1228,7 +1303,7 @@ class _TreeSheetState extends State<_TreeSheet> {
             ),
           ),
         ),
-        Padding(padding: const EdgeInsets.only(left: 56), child: child),
+        Padding(padding: const EdgeInsets.only(left: 48), child: child),
       ],
     );
   }
@@ -1268,7 +1343,7 @@ class _TreeSheetState extends State<_TreeSheet> {
       borderRadius: BorderRadius.circular(T.rInner),
       onTap: () => setState(() => _hiddenOpen = !_hiddenOpen),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+        padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
         child: Row(
           children: [
             Icon(
@@ -1308,9 +1383,9 @@ class _TreeSheetState extends State<_TreeSheet> {
         color: p.fillSubtle,
         borderRadius: BorderRadius.circular(T.rBubble),
         child: ListTile(
-          contentPadding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
+          contentPadding: const EdgeInsets.fromLTRB(14, 0, 4, 0),
           leading: CircleAvatar(
-            radius: 17,
+            radius: 14,
             backgroundColor: p.stroke,
             child: Icon(
               Icons.folder_off_outlined,
@@ -1365,7 +1440,7 @@ class _TreeSheetState extends State<_TreeSheet> {
         child: InkWell(
           onTap: _pickDir,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
+            padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
             child: Row(
               children: [
                 Icon(Icons.add_rounded, size: 22, color: cs.primary),
@@ -1393,6 +1468,20 @@ class _TreeSheetState extends State<_TreeSheet> {
   }
 }
 
+/// 弹层关闭后保留的数据缓存:工作区列表 + 已加载的子会话列表 + 展开状态 + 隐藏记录。
+/// 内存级(app 进程内),按 serverUrl 隔离;打开弹层先渲染缓存,再后台静默刷新。
+class _TreeCache {
+  final String apiIdent;
+  String home = '';
+  List<WorkspaceInfo> items = [];
+  List<String> pins = [];
+  List<String> hidden = [];
+  final Map<String, List<SessionInfo>> sessions = {};
+  final Map<String, String> wsErr = {};
+  final Set<String> expanded = {};
+  _TreeCache({required this.apiIdent});
+}
+
 class _TreeLinePainter extends CustomPainter {
   final bool last;
   final Color color;
@@ -1405,7 +1494,7 @@ class _TreeLinePainter extends CustomPainter {
       ..strokeWidth = 1
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    const x = 46.5;
+    const x = 39.5;
     final mid = size.height / 2;
     canvas.drawLine(Offset(x, 0), Offset(x, last ? mid : size.height), paint);
     canvas.drawLine(Offset(x, mid), Offset(size.width, mid), paint);
@@ -1438,7 +1527,7 @@ class _RowsSkeleton extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Container(
-              height: 52,
+              height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               decoration: BoxDecoration(
                 color: p.fillSubtle,
