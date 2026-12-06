@@ -118,35 +118,39 @@ class PendingQuoteStrip extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(T.rCard),
-                    onTap: () => showQuotePreview(
-                      bc,
-                      q,
-                      onRemove: () => c.removePendingQuote(i),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.format_quote_rounded,
-                          size: 18,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            quotePreview(q.text),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: T.fsLabel,
-                              fontWeight: FontWeight.w600,
-                              color: cs.onSurface,
+                  // 外层也包 Flexible:Row 的非 flex 子项拿到的宽度无上限,
+                  // 里面的 Flexible(Text 省略号)就不会生效,长引用会把 ✕ 顶出 chip
+                  Flexible(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(T.rCard),
+                      onTap: () => showQuotePreview(
+                        bc,
+                        q,
+                        onRemove: () => c.removePendingQuote(i),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.format_quote_rounded,
+                            size: 18,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              quotePreview(q.text),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: T.fsLabel,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSurface,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                   IconButton(

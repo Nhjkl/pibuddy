@@ -227,6 +227,33 @@ void main() {
       expect(find.text('引用 · 助手回复'), findsOneWidget);
     });
 
+    testWidgets('chip:手机宽度 + 长引用不溢出(预览省略,✕ 留在 chip 内)', (
+      tester,
+    ) async {
+      // 回归:Row 的非 flex 子项宽度无上限,内层 Flexible 省略号曾失效,
+      // 长引用把 ✕ 顶出 chip(溢出 381px)
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final c = ChatController();
+      addTearDown(c.dispose);
+      c.addQuote(Quote(List.filled(40, '很长的引用文字').join(), 'assistant'));
+      await pump(tester, c);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final strip = find.byType(PendingQuoteStrip);
+      final chip = find.ancestor(
+        of: find.byIcon(Icons.format_quote_rounded),
+        matching: find.byType(Container),
+      ).first;
+      expect(tester.getSize(chip).width, lessThanOrEqualTo(240));
+      // ✕ 在 chip 右缘之内
+      expect(
+        tester.getTopRight(find.byIcon(Icons.close_rounded)).dx,
+        lessThanOrEqualTo(tester.getTopRight(strip).dx),
+      );
+    });
+
     testWidgets('编辑重发:引用拆回 chip,正文回输入框', (tester) async {
       final c = ChatController();
       addTearDown(c.dispose);
