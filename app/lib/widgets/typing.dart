@@ -10,6 +10,9 @@ import '../util.dart';
 ///   → 中文约 22 字/秒,英文/代码约 44 字符/秒;
 /// - 积压越多越快(约 0.3s 内追平),所以既不会落后太多,也不会一坨一坨跳出;
 /// - 非流式(历史/完成/中止)直接显示全文,不做动画;
+/// - State 新建时文本就已存在(快照重建/重连/冷启动/滑出视口后回来),
+///   视为"已经显示过的历史",直接落位,不逐字重打 —— 否则整段重打会让页面
+///   大幅跳动;只有 mount 之后新到的 delta 才参与打字;
 /// - 不在代理对中间截断(emoji 不会被切成乱码)。
 class Typewriter extends StatefulWidget {
   final String text;
@@ -139,11 +142,13 @@ class _TypewriterState extends State<Typewriter>
       return;
     }
     if (initial) {
-      _wPos = 0;
-      _wShown = 0;
-      _len = 0;
+      // mount 前已存在的文本直接落位(见类注释);此后 delta 走正常打字
+      _wPos = _wTarget;
+      _wShown = _wTarget;
+      _len = widget.text.length;
     }
-    if (!_ticker.isActive) {
+    // 没有积压时不启动逐帧回调,等 didUpdateWidget 带来新文本再启动
+    if (!_ticker.isActive && _wTarget > _wPos) {
       _last = Duration.zero;
       _ticker.start();
     }

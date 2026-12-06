@@ -72,9 +72,7 @@ void main() {
       ..streaming = true
       ..text = '部分回答';
     await pumpTurn(tester, m);
-    // 打字机:首帧还是 0 字,推进 1s 后全文出现(基础 45 字/秒,4 个字 ≈ 0.1s)
-    expect(find.textContaining('部分回答'), findsNothing);
-    await tester.pump(const Duration(seconds: 1));
+    // mount 时文本已存在 → 直接落位(历史恢复/重建不重打)
     expect(find.textContaining('部分回答'), findsWidgets);
     expect(find.byWidgetPredicate((w) => isType(w, '_Caret')), findsOneWidget);
     expect(
@@ -83,16 +81,27 @@ void main() {
     );
   });
 
-  testWidgets('打字机:中途回调拿到的是前缀,且逐帧单调增长到全文', (tester) async {
+  testWidgets('打字机:mount 后新到的 delta 逐帧打字,单调增长到全文', (tester) async {
     final full = '一二三四五六七八九十' * 6; // 60 字
     final seen = <String>[];
+    var text = '';
+    late StateSetter setOuter;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: _TypewriterProbe(text: full, onShown: seen.add),
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              setOuter = setState;
+              return _TypewriterProbe(text: text, onShown: seen.add);
+            },
+          ),
         ),
       ),
     );
+    expect(seen.last, '');
+    // 模拟流式 delta 到达
+    setOuter(() => text = full);
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
     await tester.pump(const Duration(milliseconds: 60));
     final mid = seen.last;
