@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 
 import 'api.dart';
 
@@ -241,7 +242,19 @@ class ScriptException implements Exception {
   String toString() => message;
 }
 
-class ScriptController extends ChangeNotifier {
+class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
+  ScriptController() {
+    // 回到前台立刻对账:后台期间流多半已断,不等 45s 心跳超时
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {} // 测试/早于 binding 初始化时没有观察者也不影响
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) resync();
+  }
+
   List<PbScript> scripts = [];
   String dir = '';
   String root = '';
@@ -254,6 +267,9 @@ class ScriptController extends ChangeNotifier {
   final Map<String, String> lastRun = {}; // scriptId → 最近一次 runId
   final Map<String, StreamSubscription<Map<String, dynamic>>> _subs = {};
   final Map<String, Future<void> Function()> _cancels = {};
+  final Map<String, int> _resyncTries = {}; // 流连续断开的次数,决定退避与放弃
+  Api? _api;
+  String? _cwd;
   String? _loadedCwd;
   String? _loadingCwd;
   int _gen = 0;
@@ -278,6 +294,8 @@ class ScriptController extends ChangeNotifier {
   /// 拉列表;同一目录且已在途/刚拉过则跳过(force 覆盖)
   Future<void> refresh(Api? api, String cwd, {bool force = false}) async {
     if (api == null) return;
+    _api = api;
+    _cwd = cwd;
     if (!force && (_loadingCwd == cwd || _loadedCwd == cwd)) return;
     final gen = ++_gen;
     _loadingCwd = cwd;
@@ -304,6 +322,14 @@ class ScriptController extends ChangeNotifier {
           attach(api, nr);
         }
       }
+      // 本地还当它在跑、服务端却不在跑了(流断过没收到 done):补一次最终快照,别让运行卡永远转圈
+      for (final r in runs.values.toList()) {
+        if (!r.running) continue;
+        final s = byId(r.scriptId);
+        if (s != null && s.running == r.id) continue;
+        if (_subs.containsKey(r.id) && !r.detached) continue;
+        attach(api, r);
+      }
     } catch (e) {
       if (gen != _gen) return;
       error = '$e';
@@ -318,6 +344,8 @@ class ScriptController extends ChangeNotifier {
 
   /// 启动:服务端返回 runId 后立刻附着推流;被拒抛 ScriptException
   Future<ScriptRun> start(Api api, String cwd, PbScript s, List<String> args, {bool confirmed = false}) async {
+    _api = api;
+    _cwd = cwd;
     Map<String, dynamic> m;
     try {
       m = await api.post('/api/scripts/run?cwd=${Uri.encodeQueryComponent(cwd)}&id=${Uri.encodeQueryComponent(s.id)}', {
@@ -361,6 +389,7 @@ class ScriptController extends ChangeNotifier {
       (ev) {
         final t = '${ev['t'] ?? ''}';
         if (t == 'hello') {
+          _resyncTries.remove(run.id); // 收到快照 = 连上了,断线计数清零
           final snap = ev['run'];
           if (snap is Map<String, dynamic>) run.apply(snap);
         } else if (t == 'log') {
@@ -396,9 +425,39 @@ class ScriptController extends ChangeNotifier {
   }
 
   void _onClosed(ScriptRun run) {
+    final wasAttached = _subs.containsKey(run.id) || _cancels.containsKey(run.id);
     _detach(run.id);
-    if (run.running) run.detached = true; // 流先断了:运行可能还在,UI 给重连
+    if (!run.running) return _notify();
+    // 流断了(切后台/网络抖动/onError 后紧跟 onDone 只记一次):运行可能还在也可能早已结束,
+    // 退避自动重附着拿快照;UI 同步给重连入口
+    run.detached = true;
+    if (wasAttached) {
+      final n = (_resyncTries[run.id] ?? 0) + 1;
+      _resyncTries[run.id] = n;
+      if (n <= 8) _scheduleResync(run.id, n <= 3 ? 2 : 5);
+    }
     _notify();
+  }
+
+  void _scheduleResync(String runId, int seconds) {
+    final api = _api;
+    if (api == null) return;
+    Future.delayed(Duration(seconds: seconds), () {
+      final r = runs[runId];
+      if (r == null || !r.running || (_subs.containsKey(runId) && !r.detached)) return;
+      attach(api, r); // 连上会清零计数;再断会再排(直到 n>8 放弃,只剩手动重连)
+    });
+  }
+
+  /// 回到前台 / 手动刷新:本地仍在跑的运行全部重新附着(顺带拿到服务端的最新状态)
+  void resync() {
+    final api = _api;
+    final cwd = _cwd;
+    if (api == null) return;
+    for (final r in runs.values.toList()) {
+      if (r.running) attach(api, r);
+    }
+    if (cwd != null) refresh(api, cwd, force: true);
   }
 
   void _detach(String runId) {
@@ -413,15 +472,32 @@ class ScriptController extends ChangeNotifier {
     ];
   }
 
+  /// 停止:服务端会带上快照——运行其实已结束时直接收尾(流断过的场景不会卡在运行中),还在跑就接着看 done
   Future<void> stop(Api api, String runId) async {
+    _api = api;
+    final run = runs[runId];
     try {
-      await api.post('/api/scripts/runs/$runId/abort');
+      final m = await api.post('/api/scripts/runs/$runId/abort');
+      final snap = m['run'];
+      if (run != null && snap is Map<String, dynamic>) run.apply(snap);
     } catch (_) {}
+    if (run != null) {
+      if (run.running) {
+        attach(api, run);
+      } else {
+        _markRunning(run.scriptId, null);
+        _detach(run.id);
+      }
+    }
+    _notify();
   }
 
   @override
   void dispose() {
     _gen++;
+    try {
+      WidgetsBinding.instance.removeObserver(this);
+    } catch (_) {}
     for (final k in _subs.keys.toList()) {
       _detach(k);
     }

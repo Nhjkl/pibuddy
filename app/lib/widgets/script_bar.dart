@@ -572,6 +572,7 @@ class _RunSheetState extends State<_RunSheet> {
                           const SizedBox(width: 6),
                         ],
                         Text('${stateLabel(r)} · ${_fmtMs(elapsed < 0 ? 0 : elapsed)}', style: TextStyle(fontSize: T.fsMicro, color: color)),
+                        if (running && r.detached) Text(' · 连接断开,自动重连中', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
                         if (r.dropped > 0) Text(' · 省略 ${r.dropped} 行', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
                       ]),
                     ],

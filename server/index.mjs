@@ -931,7 +931,8 @@ async function route(req, res) {
       if (!run) return send(res, 404, { error: "运行记录不存在" });
       if (parts[4] === "abort" && req.method === "POST") {
         scriptRunner.abort(run);
-        return send(res, 200, { ok: true });
+        // 带上快照:客户端点「停止」时若运行其实已结束(流断过),拿快照直接收尾,不会卡在运行中
+        return send(res, 200, { ok: true, run: scriptRunner.snapshot(run) });
       }
       if (!parts[4] && req.method === "GET") return scriptRunner.attach(run, req, res);
     }
