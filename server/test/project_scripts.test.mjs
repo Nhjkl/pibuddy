@@ -16,7 +16,7 @@ const write = (f, s) => {
 
 test("parseParam:说明 / 默认 / 分段选择 / 必填", () => {
   assert.deepEqual(parseParam("env=部署环境"), { name: "env", required: false, desc: "部署环境", default: "", choices: [] });
-  assert.deepEqual(parseParam("v=[1.0.0] 版本号"), { name: "v", required: false, desc: "版本号", default: "1.0.0", choices: [] });
+  assert.deepEqual(parseParam("v=[1.0.0] 版本号"), { name: "v", required: false, desc: "版本号", default: "1.0.0", choices: [], hasDefault: true });
   assert.deepEqual(parseParam("mode=(dev|prod) 环境"), { name: "mode", required: false, desc: "环境", default: "", choices: ["dev", "prod"] });
   assert.equal(parseParam("name!=版本号").required, true);
   assert.equal(parseParam("乱写"), null);
@@ -35,7 +35,7 @@ test("parseHeader:注释头、shebang、普通注释不中断、未知字段忽�
 test("parseHeader:.md front matter 与 <!-- @key -->,`# 标题` 是正文", () => {
   const fm = parseHeader("---\ntitle: 造数据\ndesc: 造一批测试数据\nparam: n=[10] 数量\n---\n# 造测试数据\n正文", { md: true });
   assert.equal(fm.title, "造数据");
-  assert.deepEqual(fm.params[0], { name: "n", required: false, desc: "数量", default: "10", choices: [] });
+  assert.deepEqual(fm.params[0], { name: "n", required: false, desc: "数量", default: "10", choices: [], hasDefault: true });
   assert.equal(bodyOf("---\ntitle: x\n---\n# 造测试数据\n正文", { md: true }), "# 造测试数据\n正文");
 
   const html = parseHeader("<!-- @title 发布体验版 -->\n<!-- @send -->\n# 标题\n\n正文内容", { md: true });

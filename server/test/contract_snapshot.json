@@ -1,0 +1,318 @@
+{
+  "GET /api/health": {
+    "status": 200,
+    "shape": {
+      "ok": "boolean"
+    }
+  },
+  "GET /api/models (无 token → 401)": {
+    "status": 401,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "GET /api/version": {
+    "status": 200,
+    "shape": {
+      "apk": "string",
+      "latest": "string",
+      "size": "number"
+    }
+  },
+  "GET /api/models": {
+    "status": 200,
+    "shape": {
+      "models": [
+        "array",
+        {
+          "cw": "number",
+          "id": "string",
+          "name": "string",
+          "provider": "string"
+        }
+      ]
+    }
+  },
+  "GET /api/mcp": {
+    "status": 200,
+    "shape": {
+      "servers": [
+        "array",
+        {
+          "detail": "string",
+          "name": "string",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "GET /api/fs": {
+    "status": 200,
+    "shape": {
+      "dirs": [
+        "array",
+        "string"
+      ],
+      "error": "null",
+      "parent": "string",
+      "path": "string"
+    }
+  },
+  "GET /api/skills": {
+    "status": 200,
+    "shape": {
+      "skills": [
+        "array",
+        {
+          "description": "string",
+          "disableModelInvocation": "boolean",
+          "name": "string",
+          "path": "string",
+          "source": "string"
+        }
+      ]
+    }
+  },
+  "GET /api/workspaces": {
+    "status": 200,
+    "shape": {
+      "hidden": [
+        "array",
+        "string"
+      ],
+      "home": "string",
+      "pins": [
+        "array",
+        "string"
+      ],
+      "workspaces": [
+        "array",
+        {
+          "cwd": "string",
+          "modified": "number",
+          "name": "string",
+          "parent": "string",
+          "pinned": "boolean",
+          "running": "number",
+          "sessionCount": "number"
+        }
+      ]
+    }
+  },
+  "GET /api/sessions": {
+    "status": 200,
+    "shape": {
+      "sessions": [
+        "array",
+        {
+          "cwd": "string",
+          "id": "string",
+          "messageCount": "number",
+          "modified": "string",
+          "name": "string",
+          "path": "string",
+          "preview": "string",
+          "running": "boolean"
+        }
+      ]
+    }
+  },
+  "GET /api/scripts": {
+    "status": 200,
+    "shape": {
+      "dir": "string",
+      "dirs": [
+        "array",
+        {
+          "dir": "string",
+          "root": "string"
+        }
+      ],
+      "generatePrompt": "string",
+      "regeneratePrompt": "string",
+      "root": "string",
+      "scripts": [
+        "array",
+        {
+          "oneOf": [
+            {
+              "confirm": "string",
+              "cwd": "string",
+              "desc": "string",
+              "dir": "string",
+              "env": {},
+              "executable": "boolean",
+              "ext": "string",
+              "file": "string",
+              "group": "string",
+              "icon": "string",
+              "id": "string",
+              "long": "boolean",
+              "mtime": "number",
+              "open": "string",
+              "order": "number",
+              "outputs": "array",
+              "params": "array",
+              "port": "number",
+              "prompt": "string",
+              "root": "string",
+              "running": "null",
+              "shell": "string",
+              "then": "string",
+              "timeout": "number",
+              "title": "string",
+              "type": "string"
+            },
+            {
+              "confirm": "string",
+              "cwd": "string",
+              "desc": "string",
+              "dir": "string",
+              "env": {},
+              "executable": "boolean",
+              "ext": "string",
+              "file": "string",
+              "group": "string",
+              "icon": "string",
+              "id": "string",
+              "long": "boolean",
+              "mtime": "number",
+              "open": "string",
+              "order": "number",
+              "outputs": [
+                "array",
+                "string"
+              ],
+              "params": [
+                "array",
+                {
+                  "choices": "array",
+                  "default": "string",
+                  "desc": "string",
+                  "hasDefault": "boolean",
+                  "name": "string",
+                  "required": "boolean"
+                }
+              ],
+              "port": "number",
+              "prompt": "string",
+              "root": "string",
+              "running": "null",
+              "shell": "string",
+              "then": "string",
+              "timeout": "number",
+              "title": "string",
+              "type": "string"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "GET /api/sessions/:id/messages (未加载 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "POST /api/sessions/:id/message (未加载 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "POST /api/sessions/:id/ui_response (未加载 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "POST /api/sessions/:id/abort (未加载 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "POST /api/sessions/:id/rename (未加载 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "DELETE /api/sessions/:id/queue (未加载 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "GET /api/sessions/:id/events (未加载 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "POST /api/workspaces/pin (pinned:false → 200)": {
+    "status": 200,
+    "shape": {
+      "hidden": [
+        "array",
+        "string"
+      ],
+      "ok": "boolean",
+      "pins": [
+        "array",
+        "string"
+      ]
+    }
+  },
+  "POST /api/workspaces/hide (缺 cwd → 400)": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "POST /api/workspaces/clear-sessions (缺参 → 400)": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "POST /api/upload": {
+    "status": 200,
+    "shape": {
+      "name": "string",
+      "path": "string",
+      "size": "number"
+    }
+  },
+  "GET /api/file (白名单外 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "GET /api/scripts/file (不在 @output 白名单 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "GET /api/toolimg (未加载会话 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "GET /api/nope (未知接口 → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  },
+  "GET /nope (非 /api → 404)": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    }
+  }
+}
