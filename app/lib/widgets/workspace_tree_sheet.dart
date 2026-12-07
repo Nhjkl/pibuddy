@@ -91,6 +91,10 @@ class _TreeSheetState extends State<_TreeSheet> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
 
+  /// 批量删除模式:会话行变多选,标题行换计数 + 全选,底栏换删除钮
+  bool _selecting = false;
+  final Set<String> _sel = {};
+
   String get _cur =>
       c.openCwd ?? (c.temp ? ChatController.tempCwd : c.settings.cwd);
   bool get _searching => _query.trim().isNotEmpty;
@@ -382,11 +386,9 @@ class _TreeSheetState extends State<_TreeSheet> {
 
   void _wsActions(WorkspaceInfo w) {
     Haptics.light();
-    final cs = Theme.of(context).colorScheme;
     final cur = w.cwd == _cur;
     final temp = _isTemp(w.cwd);
     final pinned = _pins.contains(w.cwd);
-    final sub = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
     showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -394,11 +396,11 @@ class _TreeSheetState extends State<_TreeSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!cur)
+            // 切换工作区不再单设入口:点开哪个会话,当前工作区就跟着切过去
+            if (!cur && temp)
               ListTile(
                 leading: const Icon(Icons.arrow_forward_rounded),
-                title: Text(temp ? '新建临时会话' : '切换到此工作区'),
-                subtitle: temp ? null : Text('恢复上次的会话', style: sub),
+                title: const Text('新建临时会话'),
                 onTap: () => Navigator.pop(sheetCtx, 'switch'),
               ),
             if (!temp)
@@ -549,6 +551,11 @@ class _TreeSheetState extends State<_TreeSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              leading: const Icon(Icons.checklist_rounded),
+              title: const Text('多选'),
+              onTap: () => Navigator.pop(sheetCtx, 'multi'),
+            ),
+            ListTile(
               leading: const Icon(Icons.drive_file_rename_outline_rounded),
               title: const Text('重命名'),
               onTap: () => Navigator.pop(sheetCtx, 'rename'),
@@ -574,6 +581,8 @@ class _TreeSheetState extends State<_TreeSheet> {
         _rename(s);
       } else if (v == 'pin') {
         _togglePin(s);
+      } else if (v == 'multi') {
+        _enterSelect(s);
       } else if (v == 'delete') {
         _deleteOne(s);
       }
@@ -674,6 +683,131 @@ class _TreeSheetState extends State<_TreeSheet> {
     }
   }
 
+  // ---------------- 批量删除 ----------------
+
+  /// 「全选」的范围:搜索态选当前命中,树态选已加载的全部(含临时);
+  /// 运行中的不可删,不参与
+  List<SessionInfo> _selCandidates() {
+    final temp = _tempWs;
+    final groups = _searching
+        ? _hitGroups()
+        : [
+            for (final w in _ordered)
+              (w, _sessions[w.cwd] ?? const <SessionInfo>[]),
+            if (_sessions.containsKey(temp.cwd))
+              (temp, _sessions[temp.cwd] ?? const <SessionInfo>[]),
+          ];
+    return [
+      for (final (_, list) in groups)
+        for (final s in list)
+          if (!s.running) s,
+    ];
+  }
+
+  void _enterSelect(SessionInfo s) {
+    Haptics.light();
+    setState(() {
+      _selecting = true;
+      if (!s.running) _sel.add(s.id);
+    });
+  }
+
+  void _exitSelect() {
+    Haptics.light();
+    setState(() {
+      _selecting = false;
+      _sel.clear();
+    });
+  }
+
+  void _toggleSel(SessionInfo s) {
+    Haptics.light();
+    setState(() {
+      if (!_sel.remove(s.id)) _sel.add(s.id);
+    });
+  }
+
+  /// 全选已是全选时反选清空,否则补齐
+  void _toggleSelAll() {
+    Haptics.light();
+    final all = _selCandidates();
+    setState(() {
+      if (all.isNotEmpty && all.every((s) => _sel.contains(s.id))) {
+        _sel.clear();
+      } else {
+        _sel.addAll(all.map((s) => s.id));
+      }
+    });
+  }
+
+  /// 删掉所选会话:逐个走单删接口(服务端会卸载并删文件),并发发出;
+  /// 成功的从列表移除并退出多选,失败的留在列表里计数提示
+  Future<void> _deleteSelected() async {
+    final list = [
+      for (final v in _sessions.values)
+        for (final s in v)
+          if (_sel.contains(s.id)) s,
+    ];
+    if (list.isEmpty) return;
+    final cs = Theme.of(context).colorScheme;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text('删除 ${list.length} 个会话?'),
+        content: const Text('将删除所选会话的全部记录,此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: cs.error,
+              foregroundColor: cs.onError,
+            ),
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    Haptics.alert();
+    final gone = <String>{};
+    var failed = 0;
+    await Future.wait([
+      for (final s in list)
+        () async {
+          try {
+            final cwd = s.cwd.isEmpty ? c.settings.cwd : s.cwd;
+            await c.api!.delete(
+              '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(cwd)}',
+            );
+            gone.add(s.id);
+          } catch (e) {
+            ErrorLog.add('delete failed (${s.id}): $e');
+            failed++;
+          }
+        }(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _sessions.updateAll(
+        (_, v) => v.where((x) => !gone.contains(x.id)).toList(),
+      );
+      _selecting = false;
+      _sel.clear();
+    });
+    unawaited(_reload(silent: true)); // 会话数变了:刷新各工作区计数
+    if (list.any((s) => s.id == c.sessionId && gone.contains(s.id))) {
+      Navigator.pop(context);
+      c.clearAfterDelete();
+      return;
+    }
+    if (failed > 0) toast(context, '$failed 个会话删除失败', error: true);
+    if (gone.isNotEmpty) toastSmall(context, '已删 ${gone.length} 个会话');
+  }
+
   void _resume(SessionInfo s) {
     Navigator.pop(context);
     final cwd = s.cwd.isEmpty ? c.settings.cwd : s.cwd;
@@ -730,6 +864,49 @@ class _TreeSheetState extends State<_TreeSheet> {
 
   Widget _header(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    if (_selecting) {
+      final all = _selCandidates();
+      final allSel = all.isNotEmpty && all.every((s) => _sel.contains(s.id));
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: '取消',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.close_rounded,
+                size: 20,
+                color: cs.onSurfaceVariant,
+              ),
+              onPressed: _exitSelect,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '已选 ${_sel.length} 个会话',
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.3,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: all.isEmpty ? null : _toggleSelAll,
+              child: Text(allSel ? '取消全选' : '全选'),
+            ),
+          ],
+        ),
+      );
+    }
     final showTemp =
         _sessions.containsKey(ChatController.tempCwd) &&
         ((_sessions[ChatController.tempCwd]?.isNotEmpty ?? false) || c.temp);
@@ -917,15 +1094,11 @@ class _TreeSheetState extends State<_TreeSheet> {
     );
   }
 
-  Widget _searchResults(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+  /// 搜索命中(名称或预览包含关键词),按工作区分组;临时会话排在最后
+  List<(WorkspaceInfo, List<SessionInfo>)> _hitGroups() {
     final q = _query.trim().toLowerCase();
-    final pending = _ordered.any(
-      (w) => !_sessions.containsKey(w.cwd) && !_wsErr.containsKey(w.cwd),
-    );
-    final groups = <Widget>[];
-    var hits = 0;
     final temp = _tempWs;
+    final out = <(WorkspaceInfo, List<SessionInfo>)>[];
     for (final w in [..._ordered, if (_sessions.containsKey(temp.cwd)) temp]) {
       final list = _sessions[w.cwd] ?? const <SessionInfo>[];
       final m = [
@@ -934,12 +1107,22 @@ class _TreeSheetState extends State<_TreeSheet> {
               s.preview.toLowerCase().contains(q))
             s,
       ];
-      if (m.isEmpty) continue;
+      if (m.isNotEmpty) out.add((w, m));
+    }
+    return out;
+  }
+
+  Widget _searchResults(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final pending = _ordered.any(
+      (w) => !_sessions.containsKey(w.cwd) && !_wsErr.containsKey(w.cwd),
+    );
+    final groups = <Widget>[];
+    var hits = 0;
+    for (final (w, m) in _hitGroups()) {
       hits += m.length;
       groups.add(_wsHeaderLite(context, w));
-      for (var i = 0; i < m.length; i++) {
-        groups.add(_sessRow(m[i]));
-      }
+      groups.addAll([for (final s in m) _sessRow(s)]);
     }
     final muted = TextStyle(fontSize: T.fsBody, color: cs.onSurfaceVariant);
     return ListView(
@@ -1040,7 +1223,7 @@ class _TreeSheetState extends State<_TreeSheet> {
           onTap: () => _toggleWs(w),
           onLongPress: () => _wsActions(w),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, _kWsPadV, 4, _kWsPadV),
+            padding: const EdgeInsets.fromLTRB(6, _kWsPadV, 10, _kWsPadV),
             child: Row(
               children: [
                 AnimatedRotation(
@@ -1106,25 +1289,83 @@ class _TreeSheetState extends State<_TreeSheet> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 4),
-                if (cur)
-                  _tag(context, '当前')
-                else
-                  IconButton(
-                    tooltip: temp ? '新建临时会话' : '切换到此工作区',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
+                // 右侧只给当前工作区挂标签;切换靠点开它下面的会话完成
+                if (cur) ...[const SizedBox(width: 8), _tag(context, '当前')],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 多选态的会话行:左侧换勾选圈,点按只改选中不改会话;
+  /// 运行中的不可删(不参与选择),行高与普通行一致(28 内容 + 上下内距)
+  Widget _sessPickRow(SessionInfo s, ColorScheme cs, BorderRadius radius) {
+    final picked = _sel.contains(s.id);
+    final pickable = !s.running;
+    final dim = cs.onSurfaceVariant.withValues(alpha: 0.35);
+    return _treeChild(
+      child: Material(
+        color: picked ? cs.primary.withValues(alpha: 0.10) : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: pickable ? () => _toggleSel(s) : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 28),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(6, _kSessPadV, 12, _kSessPadV),
+              child: Row(
+                children: [
+                  Icon(
+                    picked
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 18,
+                    color: picked
+                        ? cs.primary
+                        : (pickable ? cs.onSurfaceVariant : dim),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      s.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.3,
+                        fontWeight: picked ? FontWeight.w600 : FontWeight.w500,
+                        color: picked ? cs.primary : cs.onSurface,
+                      ),
                     ),
-                    icon: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  if (s.running) ...[
+                    Icon(
+                      Icons.play_circle_rounded,
+                      size: 14,
                       color: cs.primary,
                     ),
-                    onPressed: () => _switchTo(w),
-                  ),
-              ],
+                    const SizedBox(width: 3),
+                    Text(
+                      '运行中',
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ] else
+                    Text(
+                      relTime(s.modified),
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1160,6 +1401,7 @@ class _TreeSheetState extends State<_TreeSheet> {
       topRight: Radius.circular(T.rCard),
       bottomRight: Radius.circular(T.rCard),
     );
+    if (_selecting) return _sessPickRow(s, cs, radius);
     return _treeChild(
       child: _slideDelete(
         key: ValueKey('sess-${s.id}'),
@@ -1281,7 +1523,7 @@ class _TreeSheetState extends State<_TreeSheet> {
     return _treeChild(
       child: InkWell(
         borderRadius: BorderRadius.circular(T.rInner),
-        onTap: () => _switchTo(w),
+        onTap: _selecting ? null : () => _switchTo(w),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
           child: Row(
@@ -1431,9 +1673,35 @@ class _TreeSheetState extends State<_TreeSheet> {
 
   Widget _footer(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final hairline = context.palette.hairline;
+    if (_selecting) {
+      return Container(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: hairline)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(_kListPadH, 8, _kListPadH, 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: cs.error,
+                  foregroundColor: cs.onError,
+                ),
+                onPressed: _sel.isEmpty ? null : _deleteSelected,
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                label: Text(_sel.isEmpty ? '删除' : '删除 (${_sel.length})'),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.palette.hairline)),
+        border: Border(top: BorderSide(color: hairline)),
       ),
       child: SafeArea(
         top: false,

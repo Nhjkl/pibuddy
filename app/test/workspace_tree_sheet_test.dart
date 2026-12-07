@@ -402,4 +402,86 @@ void main() {
     expect(find.text('new-cwd'), findsOneWidget); // 回到树里
     await close(tester);
   });
+
+  testWidgets('工作区行没有「切换到此工作区」入口:长按非当前工作区只有置顶/移除', (tester) async {
+    await pump(tester);
+    await open(tester);
+    await settle(tester);
+    expect(find.byTooltip('切换到此工作区'), findsNothing);
+    await tester.longPress(find.text('proj-b'));
+    await tester.pumpAndSettle();
+    expect(find.text('切换到此工作区'), findsNothing);
+    expect(find.text('取消置顶'), findsOneWidget); // proj-b 已置顶
+    expect(find.text('移除…'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10)); // 点遮罩关菜单
+    await tester.pumpAndSettle();
+    await close(tester);
+  });
+
+  testWidgets('多选删除:菜单进多选 → 勾选/全选 → 删除 → 逐个 DELETE → 行消失并退出多选', (tester) async {
+    final (_, api) = await pump(tester);
+    await open(tester);
+    await settle(tester);
+
+    await tester.longPress(find.text('发版流程'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 个会话'), findsOneWidget);
+    expect(find.text('删除 (1)'), findsOneWidget);
+    expect(find.text('添加工作区'), findsNothing);
+
+    // 运行中的不可选
+    await tester.tap(find.text('登录页调试'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 个会话'), findsOneWidget);
+    expect(find.text('运行中'), findsOneWidget);
+
+    // 多选态下点工作区卡仍是展开/收起(缓存跨用例留存,proj-b 可能已展开)
+    final wasOpen = find.text('路由重构').evaluate().isNotEmpty;
+    await tester.tap(find.text('proj-b'));
+    await tester.pumpAndSettle();
+    expect(find.text('路由重构').evaluate().isNotEmpty, !wasOpen);
+    if (wasOpen) {
+      await tester.tap(find.text('proj-b'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('路由重构'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 个会话'), findsOneWidget);
+
+    // 全选 = 已加载的全部非运行中会话(a2 + b1 + b2 + 临时 t1)
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 4 个会话'), findsOneWidget);
+    expect(find.text('取消全选'), findsOneWidget);
+    await tester.tap(find.text('取消全选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0 个会话'), findsOneWidget);
+    expect(find.text('删除 (0)'), findsNothing);
+
+    // 重新勾两条后删除
+    await tester.tap(find.text('发版流程'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('路由重构'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除 (2)'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除 2 个会话?'), findsOneWidget);
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(
+      api.deleteCalls,
+      unorderedEquals([
+        '/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a',
+        '/api/sessions/b1?file=1&cwd=%2Fhome%2Fu%2Fproj-b',
+      ]),
+    );
+    expect(find.text('发版流程'), findsNothing);
+    expect(find.text('路由重构'), findsNothing);
+    expect(find.text('登录页 UI'), findsOneWidget); // 未选的不动
+    expect(find.text('登录页调试'), findsOneWidget);
+    expect(find.text('添加工作区'), findsOneWidget); // 已退出多选
+    await close(tester);
+  });
 }

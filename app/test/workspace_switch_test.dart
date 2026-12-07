@@ -70,7 +70,9 @@ void main() {
   };
 
   test('switchWorkspace 恢复该目录上次会话(含运行态)并持久化 recent/lastSession', () async {
-    final server = await stubServer({'/b': [rowB]});
+    final server = await stubServer({
+      '/b': [rowB],
+    });
     final c = await controller(server);
 
     c.lastSession['/b'] = '/p/sB.jsonl'; // 模拟上次打开过
@@ -231,7 +233,9 @@ void main() {
   });
 
   test('目标已是当前会话所属目录:不重置会话,不重复记录', () async {
-    final server = await stubServer({'/a': [rowB]});
+    final server = await stubServer({
+      '/a': [rowB],
+    });
     final c = await controller(server);
     await c.useSession('sB', 'B', cwd: '/a');
     expect(c.openCwd, '/a');
@@ -243,7 +247,9 @@ void main() {
   });
 
   test('applySettings 只改 cwd:切到新目录现场,而非停留旧目录会话', () async {
-    final server = await stubServer({'/a': [rowB]}); // /b 无会话:落地新会话
+    final server = await stubServer({
+      '/a': [rowB],
+    }); // /b 无会话:落地新会话
     final c = await controller(server);
 
     await c.applySettings(); // 基线:记录 ident 与 appliedCwd=/a
@@ -303,5 +309,36 @@ void main() {
 
     c.forgetWorkspace('/zz'); // 不在记忆里:静默无变化
     expect(c.recentCwds, ['/b']);
+  });
+
+  test('从历史进入其它目录的会话:当前工作区跟着切过去并持久化;临时会话不改', () async {
+    final server = await stubServer({
+      '/b': [rowB],
+    });
+    final c = await controller(server);
+    expect(c.settings.cwd, '/a');
+
+    await c.useSession(
+      'sB',
+      'B',
+      running: true,
+      cwd: '/b',
+      path: '/p/sB.jsonl',
+    );
+
+    expect(c.openCwd, '/b');
+    expect(c.settings.cwd, '/b'); // 之后新建的会话也落在 /b
+    expect(c.recentCwds.first, '/b');
+    expect(c.lastSession['/b'], '/p/sB.jsonl');
+
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final p = await SharedPreferences.getInstance();
+    final (servers, active) = await ServerProfile.load(p);
+    expect(servers.firstWhere((s) => s.id == active).cwd, '/b');
+
+    // 临时会话不算工作区:不改 settings.cwd
+    await c.useSession('t1', 'T', temp: true, cwd: ChatController.tempCwd);
+    expect(c.settings.cwd, '/b');
+    expect(c.temp, isTrue);
   });
 }

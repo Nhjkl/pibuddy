@@ -40,11 +40,11 @@ class SkillInfo {
   });
 
   factory SkillInfo.fromJson(Map<String, dynamic> j) => SkillInfo(
-        name: j['name'] as String? ?? '',
-        description: j['description'] as String? ?? '',
-        source: j['source'] as String? ?? 'global',
-        disableModelInvocation: j['disableModelInvocation'] == true,
-      );
+    name: j['name'] as String? ?? '',
+    description: j['description'] as String? ?? '',
+    source: j['source'] as String? ?? 'global',
+    disableModelInvocation: j['disableModelInvocation'] == true,
+  );
 }
 
 class ChatController extends ChangeNotifier {
@@ -89,13 +89,15 @@ class ChatController extends ChangeNotifier {
   String? pendingThink; // thinking chosen before a session exists
   bool connected = false; // SSE 流是否存活
   bool seenOpen = false; // 本次订阅是否已收到 _open(区分首连/重连)
-  bool _snapshotOk = false; // 当前会话是否已有对齐过的快照(keepLocal 路径本地即真相):首连 _open 时仍为 false 就补拉
+  bool _snapshotOk =
+      false; // 当前会话是否已有对齐过的快照(keepLocal 路径本地即真相):首连 _open 时仍为 false 就补拉
   int _syncInFlight = 0; // 在途快照数:_open 触发补拉前确认没有在途的,免得每次进会话都拉两遍
   bool historyFailed = false; // 历史快照重试耗尽(弱网/服务端不可达):UI 给出"载入失败·重试"而非骨架屏
   // 进入已有会话/重连补拉时历史快照还没到:此时 transcript 为空,UI 用骨架屏占位,
   // 而不是停在"新会话"空态(新会话 sessionId 为空;懒创建首发 keepLocal 本地即真相,都为 false);
   // 重试已耗尽就不再"在载入",交给失败横幅
-  bool get loadingHistory => sessionId != null && !_snapshotOk && !historyFailed;
+  bool get loadingHistory =>
+      sessionId != null && !_snapshotOk && !historyFailed;
   int reconnectBackoffMs = 1000; // 阶梯秒数 × 该系数;测试压缩到 20 让重连几拍内走完
   bool needsSetup = false; // 缺服务器配置,UI 应弹出设置页
   StreamSubscription? sseSub;
@@ -123,8 +125,10 @@ class ChatController extends ChangeNotifier {
   // true = 服务端已撤掉这张卡的倒计时(本机或另一端碰了卡):所有端一起停表转手动
   bool pendingReqHeld = false;
   final Map<String, String> bgAsks = {}; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
-  final Map<String, Map<String, String>> bgAskMeta = {}; // 同上会话的回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
-  bool gConnected = false; // 全局事件流在线(hello 起、断开止):reconnectNow 据此立即重连,不等 10s 固定退避
+  final Map<String, Map<String, String>> bgAskMeta =
+      {}; // 同上会话的回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
+  bool gConnected =
+      false; // 全局事件流在线(hello 起、断开止):reconnectNow 据此立即重连,不等 10s 固定退避
   bool _gSawHello = false; // 进程内收到过 hello:重连对齐补回的"新"卡才弹通知,首连只补徽标
 
   // ---- 工作区切换 ----
@@ -256,7 +260,8 @@ class ChatController extends ChangeNotifier {
     try {
       final r = await api!.get('/api/sessions', {'cwd': cwd});
       Map<String, dynamic>? hit;
-      for (final s in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
+      for (final s
+          in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
         if (s['id'] == sid || s['path'] == path) {
           hit = s;
           break;
@@ -267,7 +272,10 @@ class ChatController extends ChangeNotifier {
         _notify();
         return;
       }
-      final nr = await api!.post('/api/sessions', {'cwd': cwd, 'path': hit['path']});
+      final nr = await api!.post('/api/sessions', {
+        'cwd': cwd,
+        'path': hit['path'],
+      });
       await useSession(
         nr['id'] as String,
         (hit['name'] ?? '后台会话') as String,
@@ -482,7 +490,13 @@ TextFormField(
       final m = raw as Map<String, dynamic>;
       final role = m['role'] as String;
       if (role == 'user') {
-        items.add(UserMsg((m['text'] ?? '') as String, ts: m['ts'] as int?, echoed: true));
+        items.add(
+          UserMsg(
+            (m['text'] ?? '') as String,
+            ts: m['ts'] as int?,
+            echoed: true,
+          ),
+        );
       } else if (role == 'assistant') {
         final a = AssistantMsg(ts: m['ts'] as int?)
           ..text = (m['text'] ?? '') as String
@@ -543,8 +557,7 @@ TextFormField(
   Timer? _draftTimer;
   void _onDraftChanged() {
     _draftTimer?.cancel();
-    final key =
-        temp ? 'temp' : (sessionId ?? 'new'); // 捕获当下的 key,避免延迟写入串会话
+    final key = temp ? 'temp' : (sessionId ?? 'new'); // 捕获当下的 key,避免延迟写入串会话
     final txt = input.text;
     final sk = selectedSkill?.name;
     final qs = [for (final q in pendingQuotes) q.toJson()];
@@ -577,9 +590,9 @@ TextFormField(
     if (qr != null && qr.isNotEmpty) {
       try {
         pendingQuotes.addAll(
-          (jsonDecode(qr) as List)
-              .whereType<Map>()
-              .map((j) => Quote.fromJson(j.cast<String, dynamic>())),
+          (jsonDecode(qr) as List).whereType<Map>().map(
+            (j) => Quote.fromJson(j.cast<String, dynamic>()),
+          ),
         );
       } catch (_) {} // 损坏就当没有
     }
@@ -646,7 +659,8 @@ TextFormField(
   /// 首次输入 / 时懒加载;60s TTL,过期后台刷新(stale-while-revalidate)
   Future<void> ensureSkills() async {
     if (api == null) return;
-    final fresh = skillsAt != null &&
+    final fresh =
+        skillsAt != null &&
         DateTime.now().difference(skillsAt!) < const Duration(seconds: 60);
     if (fresh || skillsLoading) return;
     skillsLoading = true;
@@ -844,7 +858,9 @@ TextFormField(
   /// 预热服务端工作区列表(派生扫描 + 30s 缓存),首次打开弹层不用等;顺带记下 home
   Future<void> prefetchWorkspaces() async {
     try {
-      final r = await api?.get('/api/workspaces', {'recent': jsonEncode(recentCwds)});
+      final r = await api?.get('/api/workspaces', {
+        'recent': jsonEncode(recentCwds),
+      });
       final home = r?['home'];
       if (home is String && home.isNotEmpty && home != serverHome) {
         serverHome = home;
@@ -884,12 +900,23 @@ TextFormField(
   }) async {
     final gen = ++_sessGen; // 后续每个 await 后都检查代际:用户已切走就不再抢写状态
     if (temp != null) this.temp = temp;
-    if (cwd != null && cwd.isNotEmpty) openCwd = cwd;
+    var profileDirty = false;
+    if (cwd != null && cwd.isNotEmpty) {
+      openCwd = cwd;
+      // 进入某工作区的历史会话 = 切到那个工作区:之后新建的会话也落在这里。
+      // 临时会话不算工作区,不动 settings.cwd
+      if (!this.temp && cwd != settings.cwd) {
+        settings.cwd = cwd;
+        _touchCwd(cwd);
+        profileDirty = true;
+      }
+    }
     if (path != null && path.isNotEmpty && !this.temp) {
       // 记录该工作区上次打开的会话(临时会话不记:tempCwd 不是工作区)
       lastSession[cwd != null && cwd.isNotEmpty ? cwd : settings.cwd] = path;
-      unawaited(_persistProfile());
+      profileDirty = true;
     }
+    if (profileDirty) unawaited(_persistProfile());
     rTimer?.cancel();
     rTimer = null;
     rTries = 0;
@@ -964,9 +991,7 @@ TextFormField(
           return;
         }
         final gid = ev['id'];
-        if (ev['t'] == 'ui_request' &&
-            gid is String &&
-            gid != sessionId) {
+        if (ev['t'] == 'ui_request' && gid is String && gid != sessionId) {
           final title = (ev['title'] ?? '') as String;
           if (bgAsks[gid] != title) {
             bgAsks[gid] = title;
@@ -978,7 +1003,12 @@ TextFormField(
             Notifier.showAsk(
               sessionKey: gid,
               title: title,
-              payload: [gid, meta['reqId'], meta['cwd'], meta['path']].join('|'),
+              payload: [
+                gid,
+                meta['reqId'],
+                meta['cwd'],
+                meta['path'],
+              ].join('|'),
             );
             _notify();
           }
@@ -992,9 +1022,7 @@ TextFormField(
           }
           return;
         }
-        if (ev['t'] == 'task_done' &&
-            gid is String &&
-            gid != sessionId) {
+        if (ev['t'] == 'task_done' && gid is String && gid != sessionId) {
           bgAsks.remove(gid); // 任务收尾时卡必然已解决(模型不答不继续),警示点同步摘除
           if (bgAskMeta.remove(gid) != null) Notifier.cancelAsk(gid);
           _notifyBgDone(
@@ -1103,7 +1131,8 @@ TextFormField(
       if (_disposed || gen != _sessGen) return; // 排队期间切了会话:新会话自带订阅
       // 连不上但服务端可达:多为服务重启丢了内存会话 → 按文件找回
       if ((gone || (!unreachable && rTries >= 2)) && await _tryRevive()) return;
-      if (_disposed || gen != _sessGen) return; // revive 期间切了会话:别给新会话 rTries++/重订阅
+      if (_disposed || gen != _sessGen)
+        return; // revive 期间切了会话:别给新会话 rTries++/重订阅
       rTries++;
       reconnect();
     });
@@ -1122,7 +1151,8 @@ TextFormField(
       Map<String, dynamic>? hit;
       for (final s
           in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
-        if (s['id'] == sid) { // 用冻结的 sid:此刻 sessionId 可能已是用户刚切过去的新会话
+        if (s['id'] == sid) {
+          // 用冻结的 sid:此刻 sessionId 可能已是用户刚切过去的新会话
           hit = s;
           break;
         }
@@ -1137,7 +1167,10 @@ TextFormField(
         _notify();
         return true;
       }
-      final nr = await api!.post('/api/sessions', {'cwd': cwd, 'path': hit['path']});
+      final nr = await api!.post('/api/sessions', {
+        'cwd': cwd,
+        'path': hit['path'],
+      });
       if (stale()) return true;
       ErrorLog.add('服务端重启，已按文件恢复会话');
       await useSession(
@@ -1194,7 +1227,9 @@ TextFormField(
       _notify();
       return;
     }
-    final d = Duration(milliseconds: resyncBackoffMs << (_resyncTries < 5 ? _resyncTries : 5));
+    final d = Duration(
+      milliseconds: resyncBackoffMs << (_resyncTries < 5 ? _resyncTries : 5),
+    );
     _resyncTries++;
     _resyncTimer = Timer(d, () {
       if (_disposed || sessionId == null) return;
@@ -1517,7 +1552,12 @@ TextFormField(
     pendingReqHeld = true; // 乐观:先停表,失败再提示
     _notify();
     try {
-      await _chain(() => api!.post('/api/sessions/$sid/ui_response', {'id': req.id, 'manual': true}));
+      await _chain(
+        () => api!.post('/api/sessions/$sid/ui_response', {
+          'id': req.id,
+          'manual': true,
+        }),
+      );
     } on ApiException catch (e) {
       if (_disposed || sessionId != sid || e.status == 410) return;
       notice = '改为手动失败（HTTP ${e.status}），倒计时可能仍会继续';
@@ -1529,7 +1569,11 @@ TextFormField(
     }
   }
 
-  Future<void> _answerUi({String? value, bool cancelled = false, bool auto = false}) async {
+  Future<void> _answerUi({
+    String? value,
+    bool cancelled = false,
+    bool auto = false,
+  }) async {
     final req = pendingReq;
     final sid = sessionId;
     if (req == null || sid == null || api == null) return;
@@ -1567,7 +1611,11 @@ TextFormField(
     final files = List<PendingFile>.of(pendingFiles);
     final quotes = List<Quote>.of(pendingQuotes);
     // 有 skill tag 时 skill 本身就是内容:空参数也放行,发送键可用的前提
-    if (text.isEmpty && imgs.isEmpty && files.isEmpty && sk == null && quotes.isEmpty) {
+    if (text.isEmpty &&
+        imgs.isEmpty &&
+        files.isEmpty &&
+        sk == null &&
+        quotes.isEmpty) {
       return true; // 忙时不拦:发送=排队插队
     }
     if (api == null) return false;
@@ -1588,8 +1636,8 @@ TextFormField(
     final full = cmd.isEmpty
         ? rest
         : rest.isEmpty
-            ? cmd
-            : '$cmd $rest';
+        ? cmd
+        : '$cmd $rest';
     if (sk != null &&
         text.isEmpty &&
         imgs.isEmpty &&
@@ -1659,7 +1707,9 @@ TextFormField(
             // keepLocal:不清本地 transcript(刚加的用户气泡不闪没),不拉空历史,不 restoreDraft
             final label = text.isNotEmpty
                 ? text
-                : (files.isNotEmpty ? files.first.name : '图片'); // 纯附件首发:用文件名当会话名
+                : (files.isNotEmpty
+                      ? files.first.name
+                      : '图片'); // 纯附件首发:用文件名当会话名
             await useSession(
               newId,
               temp
@@ -1682,9 +1732,7 @@ TextFormField(
             }
             if (pt != null) {
               try {
-                await api!.post('/api/sessions/$newId/thinking', {
-                  'level': pt,
-                });
+                await api!.post('/api/sessions/$newId/thinking', {'level': pt});
               } catch (_) {}
             }
           }
@@ -1775,8 +1823,7 @@ TextFormField(
     var body = text;
     final m = _skillCmdRe.firstMatch(text);
     if (m != null) {
-      qSkill =
-          _skillByName(m.group(1)!) ?? SkillInfo(name: m.group(1)!);
+      qSkill = _skillByName(m.group(1)!) ?? SkillInfo(name: m.group(1)!);
       body = m.group(2) ?? '';
     }
     _notify();
@@ -1877,9 +1924,13 @@ TextFormField(
     final key = _echoKey(text);
     for (var i = items.length - 1; i >= 0; i--) {
       final it = items[i];
-      if (it is UserMsg && !it.echoed && !it.failed && _echoKey(it.text) == key) {
+      if (it is UserMsg &&
+          !it.echoed &&
+          !it.failed &&
+          _echoKey(it.text) == key) {
         it
-          ..text = text // 换新实例:气泡缓存按 text 身份判变
+          ..text =
+              text // 换新实例:气泡缓存按 text 身份判变
           ..ts = m['ts'] is num ? (m['ts'] as num).toInt() : it.ts
           ..echoed = true;
         _notify();
@@ -1887,7 +1938,7 @@ TextFormField(
       }
     }
   }
- 
+
   // ---- model / thinking ----
 
   Future<void> pickModel(String id) async {
