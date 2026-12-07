@@ -15,12 +15,14 @@ class PbParam {
   final bool required;
   final String desc;
   final String defaultValue;
+  final bool hasDefault; // 头部显式写了 [默认](含空串),区别于没写默认
   final List<String> choices;
   const PbParam({
     required this.name,
     required this.required,
     required this.desc,
     required this.defaultValue,
+    this.hasDefault = false,
     required this.choices,
   });
 
@@ -29,6 +31,7 @@ class PbParam {
         required: m['required'] == true,
         desc: '${m['desc'] ?? ''}',
         defaultValue: '${m['default'] ?? ''}',
+        hasDefault: m['hasDefault'] == true,
         choices: (m['choices'] as List? ?? []).map((e) => '$e').toList(),
       );
 }
@@ -120,7 +123,8 @@ class PbScript {
 class RunLine {
   final String s; // out | err
   final String line;
-  const RunLine(this.s, this.line);
+  final int k; // 所属步骤下标(首个 ## 之前 = -1);结束后按它分步折叠
+  const RunLine(this.s, this.line, [this.k = -1]);
 }
 
 class RunOutput {
@@ -196,7 +200,7 @@ class ScriptRun {
         error: '${m['error'] ?? ''}',
         steps: ((m['steps'] as List?) ?? []).map((e) => '$e').toList(),
         lines: ((m['lines'] as List?) ?? [])
-            .map((e) => RunLine('${e['s'] ?? 'out'}', '${e['line'] ?? ''}'))
+            .map((e) => RunLine('${e['s'] ?? 'out'}', '${e['line'] ?? ''}', (e['k'] as num?)?.toInt() ?? -1))
             .toList(),
         dropped: (m['dropped'] as num?)?.toInt() ?? 0,
         outputs: ((m['outputs'] as List?) ?? [])
@@ -242,6 +246,14 @@ class ScriptException implements Exception {
   String toString() => message;
 }
 
+/// 时长:84s / 3m12s / 1h5m(浮条、菜单、运行卡、回执共用)
+String fmtMs(int ms) {
+  final s = ms ~/ 1000;
+  if (s < 60) return '${s}s';
+  final m = s ~/ 60;
+  return m >= 60 ? '${m ~/ 60}h${m % 60}m' : '${m}m${s % 60}s';
+}
+
 class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   ScriptController() {
     // 回到前台立刻对账:后台期间流多半已断,不等 45s 心跳超时
@@ -265,6 +277,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
 
   final Map<String, ScriptRun> runs = {};
   final Map<String, String> lastRun = {}; // scriptId → 最近一次 runId
+  final Map<String, List<String>> lastParams = {}; // scriptId → 上次填的参数(表单预填/无默认值时用)
   final Map<String, StreamSubscription<Map<String, dynamic>>> _subs = {};
   final Map<String, Future<void> Function()> _cancels = {};
   final Map<String, int> _resyncTries = {}; // 流连续断开的次数,决定退避与放弃
@@ -273,9 +286,16 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   String? _loadedCwd;
   String? _loadingCwd;
   int _gen = 0;
+  final Set<String> _reported = {}; // 已发过结束回执的 runId(重连/停止补快照不重复报)
+  Timer? _ticker; // 有运行中的按钮时每秒一跳,驱动顶部浮条与菜单里的耗时
+
+  /// 运行结束(含重连/停止时才发现已结束)的一次性回调;UI 层接 toast/通知
+  void Function(ScriptRun run)? onRunFinished;
 
   bool get hasScripts => scripts.isNotEmpty;
   bool get anyRunning => scripts.any((s) => s.running != null);
+
+  List<ScriptRun> get activeRuns => [for (final r in runs.values) if (r.running) r];
 
   ScriptRun? operator [](String runId) => runs[runId];
   ScriptRun? runningOf(PbScript s) => s.running == null ? null : runs[s.running];
@@ -346,6 +366,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   Future<ScriptRun> start(Api api, String cwd, PbScript s, List<String> args, {bool confirmed = false}) async {
     _api = api;
     _cwd = cwd;
+    lastParams[s.id] = args; // 记住本次参数,下次表单预填
     Map<String, dynamic> m;
     try {
       m = await api.post('/api/scripts/run?cwd=${Uri.encodeQueryComponent(cwd)}&id=${Uri.encodeQueryComponent(s.id)}', {
@@ -391,9 +412,9 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
         if (t == 'hello') {
           _resyncTries.remove(run.id); // 收到快照 = 连上了,断线计数清零
           final snap = ev['run'];
-          if (snap is Map<String, dynamic>) run.apply(snap);
+          if (snap is Map<String, dynamic>) _applySnap(run, snap);
         } else if (t == 'log') {
-          run.lines.add(RunLine('${ev['s'] ?? 'out'}', '${ev['line'] ?? ''}'));
+          run.lines.add(RunLine('${ev['s'] ?? 'out'}', '${ev['line'] ?? ''}', (ev['k'] as num?)?.toInt() ?? -1));
           if (run.lines.length > 2000) {
             run.lines.removeAt(0);
             run.dropped++;
@@ -401,19 +422,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
         } else if (t == 'step') {
           run.steps.add('${ev['name'] ?? ''}');
         } else if (t == 'done') {
-          run.state = '${ev['state'] ?? 'failed'}';
-          run.ms = (ev['ms'] as num?)?.toInt() ?? run.ms;
-          run.endedAt = run.startedAt + run.ms;
-          run.code = (ev['code'] as num?)?.toInt();
-          run.timedOut = ev['timedOut'] == true;
-          run.aborted = ev['aborted'] == true;
-          run.error = '${ev['error'] ?? ''}';
-          run.outputs = ((ev['outputs'] as List?) ?? [])
-              .map((e) => RunOutput('${e['path'] ?? ''}', '${e['name'] ?? ''}', '${e['rel'] ?? ''}',
-                  (e['size'] as num?)?.toInt() ?? 0, e['fresh'] == true))
-              .toList();
-          run.logFile = '${ev['logFile'] ?? run.logFile}';
-          _markRunning(run.scriptId, null);
+          _applySnap(run, ev);
           _detach(run.id);
         }
         _notify();
@@ -479,13 +488,12 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final m = await api.post('/api/scripts/runs/$runId/abort');
       final snap = m['run'];
-      if (run != null && snap is Map<String, dynamic>) run.apply(snap);
+      if (run != null && snap is Map<String, dynamic>) _applySnap(run, snap);
     } catch (_) {}
     if (run != null) {
       if (run.running) {
         attach(api, run);
       } else {
-        _markRunning(run.scriptId, null);
         _detach(run.id);
       }
     }
@@ -495,6 +503,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _gen++;
+    _ticker?.cancel();
     try {
       WidgetsBinding.instance.removeObserver(this);
     } catch (_) {}
@@ -504,7 +513,29 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// 合并快照/结束事件;首次发现「运行→已结束」时发一次结束回执(重连补快照、
+  /// 停止发现早已结束,都是同一条路,靠 _reported 去重)
+  void _applySnap(ScriptRun run, Map<String, dynamic> m) {
+    final wasRunning = run.running;
+    run.apply(m);
+    if (wasRunning && !run.running) {
+      _markRunning(run.scriptId, null);
+      if (_reported.add(run.id)) onRunFinished?.call(run);
+    }
+  }
+
   void _notify() {
     if (hasListeners) notifyListeners();
+    _armTicker();
+  }
+
+  void _armTicker() {
+    final need = anyRunning;
+    if (need && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _notify());
+    } else if (!need && _ticker != null) {
+      _ticker!.cancel();
+      _ticker = null;
+    }
   }
 }

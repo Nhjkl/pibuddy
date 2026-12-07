@@ -48,6 +48,7 @@ export function parseParam(raw) {
   let d;
   if ((d = /^\[(.*?)\]\s*(.*)$/.exec(rest))) {
     p.default = d[1];
+    p.hasDefault = true; // 显式给了默认(含空串 = 留空也算合法输入),客户端可跳表单
     rest = d[2];
   } else if ((d = /^\((.*?)\)\s*(.*)$/.exec(rest))) {
     p.choices = d[1].split("|").map((s) => s.trim()).filter(Boolean);
@@ -500,13 +501,14 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
       run.win.t = t;
       run.win.n = 0;
     }
-    run.lines.push({ s, line });
+    const k = run.steps.length - 1; // 所属步骤下标(首个 ## 之前 = -1),客户端结束后的分步折叠用
+    run.lines.push({ s, line, k });
     if (run.lines.length > MAX_LINES) {
       run.lines.shift();
       run.dropped++;
     }
     if (++run.win.n > LIVE_RATE) return; // 刷屏保护:文件里有,不推流
-    emit(run, { t: "log", s, line });
+    emit(run, { t: "log", s, line, k });
   }
 
   function finish(run, { code, signal, error }) {

@@ -129,8 +129,7 @@ void main() {
     await _openMenu(tester);
     await tester.tap(find.text('让 AI 生成项目按钮'));
     await tester.pump();
-    expect(find.text('AI 正在运行,稍后再试'), findsOneWidget);
-    expect(c.sent, hasLength(1));
+    expect(c.sent, hasLength(1)); // AI 忙时生成项禁用,点了无响应,不重复发
     c.busy = false;
   });
 
@@ -169,13 +168,13 @@ void main() {
     await _openMenu(tester);
     await tester.tap(find.text('发版'));
     await tester.pumpAndSettle();
-    expect(find.text('确认执行'), findsOneWidget);
+    expect(find.text('执行「发版」'), findsOneWidget);
     expect(find.text('会打 tag 并上传 APK'), findsOneWidget);
     expect(api.posts, isEmpty);
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('确认执行'), findsNothing);
+    expect(find.text('执行「发版」'), findsNothing);
     expect(api.posts, isEmpty);
   });
 

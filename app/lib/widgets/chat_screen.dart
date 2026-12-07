@@ -6,11 +6,14 @@ import 'package:flutter/scheduler.dart';
 import '../chat_controller.dart';
 import '../models.dart';
 import '../error_log.dart';
+import '../notify.dart';
+import '../scripts.dart';
 import '../tokens.dart';
 import '../util.dart';
 import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
+import 'script_button.dart';
 import 'workspace_tree_sheet.dart';
 import 'settings_screen.dart';
 
@@ -488,6 +491,7 @@ class _ChatScreenState extends State<ChatScreen>
                       ),
                     ),
                   CollapseRunsPill(c, scroll),
+                  ScriptRunsPill(c),
                 ],
               ),
             ),
@@ -1098,6 +1102,142 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 运行中的项目快捷按钮:会话顶部浮条(非模态运行的锚点)——启动后不弹运行卡,
+/// 进度在这里实时走;点任意一条回运行卡看详情。结束回执(toast/后台通知)也在这接线。
+class ScriptRunsPill extends StatefulWidget {
+  final ChatController c;
+  const ScriptRunsPill(this.c, {super.key});
+
+  @override
+  State<ScriptRunsPill> createState() => _ScriptRunsPillState();
+}
+
+class _ScriptRunsPillState extends State<ScriptRunsPill> {
+  @override
+  void initState() {
+    super.initState();
+    widget.c.scripts.onRunFinished = _onFinished;
+  }
+
+  @override
+  void didUpdateWidget(covariant ScriptRunsPill old) {
+    super.didUpdateWidget(old);
+    if (old.c != widget.c) widget.c.scripts.onRunFinished = _onFinished;
+  }
+
+  @override
+  void dispose() {
+    final sc = widget.c.scripts;
+    if (sc.onRunFinished == _onFinished) sc.onRunFinished = null;
+    super.dispose();
+  }
+
+  // 结束回执:失败 → 「交给 AI」直达;成功 → 「查看」回运行卡。
+  // 已停止不打扰(刚点完停止,结果就在眼前)。app 在后台时 Notifier 同步弹本地通知。
+  void _onFinished(ScriptRun r) {
+    if (r.state == 'aborted') return;
+    final ok = r.ok;
+    Notifier.showRunDone(
+      title: ok ? '「${r.title}」完成' : '「${r.title}」${stateLabel(r)}',
+      body: [
+        fmtMs(r.ms),
+        if (r.error.isNotEmpty) r.error,
+        if (!ok && r.lines.isNotEmpty) r.lines.last.line,
+      ].where((x) => x.isNotEmpty).join(' · '),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(ok ? '「${r.title}」完成 · ${fmtMs(r.ms)}' : '「${r.title}」${stateLabel(r)} · ${fmtMs(r.ms)}'),
+        action: SnackBarAction(
+          label: ok ? '查看' : '交给 AI',
+          onPressed: () {
+            if (ok) {
+              showScriptRunSheet(context, widget.c, r.id);
+            } else {
+              scriptHandToAi(widget.c, r);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final cs = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: widget.c.scripts,
+      builder: (context, _) {
+        final runs = widget.c.scripts.activeRuns;
+        return Positioned(
+          left: 12,
+          right: 12,
+          top: 8,
+          child: IgnorePointer(
+            ignoring: runs.isEmpty,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final r in runs)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Material(
+                      color: cs.surfaceContainerHighest,
+                      elevation: 4,
+                      shadowColor: Colors.black.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(T.rChip),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(T.rChip),
+                        onTap: () => showScriptRunSheet(context, widget.c, r.id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(strokeWidth: 1.5, color: p.accent),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  [
+                                    '「${r.title}」',
+                                    fmtMs(
+                                      DateTime.now().millisecondsSinceEpoch - r.startedAt + widget.c.serverSkewMs,
+                                    ),
+                                    if (r.detached) '重连中',
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: T.fsLabel,
+                                    fontWeight: FontWeight.w600,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(Icons.chevron_right_rounded, size: 16, color: cs.onSurfaceVariant),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

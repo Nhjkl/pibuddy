@@ -42,78 +42,104 @@ class _ScriptButtonState extends State<ScriptButton> {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
     final c = widget.c;
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
     final sc = c.scripts;
-    final has = sc.scripts.isNotEmpty;
     _menu = openRadialMenu(
       context: context,
       center: box.localToGlobal(box.size.center(Offset.zero)),
       centerIcon: Icons.close,
       centerTooltip: '关闭菜单',
       onClosed: () => _menu = null,
-      actions: [
-        // 本项目的按钮:运行中/上次失败带在文字后面,一眼看出状态
-        for (final s in sc.scripts)
-          RadialAction(
-            icon: _iconFor(s),
-            label: _menuLabel(sc, s),
-            color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent),
-            onTap: () {
-              _close();
-              tapScript(context, c, s);
-            },
-          ),
-        if (has) ...[
-          RadialAction(
-            icon: Icons.tune_rounded,
-            label: '管理按钮',
-            color: cs.onSurfaceVariant,
-            dividedAbove: true,
-            onTap: () {
-              _close();
-              showManageSheet(context, c);
-            },
-          ),
-          RadialAction(
-            icon: Icons.auto_awesome_outlined,
-            label: '让 AI 补齐缺失的按钮',
-            color: cs.primary,
-            onTap: () {
-              _close();
-              _generate(regenerate: true);
-            },
-          ),
-          RadialAction(
-            icon: Icons.edit_outlined,
-            label: '自定义一个按钮',
-            color: cs.onSurfaceVariant,
-            onTap: () {
-              _close();
-              _prefill(c, '加一个项目按钮:');
-            },
-          ),
-        ] else
-          RadialAction(
-            icon: Icons.auto_awesome_outlined,
-            label: '让 AI 生成项目按钮',
-            color: cs.primary,
-            onTap: () {
-              _close();
-              _generate();
-            },
-          ),
+      listenable: sc, // 菜单活状态:运行耗时/状态/按钮列表变化实时重建
+      actionsBuilder: () => _actions(context, c),
+    );
+  }
+
+  // 菜单项:本项目的按钮(运行中带耗时+停止入口),下面跟管理/AI 项/刷新
+  List<RadialAction> _actions(BuildContext context, ChatController c) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final sc = c.scripts;
+    final has = sc.scripts.isNotEmpty;
+    return [
+      for (final s in sc.scripts) ...[
+        // 本项目的按钮:运行中带耗时,一眼看出状态
         RadialAction(
-          icon: Icons.refresh_rounded,
-          label: '刷新',
+          icon: _iconFor(s),
+          label: _menuLabel(sc, s),
+          color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent),
+          onTap: () {
+            _close();
+            tapScript(context, c, s);
+          },
+        ),
+        // 运行中的按钮紧跟停止入口,不用进运行卡
+        if (sc.runningOf(s) != null)
+          RadialAction(
+            icon: Icons.stop_rounded,
+            label: '停止「${s.title}」',
+            color: p.danger,
+            onTap: () {
+              _close();
+              final api = c.api;
+              final run = sc.runningOf(s);
+              if (api != null && run != null) sc.stop(api, run.id);
+            },
+          ),
+      ],
+      if (has) ...[
+        RadialAction(
+          icon: Icons.tune_rounded,
+          label: '管理按钮',
+          color: cs.onSurfaceVariant,
+          dividedAbove: true,
+          onTap: () {
+            _close();
+            showManageSheet(context, c);
+          },
+        ),
+        // AI 忙时禁用(整体变淡、点了无响应),不再点了才提示
+        RadialAction(
+          icon: Icons.auto_awesome_outlined,
+          label: '让 AI 补齐缺失的按钮',
+          color: cs.primary,
+          onTap: c.busy
+              ? null
+              : () {
+                  _close();
+                  _generate(regenerate: true);
+                },
+        ),
+        RadialAction(
+          icon: Icons.edit_outlined,
+          label: '自定义一个按钮',
           color: cs.onSurfaceVariant,
           onTap: () {
             _close();
-            sc.refresh(c.api, c.cwdPath, force: true);
+            _prefill(c, '加一个项目按钮:');
           },
         ),
-      ],
-    );
+      ] else
+        RadialAction(
+          icon: Icons.auto_awesome_outlined,
+          label: '让 AI 生成项目按钮',
+          color: cs.primary,
+          onTap: c.busy
+              ? null
+              : () {
+                  _close();
+                  _generate();
+                },
+        ),
+      RadialAction(
+        icon: Icons.refresh_rounded,
+        label: '刷新',
+        color: cs.onSurfaceVariant,
+        onTap: () {
+          _close();
+          sc.refresh(c.api, c.cwdPath, force: true);
+        },
+      ),
+    ];
   }
 
   // 生成/补齐都是把服务端预置提示词当普通消息发进当前会话;AI 忙时提示稍后再点
@@ -129,7 +155,10 @@ class _ScriptButtonState extends State<ScriptButton> {
   static String _menuLabel(ScriptController sc, PbScript s) {
     final run = sc.runningOf(s) ?? sc.lastRunOf(s);
     if (run == null) return s.title;
-    if (run.running) return '${s.title} · 运行中';
+    if (run.running) {
+      final ms = DateTime.now().millisecondsSinceEpoch - run.startedAt;
+      return '${s.title} · ${fmtMs(ms < 0 ? 0 : ms)}';
+    }
     if (run.state == 'aborted') return s.title;
     return run.ok ? s.title : '${s.title} · 上次失败';
   }
@@ -243,8 +272,10 @@ Future<void> showManageSheet(BuildContext context, ChatController c) {
   );
 }
 
-/// 点按钮的唯一入口:运行中 → 看运行卡;需参数 → 表单;需确认 → 对话框;然后启动并打开运行卡
-Future<void> tapScript(BuildContext context, ChatController c, PbScript s) async {
+/// 点按钮的唯一入口:运行中 → 看运行卡;需参数 → 表单;需确认 → 对话框;然后启动。
+/// 启动后不自动开运行卡:顶部浮条接管进度,结束有回执,聊天不被打断。
+/// [forceForm] 强制弹参数表单(管理页「带参数运行」用,改参数重跑)。
+Future<void> tapScript(BuildContext context, ChatController c, PbScript s, {bool forceForm = false}) async {
   final api = c.api;
   if (api == null) return;
   final sc = c.scripts;
@@ -263,17 +294,28 @@ Future<void> tapScript(BuildContext context, ChatController c, PbScript s) async
     return;
   }
 
+  // 参数全有默认值(选项/默认)→ 直接用默认跑,不弹表单;要改参数走「带参数运行」
+  final skippable = s.params.every((p) => p.choices.isNotEmpty || p.hasDefault); // [] 空默认也算
   var args = <String>[];
-  if (s.params.isNotEmpty) {
-    args = await showParamSheet(context, s) ?? <String>[];
+  if (s.params.isNotEmpty && (forceForm || !skippable)) {
+    args = await showParamSheet(context, s, last: sc.lastParams[s.id]) ?? <String>[];
     if (args.isEmpty) return;
+  } else if (s.params.isNotEmpty) {
+    args = [
+      for (final p in s.params)
+        p.choices.isEmpty
+            ? p.defaultValue
+            : p.choices.contains(p.defaultValue)
+                ? p.defaultValue
+                : p.choices.first,
+    ];
   }
   if (s.confirm.isNotEmpty) {
     if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('确认执行'),
+        title: Text('执行「${s.title}」'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -285,15 +327,14 @@ Future<void> tapScript(BuildContext context, ChatController c, PbScript s) async
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('执行「${s.title}」')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('执行')),
         ],
       ),
     );
     if (ok != true) return;
   }
   try {
-    final run = await sc.start(api, c.cwdPath, s, args, confirmed: true);
-    if (context.mounted) await showScriptRunSheet(context, c, run.id);
+    await sc.start(api, c.cwdPath, s, args, confirmed: true);
   } on ScriptException catch (e) {
     if (!context.mounted) return;
     if (e.runId != null) return showScriptRunSheet(context, c, e.runId!);
@@ -301,20 +342,22 @@ Future<void> tapScript(BuildContext context, ChatController c, PbScript s) async
   }
 }
 
-/// 参数表单:按声明顺序;choices → 分段选择,否则文本框(helper = 说明 · 默认)
-Future<List<String>?> showParamSheet(BuildContext context, PbScript s) {
+/// 参数表单:按声明顺序;choices → 分段选择,否则文本框(helper = 说明 · 默认);
+/// [last] 上次填的值,优先于默认值预填
+Future<List<String>?> showParamSheet(BuildContext context, PbScript s, {List<String>? last}) {
   return showModalBottomSheet<List<String>>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
     constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
-    builder: (_) => _ParamSheet(s: s),
+    builder: (_) => _ParamSheet(s: s, last: last),
   );
 }
 
 class _ParamSheet extends StatefulWidget {
   final PbScript s;
-  const _ParamSheet({required this.s});
+  final List<String>? last;
+  const _ParamSheet({required this.s, this.last});
   @override
   State<_ParamSheet> createState() => _ParamSheetState();
 }
@@ -326,8 +369,25 @@ class _ParamSheetState extends State<_ParamSheet> {
   @override
   void initState() {
     super.initState();
-    _ctl = [for (final p in widget.s.params) TextEditingController(text: p.choices.isEmpty ? p.defaultValue : '')];
-    _picked = [for (final p in widget.s.params) p.choices.contains(p.defaultValue) ? p.defaultValue : null];
+    final last = widget.last;
+    String lastOf(int i, String fallback) {
+      if (last == null || i >= last.length || last[i].trim().isEmpty) return fallback;
+      return last[i].trim();
+    }
+    _ctl = [
+      for (var i = 0; i < widget.s.params.length; i++)
+        TextEditingController(
+          text: widget.s.params[i].choices.isEmpty ? lastOf(i, widget.s.params[i].defaultValue) : '',
+        ),
+    ];
+    _picked = [
+      for (var i = 0; i < widget.s.params.length; i++)
+        widget.s.params[i].choices.contains(lastOf(i, ''))
+            ? lastOf(i, '')
+            : widget.s.params[i].choices.contains(widget.s.params[i].defaultValue)
+                ? widget.s.params[i].defaultValue
+                : null,
+    ];
   }
 
   @override
@@ -399,7 +459,7 @@ class _ParamSheetState extends State<_ParamSheet> {
       controller: _ctl[i],
       decoration: InputDecoration(
         labelText: label,
-        helperText: [prm.desc, if (prm.defaultValue.isNotEmpty) '默认:${prm.defaultValue}'].where((x) => x.isNotEmpty).join(' · '),
+        helperText: [prm.desc, if (prm.hasDefault) '默认:${prm.defaultValue.isEmpty ? '(空)' : prm.defaultValue}'].where((x) => x.isNotEmpty).join(' · '),
         helperMaxLines: 2,
         isDense: true,
       ),
@@ -409,7 +469,21 @@ class _ParamSheetState extends State<_ParamSheet> {
 
 void _prefill(ChatController c, String text) {
   c.input.text = text;
-  c.input.selection = TextSelection.collapsed(offset: c.input.text.length);
+  c.input.selection = TextSelection.collapsed(offset: text.length);
+}
+
+/// 失败回执的修复提示词(运行卡「交给 AI」/ 结束 toast 共用)
+String scriptFailPrompt(ChatController c, ScriptRun r) {
+  final script = c.scripts.byId(r.scriptId);
+  final lastLine = r.lines.isEmpty ? '' : r.lines.last.line;
+  return '按钮「${r.title}」运行失败(${stateLabel(r)}),完整日志在 ${r.logFile}'
+      '${script == null ? '' : ',脚本 ${script.file}'},最后一行输出:\n$lastLine\n请分析原因并修复脚本。';
+}
+
+/// 失败一键交给 AI:填提示词并发送(chat_screen 结束 toast 也用)
+void scriptHandToAi(ChatController c, ScriptRun r) {
+  _prefill(c, scriptFailPrompt(c, r));
+  c.send();
 }
 
 /// 长按按钮:改 / 删 / 看最近日志 / 复制路径(改与删都是把要求交给 AI,脚本由 AI 维护)
@@ -427,6 +501,16 @@ Future<void> showScriptMenu(BuildContext context, ChatController c, PbScript s) 
             title: Text(s.title, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text(s.file, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: T.fsMicro, fontFamily: 'monospace')),
           ),
+          if (s.isRun && s.params.isNotEmpty && last == null)
+            ListTile(
+              leading: Icon(Icons.tune_rounded, color: p.accent),
+              title: const Text('带参数运行'),
+              subtitle: const Text('修改参数后再跑'),
+              onTap: () {
+                Navigator.pop(ctx);
+                tapScript(context, c, s, forceForm: true);
+              },
+            ),
           if (s.isRun)
             ListTile(
               leading: Icon(Icons.edit_outlined, color: p.tool),
@@ -485,14 +569,12 @@ String stateLabel(ScriptRun r) {
   return r.state;
 }
 
-String _fmtMs(int ms) {
-  final s = ms ~/ 1000;
-  if (s < 60) return '${s}s';
-  final m = s ~/ 60;
-  return m >= 60 ? '${m ~/ 60}h${m % 60}m' : '${m}m${s % 60}s';
-}
+String _fmtMs(int ms) => fmtMs(ms);
 
 String _fmtSize(int n) => n >= 1048576 ? '${(n / 1048576).toStringAsFixed(1)}M' : n >= 1024 ? '${(n / 1024).toStringAsFixed(0)}K' : '${n}B';
+
+String _tailLines(ScriptRun r, int n) =>
+    (r.lines.length <= n ? r.lines : r.lines.sublist(r.lines.length - n)).map((l) => l.line).join('\n');
 
 /// 运行卡:状态 + 计时 / 步骤 chip / 日志(reverse 列表自动贴底)/ 产物 / 停止·重连·交给 AI
 Future<void> showScriptRunSheet(BuildContext context, ChatController c, String runId) {
@@ -550,7 +632,15 @@ class _RunSheetState extends State<_RunSheet> {
     final color = running ? p.accent : r.ok ? p.success : r.state == 'aborted' ? p.thinking : p.danger;
     final api = widget.c.api;
     final script = widget.c.scripts.byId(r.scriptId);
-    final lastLine = r.lines.isEmpty ? '' : r.lines.last.line;
+    // 状态行:运行中=状态+实时耗时;结束后附步骤/产物数,一眼看到结果概要
+    final statusText = running
+        ? '${stateLabel(r)} · ${_fmtMs(elapsed < 0 ? 0 : elapsed)}'
+        : [
+            stateLabel(r),
+            _fmtMs(r.ms),
+            if (r.steps.isNotEmpty) '${r.steps.length} 步',
+            if (r.outputs.isNotEmpty) '${r.outputs.length} 产物',
+          ].join(' · ');
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
@@ -570,7 +660,7 @@ class _RunSheetState extends State<_RunSheet> {
                           SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5, color: color)),
                           const SizedBox(width: 6),
                         ],
-                        Text('${stateLabel(r)} · ${_fmtMs(elapsed < 0 ? 0 : elapsed)}', style: TextStyle(fontSize: T.fsMicro, color: color)),
+                        Text(statusText, style: TextStyle(fontSize: T.fsMicro, color: color)),
                         if (running && r.detached) Text(' · 连接断开,自动重连中', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
                         if (r.dropped > 0) Text(' · 省略 ${r.dropped} 行', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
                       ]),
@@ -616,22 +706,24 @@ class _RunSheetState extends State<_RunSheet> {
               decoration: BoxDecoration(color: p.codeBg, borderRadius: BorderRadius.circular(T.rInner)),
               child: r.lines.isEmpty && running
                   ? Center(child: Text('等待输出…', style: TextStyle(fontSize: T.fsMicro, color: p.thinking)))
-                  : ListView.builder(
-                      reverse: true,
-                      itemCount: r.lines.length,
-                      itemBuilder: (_, i) {
-                        final l = r.lines[r.lines.length - 1 - i];
-                        return SelectableText(
-                          l.line,
-                          style: TextStyle(
-                            fontSize: T.fsMicro,
-                            height: 1.35,
-                            fontFamily: 'monospace',
-                            color: l.s == 'err' ? p.danger : p.tool,
-                          ),
-                        );
-                      },
-                    ),
+                  : !running
+                      ? _StepLogs(r: r) // 结束后按 ## 步骤折叠,默认只展开最后一步
+                      : ListView.builder(
+                          reverse: true,
+                          itemCount: r.lines.length,
+                          itemBuilder: (_, i) {
+                            final l = r.lines[r.lines.length - 1 - i];
+                            return SelectableText(
+                              l.line,
+                              style: TextStyle(
+                                fontSize: T.fsMicro,
+                                height: 1.35,
+                                fontFamily: 'monospace',
+                                color: l.s == 'err' ? p.danger : p.tool,
+                              ),
+                            );
+                          },
+                        ),
             ),
           ),
           if (r.outputs.isNotEmpty)
@@ -685,10 +777,7 @@ class _RunSheetState extends State<_RunSheet> {
                     TextButton.icon(
                       onPressed: () {
                         Navigator.pop(context);
-                        _prefill(
-                          widget.c,
-                          '按钮「${r.title}」运行失败(${stateLabel(r)}),完整日志在 ${r.logFile}${script == null ? '' : ',脚本 ${script.file}'},最后一行输出:\n$lastLine\n请分析原因并修复脚本。',
-                        );
+                        _prefill(widget.c, scriptFailPrompt(widget.c, r));
                         widget.c.send();
                       },
                       icon: const Icon(Icons.auto_awesome_outlined, size: 16),
@@ -710,6 +799,12 @@ class _RunSheetState extends State<_RunSheet> {
                       icon: const Icon(Icons.copy_rounded, size: 16),
                       label: const Text('日志路径'),
                     ),
+                  if (r.lines.length > 3)
+                    TextButton.icon(
+                      onPressed: () => Clipboard.setData(ClipboardData(text: _tailLines(r, 50))),
+                      icon: const Icon(Icons.plagiarism_outlined, size: 16),
+                      label: const Text('复制尾部 50 行'),
+                    ),
                 ],
               ),
             ),
@@ -725,5 +820,95 @@ class _RunSheetState extends State<_RunSheet> {
     if (api == null) return;
     final u = api.uri('/api/scripts/file', {'cwd': r.cwd, 'path': o.path, 'token': api.s.token});
     await launchUrl(u, mode: LaunchMode.externalApplication);
+  }
+}
+
+/// 结束后的日志:按 ## 步骤折叠成段(服务端每行带步骤下标 k),默认只展开最后一段;
+/// 行没有步骤标记(k 全 -1)时退化为单段「输出」。初始滚到底部。
+class _StepLogs extends StatefulWidget {
+  final ScriptRun r;
+  const _StepLogs({required this.r});
+  @override
+  State<_StepLogs> createState() => _StepLogsState();
+}
+
+class _StepLogsState extends State<_StepLogs> {
+  final _ctl = ScrollController();
+  Set<int> _expanded = {}; // 首次 build 初始化为只展开最后一段
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_ctl.hasClients) _ctl.jumpTo(_ctl.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final r = widget.r;
+    if (r.lines.isEmpty) {
+      return Center(child: Text('无输出', style: TextStyle(fontSize: T.fsMicro, color: p.thinking)));
+    }
+    // 连续相同 k 的行为一段;段名取 steps[k]
+    final order = <int>[];
+    final groups = <int, List<RunLine>>{};
+    for (final l in r.lines) {
+      if (!groups.containsKey(l.k)) {
+        groups[l.k] = [];
+        order.add(l.k);
+      }
+      groups[l.k]!.add(l);
+    }
+    if (_expanded.isEmpty) _expanded = {order.last};
+    TextStyle lineStyle(RunLine l) => TextStyle(
+          fontSize: T.fsMicro,
+          height: 1.35,
+          fontFamily: 'monospace',
+          color: l.s == 'err' ? p.danger : p.tool,
+        );
+    return ListView(
+      controller: _ctl,
+      children: [
+        for (final k in order) ...[
+          InkWell(
+            onTap: () => setState(() {
+              _expanded.contains(k) ? _expanded.remove(k) : _expanded.add(k);
+            }),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Icon(
+                    _expanded.contains(k) ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    size: 14,
+                    color: p.thinking,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      k >= 0 && k < r.steps.length ? r.steps[k] : '输出',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: T.fsMicro, fontWeight: FontWeight.w600, color: p.thinking),
+                    ),
+                  ),
+                  Text('${groups[k]!.length} 行', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded.contains(k))
+            for (final l in groups[k]!) SelectableText(l.line, style: lineStyle(l)),
+        ],
+      ],
+    );
   }
 }

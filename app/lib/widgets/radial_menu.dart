@@ -42,29 +42,36 @@ class RadialMenu {
 /// 压暗背景保留、中心换成 [centerIcon](品牌渐变圆钮),点胶囊执行动作,
 /// 点遮罩或中心关闭。发送键(忙时:排队/插话/终止)、附件键(相册/拍照/文件)
 /// 与底行快捷按钮的 ▷ 钮共用。
+/// 传 [listenable] + [actionsBuilder] 时菜单项在每次通知后重建
+/// (项目按钮菜单:运行耗时实时、状态变化实时),入场动画不受重建影响。
 RadialMenu openRadialMenu({
   required BuildContext context,
   required Offset center,
-  required List<RadialAction> actions,
+  List<RadialAction>? actions,
   required IconData centerIcon,
   required String centerTooltip,
   bool alignLeft = false,
   VoidCallback? onClosed,
+  Listenable? listenable,
+  List<RadialAction> Function()? actionsBuilder,
 }) {
   // 锚点在屏幕左半边时自动左对齐(右对齐栈会往左溢出屏幕),否则右对齐
   final left = alignLeft || center.dx < MediaQuery.of(context).size.width / 2;
   final cs = Theme.of(context).colorScheme;
   late final RadialMenu menu;
+  Widget view() => _RadialMenuView(
+        cs: cs,
+        center: center,
+        actions: actionsBuilder?.call() ?? actions ?? const <RadialAction>[],
+        centerIcon: centerIcon,
+        centerTooltip: centerTooltip,
+        alignLeft: left,
+        onDismiss: menu.close,
+      );
   final entry = OverlayEntry(
-    builder: (_) => _RadialMenuView(
-      cs: cs,
-      center: center,
-      actions: actions,
-      centerIcon: centerIcon,
-      centerTooltip: centerTooltip,
-      alignLeft: left,
-      onDismiss: menu.close,
-    ),
+    builder: (_) => listenable == null
+        ? view()
+        : ListenableBuilder(listenable: listenable, builder: (_, _) => view()),
   );
   menu = RadialMenu._(entry, () => onClosed?.call());
   Overlay.of(context).insert(entry);

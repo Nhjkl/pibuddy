@@ -75,4 +75,27 @@ class Notifier {
   static Future<void> cancelAsk(String sessionKey) async {
     await _p?.cancel(sessionKey.hashCode & _idMask);
   }
+
+  /// 项目快捷按钮运行结束的后台提醒(app 在前台时不打扰,由界面 toast 承担);
+  /// payload 不路由,点开 app 后顶部浮条/会话内即是结果
+  static void showRunDone({required String title, required String body}) {
+    if (_p == null) return;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      return;
+    }
+    _p?.show(
+      title.hashCode & _idMask,
+      '项目快捷按钮',
+      body.isEmpty ? title : '$title\n$body',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'runs',
+          '快捷按钮结果',
+          channelDescription: '项目快捷按钮(发版/构建等)运行结束的结果提醒',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+    );
+  }
 }
