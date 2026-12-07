@@ -45,7 +45,7 @@ const TEMP_CWD = path.join(os.tmpdir(), "pibuddy-scratch");
 const live = new Map();
 const cmdLock = createCmdLock(); // 会话级命令串行:发送/中止/撤回排队按到达顺序互斥执行,防交错
 const openInflight = createInflight(); // 同一文件的 openSession 在途去重:并发重连/懒创建只建一次
-// 项目脚本(.agents/scripts 规范):运行器 + 目录监听;变了走全局通道 scripts_changed,客户端自动刷新按钮条
+// 项目脚本(.agents/scripts 规范):运行器 + 目录监听;变了走全局通道 scripts_changed,客户端自动刷新按钮菜单
 const scriptRunner = createScriptRunner({ runsDir: path.join(os.tmpdir(), "pibuddy", "runs") });
 const scriptsWatcher = createScriptsWatcher((cwd) => gSend({ t: "scripts_changed", cwd }));
 // live 会话 TTL 回收:30 分钟未用且不在跑、无待答决策 → dispose 并断开 SSE(客户端感知断流后 _tryRevive 按路径自愈重开)

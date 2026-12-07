@@ -36,15 +36,19 @@ class RadialMenu {
 }
 
 /// 以 [center](全局坐标)为锚点弹出纵向栈浮动菜单:动作以「图标+文字」胶囊
-/// 右对齐竖排悬在锚点上方(input-bottom 原型 C 方案),可读性优先、后续加子项不挤。
+/// 右对齐竖排悬在锚点上方(input-bottom 原型 C 方案),可读性优先、后续加子项不挤;
+/// 锚点贴屏幕左缘时传 [alignLeft],胶囊改为左对齐(栈从锚点左下角长出),否则会被
+/// 窄屏边距挤出屏幕。
 /// 压暗背景保留、中心换成 [centerIcon](品牌渐变圆钮),点胶囊执行动作,
-/// 点遮罩或中心关闭。发送键(忙时:排队/插话/终止)与附件键(相册/拍照/文件)共用。
+/// 点遮罩或中心关闭。发送键(忙时:排队/插话/终止)、附件键(相册/拍照/文件)
+/// 与路径条的快捷按钮钮共用。
 RadialMenu openRadialMenu({
   required BuildContext context,
   required Offset center,
   required List<RadialAction> actions,
   required IconData centerIcon,
   required String centerTooltip,
+  bool alignLeft = false,
   VoidCallback? onClosed,
 }) {
   final cs = Theme.of(context).colorScheme;
@@ -56,6 +60,7 @@ RadialMenu openRadialMenu({
       actions: actions,
       centerIcon: centerIcon,
       centerTooltip: centerTooltip,
+      alignLeft: alignLeft,
       onDismiss: menu.close,
     ),
   );
@@ -71,6 +76,7 @@ class _RadialMenuView extends StatelessWidget {
     required this.actions,
     required this.centerIcon,
     required this.centerTooltip,
+    required this.alignLeft,
     required this.onDismiss,
   });
 
@@ -79,6 +85,7 @@ class _RadialMenuView extends StatelessWidget {
   final List<RadialAction> actions;
   final IconData centerIcon;
   final String centerTooltip;
+  final bool alignLeft;
   final VoidCallback onDismiss;
 
   @override
@@ -96,11 +103,13 @@ class _RadialMenuView extends StatelessWidget {
     }
     // 栈底悬在锚点钮上方:锚点半高 20 + 10 呼吸;顶到屏幕上沿时保底 12 边距
     final top = (center.dy - 30 - stackH).clamp(12.0, double.infinity);
-    // 栈右缘对齐锚点右缘;窄屏保底 12 边距
-    final right = (MediaQuery.of(context).size.width - center.dx - 20).clamp(
-      12.0,
-      double.infinity,
-    );
+    // 默认栈右缘对齐锚点右缘;左对齐时栈左缘对齐锚点左缘;窄屏保底 12 边距
+    final side = alignLeft
+        ? (center.dx - 20).clamp(12.0, double.infinity)
+        : (MediaQuery.of(context).size.width - center.dx - 20).clamp(
+            12.0,
+            double.infinity,
+          );
     return Material(
       color: Colors.transparent,
       child: Stack(
@@ -114,25 +123,26 @@ class _RadialMenuView extends StatelessWidget {
             ),
           ),
           Positioned(
-            right: right,
+            left: alignLeft ? side : null,
+            right: alignLeft ? null : side,
             top: top,
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: 1),
               // 无障碍:减少动画时动作直接落位
               duration: reduceMotion(context) ? Duration.zero : T.durBase,
               curve: T.curveSpring,
-              // 整栈从锚点方向"长"出来:右下角为生长原点
+              // 整栈从锚点方向"长"出来:生长原点在锚点一侧的下角
               builder: (_, v, child) => Transform.translate(
                 offset: Offset(0, (1 - v) * 24),
                 child: Transform.scale(
                   scale: 0.72 + 0.28 * v,
-                  alignment: Alignment.bottomRight,
+                  alignment: alignLeft ? Alignment.bottomLeft : Alignment.bottomRight,
                   child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
                 ),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: alignLeft ? CrossAxisAlignment.start : CrossAxisAlignment.end,
                 children: [
                   for (var i = 0; i < actions.length; i++) ...[
                     if (i > 0 && actions[i].dividedAbove)

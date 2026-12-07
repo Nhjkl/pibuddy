@@ -9,125 +9,190 @@ import '../chat_controller.dart';
 import '../scripts.dart';
 import '../tokens.dart';
 
-/// 输入框上方的项目快捷按钮条(.agents/scripts 规范)。
-/// 空态:单 chip「让 AI 生成」;非空:横向按钮条 + 「+」(补齐/自定义/刷新);
-/// 点运行类按钮 → 参数表单 → 确认 → 运行卡(步骤/日志/产物/停止);长按 → 改/删/看日志(交给 AI)。
-class ScriptBar extends StatelessWidget {
+import 'radial_menu.dart';
+
+/// 输入卡顶部路径条最左的 ▷ 钮(.agents/scripts 项目快捷按钮的唯一入口):
+/// 点开在上方弹出纵向栈菜单(与底行 + 键同一套浮动菜单),列出本项目的按钮,
+/// 下面跟「管理 / 让 AI 补齐 / 自定义 / 刷新」;空项目也显示,菜单里只有「让 AI 生成」。
+/// 有按钮在运行时图标换成转圈,最近一次失败留红点;没连上服务时不显示。
+/// 点运行类按钮 → 参数表单 → 确认 → 运行卡(步骤/日志/产物/停止);管理里改/删都交给 AI。
+class ScriptButton extends StatefulWidget {
   final ChatController c;
-  const ScriptBar(this.c, {super.key});
+  const ScriptButton(this.c, {super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final sc = c.scripts;
-    if (c.api == null) return const SizedBox.shrink();
-    if (sc.scripts.isEmpty) {
-      // 首拉中不闪;拉失败给重试
-      if (sc.loading && sc.error == null) return const SizedBox.shrink();
-      return _EmptyChip(c: c);
-    }
-    return SizedBox(
-      height: 40,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
-        children: [
-          for (final s in sc.scripts) ...[
-            _ScriptChip(c: c, s: s),
-            const SizedBox(width: 6),
-          ],
-          _AddChip(c: c),
-        ],
-      ),
-    );
-  }
+  State<ScriptButton> createState() => _ScriptButtonState();
 }
 
-/// 与输入卡 chip 同一套视觉(淡底胶囊 + ink),矮一档以省纵向空间
-class _Pill extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String label;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
-  final String? tooltip;
-  final Widget? trailing;
-  const _Pill({
-    required this.icon,
-    required this.iconColor,
-    required this.label,
-    this.onTap,
-    this.onLongPress,
-    this.tooltip,
-    this.trailing,
-  });
+class _ScriptButtonState extends State<ScriptButton> {
+  RadialMenu? _menu;
+
+  void _close() {
+    _menu?.close();
+    _menu = null;
+  }
+
+  @override
+  void dispose() {
+    _close();
+    super.dispose();
+  }
+
+  void _open() {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final c = widget.c;
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final sc = c.scripts;
+    final has = sc.scripts.isNotEmpty;
+    _menu = openRadialMenu(
+      context: context,
+      center: box.localToGlobal(box.size.center(Offset.zero)),
+      centerIcon: Icons.close,
+      centerTooltip: '关闭菜单',
+      alignLeft: true, // 钮贴着卡片左缘,胶囊栈左对齐才不会出屏
+      onClosed: () => _menu = null,
+      actions: [
+        // 本项目的按钮:运行中/上次失败带在文字后面,一眼看出状态
+        for (final s in sc.scripts)
+          RadialAction(
+            icon: _iconFor(s),
+            label: _menuLabel(sc, s),
+            color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent),
+            onTap: () {
+              _close();
+              tapScript(context, c, s);
+            },
+          ),
+        if (has) ...[
+          RadialAction(
+            icon: Icons.tune_rounded,
+            label: '管理按钮',
+            color: cs.onSurfaceVariant,
+            dividedAbove: true,
+            onTap: () {
+              _close();
+              showManageSheet(context, c);
+            },
+          ),
+          RadialAction(
+            icon: Icons.auto_awesome_outlined,
+            label: '让 AI 补齐缺失的按钮',
+            color: cs.primary,
+            onTap: () {
+              _close();
+              _generate(regenerate: true);
+            },
+          ),
+          RadialAction(
+            icon: Icons.edit_outlined,
+            label: '自定义一个按钮',
+            color: cs.onSurfaceVariant,
+            onTap: () {
+              _close();
+              _prefill(c, '加一个项目按钮:');
+            },
+          ),
+        ] else
+          RadialAction(
+            icon: Icons.auto_awesome_outlined,
+            label: '让 AI 生成项目按钮',
+            color: cs.primary,
+            onTap: () {
+              _close();
+              _generate();
+            },
+          ),
+        RadialAction(
+          icon: Icons.refresh_rounded,
+          label: '刷新',
+          color: cs.onSurfaceVariant,
+          onTap: () {
+            _close();
+            sc.refresh(c.api, c.cwdPath, force: true);
+          },
+        ),
+      ],
+    );
+  }
+
+  // 生成/补齐都是把服务端预置提示词当普通消息发进当前会话;AI 忙时提示稍后再点
+  void _generate({bool regenerate = false}) {
+    final c = widget.c;
+    if (c.busy) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('AI 正在运行,稍后再试')));
+      return;
+    }
+    c.generateScripts(regenerate: regenerate);
+  }
+
+  static String _menuLabel(ScriptController sc, PbScript s) {
+    final run = sc.runningOf(s) ?? sc.lastRunOf(s);
+    if (run == null) return s.title;
+    if (run.running) return '${s.title} · 运行中';
+    if (run.state == 'aborted') return s.title;
+    return run.ok ? s.title : '${s.title} · 上次失败';
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final cs = Theme.of(context).colorScheme;
-    final r = BorderRadius.circular(T.rChip);
-    final w = Material(
-      color: p.fillSubtle,
-      borderRadius: r,
-      child: InkWell(
-        borderRadius: r,
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 14, color: onTap == null ? p.thinking.withValues(alpha: .5) : iconColor),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: T.fsLabel, height: 1.2, fontWeight: FontWeight.w600, color: cs.onSurface),
+    if (widget.c.api == null) return const SizedBox.shrink(); // 没连上服务:没有入口
+    return ListenableBuilder(
+      listenable: widget.c, // 列表/运行态变化经 ChatController 通知
+      builder: (context, _) {
+        final sc = widget.c.scripts;
+        final running = sc.anyRunning;
+        final failed = sc.scripts.any((s) {
+          final r = sc.lastRunOf(s);
+          return r != null && !r.running && !r.ok && r.state != 'aborted';
+        });
+        final dim = sc.scripts.isEmpty;
+        final Widget glyph = running
+            ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
+            : Icon(
+                Icons.playlist_play_rounded,
+                size: 20,
+                color: dim ? cs.onSurfaceVariant.withValues(alpha: .55) : cs.onSurfaceVariant,
+              );
+        return Material(
+          color: p.fillSubtle,
+          borderRadius: BorderRadius.circular(T.rChip),
+          child: InkWell(
+            key: const ValueKey('script-button'),
+            onTap: _open,
+            borderRadius: BorderRadius.circular(T.rChip),
+            child: Tooltip(
+              message: dim ? '项目快捷按钮(还没生成,点开让 AI 生成)' : '项目快捷按钮',
+              child: ConstrainedBox(
+                // 路径条比底行矮一档:36 热区 + 20 图标
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      glyph,
+                      if (failed && !running)
+                        Positioned(
+                          right: -1,
+                          top: -1,
+                          child: Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(color: p.danger, shape: BoxShape.circle),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-                if (trailing != null) ...[const SizedBox(width: 4), trailing!],
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
-    return tooltip == null ? w : Tooltip(message: tooltip!, child: w);
-  }
-}
-
-class _EmptyChip extends StatelessWidget {
-  final ChatController c;
-  const _EmptyChip({required this.c});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final busy = c.busy;
-    final err = c.scripts.error;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: _Pill(
-          icon: Icons.bolt_rounded,
-          iconColor: p.accent,
-          label: err != null ? '快捷按钮拉取失败 · 点击重试' : '这个项目还没有快捷按钮 · 让 AI 生成',
-          tooltip: busy ? 'AI 正在运行,稍后再试' : err ?? '按 project-scripts 规范让 AI 为当前项目生成 dev/test/build 等按钮',
-          onTap: busy
-              ? null
-              : () {
-                  if (err != null) {
-                    c.scripts.refresh(c.api, c.cwdPath, force: true);
-                  } else {
-                    c.generateScripts();
-                  }
-                },
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -138,62 +203,38 @@ IconData _iconFor(PbScript s) {
   return s.long ? Icons.bolt_rounded : Icons.play_arrow_rounded;
 }
 
-class _ScriptChip extends StatelessWidget {
-  final ChatController c;
-  final PbScript s;
-  const _ScriptChip({required this.c, required this.s});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final sc = c.scripts;
-    final run = sc.runningOf(s) ?? sc.lastRunOf(s);
-    final running = run?.running ?? false;
-    Widget? trailing;
-    if (running) {
-      trailing = SizedBox(
-        width: 12,
-        height: 12,
-        child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
-      );
-    } else if (run != null) {
-      trailing = Icon(run.ok ? Icons.check_rounded : Icons.close_rounded, size: 13, color: run.ok ? p.success : p.danger);
-    }
-    final tip = [
-      s.desc,
-      if (s.long && s.port > 0) '长驻 · 端口 ${s.port}',
-      if (s.confirm.isNotEmpty) '需确认',
-      if (s.params.isNotEmpty) '参数:${s.params.map((x) => x.name).join('/')}',
-      if (s.outputs.isNotEmpty) '产物:${s.outputs.join(', ')}',
-      '长按:改/删/看日志',
-    ].where((x) => x.isNotEmpty).join('\n');
-    return _Pill(
-      icon: _iconFor(s),
-      iconColor: s.isOpen ? p.tool : s.isSend ? p.thinking : p.accent,
-      label: s.title,
-      tooltip: tip,
-      trailing: trailing,
-      onTap: () => tapScript(context, c, s),
-      onLongPress: () => showScriptMenu(context, c, s),
-    );
-  }
-}
-
-class _AddChip extends StatelessWidget {
-  final ChatController c;
-  const _AddChip({required this.c});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return _Pill(
-      icon: Icons.add_rounded,
-      iconColor: p.thinking,
-      label: '按钮',
-      tooltip: '补齐缺失 / 自定义 / 刷新',
-      onTap: () => showAddMenu(context, c),
-    );
-  }
+/// 管理页:列出本项目全部按钮,点一个进「改 / 删 / 最近运行 / 复制路径」
+Future<void> showManageSheet(BuildContext context, ChatController c) {
+  final p = context.palette;
+  return showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => ListenableBuilder(
+      listenable: c,
+      builder: (ctx, _) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final s in c.scripts.scripts)
+              ListTile(
+                leading: Icon(_iconFor(s), color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent)),
+                title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  s.desc.isEmpty ? s.file : s.desc,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: T.fsMicro, color: p.thinking),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showScriptMenu(context, c, s);
+                },
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// 点按钮的唯一入口:运行中 → 看运行卡;需参数 → 表单;需确认 → 对话框;然后启动并打开运行卡
@@ -358,54 +399,6 @@ class _ParamSheetState extends State<_ParamSheet> {
       ),
     );
   }
-}
-
-/// 「+」:补齐缺失(发给 AI,附现有清单)/ 自定义一个(预填让用户补说明)/ 刷新
-Future<void> showAddMenu(BuildContext context, ChatController c) async {
-  final p = context.palette;
-  final sc = c.scripts;
-  await showModalBottomSheet(
-    context: context,
-    showDragHandle: true,
-    builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: Icon(Icons.auto_awesome_outlined, color: p.thinking),
-            title: const Text('让 AI 补齐缺失的按钮'),
-            subtitle: const Text('重新扫描项目,只补不删'),
-            onTap: () {
-              Navigator.pop(ctx);
-              if (c.busy) {
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('AI 正在运行,稍后再试')));
-                return;
-              }
-              c.generateScripts(regenerate: true);
-            },
-          ),
-          ListTile(
-            leading: Icon(Icons.edit_outlined, color: p.tool),
-            title: const Text('自定义一个按钮'),
-            subtitle: const Text('告诉 AI 要什么,它按规范写脚本'),
-            onTap: () {
-              Navigator.pop(ctx);
-              _prefill(c, '加一个项目按钮:');
-            },
-          ),
-          ListTile(
-            leading: Icon(Icons.refresh_rounded, color: p.thinking),
-            title: const Text('刷新'),
-            subtitle: Text(sc.dir.isEmpty ? '扫描 .agents/scripts' : sc.dir, maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () {
-              Navigator.pop(ctx);
-              sc.refresh(c.api, c.cwdPath, force: true);
-            },
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
 void _prefill(ChatController c, String text) {

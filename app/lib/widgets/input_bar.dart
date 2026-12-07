@@ -11,7 +11,7 @@ import 'image_viewer.dart';
 import 'quotes.dart';
 import 'radial_send_button.dart';
 import 'skill_panel.dart';
-import 'script_bar.dart';
+import 'script_button.dart';
 import 'workspace_tree_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
@@ -132,9 +132,13 @@ class _PathBar extends StatelessWidget {
         borderRadius: radius,
         onTap: () => showWorkspaceTreeSheet(context, c),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(2, ctxTop ? 16 : 0, 2, 10),
+          // 底部 6:钮高 36 比路径文字高,行高由钮决定
+          padding: EdgeInsets.fromLTRB(2, ctxTop ? 16 : 0, 2, 6),
           child: Row(
             children: [
+              // 项目快捷按钮入口:在当前目录左侧,点开向上弹菜单(与底行 + 键同一套)
+              ScriptButton(c),
+              const SizedBox(width: 6),
               Icon(
                 temp ? Icons.bolt_rounded : Icons.folder_rounded,
                 size: 13,
@@ -580,7 +584,6 @@ class InputBar extends StatelessWidget {
             // 决策卡(ask_user)在技能联想之上:AI 等答案的优先级最高
             AskCard(c),
             SkillSuggestPanel(c),
-            ScriptBar(c),
             Container(
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
               // 深色:低一级表面;浅色:纯白卡片,靠阴影浮起

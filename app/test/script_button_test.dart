@@ -3,12 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/scripts.dart';
-import 'package:pibuddy_app/widgets/script_bar.dart';
+import 'package:pibuddy_app/widgets/script_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// project-scripts:.agents/scripts 规范 → 输入框上方的快捷按钮条。
-// 空态只给「让 AI 生成」;生成走普通消息(可见、记入会话);
-// 运行类按钮:有 @confirm 必须先弹确认,取消不发请求;send 类点=填入并发送;长按把改/删交给 AI。
+// project-scripts:.agents/scripts 规范 → 路径条左侧 ▷ 钮,点开向上弹纵向菜单。
+// 空项目菜单里只有「让 AI 生成」;生成走普通消息(可见、记入会话);
+// 运行类按钮:有 @confirm 必须先弹确认,取消不发请求;send 类点=填入并发送;「管理」里改/删交给 AI。
 
 /// 记录 POST 的 Api(不发网络请求)
 class _SpyApi extends Api {
@@ -51,7 +51,15 @@ Map<String, dynamic> _script(String id, String title, {String type = 'run', Stri
       'outputs': <Object>[],
     };
 
-Widget _host(ChatController c) => MaterialApp(home: Scaffold(body: Column(children: [ScriptBar(c)])));
+Widget _host(ChatController c) =>
+    MaterialApp(home: Scaffold(body: Column(children: [Align(alignment: Alignment.centerLeft, child: ScriptButton(c))])));
+
+final _btn = find.byKey(const ValueKey('script-button'));
+
+Future<void> _openMenu(WidgetTester tester) async {
+  await tester.tap(_btn);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -94,33 +102,39 @@ void main() {
     });
   });
 
-  testWidgets('空态:api 未就绪不渲染;有 api 显示「让 AI 生成」,点击把服务端提示词发进会话', (tester) async {
+  testWidgets('空态:api 未就绪不显示;空项目点开菜单只有「让 AI 生成」,点击把服务端提示词发进会话', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = _Fake();
     addTearDown(c.dispose);
     await tester.pumpWidget(_host(c));
-    expect(find.textContaining('让 AI 生成'), findsNothing);
+    expect(_btn, findsNothing, reason: 'api 未就绪时没有入口');
 
     c.api = Api(c.settings);
     c.scripts.generatePrompt = '请按 project-scripts 规范为本项目生成按钮';
     c.scripts.loading = false;
     await tester.pumpWidget(_host(c));
-    expect(find.textContaining('这个项目还没有快捷按钮'), findsOneWidget);
+    expect(find.byTooltip('项目快捷按钮(还没生成,点开让 AI 生成)'), findsOneWidget); // 空项目:钮变淡但仍在
 
-    await tester.tap(find.textContaining('让 AI 生成'));
-    await tester.pump();
+    await _openMenu(tester);
+    expect(find.text('让 AI 生成项目按钮'), findsOneWidget);
+    expect(find.text('刷新'), findsOneWidget);
+    await tester.tap(find.text('让 AI 生成项目按钮'));
+    await tester.pumpAndSettle();
     expect(c.sent, ['请按 project-scripts 规范为本项目生成按钮']);
 
-    // AI 正在运行:禁用,不重复发
+    // AI 正在运行:只提示,不重复发
     c.busy = true;
-    c.notifyListeners(); // busy 变化经 ChatController 通知,ScriptBar 监听的是 c
+    c.notifyListeners(); // busy 变化经 ChatController 通知,ScriptButton 监听的是 c
     await tester.pump();
-    await tester.tap(find.textContaining('让 AI 生成'), warnIfMissed: false);
+    await _openMenu(tester);
+    await tester.tap(find.text('让 AI 生成项目按钮'));
+    await tester.pump();
+    expect(find.text('AI 正在运行,稍后再试'), findsOneWidget);
     expect(c.sent, hasLength(1));
     c.busy = false;
   });
 
-  testWidgets('有脚本:每个脚本一个按钮 + 「按钮」入口;send 类点=填入并发送', (tester) async {
+  testWidgets('有脚本:点开菜单列出全部按钮 + 管理/补齐;send 类点=填入并发送', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = _Fake();
     addTearDown(c.dispose);
@@ -130,13 +144,17 @@ void main() {
       PbScript.fromMap(_script('deploy', '部署到测试', type: 'send', prompt: '把当前版本部署到测试环境')),
     ];
     await tester.pumpWidget(_host(c));
+    expect(find.text('检查'), findsNothing, reason: '没点开菜单时输入区不该铺一排按钮');
+    await _openMenu(tester);
     expect(find.text('检查'), findsOneWidget);
     expect(find.text('部署到测试'), findsOneWidget);
-    expect(find.text('按钮'), findsOneWidget);
+    expect(find.text('管理按钮'), findsOneWidget);
+    expect(find.text('让 AI 补齐缺失的按钮'), findsOneWidget);
 
     await tester.tap(find.text('部署到测试'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(c.sent, ['把当前版本部署到测试环境']);
+    expect(find.text('检查'), findsNothing, reason: '点完菜单收起');
   });
 
   testWidgets('运行类带 @confirm:先弹确认,取消不打运行接口', (tester) async {
@@ -148,6 +166,7 @@ void main() {
     c.scripts.scripts = [PbScript.fromMap(_script('release', '发版', confirm: '会打 tag 并上传 APK'))];
     await tester.pumpWidget(_host(c));
 
+    await _openMenu(tester);
     await tester.tap(find.text('发版'));
     await tester.pumpAndSettle();
     expect(find.text('确认执行'), findsOneWidget);
@@ -160,14 +179,18 @@ void main() {
     expect(api.posts, isEmpty);
   });
 
-  testWidgets('长按按钮:改/删都只是预填交给 AI,不自己动文件', (tester) async {
+  testWidgets('管理:列出全部按钮,进去改/删都只是预填交给 AI,不自己动文件', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = _Fake();
     addTearDown(c.dispose);
     c.api = Api(c.settings);
     c.scripts.scripts = [PbScript.fromMap(_script('check', '检查'))];
     await tester.pumpWidget(_host(c));
-    await tester.longPress(find.text('检查'));
+    await _openMenu(tester);
+    await tester.tap(find.text('管理按钮'));
+    await tester.pumpAndSettle();
+    expect(find.text('检查'), findsOneWidget);
+    await tester.tap(find.text('检查'));
     await tester.pumpAndSettle();
     expect(find.text('改这个按钮'), findsOneWidget);
     expect(find.text('删掉这个按钮'), findsOneWidget);

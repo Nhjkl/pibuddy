@@ -161,10 +161,10 @@ class ChatController extends ChangeNotifier {
 
   ChatController() {
     input.addListener(_onDraftChanged);
-    scripts.addListener(_notify); // 项目按钮条:列表/运行态变化 → 整体重建
+    scripts.addListener(_notify); // 项目快捷按钮:列表/运行态变化 → 整体重建
   }
 
-  /// 项目快捷按钮(.agents/scripts 规范):列表 + 运行流;UI 用 ScriptBar
+  /// 项目快捷按钮(.agents/scripts 规范):列表 + 运行流;UI 用 ScriptButton(路径条左侧 ▷ 钮)
   final scripts = ScriptController();
   String get cwdPath => _cwd;
 
@@ -756,7 +756,7 @@ TextFormField(
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
     openCwd = null;
-    _refreshScripts(); // 临时/常规会话 cwd 不同,按钮条跟着换
+    _refreshScripts(); // 临时/常规会话 cwd 不同,按钮跟着换
     _lastSeq = 0; // 新会话 = 新序号空间,作废在途快照同步
     _resyncTimer?.cancel();
     _resyncTries = 0;
@@ -1035,7 +1035,7 @@ TextFormField(
           if (ev.containsKey('asks')) _reconcileBgAsks(ev['asks'] as List);
           return;
         }
-        // AI 刚写了 / 用户改了 .agents/scripts:按钮条自动刷新(服务端已按签名去重)
+        // AI 刚写了 / 用户改了 .agents/scripts:按钮菜单自动刷新(服务端已按签名去重)
         if (ev['t'] == 'scripts_changed') {
           _refreshScripts(force: true);
           return;
