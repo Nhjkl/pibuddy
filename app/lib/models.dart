@@ -301,7 +301,8 @@ class AssistantMsg extends ChatItem {
   final List<ToolItem> tools = []; // tool calls made this turn
   bool metaOpen = false; // thinking + tool cards collapsed by default
   bool textOpen = false; // 时间轴文本行展开态:默认只显示“回复 · N字”标签
-  int? ts;
+  int? ts; // 轮开始时刻(unix ms):实时 = 首个事件到达,历史 = 服务端 timestamp
+  int? endTs; // 轮结束时刻:实时 = message_end 到达;历史 = ts + 服务端 durationMs。折叠条耗时用它算收敛值
   Map<String, dynamic>?
   usage; // 最后一轮 token 用量(input/cacheRead/cacheWrite/output)
   AssistantMsg({this.ts});

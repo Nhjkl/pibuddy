@@ -75,6 +75,16 @@ class ChatController extends ChangeNotifier {
   DateTime? skillsAt; // 60s TTL;过期后台刷新不阻塞输入(面板先用旧列表)
   SkillInfo? selectedSkill; // 已选待发 skill(tag):发送时拼 /skill:name 前缀
   bool busy = false; // a run is streaming
+  // 服务端时钟 − 客户端时钟(ms):由用户消息回显/轮结束事件顺手估,折叠条活表用它换算,
+  // 手机与 PC 钟差几秒时收敛值不会跳;估不出来按 0
+  int serverSkewMs = 0;
+  static const _skewLimitMs = 3600 * 1000;
+
+  void _estimateSkew(int serverTs) {
+    final skew =
+        serverTs - DateTime.now().millisecondsSinceEpoch;
+    if (skew.abs() <= _skewLimitMs) serverSkewMs = skew;
+  }
   int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
   final List<String> pendingQ = []; // 排队消息原文:不进气泡,轮到开跑才落盘 UI
   final Map<UserMsg, RunStripAnchor> strips = {}; // 折叠条定位:缓存列表坐标,滑远卸载后仍可判断
@@ -503,6 +513,10 @@ TextFormField(
           ..thinking = (m['thinking'] ?? '') as String
           ..usage = m['usage'] as Map<String, dynamic>?
           ..streaming = false;
+        // 历史轮的结束时刻:pi 落盘的 durationMs(模型耗时,timestamp 为起点)
+        if (a.ts != null && m['durationMs'] is num) {
+          a.endTs = a.ts! + (m['durationMs'] as num).toInt();
+        }
         if (a.thinking.isNotEmpty) a.thinkSegs = 1; // 历史每条 assistant 消息即一段
         final sr = (m['stopReason'] ?? '') as String;
         if (sr == 'aborted') a.stopNote = '已中止';
@@ -1424,11 +1438,24 @@ TextFormField(
         a = AssistantMsg(ts: DateTime.now().millisecondsSinceEpoch);
         items.add(a);
       }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      // 轮终点走服务端时间轴(起点 ts + 模型耗时),老服务端没带 durationMs 就用客户端钟
+      // 加已估的钟差兜底
+      final mTs = m['ts'];
+      final mDur = m['durationMs'];
+      int endTs;
+      if (mTs is num && mDur is num) {
+        endTs = mTs.toInt() + mDur.toInt();
+        _estimateSkew(endTs);
+      } else {
+        endTs = now + serverSkewMs;
+      }
       a
         ..text = text
         ..thinking = thinking
         ..thinkOpen = false
         ..usage = (ev['usage'] ?? m['usage']) as Map<String, dynamic>?
+        ..endTs = endTs
         ..streaming = false;
       final sr = (m['stopReason'] ?? '') as String;
       if (sr == 'aborted') a.stopNote = '已中止';
@@ -1933,6 +1960,8 @@ TextFormField(
               text // 换新实例:气泡缓存按 text 身份判变
           ..ts = m['ts'] is num ? (m['ts'] as num).toInt() : it.ts
           ..echoed = true;
+        // 回显与服务端打时间戳几乎同时到达:顺手估钟差(活表起点在服务端时间轴上)
+        if (m['ts'] is num) _estimateSkew((m['ts'] as num).toInt());
         _notify();
         return;
       }

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart'; // 折叠条胶囊绘制层(RenderBox 容器 mixin)
+import 'package:flutter/scheduler.dart' show Ticker; // 胶囊过渡自驱
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -394,7 +396,15 @@ class _TranscriptViewState extends State<TranscriptView> {
           if (compact) {
             out.add(const _DotsBlock());
           } else {
-            out.add(_StripBlock(curUser, const [], null, waiting: true));
+            out.add(
+              _StripBlock(
+                curUser,
+                const [],
+                null,
+                waiting: true,
+                live: c.busy && identical(curUser, lastUser),
+              ),
+            );
           }
         }
         return;
@@ -407,7 +417,15 @@ class _TranscriptViewState extends State<TranscriptView> {
         (a) => a.thinking.isNotEmpty || a.tools.isNotEmpty || a.thinkOpen,
       );
       if ((hasMeta || waiting) && !compact) {
-        out.add(_StripBlock(curUser, run, run.last.ts, waiting: waiting));
+        out.add(
+          _StripBlock(
+            curUser,
+            run,
+            run.last.ts,
+            waiting: waiting,
+            live: c.busy && identical(curUser, lastUser),
+          ),
+        );
         if (curUser?.runOpen == true) {
           // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
           out.add(_TimelineBlock(curUser, run, skipText: !live));
@@ -449,7 +467,14 @@ class _TranscriptViewState extends State<TranscriptView> {
     if (b is _UserBlock) return _userBubble(context, b.m);
     if (b is _ErrorBlock) return _errorBubble(context, b.m);
     if (b is _StripBlock)
-      return _runStrip(context, b.user, b.turns, b.lastTs, waiting: b.waiting);
+      return _runStrip(
+        context,
+        b.user,
+        b.turns,
+        b.lastTs,
+        waiting: b.waiting,
+        live: b.live,
+      );
     if (b is _TimelineBlock)
       return _timeline(context, b.turns, skipLastText: b.skipText);
     if (b is _TurnBlock) return _assistantTurn(context, b.m);
@@ -510,12 +535,18 @@ class _TranscriptViewState extends State<TranscriptView> {
   /// 宽度不变,零抖动);阶段空隙(tool_end 后下个事件未到、报错空档)按住上一个不断档;
   /// run 收敛后全部静止。chips 贴左单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小;
   /// 耗时贴右不缩。次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
+  ///
+  /// agent loop 的可视化(2026-12-07 原型 strip-loop 拍板):活动 chip 背后一枚半透明胶囊
+  /// 随阶段在 chip 间滑动(请求→思考→工具);下一轮回到 ☁ 时(回绕)原位淡出再淡入 =
+  /// "新一轮开始了",不滑回去、不加任何循环图标;任务在跑时尾注耗时是活表(每秒走,
+  /// 收敛时冻结)。两件事都只在绘制层/独立 Timer 里做,条高与 chips 宽度不变。
   Widget _runStrip(
     BuildContext context,
     UserMsg? user,
     List<AssistantMsg> turns,
     int? lastTs, {
     bool waiting = false,
+    bool live = false, // 当前任务在跑(busy 且是末条用户消息):耗时走活表
   }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
@@ -568,58 +599,101 @@ class _TranscriptViewState extends State<TranscriptView> {
     final fails = tools.where((t) => t.isError).length;
     // 轮内结果图总数:折叠条上给 📷 chip,不然用户根本不知道哪轮藏了图
     final imgs = tools.fold<int>(0, (s, t) => s + t.imgs);
-    final dur = (user?.ts != null && lastTs != null && lastTs > user!.ts!)
-        ? fmtDur(lastTs - user.ts!)
+    // 耗时终点 = 末轮结束时刻(实时: message_end 到达;历史: ts + 服务端 durationMs),
+    // 老快照没有就退回末轮创建时刻。在跑时尾注换成活表(_RunClock),收敛后才落静态值
+    final endTs = turns.isNotEmpty ? (turns.last.endTs ?? lastTs) : lastTs;
+    final dur = (user?.ts != null && endTs != null && endTs > user!.ts!)
+        ? fmtDur(endTs - user.ts!)
         : null;
-    // 尾部:仅耗时,贴右;还没结束(lastTs 未到)时不显示
-    final tail = dur;
-    // 生命周期 chips(☁→🧠→曦→✕→💬),单行排布
-    final chips = <Widget>[
+    final tailStyle = TextStyle(
+      fontSize: T.fsMicro,
+      height: 1.2,
+      fontWeight: FontWeight.w500,
+      color: cs.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final Widget? tail = live && user?.ts != null
+        ? _RunClock(startTs: user!.ts!, skewMs: c.serverSkewMs, style: tailStyle)
+        : dur != null
+        ? Text(dur, style: tailStyle)
+        : null;
+    // 生命周期 chips(☁→🧠→❓→⚒→✕→🖼→💬),单行排布;顺序即 loop 里的阶段顺序,
+    // 胶囊按这个顺序走位
+    final chips = <(String, Widget)>[
       if (requests > 0)
-        _actChip(
-          cs,
-          Icons.cloud_outlined,
-          cs.primary,
-          requests,
-          running: breath == 'req',
+        (
+          'req',
+          _actChip(
+            cs,
+            Icons.cloud_outlined,
+            cs.primary,
+            requests,
+            running: breath == 'req',
+          ),
         ),
       if (segs > 0)
-        _actChip(
-          cs,
-          Icons.psychology_alt,
-          p.thinking,
-          segs,
-          running: breath == 'think',
+        (
+          'think',
+          _actChip(
+            cs,
+            Icons.psychology_alt,
+            p.thinking,
+            segs,
+            running: breath == 'think',
+          ),
         ),
       // 决策分岔独立 chip:与普通工具分开计数,挂起中由它呼吸(等回答也是"在工作")
       if (asks.isNotEmpty)
-        _actChip(
-          cs,
-          Icons.alt_route,
-          cs.primary,
-          asks.length,
-          running: breath == 'ask',
+        (
+          'ask',
+          _actChip(
+            cs,
+            Icons.alt_route,
+            cs.primary,
+            asks.length,
+            running: breath == 'ask',
+          ),
         ),
       if (plain.isNotEmpty)
-        _actChip(
-          cs,
-          Icons.build_outlined,
-          p.warn, // 与 ☁ primary 色相拉开(原 p.tool 深色下与 primary 几乎同色)
-          plain.length,
-          running: breath == 'tool',
+        (
+          'tool',
+          _actChip(
+            cs,
+            Icons.build_outlined,
+            p.warn, // 与 ☁ primary 色相拉开(原 p.tool 深色下与 primary 几乎同色)
+            plain.length,
+            running: breath == 'tool',
+          ),
         ),
       if (fails > 0)
-        _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
-      if (imgs > 0) _actChip(cs, Icons.photo_outlined, p.violet, imgs),
+        (
+          'fail',
+          _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
+        ),
+      if (imgs > 0)
+        ('img', _actChip(cs, Icons.photo_outlined, p.violet, imgs)),
       if (replies > 0)
-        _actChip(
-          cs,
-          Icons.chat_bubble_outline,
-          cs.onSurfaceVariant, // 已完成态用中性灰,不再和链接/选中色撞色
-          replies,
-          running: breath == 'reply',
+        (
+          'reply',
+          _actChip(
+            cs,
+            Icons.chat_bubble_outline,
+            cs.onSurfaceVariant, // 已完成态用中性灰,不再和链接/选中色撞色
+            replies,
+            running: breath == 'reply',
+          ),
         ),
     ];
+    final activeIdx = chips.indexWhere((c) => c.$1 == breath);
+    // 胶囊底色随阶段:请求/询问 primary、思考 thinking、工具 warn、回复中性(原型 PHASE_COLOR)
+    final capColor = switch (breath) {
+      'req' => cs.primary.withValues(alpha: 0.16),
+      'ask' => cs.primary.withValues(alpha: 0.18),
+      'think' => p.thinking.withValues(alpha: 0.18),
+      'tool' => p.warn.withValues(alpha: 0.16),
+      'reply' => cs.onSurface.withValues(alpha: 0.12),
+      _ => null,
+    };
     // 无障碍:折叠条对读屏不是一串 meaningless “×31 ×20”,给一句可读摘要
     final srLabel = [
       '请求×$requests',
@@ -661,10 +735,14 @@ class _TranscriptViewState extends State<TranscriptView> {
                           color: cs.onSurfaceVariant,
                         ),
                         const SizedBox(width: 2),
-                        for (var i = 0; i < chips.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 2),
-                          chips[i],
-                        ],
+                        // chips 行自带胶囊绘制层:活动 chip 背后的高亮在 chip 间滑动,
+                        // 回绕到 ☁ 时原位淡出再淡入;减少动画时直接跳位
+                        _PhaseRow(
+                          active: activeIdx,
+                          color: capColor,
+                          animate: !reduceMotion(context),
+                          children: [for (final ch in chips) ch.$2],
+                        ),
                       ],
                     ),
                   ),
@@ -672,16 +750,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                 // 尾注(耗时)独立于 FittedBox:贴右,窄屏时 chips 缩、时间不缩
                 if (tail != null) ...[
                   const SizedBox(width: 6),
-                  Text(
-                    tail,
-                    style: TextStyle(
-                      fontSize: T.fsMicro,
-                      height: 1.2,
-                      fontWeight: FontWeight.w500,
-                      color: cs.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                  tail,
                 ],
               ],
             ),
@@ -1845,6 +1914,7 @@ int _stripTurnFp(AssistantMsg a) => Object.hash(
   a.thinkSegs,
   a.thinkOpen,
   a.streaming,
+  a.endTs,
   identityHashCode(a.stopNote),
   a.metaOpen,
   a.ts,
@@ -2023,7 +2093,14 @@ class _StripBlock extends _Block {
   final List<AssistantMsg> turns; // 含末轮(末轮文本由气泡展示);初始等接口时为空
   final int? lastTs;
   final bool waiting; // 正在等接口(☁ 呼吸,请求数 +1)
-  const _StripBlock(this.user, this.turns, this.lastTs, {this.waiting = false});
+  final bool live; // 当前任务在跑:尾注耗时走活表
+  const _StripBlock(
+    this.user,
+    this.turns,
+    this.lastTs, {
+    this.waiting = false,
+    this.live = false,
+  });
   // key 只锚 user:带 lastTs 会在流式期间每个新 turn 换 key,
   // 整条连动画状态一起重建,_Breath 弹跳从头重置看起来像闪烁
   @override
@@ -2033,6 +2110,8 @@ class _StripBlock extends _Block {
     identityHashCode(user),
     user?.runOpen,
     waiting,
+    live,
+    user?.ts,
     lastTs,
     turns.fold(turns.length, (acc, a) => Object.hash(acc, _stripTurnFp(a))),
   );
@@ -2146,6 +2225,405 @@ class _CompactDotsState extends State<_CompactDots>
       child: Opacity(opacity: 0.85, child: dots),
     );
   }
+}
+
+/// 折叠条 chips 行 + 胶囊绘制层(agent loop 可视化)。子项横排(间距 2、交叉轴居中),
+/// 活动子项背后画一枚半透明胶囊:阶段前进(请求→思考→工具→回复)时在 chip 间滑动;
+/// 下一轮回到 ☁ 时(回绕,活动下标往回跳)原位淡出、到 ☁ 再淡入并带一圈亮度脉冲 =
+/// "新一轮开始了",不滑回去;run 收敛(无活动)原位淡出。全部只在 paint 层做,子项布局
+/// 与条高不变;减少动画时直接跳位。自带 Ticker,过渡结束即停,静止时零开销。
+/// 原型:2026-12-07 strip-loop 方案 b 拍板。
+class _PhaseRow extends StatefulWidget {
+  final int active; // 活动 chip 下标,-1 = 无(run 已收敛)
+  final Color? color; // 胶囊底色,随阶段
+  final bool animate;
+  final List<Widget> children;
+  const _PhaseRow({
+    required this.active,
+    required this.color,
+    required this.animate,
+    required this.children,
+  });
+
+  @override
+  State<_PhaseRow> createState() => _PhaseRowState();
+}
+
+class _PhaseRowState extends State<_PhaseRow>
+    with SingleTickerProviderStateMixin {
+  @override
+  Widget build(BuildContext context) => _PhaseRowRender(
+    vsync: this,
+    active: widget.active,
+    color: widget.color,
+    animate: widget.animate,
+    children: widget.children,
+  );
+}
+
+class _PhaseRowRender extends MultiChildRenderObjectWidget {
+  final TickerProvider vsync;
+  final int active;
+  final Color? color;
+  final bool animate;
+  const _PhaseRowRender({
+    required this.vsync,
+    required this.active,
+    required this.color,
+    required this.animate,
+    required super.children,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPhaseRow(vsync)
+        ..active = active
+        ..color = color
+        ..animate = animate;
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderPhaseRow renderObject) {
+    renderObject
+      ..active = active
+      ..color = color
+      ..animate = animate;
+  }
+}
+
+class _PhaseParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderPhaseRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _PhaseParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _PhaseParentData> {
+  _RenderPhaseRow(TickerProvider vsync) {
+    _ticker = vsync.createTicker(_tick);
+  }
+
+  static const _gap = 2.0; // chip 间距(与原 Row 内 SizedBox 一致)
+  static const _vPad = 7.0; // 胶囊上下各多出 7(chip 面 v8 内,留 1 不出血)
+  static const _radius = 7.0;
+  static const _idle = 0, _slide = 1, _fadeOut = 2, _fadeIn = 3;
+  static const _durations = [
+    Duration.zero,
+    T.durBase, // 滑动
+    T.durFast, // 淡出
+    Duration(milliseconds: 180), // 淡入
+  ];
+
+  late final Ticker _ticker;
+  int _active = -1;
+  bool _activeChanged = false;
+  Color? _color;
+  bool _animate = true;
+
+  int get active => _active;
+  set active(int v) {
+    if (v == _active) return;
+    _active = v;
+    _activeChanged = true;
+    markNeedsLayout(); // 目标矩形在 layout 里按活动子项量出来
+  }
+
+  Color? get color => _color;
+  set color(Color? v) {
+    if (v == _color) return;
+    _color = v;
+    markNeedsPaint();
+  }
+
+  bool get animate => _animate;
+  set animate(bool v) {
+    if (v == _animate) return;
+    _animate = v;
+    markNeedsLayout();
+  }
+
+  // 胶囊绘制状态
+  Rect? _cap; // 正在画的胶囊(本盒坐标)
+  Rect? _from; // 滑动起点
+  Rect? _goal; // 当前活动子项背后的目标矩形(null = 无活动)
+  int _activeAtCap = -1; // 胶囊当下停在下标(判回绕用)
+  double _alpha = 0;
+  int _stage = _idle;
+  bool _wrap = false; // 淡出后是否要跳到目标再淡入
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _PhaseParentData) {
+      child.parentData = _PhaseParentData();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  // 测试探针(私有类,测试里按 runtimeType 找到后用 dynamic 读)
+  Rect? get debugCap => _cap;
+  double get debugAlpha => _alpha;
+  bool get debugTickerActive => _ticker.isActive;
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _sumIntrinsicWidth((c) => c.getMinIntrinsicWidth(height));
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _sumIntrinsicWidth((c) => c.getMaxIntrinsicWidth(height));
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _maxIntrinsicHeight((c) => c.getMinIntrinsicHeight(width));
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _maxIntrinsicHeight((c) => c.getMaxIntrinsicHeight(width));
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      defaultComputeDistanceToFirstActualBaseline(baseline);
+
+  double _sumIntrinsicWidth(double Function(RenderBox) f) {
+    var w = 0.0, n = 0;
+    var c = firstChild;
+    while (c != null) {
+      w += f(c);
+      n++;
+      c = childAfter(c);
+    }
+    return w + _gap * math.max(0, n - 1);
+  }
+
+  double _maxIntrinsicHeight(double Function(RenderBox) f) {
+    var h = 0.0;
+    var c = firstChild;
+    while (c != null) {
+      h = math.max(h, f(c));
+      c = childAfter(c);
+    }
+    return h;
+  }
+
+  @override
+  void performLayout() {
+    var w = 0.0, h = 0.0;
+    RenderBox? c = firstChild;
+    RenderBox? activeChild;
+    var idx = 0;
+    while (c != null) {
+      c.layout(const BoxConstraints(), parentUsesSize: true);
+      w += c.size.width;
+      h = math.max(h, c.size.height);
+      if (idx == _active) activeChild = c;
+      c = childAfter(c);
+      idx++;
+    }
+    size = constraints.constrain(
+      Size(w + _gap * math.max(0, childCount - 1), h),
+    );
+    // 横排 + 交叉轴居中
+    var x = 0.0;
+    c = firstChild;
+    while (c != null) {
+      final cd = c.parentData as _PhaseParentData;
+      cd.offset = Offset(x, (h - c.size.height) / 2);
+      x += c.size.width + _gap;
+      c = childAfter(c);
+    }
+    Rect? goal;
+    if (activeChild != null) {
+      final ac = activeChild;
+      final cd = ac.parentData as _PhaseParentData;
+      goal = Rect.fromLTWH(
+        cd.offset.dx - 1,
+        cd.offset.dy - _vPad,
+        ac.size.width + 2,
+        ac.size.height + 2 * _vPad,
+      );
+    }
+    if (goal != _goal || _activeChanged) {
+      final changed = _activeChanged;
+      _activeChanged = false;
+      _goal = goal;
+      _retarget(changed);
+    }
+  }
+
+  void _retarget(bool activeChanged) {
+    if (!_animate) {
+      _ticker.stop();
+      _stage = _idle;
+      _cap = _goal;
+      _alpha = _goal != null ? 1 : 0;
+      _activeAtCap = _active;
+      markNeedsPaint();
+      return;
+    }
+    final goal = _goal;
+    if (goal == null) {
+      if (_cap != null && _alpha > 0.001) {
+        _wrap = false;
+        _begin(_fadeOut);
+      } else {
+        _cap = null;
+        _alpha = 0;
+        _settle();
+      }
+    } else if (_cap == null || _alpha < 0.02) {
+      // 首次出现(条刚建/快照恢复到中途):落位后淡入
+      _cap = goal;
+      _begin(_fadeIn);
+    } else if (activeChanged && _active < _activeAtCap) {
+      // 回绕(下一轮回到 ☁):原位淡出 → 跳到目标 → 淡入带脉冲
+      _wrap = true;
+      _begin(_fadeOut);
+    } else {
+      // 前进或目标矩形微移(计数变宽):滑动
+      _from = _cap;
+      _begin(_slide);
+    }
+    markNeedsPaint();
+  }
+
+  void _begin(int stage) {
+    _stage = stage;
+    // stop 会把计时归零:过渡中途改目标就从头走新的一段(原位淡出/滑动被打断时自然)
+    _ticker.stop();
+    _ticker.start();
+  }
+
+  void _settle() {
+    _stage = _idle;
+    _activeAtCap = _active;
+    _ticker.stop();
+  }
+
+  void _tick(Duration elapsed) {
+    final d = _durations[_stage];
+    final t = (elapsed.inMicroseconds / d.inMicroseconds).clamp(0.0, 1.0);
+    switch (_stage) {
+      case _slide:
+        _cap = Rect.lerp(_from, _goal, T.curve.transform(t));
+        _alpha = math.min(1.0, _alpha + t);
+      case _fadeOut:
+        _alpha = 1 - t;
+      case _fadeIn:
+        _alpha = t;
+    }
+    if (t >= 1) {
+      switch (_stage) {
+        case _slide:
+          _cap = _goal;
+          _alpha = 1;
+          _settle();
+        case _fadeOut:
+          if (_wrap && _goal != null) {
+            _cap = _goal;
+            _alpha = 0;
+            _wrap = false;
+            _begin(_fadeIn);
+          } else {
+            _cap = null;
+            _alpha = 0;
+            _settle();
+          }
+        case _fadeIn:
+          _alpha = 1;
+          _settle();
+      }
+    }
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final cap = _cap;
+    final color = _color;
+    if (cap != null && color != null && _alpha > 0.001) {
+      final r = RRect.fromRectAndRadius(
+        cap.shift(offset),
+        const Radius.circular(_radius),
+      );
+      context.canvas.drawRRect(
+        r,
+        Paint()..color = color.withValues(alpha: color.a * _alpha),
+      );
+      // 淡入时的亮度脉冲:一圈逐渐扩散消失的描边(原型的 arrive 光环)
+      if (_stage == _fadeIn) {
+        final k = 1 - _alpha;
+        context.canvas.drawRRect(
+          r.inflate(1.5 + 3 * k),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = color.withValues(alpha: color.a * 0.9 * k),
+        );
+      }
+    }
+    defaultPaint(context, offset);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+}
+
+/// 折叠条尾注活表:任务在跑时每秒走一格,收敛后父级换回静态 Text。跟 _Breath 一样挂在
+/// 帧时钟上(run 期间本来就一直出帧),只在字变了才 setState,不碰整条 chips;起点取一次
+/// 本机钟,之后按帧时间累加(手机/PC 钟差用 skewMs 换算到服务端时间轴)。
+class _RunClock extends StatefulWidget {
+  final int startTs; // 服务端时间轴上的起点(用户消息 ts)
+  final int skewMs; // 服务端钟 − 本机钟
+  final TextStyle style;
+  const _RunClock({
+    required this.startTs,
+    required this.skewMs,
+    required this.style,
+  });
+
+  @override
+  State<_RunClock> createState() => _RunClockState();
+}
+
+class _RunClockState extends State<_RunClock>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker(_tick);
+  late int _t0 = DateTime.now().millisecondsSinceEpoch; // 起跑时的本机钟
+  late String _text = fmtDur(_elapsedAt(0));
+
+  int _elapsedAt(int frameMs) => math.max(
+    0,
+    _t0 + frameMs + widget.skewMs - widget.startTs,
+  );
+
+  void _tick(Duration elapsed) {
+    final t = fmtDur(_elapsedAt(elapsed.inMilliseconds));
+    if (t != _text) setState(() => _text = t);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker.start();
+  }
+
+  @override
+  void didUpdateWidget(_RunClock old) {
+    super.didUpdateWidget(old);
+    if (old.skewMs != widget.skewMs || old.startTs != widget.startTs) {
+      // 钟差中途估出来了:从现在起按新钟差算
+      _t0 = DateTime.now().millisecondsSinceEpoch;
+      _text = fmtDur(_elapsedAt(0));
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(_text, style: widget.style);
 }
 
 /// 工作中的图标弹跳:小皮球原地上下蹦,落地压扁、空中拉伸,active=false 时静态图标。

@@ -101,6 +101,8 @@ export function simplifyMessage(msg) {
       ts: msg.timestamp,
     };
     if (thinking) out.thinking = thinking;
+    // 模型耗时:客户端算历史折叠条的收敛用时(timestamp 只是轮起点,末轮会被漏掉)
+    if (typeof msg.durationMs === "number") out.durationMs = msg.durationMs;
     if (msg.usage) out.usage = { input: msg.usage.input, cacheRead: msg.usage.cacheRead, cacheWrite: msg.usage.cacheWrite, output: msg.usage.output };
     if (msg.stopReason && msg.stopReason !== "stop" && msg.stopReason !== "toolUse") out.stopReason = msg.stopReason;
     if (msg.errorMessage) out.errorMessage = msg.errorMessage;
