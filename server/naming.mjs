@@ -1,0 +1,110 @@
+// naming.mjs — 会话命名与列表预览
+// stripTitleNoise/sanitizeTitle/lastMessagePreview 为纯逻辑;autoName 会开一次性 in-memory
+// 小会话(与会话同模型、零工具)生成 ≤16 字标题,依赖经 makeAutoName({getModelRuntime,broadcast,gSend}) 注入,不碰会话表/SSE 全局。
+
+import fs from "node:fs";
+import { extractText } from "./messages.mjs";
+import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+
+// ---------- 会话命名工具 ----------
+// 剥掉客户端展开的 <skill …>…</skill> 注入块与其它 XML 标签:标题/预览不展示原始标记
+export function stripTitleNoise(raw) {
+  return String(raw || "")
+    .replace(/<skill\b[^>]*>[\s\S]*?<\/skill\s*>/gi, " ")
+    .replace(/<skill\b[^>]*>[\s\S]*$/i, " ") // 只有开头(首轮未完成/被截断)也剥
+    .replace(/<\/?[a-zA-Z][^\s>/]{0,40}[^>]*>/g, " ");
+}
+
+export function sanitizeTitle(raw) {
+  const t = stripTitleNoise(raw)
+    .split("\n")[0]
+    .replace(/^[\s"'“”«»「」『』:：、,，]+/, "")
+    .replace(/[\s"'“”«»「」『』:：、,，。.]+$/, "")
+    .trim()
+    .slice(0, 24);
+  return t || "新会话"; // 全是标签/符号 → 兜底名,不再显示原始 XML
+}
+
+// 列表预览:读会话 jsonl 尾部最近一条消息,限 60 字(轻量,每次列表调 50 次内可接受)
+export async function lastMessagePreview(file) {
+  try {
+    const fh = await fs.promises.open(file, "r");
+    try {
+      const size = (await fh.stat()).size;
+      const len = Math.min(size, 8192);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, size - len);
+      const lines = buf.toString("utf8").split("\n").filter(Boolean);
+      for (let i = lines.length - 1; i >= 0; i--) {
+        let e;
+        try {
+          e = JSON.parse(lines[i]);
+        } catch {
+          continue;
+        }
+        if (e?.type !== "message" || !e.message) continue;
+        const text = extractText(e.message.content ?? "").replace(/\s+/g, " ").trim();
+        if (!text) continue;
+        return stripTitleNoise(text).trim().slice(0, 60);
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch {}
+  return "";
+}
+
+// ---------- 会话自动命名 ----------
+// 首轮 agent_settled 后,用一次性 in-memory 会话(与会话同模型、零工具)生成 ≤16 字标题,
+// appendSessionInfo 写入原生 session_info 条目(pi CLI 与列表接口都能读到),整个生命周期只命名一次
+export function makeAutoName({ getModelRuntime, broadcast, gSend }) {
+  return async function autoName(entry, id) {
+    if (entry.naming || !entry.sm) return;
+    try {
+      if (entry.sm.getSessionName()) return; // 已有名字(重开的老会话/已命名)→ 跳过
+    } catch {}
+    entry.naming = true;
+    let tmp = null;
+    try {
+      let userText = "";
+      let replyText = "";
+      for (const e of entry.sm.getEntries()) {
+        if (e.type !== "message" || !e.message) continue;
+        const text = extractText(e.message.content ?? "");
+        if (!text) continue;
+        if (!userText && e.message.role === "user") userText = text;
+        if (e.message.role === "assistant") replyText = text; // 不断覆盖,留最后一轮回复
+      }
+      if (!userText) return;
+
+      const tmpSm = SessionManager.inMemory(entry.cwd);
+      tmp = (await createAgentSession({
+        cwd: entry.cwd,
+        modelRuntime: getModelRuntime() || undefined,
+        sessionManager: tmpSm,
+        noTools: "all", // 纯文本问答,不装配任何工具
+      })).session;
+      if (entry.s.model) await tmp.setModel(entry.s.model); // 与会话同模型,免维护"小模型"配置
+      let out = "";
+      tmp.subscribe((ev) => {
+        if (ev.type === "message_end" && ev.message?.role === "assistant") out += extractText(ev.message.content ?? "");
+      });
+      await Promise.race([
+        tmp.prompt(
+          `用不超过16个字的简体中文标题概括这次对话的用户意图。只输出标题本身:不要引号、句号、"标题:"之类前缀、任何解释或换行。\n\n<用户消息>\n${userText.slice(0, 500)}\n</用户消息>\n<助手回复>\n${replyText.slice(0, 500)}\n</助手回复>`,
+        ),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("naming timeout")), 30000)),
+      ]);
+      const title = sanitizeTitle(out);
+      if (!title) return;
+      entry.sm.appendSessionInfo(title);
+      broadcast(id, { t: "session_name", name: title }); // 会话流:在看这个会话的客户端可即时感知
+      gSend({ t: "session_name", id, name: title }); // 全局流:开着的会话列表可即时刷新(客户端暂未处理,忽略无害)
+    } catch {
+      // 生成失败静默跳过:列表会退回 firstMessage 展示
+    } finally {
+      entry.naming = false;
+      if (tmp) tmp.dispose()?.catch(() => {}); // 同上:dispose() 可能返回 undefined
+    }
+  };
+}

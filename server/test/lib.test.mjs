@@ -170,21 +170,8 @@ test('simplifyCache: 中间截断/换对象时正确重建', () => {
   assert.deepStrictEqual(out, msgs.map(simplifyMessage).filter(Boolean));
 });
 
-test("index.mjs 引用的 lib 助手都已导入/导出(toolPreview 崩溃回归)", async () => {
-  const { readFileSync } = await import("node:fs");
-  const lib = await import("../lib.mjs");
-  const idx = readFileSync(new URL("../index.mjs", import.meta.url), "utf8");
-  const m = idx.match(/import\s*\{([^}]+)\}\s*from\s*"\.\/lib\.mjs"/);
-  assert.ok(m, "index.mjs 应从 lib.mjs 导入");
-  const imported = m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean);
-  for (const name of imported) assert.ok(name in lib, `index.mjs 导入了 lib 未导出的 ${name}`);
-  // lib 的每个导出:在 index.mjs 里被调用就必须被导入或本地定义
-  for (const name of Object.keys(lib)) {
-    const used = new RegExp(`(?<![\\w.$])${name}\\s*\\(`).test(idx);
-    const defined = new RegExp(`\\b(?:function|const|let)\\s+${name}\\b`).test(idx);
-    if (used && !defined) assert.ok(imported.includes(name), `index.mjs 使用了 ${name} 但未导入`);
-  }
-});
+// (原「index.mjs 引用的 lib 助手都已导入/导出」静态回归已删:lib.mjs 拆分后不存在,
+//  该检查已由 modules_test.mjs 泛化到全部 server/*.mjs)
 
 test("simplifyMessage: toolResult 图片只报 imgs 数量,无图不带字段", () => {
   const withImg = simplifyMessage({

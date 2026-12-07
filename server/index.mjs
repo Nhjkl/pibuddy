@@ -26,16 +26,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
-import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
 import { createCmdLock, createInflight } from "./concurrency.mjs";
 import { simplifyMessage, extractText, toolPreview, toolTitle, pickToolImage, createSimplifyCache } from "./messages.mjs";
 import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_user.mjs";
 import { send, authorized, readBody, readRaw, closeClients } from "./http.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
-import { sanitizeTitle, stripTitleNoise } from "./lib.mjs";
-import { scanScripts, describeScripts, resolveOutputFile, createScriptRunner, createScriptsWatcher } from "./project_scripts.mjs";
-
+import { makeAutoName, sanitizeTitle, lastMessagePreview } from "./naming.mjs";
+import { handleSkillsApi } from "./skills.mjs";
+import { createWorkspaces } from "./workspaces.mjs";
+import { createScriptsRoutes } from "./scripts_routes.mjs";
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
 process.env.PATH = path.dirname(process.execPath) + ":" + (process.env.PATH || "");
@@ -50,9 +51,10 @@ const TEMP_CWD = path.join(os.tmpdir(), "pibuddy-scratch");
 const live = new Map();
 const cmdLock = createCmdLock(); // 会话级命令串行:发送/中止/撤回排队按到达顺序互斥执行,防交错
 const openInflight = createInflight(); // 同一文件的 openSession 在途去重:并发重连/懒创建只建一次
-// 项目脚本(.agents/scripts 规范):运行器 + 目录监听;变了走全局通道 scripts_changed,客户端自动刷新按钮菜单
-const scriptRunner = createScriptRunner({ runsDir: path.join(os.tmpdir(), "pibuddy", "runs") });
-const scriptsWatcher = createScriptsWatcher((cwd) => gSend({ t: "scripts_changed", cwd }));
+// 项目脚本(.agents/scripts 规范):运行器+目录监听收进 scripts_routes.mjs;变了走全局通道 scripts_changed,客户端自动刷新按钮菜单
+const scriptRoutes = createScriptsRoutes({ gSend, defaultCwd: DEFAULT_CWD });
+// 工作区派生+置顶/隐藏偏好收进 workspaces.mjs;live 只读注入(统计运行中会话)
+const wsStore = createWorkspaces({ live, tempCwd: TEMP_CWD });
 // live 会话 TTL 回收:30 分钟未用且不在跑、无待答决策 → dispose 并断开 SSE(客户端感知断流后 _tryRevive 按路径自愈重开)
 const IDLE_TTL = 30 * 60_000;
 const sessionSweeper = setInterval(() => {
@@ -116,88 +118,8 @@ function touch(entry) {
 }
 
 // ---------- 会话自动命名 ----------
-// 首轮 agent_settled 后,用一次性 in-memory 会话(与会话同模型、零工具)生成 ≤16 字标题,
-// appendSessionInfo 写入原生 session_info 条目(pi CLI 与列表接口都能读到),整个生命周期只命名一次
-
-
-// 列表预览:读会话 jsonl 尾部最近一条消息,限 60 字(轻量,每次列表调 50 次内可接受)
-async function lastMessagePreview(file) {
-  try {
-    const fh = await fs.promises.open(file, "r");
-    try {
-      const size = (await fh.stat()).size;
-      const len = Math.min(size, 8192);
-      const buf = Buffer.alloc(len);
-      await fh.read(buf, 0, len, size - len);
-      const lines = buf.toString("utf8").split("\n").filter(Boolean);
-      for (let i = lines.length - 1; i >= 0; i--) {
-        let e;
-        try {
-          e = JSON.parse(lines[i]);
-        } catch {
-          continue;
-        }
-        if (e?.type !== "message" || !e.message) continue;
-        const text = extractText(e.message.content ?? "").replace(/\s+/g, " ").trim();
-        if (!text) continue;
-        return stripTitleNoise(text).trim().slice(0, 60);
-      }
-    } finally {
-      await fh.close();
-    }
-  } catch {}
-  return "";
-}
-
-async function autoName(entry, id) {
-  if (entry.naming || !entry.sm) return;
-  try {
-    if (entry.sm.getSessionName()) return; // 已有名字(重开的老会话/已命名)→ 跳过
-  } catch {}
-  entry.naming = true;
-  let tmp = null;
-  try {
-    let userText = "";
-    let replyText = "";
-    for (const e of entry.sm.getEntries()) {
-      if (e.type !== "message" || !e.message) continue;
-      const text = extractText(e.message.content ?? "");
-      if (!text) continue;
-      if (!userText && e.message.role === "user") userText = text;
-      if (e.message.role === "assistant") replyText = text; // 不断覆盖,留最后一轮回复
-    }
-    if (!userText) return;
-
-    const tmpSm = SessionManager.inMemory(entry.cwd);
-    tmp = (await createAgentSession({
-      cwd: entry.cwd,
-      modelRuntime: modelRuntime || undefined,
-      sessionManager: tmpSm,
-      noTools: "all", // 纯文本问答,不装配任何工具
-    })).session;
-    if (entry.s.model) await tmp.setModel(entry.s.model); // 与会话同模型,免维护"小模型"配置
-    let out = "";
-    tmp.subscribe((ev) => {
-      if (ev.type === "message_end" && ev.message?.role === "assistant") out += extractText(ev.message.content ?? "");
-    });
-    await Promise.race([
-      tmp.prompt(
-        `用不超过16个字的简体中文标题概括这次对话的用户意图。只输出标题本身:不要引号、句号、"标题:"之类前缀、任何解释或换行。\n\n<用户消息>\n${userText.slice(0, 500)}\n</用户消息>\n<助手回复>\n${replyText.slice(0, 500)}\n</助手回复>`,
-      ),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("naming timeout")), 30000)),
-    ]);
-    const title = sanitizeTitle(out);
-    if (!title) return;
-    entry.sm.appendSessionInfo(title);
-    broadcast(id, { t: "session_name", name: title }); // 会话流:在看这个会话的客户端可即时感知
-    gSend({ t: "session_name", id, name: title }); // 全局流:开着的会话列表可即时刷新(客户端暂未处理,忽略无害)
-  } catch {
-    // 生成失败静默跳过:列表会退回 firstMessage 展示
-  } finally {
-    entry.naming = false;
-    if (tmp) tmp.dispose()?.catch(() => {}); // 同上:dispose() 可能返回 undefined
-  }
-}
+// 实现收进 naming.mjs;此处建同名注入实例(modelRuntime 惰性取,broadcast/gSend 引用本文件的)
+const autoName = makeAutoName({ getModelRuntime: () => modelRuntime, broadcast, gSend });
 
 // ---------- session lifecycle ----------
 async function openSessionUncached({ cwd, path }) {
@@ -232,7 +154,7 @@ async function openSessionUncached({ cwd, path }) {
   // uiContext 把工具里的 ctx.ui.select 接到 SSE 决策卡,空 {} 则 MCP 的 select 也会无声消失
   await session.bindExtensions({ uiContext: makeUiContext(entry, id, { broadcast, gSend }), mode: "rpc" }); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
   live.set(id, entry);
-  wsCache = null; // 新会话文件落盘:工作区派生缓存失效
+  wsStore.invalidate(); // 新会话文件落盘:工作区派生缓存失效
 
   session.subscribe((event) => {
     if (event.type === "message_update") {
@@ -266,7 +188,7 @@ async function openSessionUncached({ cwd, path }) {
       // 全局通道:让不在看这个会话的客户端也知道;带 cwd/name 免客户端反查(打开中/已回收的会话拿不到名字),
       // path 供客户端站内通知「查看」回跳(服务器重启后旧 id 失效,path 是可靠凭据)
       gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "", path: entry.s.sessionFile });
-      scriptsWatcher.settled(entry.cwd); // AI 可能刚写了 .agents/scripts:签名变了才广播
+      scriptRoutes.settled(entry.cwd); // AI 可能刚写了 .agents/scripts:签名变了才广播
       autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
     }
   });
@@ -294,122 +216,7 @@ async function runPrompt(id, text, steer = false) {
   // "done" is emitted by agent_settled
 }
 
-// ---------- skill 列表:与真实会话同源(DefaultResourceLoader),cwd 级 TTL 缓存 + 在途去重 ----------
-const SKILL_TTL = 60_000;
-const skillCache = new Map(); // cwd -> { at, skills }
-const skillInflight = new Map(); // cwd -> Promise(防并发重扫)
-async function listSkillsFull(cwd) {
-  const hit = skillCache.get(cwd);
-  if (hit && Date.now() - hit.at < SKILL_TTL) return hit.skills;
-  const pending = skillInflight.get(cwd);
-  if (pending) return pending;
-  const job = (async () => {
-    const loader = new DefaultResourceLoader({
-      cwd,
-      agentDir: getAgentDir(),
-      // 不加载扩展/模板/主题/上下文文件:都进不了 skill 列表,白费工夫
-      noExtensions: true,
-      noPromptTemplates: true,
-      noThemes: true,
-      noContextFiles: true,
-    });
-    await loader.reload();
-    return loader.getSkills().skills.map((s) => ({
-      name: s.name,
-      description: s.description,
-      source: s.sourceInfo?.scope === "project" ? "project" : "global", // 客户端徽标只认 project/global
-      path: s.filePath,
-      disableModelInvocation: !!s.disableModelInvocation,
-    }));
-  })();
-  skillInflight.set(cwd, job);
-  try {
-    const skills = await job;
-    skillCache.set(cwd, { at: Date.now(), skills });
-    return skills;
-  } catch {
-    return null; // 调用方退回纯文件扫描
-  } finally {
-    skillInflight.delete(cwd);
-  }
-}
-
-// ---------- workspaces(工作区列表:会话文件派生 + 置顶偏好) ----------
-const WORKSPACE_PREFS = path.join(getAgentDir(), "pibuddy-workspaces.json");
-let wsCache = null; // { at, items } — 派生结果缓存 30s;openSession/删会话时置 null 失效
-
-// 置顶/偏好:~/.pi/agent/pibuddy-workspaces.json,原子写 0600;读不到或损坏视为空
-async function readWorkspacePrefs() {
-  const clean = (a) =>
-    Array.isArray(a) ? a.filter((p) => typeof p === "string" && path.isAbsolute(p)) : [];
-  try {
-    const j = JSON.parse(await fs.promises.readFile(WORKSPACE_PREFS, "utf8"));
-    return { version: 1, pins: clean(j.pins), hidden: clean(j.hidden) };
-  } catch {}
-  return { version: 1, pins: [], hidden: [] };
-}
-
-async function writeWorkspacePrefs(prefs) {
-  const tmp = `${WORKSPACE_PREFS}.tmp`;
-  await fs.promises.writeFile(tmp, JSON.stringify(prefs, null, 2), { mode: 0o600 });
-  await fs.promises.rename(tmp, WORKSPACE_PREFS);
-}
-
-// 扫 sessions 目录全部会话头,按 cwd 聚合(realpath 归一并合并软链重复;
-// 目录不存在/不可进直接不返回,/tmp 与临时目录排除)。「最近用过」=「最近有会话」,不落盘
-async function deriveWorkspaces() {
-  if (wsCache && Date.now() - wsCache.at < 30e3) return wsCache.items;
-  const rootsDir = path.join(getAgentDir(), "sessions");
-  let dirs = [];
-  try {
-    dirs = (await fs.promises.readdir(rootsDir, { withFileTypes: true })).filter((d) => d.isDirectory());
-  } catch {
-    return [];
-  }
-  const excluded = new Set([path.resolve(TEMP_CWD), "/tmp"]);
-  const runningByCwd = new Map(); // realpath → 在跑会话数
-  for (const e of live.values()) {
-    if (!e.s?.isStreaming || !e.cwd) continue;
-    const real = await fs.promises.realpath(e.cwd).catch(() => null);
-    if (real) runningByCwd.set(real, (runningByCwd.get(real) || 0) + 1);
-  }
-  const realCache = new Map(); // 原始 cwd → realpath|null
-  const byReal = new Map();
-  for (const d of dirs) {
-    let sessions = [];
-    try {
-      sessions = await SessionManager.listAll(path.join(rootsDir, d.name));
-    } catch {}
-    for (const s of sessions) {
-      const raw = path.resolve(s.cwd || "");
-      if (!raw) continue;
-      let real = realCache.get(raw);
-      if (real === undefined) {
-        try {
-          real = await fs.promises.realpath(raw);
-          await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
-        } catch {
-          real = null; // 目录被删/无权限:不进列表(置顶记录留在偏好文件里)
-        }
-        realCache.set(raw, real);
-      }
-      if (!real || excluded.has(real)) continue;
-      const item =
-        byReal.get(real) ||
-        { cwd: real, name: path.basename(real), parent: path.dirname(real), sessionCount: 0, running: 0, modified: 0 };
-      item.sessionCount += 1;
-      // SessionManager.listAll 的 modified 是 ISO 字符串(如 "2026-11-09T13:31:58.392Z"),归一到 ms
-      const m = typeof s.modified === "number" ? s.modified : Date.parse(s.modified) || 0;
-      if (m > item.modified) item.modified = m;
-      byReal.set(real, item);
-    }
-  }
-  const items = [...byReal.values()];
-  for (const item of items) item.running = runningByCwd.get(item.cwd) || 0;
-  items.sort((a, b) => b.modified - a.modified);
-  wsCache = { at: Date.now(), items };
-  return items;
-}
+// ---------- skill 列表:实现收进 skills.mjs(DefaultResourceLoader 同源 + TTL 缓存 + 在途去重) ----------
 
 // ---------- HTTP ----------
 const server = http.createServer((req, res) => {
@@ -469,34 +276,8 @@ async function route(req, res) {
     return send(res, 200, { models: await chatModels() });
   }
 
-  // skill 列表(输入框 / 联想用):与真实会话同源,用 DefaultResourceLoader 取全量——
-  // 纯扫 ~/.pi/agent/skills + 项目 .pi/skills 会漏掉 ~/.agents/skills、祖先目录 .agents/skills、package 自带 skill 等。
-  // 不传 extensionFactories(MCP/codemode/tool_search 只贡献工具不贡献 skill),cwd 级 TTL 缓存避免每请求重扫;
-  // 失败退回旧的两目录纯文件扫描——联想是锦上添花,不能挂。prompt() 内部默认展开 /skill:name
-  if ((url.pathname === "/api/skills" || url.pathname === "/skills") && req.method === "GET") {
-    const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
-    let skills = await listSkillsFull(cwd);
-    if (!skills) {
-      const scan = (dir, source) => {
-        try {
-          return loadSkillsFromDir({ dir, source }).skills;
-        } catch {
-          return []; // 目录不存在/不可读即空,不报错
-        }
-      };
-      const all = [...scan(path.join(getAgentDir(), "skills"), "global"), ...scan(path.join(cwd, ".pi", "skills"), "project")];
-      const byName = new Map();
-      for (const s of all) byName.set(s.name, s);
-      skills = [...byName.values()].map((s) => ({
-        name: s.name,
-        description: s.description,
-        source: s.source === "project" ? "project" : "global",
-        path: s.filePath,
-        disableModelInvocation: !!s.disableModelInvocation,
-      }));
-    }
-    return send(res, 200, { skills });
-  }
+  // skill 列表(输入框 / 联想用):实现收进 skills.mjs(DefaultResourceLoader 同源 + TTL 缓存,失败退回两目录扫描)
+  if (await handleSkillsApi(req, res, url, DEFAULT_CWD)) return;
 
   if (await handleMiscApi(req, res, url)) return;
 
@@ -518,76 +299,8 @@ async function route(req, res) {
     return void res.end(hit.buffer);
   }
 
-  // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做
-  if (url.pathname === "/api/workspaces" && req.method === "GET") {
-    let recent = [];
-    try {
-      recent = JSON.parse(url.searchParams.get("recent") || "[]");
-    } catch {}
-    if (!Array.isArray(recent)) recent = [];
-    recent = recent.filter((p) => typeof p === "string" && path.isAbsolute(p)).slice(0, 16);
-    const derived = await deriveWorkspaces();
-    const prefs = await readWorkspacePrefs();
-    const pinSet = new Set(prefs.pins);
-    const hiddenSet = new Set(prefs.hidden);
-    const items = derived.filter((w) => !hiddenSet.has(w.cwd));
-    for (const w of items) w.pinned = pinSet.has(w.cwd);
-    const seen = new Set(items.map((w) => w.cwd));
-    for (const r of recent) {
-      if (seen.has(r)) continue;
-      let real = null;
-      try {
-        real = await fs.promises.realpath(r);
-        await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
-      } catch {}
-      if (!real || seen.has(real) || hiddenSet.has(real)) continue;
-      seen.add(real);
-      items.push({
-        cwd: real,
-        name: path.basename(real),
-        parent: path.dirname(real),
-        sessionCount: 0,
-        running: 0,
-        modified: 0,
-        pinned: pinSet.has(real),
-        fromRecent: true,
-      });
-    }
-    return send(res, 200, { home: os.homedir(), pins: prefs.pins, hidden: prefs.hidden, workspaces: items });
-  }
-
-  // 置顶/取消置顶工作区(存偏好文件,手机/网页共用一台服务器即同步)
-  if (url.pathname === "/api/workspaces/pin" && req.method === "POST") {
-    const body = await readBody(req);
-    const cwd = path.resolve(typeof body.cwd === "string" ? body.cwd : "");
-    if (!path.isAbsolute(cwd)) return send(res, 400, { error: "cwd must be absolute" });
-    const prefs = await readWorkspacePrefs();
-    const pins = prefs.pins.filter((p) => p !== cwd);
-    if (body.pinned !== false) pins.unshift(cwd); // 最近置顶在前
-    if (pins.length > 50) pins.length = 50;
-    await writeWorkspacePrefs({ version: 1, pins, hidden: prefs.hidden });
-    return send(res, 200, { ok: true, pins, hidden: prefs.hidden });
-  }
-
-  // 隐藏/恢复工作区条目(不动会话文件)。cwd 单个或 cwds 数组;隐藏时顺带移出置顶
-  if (url.pathname === "/api/workspaces/hide" && req.method === "POST") {
-    const body = await readBody(req);
-    const list = (Array.isArray(body.cwds) ? body.cwds : [body.cwd])
-      .filter((p) => typeof p === "string" && path.isAbsolute(p))
-      .map((p) => path.resolve(p));
-    if (!list.length) return send(res, 400, { error: "cwd/cwds required" });
-    const prefs = await readWorkspacePrefs();
-    const set = new Set(prefs.hidden);
-    if (body.hidden === false) {
-      for (const c of list) set.delete(c);
-    } else {
-      for (const c of list) set.add(c);
-      prefs.pins = prefs.pins.filter((p) => !set.has(p)); // 隐藏即取消置顶
-    }
-    const hidden = [...set].slice(-200); // 上限防膨胀
-    await writeWorkspacePrefs({ version: 1, pins: prefs.pins, hidden });
-    return send(res, 200, { ok: true, pins: prefs.pins, hidden });
-  }
+  // 工作区列表/置顶/隐藏:实现收进 workspaces.mjs(clear-sessions 留下:要逐出 live 会话)
+  if (await wsStore.handle(req, res, url)) return;
 
   // 删除工作区(可批量)的全部本地会话文件;正在运行任务的会话跳过保留,
   // 其余在内存中打开的空闲会话先逐出再删——不逐出会被 liveFiles 挡住删不掉,
@@ -649,56 +362,12 @@ async function route(req, res) {
         }
       }
     }
-    wsCache = null; // 会话数变了,派生缓存失效
+    wsStore.invalidate(); // 会话数变了,派生缓存失效
     return send(res, 200, { ok: true, deleted, skipped });
   }
 
-  // /api/scripts:项目快捷按钮(.agents/scripts 规范)
-  //   GET  /api/scripts?cwd=                    → {scripts, generatePrompt, regeneratePrompt, dir, root}
-  //   POST /api/scripts/run?cwd=&id=           → {runId};body {params?: string[], confirm?: bool};4xx 为 confirm/running/缺参数
-  //   GET  /api/scripts/runs/:runId            → 附着到运行(SSE,先补快照)
-  //   POST /api/scripts/runs/:runId/abort      → 停止
-  //   GET  /api/scripts/file?cwd=&path=        → 下载 @output 白名单内的产物
-  if (parts[0] === "api" && parts[1] === "scripts") {
-    const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
-    if (parts[2] === "run" && req.method === "POST") {
-      const body = await readBody(req).catch(() => ({}));
-      const script = scanScripts(cwd).scripts.find((s) => s.id === url.searchParams.get("id"));
-      if (!script) return send(res, 404, { error: "脚本不存在" });
-      if (script.type !== "run") return send(res, 400, { error: "该按钮不在服务端运行" });
-      const running = scriptRunner.active().find((r) => r.script.file === script.file);
-      if (running) return send(res, 409, { error: "running", runId: running.id });
-      const params = (Array.isArray(body.params) ? body.params : []).map((v) => String(v ?? "")).slice(0, script.params.length);
-      const missing = script.params.find((p, i) => p.required && !(params[i] ?? p.default ?? "").trim());
-      if (missing) return send(res, 400, { error: "缺少必填参数", param: missing.name });
-      if (script.confirm && body.confirm !== true) return send(res, 400, { error: "confirm", message: script.confirm });
-      const args = script.params.map((p, i) => params[i] ?? p.default ?? "");
-      const run = scriptRunner.start(script, args, cwd);
-      return send(res, 200, { runId: run.id }); // 客户端再 GET runs/:id 附着推流(hello 带快照,不丢行)
-    }
-    if (parts[2] === "file" && req.method === "GET") {
-      const r = resolveOutputFile(cwd, url.searchParams.get("path"));
-      if (!r) return send(res, 404, { error: "不在 @output 白名单内" });
-      res.setHeader("content-type", "application/octet-stream");
-      res.setHeader("content-disposition", `attachment; filename="${path.basename(r.file)}"`);
-      return fs.createReadStream(r.file).on("error", () => res.end()).pipe(res);
-    }
-    if (parts[2] === "runs" && parts[3]) {
-      const run = scriptRunner.get(parts[3]);
-      if (!run) return send(res, 404, { error: "运行记录不存在" });
-      if (parts[4] === "abort" && req.method === "POST") {
-        scriptRunner.abort(run);
-        // 带上快照:客户端点「停止」时若运行其实已结束(流断过),拿快照直接收尾,不会卡在运行中
-        return send(res, 200, { ok: true, run: scriptRunner.snapshot(run) });
-      }
-      if (!parts[4] && req.method === "GET") return scriptRunner.attach(run, req, res);
-    }
-    if (!parts[2] && req.method === "GET") {
-      const d = describeScripts(cwd, scriptRunner);
-      scriptsWatcher.watch(d.dirs.map((x) => x.dir));
-      return send(res, 200, d);
-    }
-  }
+  // /api/scripts:项目快捷按钮;实现收进 scripts_routes.mjs(运行器+目录监听在那边持有)
+  if (await scriptRoutes.handle(req, res, url, parts)) return;
 
   try {
     // /api/sessions
@@ -826,7 +495,7 @@ async function route(req, res) {
             const hit = (await SessionManager.list(cwd)).find((s) => s.id === id);
             if (!hit) return send(res, 404, { error: "session file not found" });
             await fs.promises.rm(hit.path, { force: true });
-            wsCache = null; // 会话文件已删:工作区派生缓存失效
+            wsStore.invalidate(); // 会话文件已删:工作区派生缓存失效
           }
           return send(res, 200, { ok: true });
         }

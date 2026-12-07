@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeTitle, stripTitleNoise } from '../lib.mjs';
+import { sanitizeTitle, stripTitleNoise } from '../naming.mjs';
 
 // ---------- A4:标题/预览剥离 <skill> 注入块与 XML 标记 ----------
 
