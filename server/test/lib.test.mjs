@@ -229,14 +229,17 @@ test("closeClients: 逐个 end 全部客户端流并清空;个别 end 抛错不�
   closeClients(entry); // 空集合幂等
 });
 
-test("index.mjs 卸载会话的三处(DELETE/clear-sessions/sweeper)都走 closeClients;/events 心跳刷新 used(挂机查看不被 TTL 回收)", async () => {
+test("卸载会话的三处(DELETE/clear-sessions/sweeper)都走 closeClients;会话 /events 心跳刷新 used(挂机查看不被 TTL 回收)", async () => {
   const { readFileSync } = await import("node:fs");
-  const idx = readFileSync(new URL("../index.mjs", import.meta.url), "utf8");
-  const calls = [...idx.matchAll(/closeClients\(/g)].length;
-  assert.ok(calls >= 3, `closeClients( 调用应 ≥3 处(sweeper/DELETE/clear-sessions),实际 ${calls}`);
-  assert.ok(!/for \(const res of \w+\.clients\) res\.end\(\)/.test(idx), "手写循环已由 closeClients 取代");
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  // DELETE 在 session_routes.mjs,clear-sessions/sweeper 在 index.mjs
+  const idx = read("index.mjs");
+  const sro = read("session_routes.mjs");
+  const calls = [...idx.matchAll(/closeClients\(/g)].length + [...sro.matchAll(/closeClients\(/g)].length;
+  assert.ok(calls >= 3, `closeClients( 调用(index+session_routes)应 ≥3 处(sweeper/DELETE/clear-sessions),实际 ${calls}`);
+  assert.ok(!/for \(const res of \w+\.clients\) res\.end\(\)/.test(idx + sro), "手写循环已由 closeClients 取代");
   assert.ok(
-    /onHeartbeat:\s*\(\)\s*=>\s*touch\(entry\)/.test(idx),
+    /onHeartbeat:\s*\(\)\s*=>\s*touch\(entry\)/.test(sro),
     "会话 SSE 心跳回调里要 touch(entry):连着的客户端 = 在用(openSse onHeartbeat)",
   );
 });

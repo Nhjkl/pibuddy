@@ -1,0 +1,266 @@
+// session_routes.mjs — /api/sessions 域全部路由(列表/创建 + :id 下 11 个子路由)
+// 纯路由层:不含会话基础设施;live 表、命令锁、openSession/runPrompt、SSE 广播等由 index 经 deps 注入。
+// 兼容旧别名:无 /api 前缀的 /sessions/* 也认(历史客户端)。未命中的 sessions 路径返回 false,由入口统一 404。
+import fs from "node:fs";
+import { randomUUID } from "node:crypto";
+import { send, readBody, closeClients, openSse } from "./http.mjs";
+import { settleAllPendingUi } from "./ask_user.mjs";
+import { sanitizeTitle, lastMessagePreview } from "./naming.mjs";
+
+export function createSessionRoutes(deps) {
+  const {
+    live, cmdLock, openSession, runPrompt, chatModels, getModelRuntime,
+    broadcast, gSend, touch, defaultCwd,
+    sessionList, // (cwd) => SessionManager.list(cwd),注入以便测试替换
+    simplifiedMessages,
+    invalidateWorkspaces, // 会话文件增删后工作区派生缓存失效
+  } = deps;
+
+  return {
+    async handle(req, res, url, parts) {
+      if (parts[0] !== "sessions" && !(parts[0] === "api" && parts[1] === "sessions")) return false;
+  if (parts[0] === "sessions" || parts[0] === "api" && parts[1] === "sessions") {
+    const idx = parts[0] === "api" ? 2 : 1;
+    const id = parts[idx];
+
+    if (!id && req.method === "GET") {
+      const cwd = url.searchParams.get("cwd") || defaultCwd;
+      const list = await sessionList(cwd);
+      const runningPaths = new Set([...live.values()].filter((e) => e.s.isStreaming).map((e) => e.s.sessionFile));
+      const raw = list
+        .sort((a, b) => b.modified - a.modified)
+        .slice(0, 50)
+        .map((s) => ({
+          id: s.id,
+          name: s.name ? sanitizeTitle(s.name) : sanitizeTitle(s.firstMessage),
+          path: s.path,
+          cwd: s.cwd,
+          modified: s.modified,
+          messageCount: s.messageCount,
+          running: runningPaths.has(s.path),
+        }));
+      await Promise.all(raw.map(async (s) => { s.preview = await lastMessagePreview(s.path); })); // 尾部消息预览,并发读
+      return send(res, 200, { sessions: raw });
+    }
+
+    if (!id && req.method === "POST") {
+      const body = await readBody(req);
+      const info = await openSession({ cwd: body.cwd, path: body.path });
+      return send(res, 200, info);
+    }
+
+    if (id) {
+      const entry = live.get(id);
+      const sub = parts[idx + 1];
+
+      // 重命名:加载中的走 appendSessionInfo(与 autoName 同机制);
+      // 未加载的向 jsonl 追加 session_info 行(pi CLI 同样读最新一条)
+      if (sub === "rename" && req.method === "POST") {
+        const body = await readBody(req);
+        const name = sanitizeTitle(String(body?.name || ""));
+        if (entry) {
+          entry.sm.appendSessionInfo(name);
+          broadcast(id, { t: "session_name", name });
+          gSend({ t: "session_name", id, name });
+          return send(res, 200, { ok: true, name });
+        }
+        const file = url.searchParams.get("path") || String(body?.path || "");
+        if (!file || !fs.existsSync(file)) return send(res, 404, { error: "session file not found" });
+        try {
+          const fh = await fs.promises.open(file, "r+");
+          try {
+            const size = (await fh.stat()).size;
+            const tail = Buffer.alloc(Math.min(size, 4096));
+            await fh.read(tail, 0, tail.length, size - tail.length);
+            let lastId = null;
+            for (const line of tail.toString("utf8").split("\n").filter(Boolean)) {
+              try {
+                const e = JSON.parse(line);
+                if (e?.id && e.type !== "session") lastId = e.id;
+              } catch {}
+            }
+            const info = {
+              type: "session_info",
+              id: "rn" + randomUUID().slice(0, 8),
+              ...(lastId ? { parentId: lastId } : {}),
+              timestamp: new Date().toISOString(),
+              name,
+            };
+            let needsNl = size > 0;
+            if (needsNl) {
+              const lastByte = Buffer.alloc(1);
+              await fh.read(lastByte, 0, 1, size - 1);
+              needsNl = lastByte[0] !== 0x0a;
+            }
+            await fh.appendFile((needsNl ? "\n" : "") + JSON.stringify(info) + "\n");
+          } finally {
+            await fh.close();
+          }
+          gSend({ t: "session_name", id, name });
+          return send(res, 200, { ok: true, name });
+        } catch (e) {
+          return send(res, 500, { error: `rename failed: ${e?.message || e}` });
+        }
+      }
+
+      if (sub === "events" && req.method === "GET") {
+        if (!entry) return send(res, 404, { error: "session not loaded" });
+        touch(entry);
+        openSse(req, res, {
+          hello: { t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount, lastSeq: entry.seq },
+          onAttach: () => entry.clients.add(res),
+          // 心跳即活跃:还连着收心跳的客户端算"在用",TTL sweeper 不回收它(断开后恢复 30 min 计时);
+          // 否则挂机查看的会话每 30 min 被强制断流 → 客户端 revive → 整段 transcript 重建
+          onHeartbeat: () => touch(entry),
+          onDetach: () => entry.clients.delete(res),
+        });
+        return;
+      }
+
+      if (!sub && req.method === "DELETE") {
+        const delFile = url.searchParams.get("file") === "1";
+        if (entry) {
+          settleAllPendingUi(entry); // 卸载前解决未决决策卡,别让工具 Promise 吊死
+          closeClients(entry); // 先断流再 dispose:其他端立刻走重连阶梯(404 → revive → 文件已删 → 清场)
+          await entry.s.dispose();
+          live.delete(id);
+        } else if (!delFile) {
+          return send(res, 404, { error: "session not loaded" });
+        }
+        if (delFile) {
+          // 只删 SessionManager 登记过的文件，避免任意路径删除
+          const cwd = url.searchParams.get("cwd") || defaultCwd;
+          const hit = (await sessionList(cwd)).find((s) => s.id === id);
+          if (!hit) return send(res, 404, { error: "session file not found" });
+          await fs.promises.rm(hit.path, { force: true });
+          invalidateWorkspaces(); // 会话文件已删:工作区派生缓存失效
+        }
+        return send(res, 200, { ok: true });
+      }
+
+      if (!entry) return send(res, 404, { error: "session not loaded (POST /api/sessions {path}) to load" });
+
+      if (sub === "messages" && req.method === "GET") {
+        touch(entry);
+        // 读序:seq → pendingUi → 返回。pendingUi 在 seq 之后读,窗口内的 ui_request 会从
+        // SSE buffer 重放(seq>lastSeq),快照重复项由客户端按 reqId 去重;反向顺序会丢卡
+        const lastSeq = entry.seq;
+        // 取序:先锁 seq 快照,再取消息,最后收 pendingUi——seq>lastSeq 的事件都可安全重放;当前流式半截消息由 message_end 全量覆盖自愈
+        const messages = simplifiedMessages(entry);
+        const pendingUi = [...(entry.askBridge?.pending.values() ?? [])].map((h) => h.req); // 断线重连恢复未决决策卡
+        return send(res, 200, { messages, lastSeq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount, pendingUi });
+      }
+
+      // 决策卡应答:选项/自定义 {id,value} 或取消 {id,cancelled:true} 或转手动 {id,manual:true};不存在的 reqId 返 410(已超时/已应答/会话已重开)
+      if (sub === "ui_response" && req.method === "POST") {
+        const body = await readBody(req);
+        const reqId = String(body.id ?? "");
+        if (body.manual === true) {
+          // 转手动:只撤业务倒计时,卡继续挂着;服务端已到期应答 → 410,客户端静默等 ui_resolve
+          if (body.value !== undefined || body.cancelled !== undefined) return send(res, 400, { error: "manual cannot be combined with value or cancelled" });
+          if (!entry.askBridge?.hold(reqId)) return send(res, 410, { error: "request expired or already answered" });
+          return send(res, 200, { ok: true });
+        }
+        const cancelled = body.cancelled === true;
+        const value = typeof body.value === "string" ? body.value.trim() : "";
+        if (cancelled && value) return send(res, 400, { error: "cancelled and value are mutually exclusive" });
+        if (!cancelled && !value) return send(res, 400, { error: "value (1-1000 chars) or cancelled:true required" });
+        if (!cancelled && value.length > 1000) return send(res, 400, { error: "value too long (max 1000 chars)" });
+        const hit = entry.askBridge?.pending.get(reqId);
+        if (!hit) return send(res, 410, { error: "request expired or already answered" });
+        touch(entry);
+        const auto = body.auto === true; // 客户端倒计时到点的兜底应答(服务端通常已先到期,这里落 410)
+        hit.settle(cancelled ? { cancelled: true } : auto ? { value, auto: true } : { value }); // 唯一 settle:后续重复应答自然落到 410
+        return send(res, 200, { ok: true });
+      }
+
+      if (sub === "message" && req.method === "POST") {
+        const body = await readBody(req);
+        if (!body.text?.trim()) return send(res, 400, { error: "text required" });
+        const steer = body.steer === true;
+        touch(entry);
+        // 锁内同步完成「判队/发起」:与 abort/撤回串行防交错;prompt 轮次本身不持锁,abort 仍可随时插队
+        const { queued } = await cmdLock.run(id, () => {
+          const e2 = live.get(id);
+          if (!e2) throw new Error("session not loaded");
+          const q = !steer && e2.s.isStreaming; // 发送时正在跑→这条会排队(followUp);插话不排队
+          runPrompt(id, body.text, steer); // async; results arrive via SSE
+          return { queued: q };
+        });
+        return send(res, 200, { ok: true, queued });
+      }
+
+      if (sub === "model" && req.method === "GET") {
+        const m = entry.s.model;
+        return send(res, 200, { id: m ? (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id : null });
+      }
+
+      if (sub === "model" && req.method === "POST") {
+        const body = await readBody(req);
+        const m = (await chatModels()).find((x) => x.id === body.id);
+        if (!m) return send(res, 400, { error: "unknown model" });
+        touch(entry);
+        const full = getModelRuntime().getAllModels().find((x) => (typeof x.provider === "string" ? x.provider : x.provider?.id ?? "") + "/" + x.id === body.id);
+        await entry.s.setModel(full);
+        broadcast(id, { t: "model", id: m.id, name: m.name });
+        return send(res, 200, { id: m.id });
+      }
+
+      if (sub === "thinking" && req.method === "GET") {
+        touch(entry);
+        return send(res, 200, { level: entry.s.thinkingLevel, levels: entry.s.getAvailableThinkingLevels() });
+      }
+
+      if (sub === "thinking" && req.method === "POST") {
+        const body = await readBody(req);
+        const levels = entry.s.getAvailableThinkingLevels();
+        if (!levels.includes(body.level)) return send(res, 400, { error: "invalid thinking level", levels });
+        touch(entry);
+        entry.s.setThinkingLevel(body.level);
+        return send(res, 200, { level: entry.s.thinkingLevel, levels });
+      }
+
+      if (sub === "abort" && req.method === "POST") {
+        touch(entry);
+        // 锁内串行:摘队列→停当前轮→重排续跑。与并发发送互斥,防「消息在 abort 与重排之间插队/被误停」
+        const { requeued } = await cmdLock.run(id, async () => {
+          const q = entry.s.clearQueue();
+          settleAllPendingUi(entry); // 同步解决挂着的提问(按取消):必须在 abort 前完成,否则模型可能在取消后、中止前继续跑
+          await entry.s.abort();
+          for (const t of q.followUp) runPrompt(id, t);
+          return { requeued: q.followUp.length };
+        });
+        return send(res, 200, { ok: true, requeued });
+      }
+
+      if (sub === "queue" && req.method === "DELETE") {
+        touch(entry);
+        // 撤回第 index 条排队消息:整体摘下→剔除→剩余原样重排(不动当前流式轮);锁内串行防交错
+        const idx = Number(url.searchParams.get("index") ?? -1);
+        const out = await cmdLock.run(id, async () => {
+          const q = entry.s.clearQueue();
+          const requeue = () => {
+            if (entry.s.isStreaming) {
+              for (const t of q.steering) entry.s.steer(t);
+              for (const t of q.followUp) entry.s.followUp(t);
+            } else {
+              for (const t of [...q.steering, ...q.followUp]) runPrompt(id, t); // 竞态:已空闲则逐条重跑
+            }
+          };
+          if (idx < 0 || idx >= q.followUp.length) {
+            requeue(); // 越界:不丢消息,原样放回
+            return { status: 400, body: { error: "index out of range" } };
+          }
+          const removed = q.followUp[idx];
+          q.followUp = q.followUp.filter((_, i) => i !== idx);
+          requeue();
+          return { status: 200, body: { ok: true, removed } };
+        });
+        return send(res, out.status, out.body);
+      }
+    }
+  }
+      return false;
+    },
+  };
+}
