@@ -208,4 +208,10 @@ class Api {
   globalEvents() {
     return connectSse(uri('/api/events').toString(), s.token);
   }
+
+  /// 项目脚本运行流:先补快照再直播
+  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
+  runEvents(String runId) {
+    return connectSse(uri('/api/scripts/runs/$runId').toString(), s.token);
+  }
 }

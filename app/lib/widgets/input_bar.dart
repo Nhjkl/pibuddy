@@ -11,6 +11,7 @@ import 'image_viewer.dart';
 import 'quotes.dart';
 import 'radial_send_button.dart';
 import 'skill_panel.dart';
+import 'script_bar.dart';
 import 'workspace_tree_sheet.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
@@ -579,6 +580,7 @@ class InputBar extends StatelessWidget {
             // 决策卡(ask_user)在技能联想之上:AI 等答案的优先级最高
             AskCard(c),
             SkillSuggestPanel(c),
+            ScriptBar(c),
             Container(
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
               // 深色:低一级表面;浅色:纯白卡片,靠阴影浮起

@@ -11,6 +11,7 @@ import 'api.dart';
 import 'error_log.dart';
 import 'models.dart';
 import 'notify.dart';
+import 'scripts.dart';
 import 'sse/sse_error.dart';
 import 'util.dart';
 
@@ -160,6 +161,31 @@ class ChatController extends ChangeNotifier {
 
   ChatController() {
     input.addListener(_onDraftChanged);
+    scripts.addListener(_notify); // 项目按钮条:列表/运行态变化 → 整体重建
+  }
+
+  /// 项目快捷按钮(.agents/scripts 规范):列表 + 运行流;UI 用 ScriptBar
+  final scripts = ScriptController();
+  String get cwdPath => _cwd;
+
+  Future<void> _refreshScripts({bool force = false}) async {
+    final a = api;
+    if (a == null || _disposed) return;
+    await scripts.refresh(a, _cwd, force: force);
+  }
+
+  /// 空态 chip / 「+」菜单:把服务端预置提示词发进当前会话,让 AI 按规范生成按钮
+  Future<void> generateScripts({bool regenerate = false}) async {
+    if (busy || api == null) return;
+    final p = regenerate ? scripts.regeneratePrompt : scripts.generatePrompt;
+    if (p.isEmpty) return;
+    await _sendPrompt(p);
+  }
+
+  /// 填入输入框并发送(走普通消息接口:可见、可插话、记入会话)
+  Future<void> _sendPrompt(String text) async {
+    input.text = text;
+    await send();
   }
 
   @override
@@ -175,6 +201,7 @@ class ChatController extends ChangeNotifier {
     gRetry?.cancel();
     input.dispose();
     uploading.dispose();
+    scripts.dispose();
     super.dispose();
   }
 
@@ -334,6 +361,7 @@ class ChatController extends ChangeNotifier {
     }
     api = Api(settings);
     _watchGlobal();
+    _refreshScripts();
     if (cwdChanged) {
       // 只改了工作目录:当前会话还属于旧目录,按新目录恢复现场(设置页已保存)
       await switchWorkspace(settings.cwd, persist: false);
@@ -728,6 +756,7 @@ TextFormField(
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
     openCwd = null;
+    _refreshScripts(); // 临时/常规会话 cwd 不同,按钮条跟着换
     _lastSeq = 0; // 新会话 = 新序号空间,作废在途快照同步
     _resyncTimer?.cancel();
     _resyncTries = 0;
@@ -788,6 +817,7 @@ TextFormField(
     busy = false;
     _appliedCwd = cwd;
     _touchCwd(cwd);
+    _refreshScripts();
     _notify();
     if (persist) unawaited(_persistProfile());
     await _restoreLastSession(cwd);
@@ -917,6 +947,7 @@ TextFormField(
     var profileDirty = false;
     if (cwd != null && cwd.isNotEmpty) {
       openCwd = cwd;
+      _refreshScripts();
       // 进入某工作区的历史会话 = 切到那个工作区:之后新建的会话也落在这里。
       // 临时会话不算工作区,不动 settings.cwd
       if (!this.temp && cwd != settings.cwd) {
@@ -1002,6 +1033,11 @@ TextFormField(
           gConnected = true;
           // 重连/首连对齐:hello 带各会话仍待答的决策卡快照(旧服务端不带 asks → 跳过,维持旧行为)
           if (ev.containsKey('asks')) _reconcileBgAsks(ev['asks'] as List);
+          return;
+        }
+        // AI 刚写了 / 用户改了 .agents/scripts:按钮条自动刷新(服务端已按签名去重)
+        if (ev['t'] == 'scripts_changed') {
+          _refreshScripts(force: true);
           return;
         }
         final gid = ev['id'];

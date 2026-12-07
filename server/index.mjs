@@ -29,6 +29,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader, getAgentDir, loadSkillsFromDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
 import { createCmdLock, createInflight, simplifyMessage, extractText, toolPreview, pickToolImage, createSimplifyCache, createAskBridge, closeClients, sanitizeTitle, stripTitleNoise, UPLOAD_DIR, UPLOAD_MAX, UPLOAD_TTL_MS, safeUploadName, uploadMime } from "./lib.mjs";
 import { Type } from "typebox"; // ask_user 参数 schema(与 SDK 同一 typebox)
+import { scanScripts, describeScripts, resolveOutputFile, createScriptRunner, createScriptsWatcher } from "./project_scripts.mjs";
 
 const HOST = process.env.PIBUDDY_HOST || "0.0.0.0";
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
@@ -44,6 +45,9 @@ const TEMP_CWD = path.join(os.tmpdir(), "pibuddy-scratch");
 const live = new Map();
 const cmdLock = createCmdLock(); // 会话级命令串行:发送/中止/撤回排队按到达顺序互斥执行,防交错
 const openInflight = createInflight(); // 同一文件的 openSession 在途去重:并发重连/懒创建只建一次
+// 项目脚本(.agents/scripts 规范):运行器 + 目录监听;变了走全局通道 scripts_changed,客户端自动刷新按钮条
+const scriptRunner = createScriptRunner({ runsDir: path.join(os.tmpdir(), "pibuddy", "runs") });
+const scriptsWatcher = createScriptsWatcher((cwd) => gSend({ t: "scripts_changed", cwd }));
 // live 会话 TTL 回收:30 分钟未用且不在跑、无待答决策 → dispose 并断开 SSE(客户端感知断流后 _tryRevive 按路径自愈重开)
 const IDLE_TTL = 30 * 60_000;
 const sessionSweeper = setInterval(() => {
@@ -417,6 +421,7 @@ async function openSessionUncached({ cwd, path }) {
       broadcast(id, { t: "done" });
       // 全局通道:让不在看这个会话的客户端也知道;带 cwd/name 免客户端反查(打开中/已回收的会话拿不到名字)
       gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "" });
+      scriptsWatcher.settled(entry.cwd); // AI 可能刚写了 .agents/scripts:签名变了才广播
       autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
     }
   });
@@ -889,6 +894,52 @@ async function route(req, res) {
     }
     wsCache = null; // 会话数变了,派生缓存失效
     return send(res, 200, { ok: true, deleted, skipped });
+  }
+
+  // /api/scripts:项目快捷按钮(.agents/scripts 规范)
+  //   GET  /api/scripts?cwd=                    → {scripts, generatePrompt, regeneratePrompt, dir, root}
+  //   POST /api/scripts/run?cwd=&id=           → {runId};body {params?: string[], confirm?: bool};4xx 为 confirm/running/缺参数
+  //   GET  /api/scripts/runs/:runId            → 附着到运行(SSE,先补快照)
+  //   POST /api/scripts/runs/:runId/abort      → 停止
+  //   GET  /api/scripts/file?cwd=&path=        → 下载 @output 白名单内的产物
+  if (parts[0] === "api" && parts[1] === "scripts") {
+    const cwd = url.searchParams.get("cwd") || DEFAULT_CWD;
+    if (parts[2] === "run" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      const script = scanScripts(cwd).scripts.find((s) => s.id === url.searchParams.get("id"));
+      if (!script) return send(res, 404, { error: "脚本不存在" });
+      if (script.type !== "run") return send(res, 400, { error: "该按钮不在服务端运行" });
+      const running = scriptRunner.active().find((r) => r.script.file === script.file);
+      if (running) return send(res, 409, { error: "running", runId: running.id });
+      const params = (Array.isArray(body.params) ? body.params : []).map((v) => String(v ?? "")).slice(0, script.params.length);
+      const missing = script.params.find((p, i) => p.required && !(params[i] ?? p.default ?? "").trim());
+      if (missing) return send(res, 400, { error: "缺少必填参数", param: missing.name });
+      if (script.confirm && body.confirm !== true) return send(res, 400, { error: "confirm", message: script.confirm });
+      const args = script.params.map((p, i) => params[i] ?? p.default ?? "");
+      const run = scriptRunner.start(script, args, cwd);
+      return send(res, 200, { runId: run.id }); // 客户端再 GET runs/:id 附着推流(hello 带快照,不丢行)
+    }
+    if (parts[2] === "file" && req.method === "GET") {
+      const r = resolveOutputFile(cwd, url.searchParams.get("path"));
+      if (!r) return send(res, 404, { error: "不在 @output 白名单内" });
+      res.setHeader("content-type", "application/octet-stream");
+      res.setHeader("content-disposition", `attachment; filename="${path.basename(r.file)}"`);
+      return fs.createReadStream(r.file).on("error", () => res.end()).pipe(res);
+    }
+    if (parts[2] === "runs" && parts[3]) {
+      const run = scriptRunner.get(parts[3]);
+      if (!run) return send(res, 404, { error: "运行记录不存在" });
+      if (parts[4] === "abort" && req.method === "POST") {
+        scriptRunner.abort(run);
+        return send(res, 200, { ok: true });
+      }
+      if (!parts[4] && req.method === "GET") return scriptRunner.attach(run, req, res);
+    }
+    if (!parts[2] && req.method === "GET") {
+      const d = describeScripts(cwd, scriptRunner);
+      scriptsWatcher.watch(d.dirs.map((x) => x.dir));
+      return send(res, 200, d);
+    }
   }
 
   try {

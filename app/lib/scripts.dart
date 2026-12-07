@@ -1,0 +1,434 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'api.dart';
+
+/// 项目快捷按钮(.agents/scripts 规范)的客户端模型 + 控制器。
+/// 规范与服务端解析都在 server/project_scripts.mjs;这里只做展示与运行流。
+/// 三类:type=run 在服务端执行并推流;send 是提示词(点=发给 AI);open 是跳转。
+
+class PbParam {
+  final String name;
+  final bool required;
+  final String desc;
+  final String defaultValue;
+  final List<String> choices;
+  const PbParam({
+    required this.name,
+    required this.required,
+    required this.desc,
+    required this.defaultValue,
+    required this.choices,
+  });
+
+  factory PbParam.fromMap(Map<String, dynamic> m) => PbParam(
+        name: '${m['name'] ?? ''}',
+        required: m['required'] == true,
+        desc: '${m['desc'] ?? ''}',
+        defaultValue: '${m['default'] ?? ''}',
+        choices: (m['choices'] as List? ?? []).map((e) => '$e').toList(),
+      );
+}
+
+class PbScript {
+  final String id;
+  final String file;
+  final String root;
+  final String title;
+  final String desc;
+  final String group;
+  final String type;
+  final String icon;
+  final String confirm;
+  final String then;
+  final String open;
+  final String prompt;
+  final bool long;
+  final int port;
+  final List<String> outputs;
+  final List<PbParam> params;
+  final String? running; // 正在跑的 runId(同一脚本同时只有一个)
+
+  const PbScript({
+    required this.id,
+    required this.file,
+    required this.root,
+    required this.title,
+    required this.desc,
+    required this.group,
+    required this.type,
+    required this.icon,
+    required this.confirm,
+    required this.then,
+    required this.open,
+    required this.prompt,
+    required this.long,
+    required this.port,
+    required this.outputs,
+    required this.params,
+    required this.running,
+  });
+
+  bool get isRun => type == 'run';
+  bool get isSend => type == 'send';
+  bool get isOpen => type == 'open';
+
+  factory PbScript.fromMap(Map<String, dynamic> m) => PbScript(
+        id: '${m['id'] ?? ''}',
+        file: '${m['file'] ?? ''}',
+        root: '${m['root'] ?? ''}',
+        title: '${m['title'] ?? m['id'] ?? ''}',
+        desc: '${m['desc'] ?? ''}',
+        group: '${m['group'] ?? ''}',
+        type: '${m['type'] ?? 'run'}',
+        icon: '${m['icon'] ?? ''}',
+        confirm: '${m['confirm'] ?? ''}',
+        then: '${m['then'] ?? ''}',
+        open: '${m['open'] ?? ''}',
+        prompt: '${m['prompt'] ?? ''}',
+        long: m['long'] == true,
+        port: (m['port'] as num?)?.toInt() ?? 0,
+        outputs: (m['outputs'] as List? ?? []).map((e) => '$e').toList(),
+        params: (m['params'] as List? ?? []).map((e) => PbParam.fromMap(e as Map<String, dynamic>)).toList(),
+        running: m['running'] as String?,
+      );
+
+  PbScript copyWithRunning(String? runId) => PbScript(
+        id: id,
+        file: file,
+        root: root,
+        title: title,
+        desc: desc,
+        group: group,
+        type: type,
+        icon: icon,
+        confirm: confirm,
+        then: then,
+        open: open,
+        prompt: prompt,
+        long: long,
+        port: port,
+        outputs: outputs,
+        params: params,
+        running: runId,
+      );
+}
+
+class RunLine {
+  final String s; // out | err
+  final String line;
+  const RunLine(this.s, this.line);
+}
+
+class RunOutput {
+  final String path;
+  final String name;
+  final String rel;
+  final int size;
+  final bool fresh; // 本次运行新产出
+  const RunOutput(this.path, this.name, this.rel, this.size, this.fresh);
+}
+
+class ScriptRun {
+  final String id;
+  final String scriptId;
+  final String title;
+  String state; // running | done | failed | aborted | timeout
+  int startedAt; // 服务端毫秒时间戳
+  int endedAt;
+  int ms;
+  int? code;
+  bool timedOut;
+  bool aborted;
+  String error;
+  bool detached; // 运行中但流断了(可重连)
+  final List<String> steps;
+  final List<RunLine> lines;
+  int dropped;
+  List<RunOutput> outputs;
+  String logFile;
+  final bool long;
+  final int port;
+  final String cwd;
+
+  ScriptRun({
+    required this.id,
+    required this.scriptId,
+    required this.title,
+    this.state = 'running',
+    required this.startedAt,
+    this.endedAt = 0,
+    this.ms = 0,
+    this.code,
+    this.timedOut = false,
+    this.aborted = false,
+    this.error = '',
+    this.detached = false,
+    List<String>? steps,
+    List<RunLine>? lines,
+    this.dropped = 0,
+    List<RunOutput>? outputs,
+    this.logFile = '',
+    this.long = false,
+    this.port = 0,
+    this.cwd = '',
+  })  : steps = steps ?? [],
+        lines = lines ?? [],
+        outputs = outputs ?? [];
+
+  bool get running => state == 'running';
+  bool get ok => state == 'done';
+
+  factory ScriptRun.fromMap(Map<String, dynamic> m, {PbScript? script}) => ScriptRun(
+        id: '${m['id'] ?? ''}',
+        scriptId: '${m['scriptId'] ?? script?.id ?? ''}',
+        title: '${m['title'] ?? script?.title ?? ''}',
+        state: '${m['state'] ?? 'running'}',
+        startedAt: (m['startedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        endedAt: (m['endedAt'] as num?)?.toInt() ?? 0,
+        ms: (m['ms'] as num?)?.toInt() ?? 0,
+        code: (m['code'] as num?)?.toInt(),
+        timedOut: m['timedOut'] == true,
+        aborted: m['aborted'] == true,
+        error: '${m['error'] ?? ''}',
+        steps: ((m['steps'] as List?) ?? []).map((e) => '$e').toList(),
+        lines: ((m['lines'] as List?) ?? [])
+            .map((e) => RunLine('${e['s'] ?? 'out'}', '${e['line'] ?? ''}'))
+            .toList(),
+        dropped: (m['dropped'] as num?)?.toInt() ?? 0,
+        outputs: ((m['outputs'] as List?) ?? [])
+            .map((e) => RunOutput('${e['path'] ?? ''}', '${e['name'] ?? ''}', '${e['rel'] ?? ''}',
+                (e['size'] as num?)?.toInt() ?? 0, e['fresh'] == true))
+            .toList(),
+        logFile: '${m['logFile'] ?? ''}',
+        long: m['long'] == true || (script?.long ?? false),
+        port: (m['port'] as num?)?.toInt() ?? script?.port ?? 0,
+        cwd: '${m['cwd'] ?? ''}',
+      );
+
+  /// 把快照/结束事件合并进当前对象(保持引用,UI 不用重新找 run)
+  void apply(Map<String, dynamic> m) {
+    final n = ScriptRun.fromMap(m, script: null);
+    state = n.state;
+    if (m['startedAt'] != null) startedAt = n.startedAt;
+    endedAt = n.endedAt;
+    ms = n.ms;
+    code = n.code;
+    timedOut = n.timedOut;
+    aborted = n.aborted;
+    error = n.error;
+    if (n.steps.isNotEmpty) steps
+      ..clear()
+      ..addAll(n.steps);
+    if (n.lines.isNotEmpty) lines
+      ..clear()
+      ..addAll(n.lines);
+    dropped = n.dropped;
+    if (n.outputs.isNotEmpty) outputs = n.outputs;
+    if (n.logFile.isNotEmpty) logFile = n.logFile;
+  }
+}
+
+/// 启动被拒:服务端 4xx(error=confirm 需确认 / running 已在跑 / 缺参数)
+class ScriptException implements Exception {
+  final String message;
+  final String code;
+  final String? runId;
+  const ScriptException(this.message, {this.code = '', this.runId});
+  @override
+  String toString() => message;
+}
+
+class ScriptController extends ChangeNotifier {
+  List<PbScript> scripts = [];
+  String dir = '';
+  String root = '';
+  String generatePrompt = '';
+  String regeneratePrompt = '';
+  bool loading = false;
+  String? error;
+
+  final Map<String, ScriptRun> runs = {};
+  final Map<String, String> lastRun = {}; // scriptId → 最近一次 runId
+  final Map<String, StreamSubscription<Map<String, dynamic>>> _subs = {};
+  final Map<String, Future<void> Function()> _cancels = {};
+  String? _loadedCwd;
+  String? _loadingCwd;
+  int _gen = 0;
+
+  bool get hasScripts => scripts.isNotEmpty;
+  bool get anyRunning => scripts.any((s) => s.running != null);
+
+  ScriptRun? operator [](String runId) => runs[runId];
+  ScriptRun? runningOf(PbScript s) => s.running == null ? null : runs[s.running];
+  ScriptRun? lastRunOf(PbScript s) {
+    final id = lastRun[s.id];
+    return id == null ? null : runs[id];
+  }
+
+  PbScript? byId(String id) {
+    for (final s in scripts) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  /// 拉列表;同一目录且已在途/刚拉过则跳过(force 覆盖)
+  Future<void> refresh(Api? api, String cwd, {bool force = false}) async {
+    if (api == null) return;
+    if (!force && (_loadingCwd == cwd || _loadedCwd == cwd)) return;
+    final gen = ++_gen;
+    _loadingCwd = cwd;
+    loading = true;
+    error = null;
+    _notify();
+    try {
+      final m = await api.get('/api/scripts', {'cwd': cwd});
+      if (gen != _gen) return; // 期间换目录了
+      scripts = ((m['scripts'] as List?) ?? []).map((e) => PbScript.fromMap(e as Map<String, dynamic>)).toList();
+      dir = '${m['dir'] ?? ''}';
+      root = '${m['root'] ?? ''}';
+      generatePrompt = '${m['generatePrompt'] ?? ''}';
+      regeneratePrompt = '${m['regeneratePrompt'] ?? ''}';
+      _loadedCwd = cwd;
+      // 服务端告知仍在跑的(如重连/换页回来):记为最近运行并接着附着
+      for (final s in scripts) {
+        final rid = s.running;
+        if (rid == null) continue;
+        lastRun[s.id] = rid;
+        final r = runs[rid];
+        if (r == null || !r.running) {
+          final nr = runs[rid] ??= ScriptRun(id: rid, scriptId: s.id, title: s.title, startedAt: DateTime.now().millisecondsSinceEpoch, long: s.long, port: s.port, cwd: cwd);
+          attach(api, nr);
+        }
+      }
+    } catch (e) {
+      if (gen != _gen) return;
+      error = '$e';
+    } finally {
+      if (gen == _gen) {
+        loading = false;
+        _loadingCwd = null;
+        _notify();
+      }
+    }
+  }
+
+  /// 启动:服务端返回 runId 后立刻附着推流;被拒抛 ScriptException
+  Future<ScriptRun> start(Api api, String cwd, PbScript s, List<String> args, {bool confirmed = false}) async {
+    Map<String, dynamic> m;
+    try {
+      m = await api.post('/api/scripts/run?cwd=${Uri.encodeQueryComponent(cwd)}&id=${Uri.encodeQueryComponent(s.id)}', {
+        'params': args,
+        'confirm': confirmed,
+      });
+    } on ApiException catch (e) {
+      String code = '', msg = e.body;
+      String? runId;
+      try {
+        final b = jsonDecode(e.body);
+        code = '${b['error'] ?? ''}';
+        msg = '${b['message'] ?? b['error'] ?? e.body}';
+        runId = b['runId'] as String?;
+      } catch (_) {}
+      if (code == 'running' && runId != null) {
+        // 已在跑:直接附着到那次运行
+        final r = runs[runId] ??= ScriptRun(id: runId, scriptId: s.id, title: s.title, startedAt: DateTime.now().millisecondsSinceEpoch, long: s.long, port: s.port, cwd: cwd);
+        if (r.running) attach(api, r);
+        throw ScriptException('已在运行', code: code, runId: runId);
+      }
+      throw ScriptException(msg, code: code);
+    }
+    final runId = '${m['runId'] ?? ''}';
+    if (runId.isEmpty) throw const ScriptException('服务端没有返回 runId');
+    final r = ScriptRun(id: runId, scriptId: s.id, title: s.title, startedAt: DateTime.now().millisecondsSinceEpoch, long: s.long, port: s.port, cwd: cwd);
+    runs[runId] = r;
+    _markRunning(s.id, runId);
+    attach(api, r);
+    return r;
+  }
+
+  /// 附着运行流:hello 快照 → log/step 直播 → done
+  void attach(Api api, ScriptRun run) {
+    _subs[run.id]?.cancel();
+    _cancels[run.id]?.call();
+    run.detached = false;
+    final conn = api.runEvents(run.id);
+    _cancels[run.id] = conn.cancel;
+    _subs[run.id] = conn.events.listen(
+      (ev) {
+        final t = '${ev['t'] ?? ''}';
+        if (t == 'hello') {
+          final snap = ev['run'];
+          if (snap is Map<String, dynamic>) run.apply(snap);
+        } else if (t == 'log') {
+          run.lines.add(RunLine('${ev['s'] ?? 'out'}', '${ev['line'] ?? ''}'));
+          if (run.lines.length > 2000) {
+            run.lines.removeAt(0);
+            run.dropped++;
+          }
+        } else if (t == 'step') {
+          run.steps.add('${ev['name'] ?? ''}');
+        } else if (t == 'done') {
+          run.state = '${ev['state'] ?? 'failed'}';
+          run.ms = (ev['ms'] as num?)?.toInt() ?? run.ms;
+          run.endedAt = run.startedAt + run.ms;
+          run.code = (ev['code'] as num?)?.toInt();
+          run.timedOut = ev['timedOut'] == true;
+          run.aborted = ev['aborted'] == true;
+          run.error = '${ev['error'] ?? ''}';
+          run.outputs = ((ev['outputs'] as List?) ?? [])
+              .map((e) => RunOutput('${e['path'] ?? ''}', '${e['name'] ?? ''}', '${e['rel'] ?? ''}',
+                  (e['size'] as num?)?.toInt() ?? 0, e['fresh'] == true))
+              .toList();
+          run.logFile = '${ev['logFile'] ?? run.logFile}';
+          _markRunning(run.scriptId, null);
+          _detach(run.id);
+        }
+        _notify();
+      },
+      onError: (_) => _onClosed(run),
+      onDone: () => _onClosed(run),
+    );
+    _notify();
+  }
+
+  void _onClosed(ScriptRun run) {
+    _detach(run.id);
+    if (run.running) run.detached = true; // 流先断了:运行可能还在,UI 给重连
+    _notify();
+  }
+
+  void _detach(String runId) {
+    _subs.remove(runId)?.cancel();
+    _cancels.remove(runId)?.call();
+  }
+
+  void _markRunning(String scriptId, String? runId) {
+    if (runId != null) lastRun[scriptId] = runId;
+    scripts = [
+      for (final s in scripts) (s.id == scriptId && s.running != runId) ? s.copyWithRunning(runId) : s,
+    ];
+  }
+
+  Future<void> stop(Api api, String runId) async {
+    try {
+      await api.post('/api/scripts/runs/$runId/abort');
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _gen++;
+    for (final k in _subs.keys.toList()) {
+      _detach(k);
+    }
+    super.dispose();
+  }
+
+  void _notify() {
+    if (hasListeners) notifyListeners();
+  }
+}
