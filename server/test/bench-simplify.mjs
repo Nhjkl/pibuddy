@@ -1,7 +1,7 @@
 // 长历史 messages GET 增量简化基准:全量重算 vs createSimplifyCache 增量
 // 运行: node server/test/bench-simplify.mjs
 import { performance } from "node:perf_hooks";
-import { simplifyMessage, createSimplifyCache } from "../lib.mjs";
+import { simplifyMessage, createSimplifyCache } from "../messages.mjs";
 
 function synth(n) {
   const msgs = [];

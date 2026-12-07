@@ -104,10 +104,13 @@ test('server 模块:调用别的模块导出的函数必须显式导入(toolPrev
 });
 
 test('server 模块:dispose() 返回值不链任何方法(SDK dispose 非 promise,曾崩进程);卸载不手写 clients 循环', () => {
+  // closeClients 自己的实现文件就是那个循环,豁免;其它文件出现即回退
+  const ccOwners = files.filter((f) => EXPORTS.get(f).has('closeClients'));
   for (const f of files) {
     const src = read(f);
     const bad = [...src.matchAll(/dispose\(\)\s*\.\s*(\w+)/g)].map((m) => `dispose().${m[1]}`);
     assert.deepEqual(bad, [], `${f}: dispose() 后直接链方法会在 undefined 上炸(dispose 可能返回 undefined);可用 await 或 ?. 防护`);
+    if (ccOwners.includes(f)) continue;
     assert.ok(
       !/for\s*\((?:const|let)\s+\w+\s+of\s+\w+\.clients\)\s*\{?\s*(?:try\s*\{)?\s*\w+\.end\(\)/.test(src),
       `${f}: 手写 clients 结束循环已由 closeClients 取代,勿回退`,

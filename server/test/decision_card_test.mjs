@@ -3,7 +3,7 @@
 // 推荐项/倒计时(到期按推荐 auto 应答、hold 转手动、阅读下限)。requestAsk 解决为结果对象 { value, auto? } | { cancelled: true }。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAskBridge, askAutoDelaySec } from "../lib.mjs";
+import { createAskBridge, askAutoDelaySec } from "../ask_user.mjs";
 
 const NOOP = () => {};
 

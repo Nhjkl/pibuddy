@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCmdLock, createInflight, closeClients, safeUploadName, uploadMime } from '../lib.mjs';
+import { createCmdLock, createInflight } from '../concurrency.mjs';
+import { closeClients } from '../http.mjs';
+import { safeUploadName, uploadMime } from '../upload.mjs';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -106,7 +108,7 @@ test('inflight: 失败共享给并发调用者，且清除 key 可重试', async
 
 // ---- createSimplifyCache:增量简化缓存 ----
 
-import { simplifyMessage, createSimplifyCache, pickToolImage } from '../lib.mjs';
+import { simplifyMessage, createSimplifyCache, pickToolImage } from '../messages.mjs';
 
 const synth = (n) => {
   const msgs = [];
