@@ -32,10 +32,36 @@ export function readBody(req, limit = 1024 * 1024) {
       try {
         resolve(data ? JSON.parse(data) : {});
       } catch {
-        resolve({});
+        // 坏 JSON 不再吞成 {}(会让缺参数误报成别的 4xx):拋带 code 的错误,由入口统一映射 400
+        const err = new Error("invalid json");
+        err.code = "EBADJSON";
+        reject(err);
       }
     });
     req.on("error", reject);
+  });
+}
+
+// SSE 附着样板:统一头/心跳/断开清理。hello 先写再 onAttach(与旧行为一致:客户端收到 hello 时
+// 一定已登记,首个事件不丢);onHeartbeat 里做 touch 之类续命(会话流的心跳即活跃)
+export const SSE_HEADERS = {
+  "content-type": "text/event-stream",
+  "cache-control": "no-cache",
+  connection: "keep-alive",
+  "access-control-allow-origin": "*",
+};
+
+export function openSse(req, res, { hello, onAttach, onHeartbeat, onDetach, heartbeatMs = 15000 }) {
+  res.writeHead(200, SSE_HEADERS);
+  if (hello !== undefined) res.write(`data: ${JSON.stringify(hello)}\n\n`);
+  const hb = setInterval(() => {
+    onHeartbeat?.();
+    res.write(": hb\n\n");
+  }, heartbeatMs);
+  onAttach?.();
+  req.on("close", () => {
+    clearInterval(hb);
+    onDetach?.();
   });
 }
 

@@ -236,8 +236,8 @@ test("index.mjs 卸载会话的三处(DELETE/clear-sessions/sweeper)都走 close
   assert.ok(calls >= 3, `closeClients( 调用应 ≥3 处(sweeper/DELETE/clear-sessions),实际 ${calls}`);
   assert.ok(!/for \(const res of \w+\.clients\) res\.end\(\)/.test(idx), "手写循环已由 closeClients 取代");
   assert.ok(
-    /const hb = setInterval\(\(\) => \{\s*touch\(entry\);\s*res\.write\(": hb/.test(idx),
-    "会话 SSE 心跳回调里要 touch(entry):连着的客户端 = 在用",
+    /onHeartbeat:\s*\(\)\s*=>\s*touch\(entry\)/.test(idx),
+    "会话 SSE 心跳回调里要 touch(entry):连着的客户端 = 在用(openSse onHeartbeat)",
   );
 });
 

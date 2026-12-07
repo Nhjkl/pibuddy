@@ -4,7 +4,7 @@
   "description": "Minimal Pi agent server for the PiBuddy Android client",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs test/*_test.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.7.0",

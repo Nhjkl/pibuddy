@@ -30,7 +30,7 @@ import { createAgentSession, SessionManager, ModelRuntime, DefaultResourceLoader
 import { createCmdLock, createInflight } from "./concurrency.mjs";
 import { simplifyMessage, extractText, toolPreview, toolTitle, pickToolImage, createSimplifyCache } from "./messages.mjs";
 import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_user.mjs";
-import { send, authorized, readBody, readRaw, closeClients } from "./http.mjs";
+import { send, authorized, readBody, readRaw, closeClients, openSse } from "./http.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
 import { makeAutoName, sanitizeTitle, lastMessagePreview } from "./naming.mjs";
@@ -223,6 +223,7 @@ const server = http.createServer((req, res) => {
   // 兜底:任何路由抛错(含原 try 块之前的转发段)都必须回包,不能挂着请求让客户端干等超时
   route(req, res).catch((err) => {
     try {
+      if (err?.code === "EBADJSON") return send(res, 400, { error: "invalid json" }); // readBody 坏 JSON:客户端请求体问题,不是服务端 500
       send(res, 500, { error: String(err?.message || err) });
     } catch {}
   });
@@ -248,12 +249,6 @@ async function route(req, res) {
 
   // 全局事件流(需 ?token= 或 header,与其它 /api 一致)
   if (url.pathname === "/api/events" && req.method === "GET") {
-    res.writeHead(200, {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-      "access-control-allow-origin": "*",
-    });
     // 重连对齐快照:各会话仍待答的决策卡。全局流没有 seq/回放,断线期间错过的
     // ui_request/ui_resolve 靠这份快照在客户端 reconcile(徽标不丢不多);不带 asks 的旧客户端照旧忽略
     const asks = [];
@@ -262,12 +257,10 @@ async function route(req, res) {
         asks.push({ id, reqId: h.req.id, title: h.req.title, cwd: e.cwd, path: e.s.sessionFile });
       }
     }
-    res.write(`data: ${JSON.stringify({ t: "hello", asks })}\n\n`);
-    gClients.add(res);
-    const hb = setInterval(() => res.write(": hb\n\n"), 15000);
-    req.on("close", () => {
-      clearInterval(hb);
-      gClients.delete(res);
+    openSse(req, res, {
+      hello: { t: "hello", asks },
+      onAttach: () => gClients.add(res),
+      onDetach: () => gClients.delete(res),
     });
     return;
   }
@@ -458,23 +451,13 @@ async function route(req, res) {
         if (sub === "events" && req.method === "GET") {
           if (!entry) return send(res, 404, { error: "session not loaded" });
           touch(entry);
-          res.writeHead(200, {
-            "content-type": "text/event-stream",
-            "cache-control": "no-cache",
-            connection: "keep-alive",
-            "access-control-allow-origin": "*",
-          });
-          res.write(`data: ${JSON.stringify({ t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount, lastSeq: entry.seq })}\n\n`);
-          entry.clients.add(res);
-          // 心跳即活跃:还连着收心跳的客户端算"在用",TTL sweeper 不回收它(断开后恢复 30 min 计时);
-          // 否则挂机查看的会话每 30 min 被强制断流 → 客户端 revive → 整段 transcript 重建
-          const hb = setInterval(() => {
-            touch(entry);
-            res.write(": hb\n\n");
-          }, 15000);
-          req.on("close", () => {
-            clearInterval(hb);
-            entry.clients.delete(res);
+          openSse(req, res, {
+            hello: { t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount, lastSeq: entry.seq },
+            onAttach: () => entry.clients.add(res),
+            // 心跳即活跃:还连着收心跳的客户端算"在用",TTL sweeper 不回收它(断开后恢复 30 min 计时);
+            // 否则挂机查看的会话每 30 min 被强制断流 → 客户端 revive → 整段 transcript 重建
+            onHeartbeat: () => touch(entry),
+            onDetach: () => entry.clients.delete(res),
           });
           return;
         }
@@ -625,6 +608,8 @@ async function route(req, res) {
 
     send(res, 404, { error: "not found" });
   } catch (err) {
+    // EBADJSON 优先于笼统 500:客户端请求体坏 JSON 是 4xx 语义(外层 catch 同样处理,这里先到)
+    if (err?.code === "EBADJSON") return send(res, 400, { error: "invalid json" });
     send(res, 500, { error: String(err?.message || err) });
   }
 }

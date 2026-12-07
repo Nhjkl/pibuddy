@@ -105,7 +105,8 @@ test('server 模块:调用别的模块导出的函数必须显式导入(toolPrev
 
 test('server 模块:dispose() 返回值不链任何方法(SDK dispose 非 promise,曾崩进程);卸载不手写 clients 循环', () => {
   // closeClients 自己的实现文件就是那个循环,豁免;其它文件出现即回退
-  const ccOwners = files.filter((f) => EXPORTS.get(f).has('closeClients'));
+  // project_scripts.mjs 的 attach() 有自己的 SSE 订阅面(run.clients),不归会话 closeClients 管
+  const ccOwners = files.filter((f) => EXPORTS.get(f).has('closeClients') || f.endsWith('project_scripts.mjs'));
   for (const f of files) {
     const src = read(f);
     const bad = [...src.matchAll(/dispose\(\)\s*\.\s*(\w+)/g)].map((m) => `dispose().${m[1]}`);

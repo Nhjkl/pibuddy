@@ -7,19 +7,27 @@ import { extractText } from "./messages.mjs";
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 
 // ---------- 会话命名工具 ----------
-// 剥掉客户端展开的 <skill …>…</skill> 注入块与其它 XML 标签:标题/预览不展示原始标记
+// 剥掉客户端展开的 <skill …>…</skill> 注入块与 <think> 推理块(闭合块整块丢,含内文);
+// 未闭合的 <skill …>(首轮被截断)只剥标签本身,其后文本当用户问题保留;
+// 其余 XML 标签只剥标记不吞内文:标题/预览不展示原始标记,也不误吞正文
 export function stripTitleNoise(raw) {
   return String(raw || "")
     .replace(/<skill\b[^>]*>[\s\S]*?<\/skill\s*>/gi, " ")
-    .replace(/<skill\b[^>]*>[\s\S]*$/i, " ") // 只有开头(首轮未完成/被截断)也剥
+    .replace(/<think\b[^>]*>[\s\S]*?<\/think\s*>/gi, " ")
+    .replace(/<skill\b[^>]*>/gi, " ") // 只有开头未闭合:标签是标记,其后是正文
     .replace(/<\/?[a-zA-Z][^\s>/]{0,40}[^>]*>/g, " ");
 }
 
 export function sanitizeTitle(raw) {
-  const t = stripTitleNoise(raw)
-    .split("\n")[0]
-    .replace(/^[\s"'“”«»「」『』:：、,，]+/, "")
-    .replace(/[\s"'“”«»「」『』:：、,，。.]+$/, "")
+  // 取首个非空行:skill 块剥掉后首行常只剩空白,不能因此掉进兜底名
+  const first =
+    String(stripTitleNoise(raw) ?? "")
+      .split("\n")
+      .map((l) => l.trim())
+      .find(Boolean) ?? "";
+  const t = first
+    .replace(/^[\s"'\u201c\u201d\u00ab\u00bb\u300c\u300d\u300e\u300f:\uff1a\u3001,\uff0c]+/, "")
+    .replace(/[\s"'\u201c\u201d\u00ab\u00bb\u300c\u300d\u300e\u300f:\uff1a\u3001,\uff0c\u3002.?!?\uff01\u2026]+$/, "")
     .trim()
     .slice(0, 24);
   return t || "新会话"; // 全是标签/符号 → 兜底名,不再显示原始 XML
