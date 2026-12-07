@@ -482,7 +482,7 @@ TextFormField(
       final m = raw as Map<String, dynamic>;
       final role = m['role'] as String;
       if (role == 'user') {
-        items.add(UserMsg((m['text'] ?? '') as String, ts: m['ts'] as int?));
+        items.add(UserMsg((m['text'] ?? '') as String, ts: m['ts'] as int?, echoed: true));
       } else if (role == 'assistant') {
         final a = AssistantMsg(ts: m['ts'] as int?)
           ..text = (m['text'] ?? '') as String
@@ -618,9 +618,17 @@ TextFormField(
   }
 
   /// 把一条已发出的消息原文还原到输入框:引用块拆回 chip(其余文字原样,含
-  /// `[附件]` 行);append = 追加到现有输入之后(撤回排队),否则覆盖(编辑重发)
+  /// `[附件]` 行);append = 追加到现有输入之后(撤回排队),否则覆盖(编辑重发)。
+  /// 服务端展开过的 skill 块(`/skill:x` 落盘后是整段 SKILL.md)还原成 tag + 参数
   void restoreToInput(String raw, {bool append = false}) {
-    final s = splitQuotes(raw);
+    var src = raw;
+    final sm = _skillBlockRe.firstMatch(src);
+    if (sm != null) {
+      final name = sm.group(1)!;
+      selectedSkill = _skillByName(name) ?? SkillInfo(name: name);
+      src = sm.group(2) ?? '';
+    }
+    final s = splitQuotes(src);
     for (final q in s.quotes) {
       addQuote(q, force: true);
     }
@@ -1444,6 +1452,8 @@ TextFormField(
     } else if (t == 'queue') {
       // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡
       _syncQueue(((ev['n'] ?? 0) as num).toInt());
+    } else if (t == 'user') {
+      _onUserEcho(ev);
     } else if (t == 'ui_request') {
       // 决策卡:快照+重放可能同 id 重复投递,同 id 直接覆盖,内容一致无闪烁
       final req = ev['req'];
@@ -1763,7 +1773,7 @@ TextFormField(
     // 排队原文若带 /skill: 前缀,撤回时还原成 tag,参数文本放回输入框
     SkillInfo? qSkill;
     var body = text;
-    final m = RegExp(r'^/skill:(\S+)(?:\s([\s\S]*))?$').firstMatch(text);
+    final m = _skillCmdRe.firstMatch(text);
     if (m != null) {
       qSkill =
           _skillByName(m.group(1)!) ?? SkillInfo(name: m.group(1)!);
@@ -1839,6 +1849,45 @@ TextFormField(
     _notify();
   }
 
+  // ---- 用户消息回显对齐 ----
+
+  static final _skillCmdRe = RegExp(r'^/skill:(\S+)(?:\s([\s\S]*))?$');
+  static final _skillBlockRe = RegExp(
+    r'^<skill\b[^>]*\bname="([^"]+)"[^>]*>[\s\S]*?</skill\s*>(?:\s+([\s\S]*))?$',
+    caseSensitive: false,
+  );
+
+  /// 回显对齐用的归一键:原始命令 `/skill:name 参数` 与 SDK 展开后的
+  /// `<skill …>…</skill>\n\n参数` 都归一成 (name, 参数),其余文本按全文比
+  static (String, String) _echoKey(String text) {
+    final m = _skillCmdRe.firstMatch(text) ?? _skillBlockRe.firstMatch(text);
+    if (m == null) return ('', text.trim());
+    return (m.group(1)!, (m.group(2) ?? '').trim());
+  }
+
+  /// 服务端回显用户消息(SDK 落盘的最终文本):本地气泡在发出时/排队转正时落的是
+  /// 原文(`/skill:x 参数`),此刻换成回显文本 → 发出即见 skill 折叠,与重载后一致。
+  /// 按 (skill 名, 参数) 归一匹配而不按位置:插话与排队交错时回显次序 ≠ 气泡次序;
+  /// 对不上(另一端发的消息、扩展改写过)就不动,维持现状等快照对齐
+  void _onUserEcho(Map<String, dynamic> ev) {
+    final m = ev['message'];
+    if (m is! Map) return;
+    final text = (m['text'] ?? '') as String;
+    if (text.isEmpty) return;
+    final key = _echoKey(text);
+    for (var i = items.length - 1; i >= 0; i--) {
+      final it = items[i];
+      if (it is UserMsg && !it.echoed && !it.failed && _echoKey(it.text) == key) {
+        it
+          ..text = text // 换新实例:气泡缓存按 text 身份判变
+          ..ts = m['ts'] is num ? (m['ts'] as num).toInt() : it.ts
+          ..echoed = true;
+        _notify();
+        return;
+      }
+    }
+  }
+ 
   // ---- model / thinking ----
 
   Future<void> pickModel(String id) async {

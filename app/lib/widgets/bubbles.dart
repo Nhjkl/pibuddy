@@ -1836,7 +1836,7 @@ int _assistantFp(AssistantMsg a) => Object.hash(
 );
 
 int _userFp(UserMsg u) =>
-    Object.hash(identityHashCode(u.text), u.runOpen, u.failed, u.steered, u.ts);
+    Object.hash(identityHashCode(u.text), u.runOpen, u.failed, u.steered, u.ts, u.echoed);
 
 /// 折叠条/时间轴摘要视角的轮指纹:不含 text——流式出字只改文本,
 /// 折叠条只画图标/计数/状态,不该跟着重建

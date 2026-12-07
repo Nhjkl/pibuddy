@@ -131,12 +131,13 @@ class ServerProfile {
 abstract class ChatItem {}
 
 class UserMsg extends ChatItem {
-  final String text;
+  String text; // 可被服务端回显改写(/skill: 展开成 <skill> 块):改写 = 换新实例
   bool runOpen = false; // expand the hidden middle of this run
   int? ts; // unix ms,来自服务端消息
   bool steered = false; // ⚡插话:已注入当前运行轮
   bool failed = false; // 发送失败:气泡打标,草稿已还原输入框,可重发
-  UserMsg(this.text, {this.ts});
+  bool echoed = false; // 文本已与服务端落盘文本对齐(回显过,或来自历史快照)
+  UserMsg(this.text, {this.ts, this.echoed = false});
 }
 
 /// 已上传待发送的图片:缩略图字节 + 服务器路径

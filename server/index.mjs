@@ -404,6 +404,10 @@ async function openSessionUncached({ cwd, path }) {
           usage: m.usage ? { input: m.usage.input, cacheRead: m.usage.cacheRead, cacheWrite: m.usage.cacheWrite, output: m.usage.output } : undefined,
         });
       else if (m?.role === "toolResult") broadcast(id, { t: "toolResult", message: m });
+      else if (m?.role === "user")
+        // 用户消息回显:SDK 落盘的最终文本(/skill: 已展开成 <skill> 块),客户端据此把
+        // 发出时落的原文气泡对齐成与重载后一致(发出即见 skill 折叠)
+        broadcast(id, { t: "user", message: m });
     } else if (event.type === "thinking_level_changed") {
       broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
     } else if (event.type === "queue_update") {
