@@ -5,6 +5,8 @@
 # @order 10
 # @timeout 900
 set -euo pipefail
+# 服务里的登录 shell 不加载交互 rc,mise 管的 flutter/node 不在 PATH:用 shims 自举(没有 mise 的机器静默跳过)
+command -v mise >/dev/null 2>&1 && eval "$(mise activate bash --shims)"
 cd "${PB_PROJECT}/app"
 echo "## analyze"
 flutter analyze --no-fatal-warnings --no-fatal-infos 2>&1 | tail -1

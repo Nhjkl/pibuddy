@@ -425,6 +425,18 @@ function shLike(shell) {
 }
 
 // 运行记录内存态:events 推给已连接的客户端;hello 快照带 steps + 末尾 300 行,新连接先补快照再收直播
+// 用户级工具目录(只收存在的):交互 shell 的 rc 里有、服务的非交互登录 shell 里没有的那部分
+export function userPathExtras(home = os.homedir()) {
+  return [
+    ".local/share/mise/shims", // mise:按所在目录的 mise.toml 解析 flutter/node/java…
+    ".asdf/shims",
+    ".local/bin",
+    ".cargo/bin",
+    "go/bin",
+    ".npm-global/bin",
+  ].map((c) => path.join(home, c)).filter((p) => isDir(p));
+}
+
 export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_000, now = Date.now }) {
   fs.mkdirSync(runsDir, { recursive: true });
   const runs = new Map();
@@ -560,6 +572,10 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
       if (p) env["PB_PARAM_" + p.name.toUpperCase().replace(/\W/g, "_")] = v;
     });
     Object.assign(env, s.env);
+    // systemd 拉起的服务环境很瘦:补上用户级工具目录,让脚本里的 flutter/node/java… 和用户在终端里敲到的是同一份
+    const have = new Set(String(env.PATH || "").split(path.delimiter));
+    const extra = userPathExtras().filter((p) => !have.has(p));
+    if (extra.length) env.PATH = [...extra, env.PATH || ""].filter(Boolean).join(path.delimiter);
     const cmd = launchCommand(s);
     const shell = s.shell || process.env.SHELL || "/bin/bash";
     run.logStream = fs.createWriteStream(run.logFile, { flags: "a" });

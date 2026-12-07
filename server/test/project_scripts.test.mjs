@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   parseParam, parseHeader, bodyOf, scanScripts, scriptsSignature, globToRegExp, expandGlob,
-  resolveOutputFile, createScriptRunner, describeScripts, globalScriptsDir,
+  resolveOutputFile, createScriptRunner, describeScripts, globalScriptsDir, userPathExtras,
 } from "../project_scripts.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pbs-"));
@@ -197,4 +197,29 @@ test("describeScripts:GET /api/scripts 的响应体带 dirs(挂 watch 用)、run
   assert.equal(d.scripts[0].running, null);
   assert.match(d.generatePrompt, /project-scripts/);
   assert.match(d.regeneratePrompt, /检查/);
+});
+
+test("运行环境:PATH 自动补上用户级工具目录(mise shims 等),脚本里 flutter/node 不再 command not found", async () => {
+  const home = tmp();
+  const shims = path.join(home, ".local", "share", "mise", "shims");
+  const lbin = path.join(home, ".local", "bin");
+  fs.mkdirSync(shims, { recursive: true });
+  fs.mkdirSync(lbin, { recursive: true });
+  assert.deepEqual(userPathExtras(home), [shims, lbin]); // 只收存在的目录
+  const root = tmp();
+  write(path.join(root, ".agents", "scripts", "p.sh"), "#!/usr/bin/env bash\n# @title p\nprintf '%s\\n' \"$PATH\"\n");
+  const old = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const runner = createScriptRunner({ runsDir: path.join(root, "runs") });
+    const run = await waitDone(runner, runner.start(scanScripts(root).scripts[0], [], root).id);
+    assert.equal(run.state, "done", run.error);
+    const out = runner.snapshot(runner.get(run.id)).lines.map((l) => l.line).join("\n");
+    const dirs = out.split(":");
+    assert.ok(dirs.includes(shims), `PATH 里没有 ${shims}:${out}`);
+    assert.ok(dirs.includes(lbin), `PATH 里没有 ${lbin}:${out}`);
+    assert.ok(dirs.indexOf(shims) < dirs.indexOf(dirs.find((d) => d === process.env.PATH.split(":")[0])), "用户目录应排在服务原 PATH 之前");
+  } finally {
+    process.env.HOME = old;
+  }
 });
