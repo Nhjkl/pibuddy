@@ -149,8 +149,15 @@ class _ScriptButtonState extends State<ScriptButton> {
           return r != null && !r.running && !r.ok && r.state != 'aborted';
         });
         final dim = sc.scripts.isEmpty;
+        // 转圈也占 26×26 居中:钮内可用空间 44-9×2=26,小于它的内容会贴左上导致不居中
         final Widget glyph = running
-            ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
+            ? SizedBox(
+                width: 26,
+                height: 26,
+                child: Center(
+                  child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent)),
+                ),
+              )
             : Icon(
                 Icons.playlist_play_rounded,
                 size: 26,
