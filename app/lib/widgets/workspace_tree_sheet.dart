@@ -12,6 +12,15 @@ import '../tokens.dart';
 import '../util.dart';
 import 'settings_screen.dart' show CwdPicker;
 
+/// 工作区树几何(逻辑 px),2026-12 原型 ws-style「紧凑」拍板:
+/// 列表边距 12 / 卡片间距 4 / 搜索框到首卡 10 / 工作区行内距 4 / 会话行内距 5 / 会话缩进 40
+const double _kListPadH = 12;
+const double _kListPadTop = 4; // + 搜索框下 6 = 搜索框到首卡 10
+const double _kGroupGap = 4;
+const double _kWsPadV = 4;
+const double _kSessPadV = 5;
+const double _kSessIndent = 40; // 只有工作区 → 会话两层,不再画树线
+
 /// 工作区 + 历史会话合并为一棵树(输入卡顶部路径条 / AppBar 标题的唯一入口):
 /// - 工作区 = 父节点:点行展开/收起;行尾箭头切换过去(恢复上次会话);
 ///   长按 → 切换 / 置顶 / 移除(隐藏记录 或 删会话并隐藏);左滑 → 移除
@@ -268,7 +277,8 @@ class _TreeSheetState extends State<_TreeSheet> {
       _error = null;
     });
     final cwds = [
-      for (final cwd in _sessions.keys) if (!_isTemp(cwd)) cwd,
+      for (final cwd in _sessions.keys)
+        if (!_isTemp(cwd)) cwd,
     ];
     await Future.wait<void>([
       _reload(silent: true),
@@ -784,35 +794,39 @@ class _TreeSheetState extends State<_TreeSheet> {
   Widget _searchField(BuildContext context) {
     final p = context.palette;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-      child: TextField(
-        controller: _search,
-        onChanged: _onQuery,
-        style: const TextStyle(fontSize: 14),
-        decoration: InputDecoration(
-          hintText: '搜索所有工作区的会话…',
-          prefixIcon: const Icon(Icons.search_rounded, size: 20),
-          suffixIcon: _searching
-              ? IconButton(
-                  tooltip: '清空',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.clear_rounded, size: 18),
-                  onPressed: () {
-                    _search.clear();
-                    _onQuery('');
-                  },
-                )
-              : null,
-          isDense: true,
-          filled: true,
-          fillColor: p.fillSubtle,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(T.rInner),
-            borderSide: BorderSide.none,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
+      padding: const EdgeInsets.fromLTRB(_kListPadH, 2, _kListPadH, 6),
+      child: SizedBox(
+        // 搜索图标默认占 48 高的最小触感盒,会把整框撑到 48;这里定死 40
+        height: 40,
+        child: TextField(
+          controller: _search,
+          onChanged: _onQuery,
+          style: const TextStyle(fontSize: 14),
+          decoration: InputDecoration(
+            hintText: '搜索所有工作区的会话…',
+            prefixIcon: const Icon(Icons.search_rounded, size: 20),
+            suffixIcon: _searching
+                ? IconButton(
+                    tooltip: '清空',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.clear_rounded, size: 18),
+                    onPressed: () {
+                      _search.clear();
+                      _onQuery('');
+                    },
+                  )
+                : null,
+            isDense: true,
+            filled: true,
+            fillColor: p.fillSubtle,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(T.rInner),
+              borderSide: BorderSide.none,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
           ),
         ),
       ),
@@ -869,8 +883,7 @@ class _TreeSheetState extends State<_TreeSheet> {
     final showTemp =
         _sessions.containsKey(temp.cwd) &&
         ((_sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp);
-    // 工作区卡片之间留呼吸感:组与组之间隔 8px;同组内的会话子行保持连续
-    // (树线逐行自绘,中间不能断,所以只在组间加间距,不在组内加)
+    // 工作区卡片之间留呼吸感:组与组之间隔 _kGroupGap;同组内的会话子行紧贴卡片下方
     final groups = <List<Widget>>[
       if (c.temp && showTemp) _wsNodes(temp),
       for (final w in _ordered) _wsNodes(w),
@@ -878,11 +891,15 @@ class _TreeSheetState extends State<_TreeSheet> {
     ];
     final children = <Widget>[];
     for (final g in groups) {
-      if (children.isNotEmpty) children.add(const SizedBox(height: 6));
+      if (children.isNotEmpty) {
+        children.add(const SizedBox(height: _kGroupGap));
+      }
       children.addAll(g);
     }
     if (_hidden.isNotEmpty) {
-      if (children.isNotEmpty) children.add(const SizedBox(height: 6));
+      if (children.isNotEmpty) {
+        children.add(const SizedBox(height: _kGroupGap));
+      }
       children.add(_hiddenHeader(context));
       if (_hiddenOpen) {
         children.addAll([for (final cwd in _hidden) _hiddenRow(context, cwd)]);
@@ -890,7 +907,12 @@ class _TreeSheetState extends State<_TreeSheet> {
     }
     children.add(const SizedBox(height: 6));
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      padding: const EdgeInsets.fromLTRB(
+        _kListPadH,
+        _kListPadTop,
+        _kListPadH,
+        0,
+      ),
       children: children,
     );
   }
@@ -916,12 +938,12 @@ class _TreeSheetState extends State<_TreeSheet> {
       hits += m.length;
       groups.add(_wsHeaderLite(context, w));
       for (var i = 0; i < m.length; i++) {
-        groups.add(_sessRow(m[i], last: i == m.length - 1));
+        groups.add(_sessRow(m[i]));
       }
     }
     final muted = TextStyle(fontSize: T.fsBody, color: cs.onSurfaceVariant);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(_kListPadH, 0, _kListPadH, 8),
       children: [
         if (pending)
           const Padding(
@@ -991,7 +1013,7 @@ class _TreeSheetState extends State<_TreeSheet> {
       nodes.add(_emptyRow(w));
     } else {
       for (var i = 0; i < list.length; i++) {
-        nodes.add(_sessRow(list[i], last: i == list.length - 1));
+        nodes.add(_sessRow(list[i]));
       }
     }
     return nodes;
@@ -1005,7 +1027,7 @@ class _TreeSheetState extends State<_TreeSheet> {
     final pinned = _pins.contains(w.cwd);
     final count = _sessions[w.cwd]?.length ?? w.sessionCount;
     final muted = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
-    final radius = BorderRadius.circular(T.rBubble);
+    final radius = BorderRadius.circular(T.rCard);
     return _slideDelete(
       key: ValueKey('ws-${w.cwd}'),
       enabled: !cur && !pinned && !temp,
@@ -1018,7 +1040,7 @@ class _TreeSheetState extends State<_TreeSheet> {
           onTap: () => _toggleWs(w),
           onLongPress: () => _wsActions(w),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
+            padding: const EdgeInsets.fromLTRB(6, _kWsPadV, 4, _kWsPadV),
             child: Row(
               children: [
                 AnimatedRotation(
@@ -1032,7 +1054,7 @@ class _TreeSheetState extends State<_TreeSheet> {
                   ),
                 ),
                 CircleAvatar(
-                  radius: 14,
+                  radius: 12,
                   backgroundColor: cs.primary.withValues(alpha: 0.10),
                   child: Icon(
                     temp
@@ -1129,17 +1151,16 @@ class _TreeSheetState extends State<_TreeSheet> {
     );
   }
 
-  Widget _sessRow(SessionInfo s, {bool last = false}) {
+  Widget _sessRow(SessionInfo s) {
     final cs = Theme.of(context).colorScheme;
     final cur = s.id == c.sessionId;
     final pinned = _pinned.contains(s.id);
     final accent = cur || s.running;
     final radius = BorderRadius.only(
-      topRight: Radius.circular(T.rBubble),
-      bottomRight: Radius.circular(T.rBubble),
+      topRight: Radius.circular(T.rCard),
+      bottomRight: Radius.circular(T.rCard),
     );
     return _treeChild(
-      last: last,
       child: _slideDelete(
         key: ValueKey('sess-${s.id}'),
         onDismiss: () => _deleteOne(s),
@@ -1151,7 +1172,7 @@ class _TreeSheetState extends State<_TreeSheet> {
             onTap: () => _resume(s),
             onLongPress: () => _actions(s),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 7, 2, 7),
+              padding: const EdgeInsets.fromLTRB(6, _kSessPadV, 2, _kSessPadV),
               child: Row(
                 children: [
                   Icon(
@@ -1213,7 +1234,6 @@ class _TreeSheetState extends State<_TreeSheet> {
   }
 
   Widget _loadingRow(WorkspaceInfo w) => _treeChild(
-    last: true,
     child: const Padding(
       padding: EdgeInsets.fromLTRB(8, 14, 8, 14),
       child: Row(
@@ -1233,7 +1253,6 @@ class _TreeSheetState extends State<_TreeSheet> {
   Widget _errRow(WorkspaceInfo w) {
     final cs = Theme.of(context).colorScheme;
     return _treeChild(
-      last: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(T.rInner),
         onTap: () {
@@ -1260,7 +1279,6 @@ class _TreeSheetState extends State<_TreeSheet> {
   Widget _emptyRow(WorkspaceInfo w) {
     final cs = Theme.of(context).colorScheme;
     return _treeChild(
-      last: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(T.rInner),
         onTap: () => _switchTo(w),
@@ -1284,29 +1302,11 @@ class _TreeSheetState extends State<_TreeSheet> {
     );
   }
 
-  /// 子节点缩进 + 树线:竖线对齐父行文件夹图标中心(6 内边距 + 20 箭头 + 14 半径),
-  /// 末行只画到中线
-  Widget _treeChild({required bool last, required Widget child}) {
-    // 用 Stack 而不是 Row+stretch:ListView 里高度无界,stretch 会让固定宽的
-    // 树线列拿到无限高而报错;Positioned(top/bottom=0) 则直接跟随子行高度。
-    return Stack(
-      children: [
-        Positioned(
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: 48,
-          child: CustomPaint(
-            painter: _TreeLinePainter(
-              last: last,
-              color: context.palette.stroke,
-            ),
-          ),
-        ),
-        Padding(padding: const EdgeInsets.only(left: 48), child: child),
-      ],
-    );
-  }
+  /// 会话子行缩进:结构只有工作区 → 会话两层,不画树线
+  Widget _treeChild({required Widget child}) => Padding(
+    padding: const EdgeInsets.only(left: _kSessIndent),
+    child: child,
+  );
 
   /// 左滑删除/移除:确认后不真的 dismiss(列表由我们自己更新)
   Widget _slideDelete({
@@ -1329,7 +1329,7 @@ class _TreeSheetState extends State<_TreeSheet> {
         padding: const EdgeInsets.only(right: 20),
         decoration: BoxDecoration(
           color: cs.errorContainer,
-          borderRadius: BorderRadius.circular(T.rBubble),
+          borderRadius: BorderRadius.circular(T.rCard),
         ),
         child: Icon(Icons.delete_outline_rounded, color: cs.onErrorContainer),
       ),
@@ -1381,11 +1381,11 @@ class _TreeSheetState extends State<_TreeSheet> {
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
         color: p.fillSubtle,
-        borderRadius: BorderRadius.circular(T.rBubble),
+        borderRadius: BorderRadius.circular(T.rCard),
         child: ListTile(
           contentPadding: const EdgeInsets.fromLTRB(14, 0, 4, 0),
           leading: CircleAvatar(
-            radius: 14,
+            radius: 12,
             backgroundColor: p.stroke,
             child: Icon(
               Icons.folder_off_outlined,
@@ -1482,29 +1482,6 @@ class _TreeCache {
   _TreeCache({required this.apiIdent});
 }
 
-class _TreeLinePainter extends CustomPainter {
-  final bool last;
-  final Color color;
-  _TreeLinePainter({required this.last, required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    const x = 39.5;
-    final mid = size.height / 2;
-    canvas.drawLine(Offset(x, 0), Offset(x, last ? mid : size.height), paint);
-    canvas.drawLine(Offset(x, mid), Offset(size.width, mid), paint);
-  }
-
-  @override
-  bool shouldRepaint(_TreeLinePainter old) =>
-      old.last != last || old.color != color;
-}
-
 /// 首次加载的占位:几条工作区形状的灰条,避免闪一下"空"
 class _RowsSkeleton extends StatelessWidget {
   const _RowsSkeleton({super.key});
@@ -1521,17 +1498,17 @@ class _RowsSkeleton extends StatelessWidget {
       ),
     );
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(_kListPadH, 0, _kListPadH, 8),
       children: [
         for (var i = 0; i < 6; i++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: _kGroupGap),
             child: Container(
               height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               decoration: BoxDecoration(
                 color: p.fillSubtle,
-                borderRadius: BorderRadius.circular(T.rBubble),
+                borderRadius: BorderRadius.circular(T.rCard),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
