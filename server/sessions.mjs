@@ -9,6 +9,11 @@ import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_u
 import { closeClients } from "./http.mjs";
 import { makeAutoName } from "./naming.mjs";
 
+// provider 可能是字符串或 {id} 对象:统一折成 "provider/id" 全局模型 id(chatModels 与会话 model GET/POST 共用)
+export function modelId(m) {
+  return (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id;
+}
+
 export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
   const { defaultCwd, tempCwd, idleTtlMs, sweepIntervalMs } = config;
 
@@ -42,7 +47,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
     if (!modelList) {
       const avail = await getModelRuntime().getAvailableOfType("chat").catch(() => []);
       modelList = avail.map((m) => ({
-        id: (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id,
+        id: modelId(m),
         name: m.name,
         provider: typeof m.provider === "string" ? m.provider : m.provider?.id ?? "",
         cw: m.contextWindow,

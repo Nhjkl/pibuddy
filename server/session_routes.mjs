@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
+import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
 import { sanitizeTitle, lastMessagePreview } from "./naming.mjs";
 
@@ -189,7 +190,7 @@ export function createSessionRoutes(deps) {
 
       if (sub === "model" && req.method === "GET") {
         const m = entry.s.model;
-        return send(res, 200, { id: m ? (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id : null });
+        return send(res, 200, { id: m ? modelId(m) : null });
       }
 
       if (sub === "model" && req.method === "POST") {
@@ -197,7 +198,7 @@ export function createSessionRoutes(deps) {
         const m = (await chatModels()).find((x) => x.id === body.id);
         if (!m) return send(res, 400, { error: "unknown model" });
         touch(entry);
-        const full = getModelRuntime().getAllModels().find((x) => (typeof x.provider === "string" ? x.provider : x.provider?.id ?? "") + "/" + x.id === body.id);
+        const full = getModelRuntime().getAllModels().find((x) => modelId(x) === body.id);
         await entry.s.setModel(full);
         broadcast(id, { t: "model", id: m.id, name: m.name });
         return send(res, 200, { id: m.id });

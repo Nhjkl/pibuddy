@@ -4,6 +4,18 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
+
+// 目录可读可进(R_OK|X_OK):派生列表与 recent 补全都靠这个探测,探测失败即不展示
+async function dirReadable(real) {
+  await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
+}
+
+// body.cwd 单个或 body.cwds 数组 → 绝对路径字符串数组(hide 与 clear-sessions 共用)
+export function cwdListFromBody(body) {
+  return (Array.isArray(body.cwds) ? body.cwds : [body.cwd]).filter(
+    (p) => typeof p === "string" && path.isAbsolute(p),
+  );
+}
 import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
 
@@ -60,7 +72,7 @@ export function createWorkspaces({ live, tempCwd }) {
         if (real === undefined) {
           try {
             real = await fs.promises.realpath(raw);
-            await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
+            await dirReadable(real);
           } catch {
             real = null; // 目录被删/无权限:不进列表(置顶记录留在偏好文件里)
           }
@@ -111,7 +123,7 @@ export function createWorkspaces({ live, tempCwd }) {
         let real = null;
         try {
           real = await fs.promises.realpath(r);
-          await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
+          await dirReadable(real);
         } catch {}
         if (!real || seen.has(real) || hiddenSet.has(real)) continue;
         seen.add(real);
@@ -150,9 +162,7 @@ export function createWorkspaces({ live, tempCwd }) {
     // 隐藏/恢复工作区条目(不动会话文件)。cwd 单个或 cwds 数组;隐藏时顺带移出置顶
     if (url.pathname === "/api/workspaces/hide" && req.method === "POST") {
       const body = await readBody(req);
-      const list = (Array.isArray(body.cwds) ? body.cwds : [body.cwd])
-        .filter((p) => typeof p === "string" && path.isAbsolute(p))
-        .map((p) => path.resolve(p));
+      const list = cwdListFromBody(body).map((p) => path.resolve(p));
       if (!list.length) {
         send(res, 400, { error: "cwd/cwds required" });
         return true;

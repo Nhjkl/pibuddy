@@ -31,7 +31,7 @@ import { pickToolImage } from "./messages.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
 import { handleSkillsApi } from "./skills.mjs";
-import { createWorkspaces } from "./workspaces.mjs";
+import { createWorkspaces, cwdListFromBody } from "./workspaces.mjs";
 import { createScriptsRoutes } from "./scripts_routes.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
 import { createSessionCore } from "./sessions.mjs";
@@ -145,25 +145,22 @@ async function route(req, res) {
   // 目录会带着残余会话在派生列表里复活
   if (url.pathname === "/api/workspaces/clear-sessions" && req.method === "POST") {
     const body = await readBody(req);
-    const list = (Array.isArray(body.cwds) ? body.cwds : [body.cwd]).filter(
-      (p) => typeof p === "string" && path.isAbsolute(p),
-    );
+    const list = cwdListFromBody(body);
     if (!list.length) return send(res, 400, { error: "cwd/cwds required" });
-    const want = new Set();
-    for (const c of list) {
+    // realpath 失败退回字面 resolve:目录刚被删时仍能按 slug 匹配找会话文件
+    const realOf = async (p) => {
       try {
-        want.add(await fs.promises.realpath(c));
+        return await fs.promises.realpath(p);
       } catch {
-        want.add(path.resolve(c));
+        return path.resolve(p);
       }
-    }
+    };
+    const want = new Set();
+    for (const c of list) want.add(await realOf(c));
     for (const [id, e] of [...core.live]) {
       if (!e.s?.sessionFile || e.s.isStreaming || !e.cwd) continue;
-      let real = null;
-      try {
-        real = await fs.promises.realpath(e.cwd);
-      } catch {}
-      if (!real || !want.has(real)) continue;
+      const real = await realOf(e.cwd);
+      if (!want.has(real)) continue;
       // 工作区清理顺带卸载会话:解决卡→断流→dispose→摘表;单个坏会话不阻断批量(swallowDispose 默认 true)
       await unloadEntry(id, e);
     }
