@@ -269,7 +269,6 @@ class _AskCardBodyState extends State<_AskCardBody>
                               minLines: 1,
                               maxLines: 4,
                               maxLength: 1000,
-                              autofocus: true,
                               style: TextStyle(
                                 fontSize: T.fsBody,
                                 height: 1.4,

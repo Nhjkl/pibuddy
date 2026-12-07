@@ -718,41 +718,44 @@ class InputBar extends StatelessWidget {
                             ),
                           ),
                         ),
-                      TextField(
-                        controller: c.input,
-                        minLines: 1,
-                        maxLines: 5,
-                        // 手机软键盘:回车即换行(不要“发送”键把回车抢走);
-                        // web/桌面有物理键盘,回车发送、Shift+Enter 换行
-                        textInputAction: kIsWeb
-                            ? TextInputAction.send
-                            : TextInputAction.newline,
-                        onSubmitted: kIsWeb ? (_) => c.send() : null,
-                        style: TextStyle(
-                          fontSize: T.fsRead,
-                          height: 1.45,
-                          color: cs.onSurface,
-                        ),
-                        decoration: InputDecoration(
-                          // web/桌面有物理键盘,提示换行快捷键;手机软键盘用回车即可换行;
-                          // 选了 skill 后提示变参数位(skill 本身就是内容,可空发送)
-                          hintText: c.api == null
-                              ? '连接服务器后开始对话…'
-                              : c.selectedSkill != null
-                              ? '给 ${c.selectedSkill!.name} 的参数(可空)'
-                              : kIsWeb
-                              ? '输入消息,/ 调用技能,Shift+Enter 换行'
-                              : '输入消息,/ 调用技能',
-                          hintStyle: TextStyle(
-                            color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                      _TapToFocus(
+                        builder: (context, node) => TextField(
+                          focusNode: node,
+                          controller: c.input,
+                          minLines: 1,
+                          maxLines: 5,
+                          // 手机软键盘:回车即换行(不要“发送”键把回车抢走);
+                          // web/桌面有物理键盘,回车发送、Shift+Enter 换行
+                          textInputAction: kIsWeb
+                              ? TextInputAction.send
+                              : TextInputAction.newline,
+                          onSubmitted: kIsWeb ? (_) => c.send() : null,
+                          style: TextStyle(
+                            fontSize: T.fsRead,
+                            height: 1.45,
+                            color: cs.onSurface,
                           ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          filled: false,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 16,
+                          decoration: InputDecoration(
+                            // web/桌面有物理键盘,提示换行快捷键;手机软键盘用回车即可换行;
+                            // 选了 skill 后提示变参数位(skill 本身就是内容,可空发送)
+                            hintText: c.api == null
+                                ? '连接服务器后开始对话…'
+                                : c.selectedSkill != null
+                                ? '给 ${c.selectedSkill!.name} 的参数(可空)'
+                                : kIsWeb
+                                ? '输入消息,/ 调用技能,Shift+Enter 换行'
+                                : '输入消息,/ 调用技能',
+                            hintStyle: TextStyle(
+                              color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 16,
+                            ),
                           ),
                         ),
                       ),
@@ -957,4 +960,43 @@ class InputBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 输入框「只在点击时聚焦」:被弹层/对话框/图片预览等路由盖住期间禁止聚焦,
+/// 这样路由 pop 时框架的 setFirstFocus 不会把焦点(连带软键盘)还给输入框——
+/// Android 上表现成关掉弹层后键盘自己弹出来、页面跟着乱跳。
+/// 禁焦/解禁都延到帧末做,避免和路由自己的焦点切换抢。
+class _TapToFocus extends StatefulWidget {
+  const _TapToFocus({required this.builder});
+
+  final Widget Function(BuildContext context, FocusNode node) builder;
+
+  @override
+  State<_TapToFocus> createState() => _TapToFocusState();
+}
+
+class _TapToFocusState extends State<_TapToFocus> {
+  final _node = FocusNode(debugLabel: 'input');
+  var _covered = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final covered = ModalRoute.isCurrentOf(context) == false;
+    if (covered == _covered) return;
+    _covered = covered;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || covered != _covered) return;
+      _node.canRequestFocus = !covered;
+    });
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _node);
 }
