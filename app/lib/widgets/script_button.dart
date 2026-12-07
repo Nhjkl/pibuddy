@@ -11,7 +11,7 @@ import '../tokens.dart';
 
 import 'radial_menu.dart';
 
-/// 输入卡顶部路径条最左的 ▷ 钮(.agents/scripts 项目快捷按钮的唯一入口):
+/// 底行 + 键左侧的 ▷ 钮(.agents/scripts 项目快捷按钮的唯一入口):
 /// 点开在上方弹出纵向栈菜单(与底行 + 键同一套浮动菜单),列出本项目的按钮,
 /// 下面跟「管理 / 让 AI 补齐 / 自定义 / 刷新」;空项目也显示,菜单里只有「让 AI 生成」。
 /// 有按钮在运行时图标换成转圈,最近一次失败留红点;没连上服务时不显示。
@@ -51,7 +51,6 @@ class _ScriptButtonState extends State<ScriptButton> {
       center: box.localToGlobal(box.size.center(Offset.zero)),
       centerIcon: Icons.close,
       centerTooltip: '关闭菜单',
-      alignLeft: true, // 钮贴着卡片左缘,胶囊栈左对齐才不会出屏
       onClosed: () => _menu = null,
       actions: [
         // 本项目的按钮:运行中/上次失败带在文字后面,一眼看出状态
@@ -151,10 +150,10 @@ class _ScriptButtonState extends State<ScriptButton> {
         });
         final dim = sc.scripts.isEmpty;
         final Widget glyph = running
-            ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
+            ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
             : Icon(
                 Icons.playlist_play_rounded,
-                size: 20,
+                size: 26,
                 color: dim ? cs.onSurfaceVariant.withValues(alpha: .55) : cs.onSurfaceVariant,
               );
         return Material(
@@ -167,10 +166,10 @@ class _ScriptButtonState extends State<ScriptButton> {
             child: Tooltip(
               message: dim ? '项目快捷按钮(还没生成,点开让 AI 生成)' : '项目快捷按钮',
               child: ConstrainedBox(
-                // 路径条比底行矮一档:36 热区 + 20 图标
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                // 底行按钮热区统一 44(input-polish 定值),图标比 + 键小一档
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 child: Padding(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(9),
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [

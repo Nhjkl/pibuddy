@@ -132,13 +132,9 @@ class _PathBar extends StatelessWidget {
         borderRadius: radius,
         onTap: () => showWorkspaceTreeSheet(context, c),
         child: Padding(
-          // 底部 6:钮高 36 比路径文字高,行高由钮决定
-          padding: EdgeInsets.fromLTRB(2, ctxTop ? 16 : 0, 2, 6),
+          padding: EdgeInsets.fromLTRB(2, ctxTop ? 16 : 0, 2, 10),
           child: Row(
             children: [
-              // 项目快捷按钮入口:在当前目录左侧,点开向上弹菜单(与底行 + 键同一套)
-              ScriptButton(c),
-              const SizedBox(width: 6),
               Icon(
                 temp ? Icons.bolt_rounded : Icons.folder_rounded,
                 size: 13,
@@ -764,7 +760,7 @@ class InputBar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // 底行只留高频动作(模型/图片/发送):热区统一 44dp、6px 间距,
+                      // 底行高频动作(模型/快捷按钮/图片/发送):热区统一 44dp、6px 间距,
                       // 与文字区之间加发丝线自成一层(input-bottom 原型 A+B 合体);
                       // 历史 + 工作区入口已上移到顶部路径条,模型 chip 不再被挤压
                       Padding(
@@ -798,6 +794,10 @@ class InputBar extends StatelessWidget {
                               ),
                               // 模型 chip 与 + 键之间留 8px 缝隙(chip 文字长时不顶住)
                               const SizedBox(width: 8),
+                              // 项目快捷按钮(▷):点开在上方弹出纵向栈菜单(本项目按钮 +
+                              // 管理/补齐/刷新),与 + 键、忙时发送键同一套浮动菜单
+                              ScriptButton(c),
+                              const SizedBox(width: 6),
                               // 附件键(相册 / 拍照 / 文件):淡底胶囊,与模型 chip 同款;
                               // 点开在上方弹出纵向栈动作,与忙时发送键同一套浮动菜单
                               AttachButton(c),

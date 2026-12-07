@@ -164,7 +164,7 @@ class ChatController extends ChangeNotifier {
     scripts.addListener(_notify); // 项目快捷按钮:列表/运行态变化 → 整体重建
   }
 
-  /// 项目快捷按钮(.agents/scripts 规范):列表 + 运行流;UI 用 ScriptButton(路径条左侧 ▷ 钮)
+  /// 项目快捷按钮(.agents/scripts 规范):列表 + 运行流;UI 用 ScriptButton(底行 + 键左侧 ▷ 钮)
   final scripts = ScriptController();
   String get cwdPath => _cwd;
 

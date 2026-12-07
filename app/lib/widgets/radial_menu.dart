@@ -38,10 +38,10 @@ class RadialMenu {
 /// 以 [center](全局坐标)为锚点弹出纵向栈浮动菜单:动作以「图标+文字」胶囊
 /// 右对齐竖排悬在锚点上方(input-bottom 原型 C 方案),可读性优先、后续加子项不挤;
 /// 锚点贴屏幕左缘时传 [alignLeft],胶囊改为左对齐(栈从锚点左下角长出),否则会被
-/// 窄屏边距挤出屏幕。
+/// 窄屏边距挤出屏幕;不传时自动判断:锚点在屏幕左半边就左对齐。
 /// 压暗背景保留、中心换成 [centerIcon](品牌渐变圆钮),点胶囊执行动作,
 /// 点遮罩或中心关闭。发送键(忙时:排队/插话/终止)、附件键(相册/拍照/文件)
-/// 与路径条的快捷按钮钮共用。
+/// 与底行快捷按钮的 ▷ 钮共用。
 RadialMenu openRadialMenu({
   required BuildContext context,
   required Offset center,
@@ -51,6 +51,8 @@ RadialMenu openRadialMenu({
   bool alignLeft = false,
   VoidCallback? onClosed,
 }) {
+  // 锚点在屏幕左半边时自动左对齐(右对齐栈会往左溢出屏幕),否则右对齐
+  final left = alignLeft || center.dx < MediaQuery.of(context).size.width / 2;
   final cs = Theme.of(context).colorScheme;
   late final RadialMenu menu;
   final entry = OverlayEntry(
@@ -60,7 +62,7 @@ RadialMenu openRadialMenu({
       actions: actions,
       centerIcon: centerIcon,
       centerTooltip: centerTooltip,
-      alignLeft: alignLeft,
+      alignLeft: left,
       onDismiss: menu.close,
     ),
   );
