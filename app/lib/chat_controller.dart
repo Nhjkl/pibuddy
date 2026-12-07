@@ -48,6 +48,20 @@ class SkillInfo {
   );
 }
 
+/// 站内通知(前台轻提示):由 ChatScreen 消费后置 null。
+/// 带sid/cwd 的是可跳转的任务完成通知,SnackBar 附「查看」动作回跳到该会话
+/// (path 可空:旧服务端 task_done 不带,回跳时退化为按会话 id 匹配)
+class AppNotice {
+  final String text;
+  final String? sid; // 跳转目标会话 id
+  final String? cwd; // 目标会话所在工作区
+  final String? path; // 会话文件路径(可靠凭据,服务器重启后 id 会失效)
+  const AppNotice(this.text, {this.sid, this.cwd, this.path});
+
+  /// 可回跳:至少要有目标会话 id 与工作区
+  bool get canJump => sid != null && cwd != null;
+}
+
 class ChatController extends ChangeNotifier {
   static const demo = bool.fromEnvironment('DEMO'); // 截图专用:打开即出模型底部弹层
 
@@ -127,7 +141,7 @@ class ChatController extends ChangeNotifier {
   StreamSubscription? gSub;
   void Function()? gCancel;
   Timer? gRetry;
-  String? notice; // 前台轻提示,由 ChatScreen 消费后置 null
+  AppNotice? notice; // 站内通知(轻提示/任务完成可跳转),由 ChatScreen 消费后置 null
 
   // ---- 决策卡(ask_user)状态 ----
   UiRequest? pendingReq; // 当前会话挂起的决策卡(服务端 sequential,至多一张)
@@ -293,19 +307,30 @@ class ChatController extends ChangeNotifier {
     final sid = parts[0];
     final cwd = parts[2];
     final path = parts.sublist(3).join('|'); // 路径本身理论可含 '|',合并回去
-    if (sid == sessionId) return; // 就在这个会话里,卡已在屏上
+    await openSession(sid: sid, cwd: cwd, path: path);
+  }
+
+  /// 跳到指定会话(决策卡系统通知 / 站内任务完成通知「查看」共用):
+  /// 按 cwd+path 在会话列表找到目标后重开;path 空时退化为按 id 匹配
+  Future<void> openSession({
+    required String sid,
+    required String cwd,
+    String? path,
+  }) async {
+    if (sid == sessionId || api == null) return; // 就在这个会话里,无需跳转
     try {
       final r = await api!.get('/api/sessions', {'cwd': cwd});
       Map<String, dynamic>? hit;
       for (final s
           in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
-        if (s['id'] == sid || s['path'] == path) {
+        final p = s['path'] as String?;
+        if (s['id'] == sid || (path != null && path.isNotEmpty && p == path)) {
           hit = s;
           break;
         }
       }
       if (hit == null) {
-        notice = '该会话已不存在,无法打开';
+        notice = AppNotice('该会话已不存在,无法打开');
         _notify();
         return;
       }
@@ -321,7 +346,7 @@ class ChatController extends ChangeNotifier {
         path: hit['path'] as String?,
       );
     } catch (_) {
-      notice = '打开会话失败,请重试';
+      notice = AppNotice('打开会话失败,请重试');
       _notify();
     }
   }
@@ -652,7 +677,7 @@ TextFormField(
   /// force 用于还原已发消息(撤回/编辑重发),不受上限约束
   bool addQuote(Quote q, {bool force = false}) {
     if (!force && pendingQuotes.length >= quoteMax) {
-      notice = '最多引用 $quoteMax 段';
+      notice = AppNotice('最多引用 $quoteMax 段');
       _notify();
       return false;
     }
@@ -717,7 +742,7 @@ TextFormField(
       skillsAt = DateTime.now();
     } catch (_) {
       // 失败保留旧列表;从未成功过才提示,下次输入 / 自动重试
-      if (skills.isEmpty && !_disposed) notice = '技能列表加载失败,再输一次 / 可重试';
+      if (skills.isEmpty && !_disposed) notice = AppNotice('技能列表加载失败,再输一次 / 可重试');
     } finally {
       if (!_disposed) {
         skillsLoading = false;
@@ -1079,6 +1104,7 @@ TextFormField(
             gid,
             name: ev['name'] as String?,
             cwd: ev['cwd'] as String?,
+            path: ev['path'] as String?,
           );
         }
       },
@@ -1135,7 +1161,8 @@ TextFormField(
     if (changed) _notify();
   }
 
-  Future<void> _notifyBgDone(String id, {String? name, String? cwd}) async {
+  Future<void> _notifyBgDone(String id,
+      {String? name, String? cwd, String? path}) async {
     var n = (name != null && name.isNotEmpty) ? name : '';
     if (n.isEmpty) {
       // 老服务端不带 name:按会话列表反查(仅打开中的会话拿得到)
@@ -1148,7 +1175,9 @@ TextFormField(
       } catch (_) {}
     }
     if (_disposed) return;
-    notice = '「${n.isEmpty ? '后台会话' : n}」已完成';
+    // 站内通知:带跳转凭据,SnackBar 附「查看」回跳到该会话
+    notice = AppNotice('「${n.isEmpty ? '后台会话' : n}」已完成',
+        sid: id, cwd: cwd ?? _cwd, path: path);
     _notify();
   }
 
@@ -1623,11 +1652,11 @@ TextFormField(
       );
     } on ApiException catch (e) {
       if (_disposed || sessionId != sid || e.status == 410) return;
-      notice = '改为手动失败（HTTP ${e.status}），倒计时可能仍会继续';
+      notice = AppNotice('改为手动失败（HTTP ${e.status}），倒计时可能仍会继续');
       _notify();
     } catch (e) {
       if (_disposed || sessionId != sid) return;
-      notice = '改为手动失败，倒计时可能仍会继续';
+      notice = AppNotice('改为手动失败，倒计时可能仍会继续');
       _notify();
     }
   }
@@ -1654,12 +1683,12 @@ TextFormField(
       if (_disposed || sessionId != sid) return;
       if (e.status == 410) return; // 已被应答/已过期:另一端已处理,静默
       pendingReq = req;
-      notice = '决策卡提交失败（HTTP ${e.status}），请重试';
+      notice = AppNotice('决策卡提交失败（HTTP ${e.status}），请重试');
       _notify();
     } catch (e) {
       if (_disposed || sessionId != sid) return;
       pendingReq = req;
-      notice = '决策卡提交失败，请重试';
+      notice = AppNotice('决策卡提交失败，请重试');
       _notify();
     }
   }
@@ -1706,7 +1735,7 @@ TextFormField(
         imgs.isEmpty &&
         files.isEmpty &&
         quotes.isEmpty) {
-      notice = '已按 ${sk.name} 的指令执行'; // 空参数发出有轻提示,消息不拦
+      notice = AppNotice('已按 ${sk.name} 的指令执行'); // 空参数发出有轻提示,消息不拦
     }
     // SSE 已断时先试探重连(HTTP 可能仍通,POST 会成功,流靠重连补回)
     if (sessionId != null && !connected) {

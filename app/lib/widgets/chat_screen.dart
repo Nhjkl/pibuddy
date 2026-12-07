@@ -88,12 +88,28 @@ class _ChatScreenState extends State<ChatScreen>
       _lastSig = sig;
       setState(() {});
     }
-    final n = c.notice; // 后台会话完成等轻提示
+    final n = c.notice; // 后台会话完成等站内通知
     if (n != null) {
       c.notice = null;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(n), duration: const Duration(seconds: 3)),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar() // 新通知顶掉旧的,不排队堆积
+        ..showSnackBar(
+          SnackBar(
+            content: Text(n.text),
+            // 带回跳动作时给足点击时间;全局 snackBarTheme 已定位在输入卡上方
+            duration: Duration(seconds: n.canJump ? 6 : 3),
+            action: n.canJump
+                ? SnackBarAction(
+                    label: '查看',
+                    onPressed: () => c.openSession(
+                      sid: n.sid!,
+                      cwd: n.cwd!,
+                      path: n.path,
+                    ),
+                  )
+                : null,
+          ),
+        );
     }
     _scrollDown();
   }

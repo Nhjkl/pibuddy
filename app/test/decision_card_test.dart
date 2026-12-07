@@ -150,7 +150,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 60));
     await c.answerUi('x');
     expect(c.pendingReq?.id, 'r2'); // 恢复原卡
-    expect(c.notice, contains('HTTP 500'));
+    expect(c.notice?.text, contains('HTTP 500'));
 
     // 410:另一端已处理,静默
     uiResponseStatus = 410;
@@ -158,7 +158,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 60));
     await c.answerUi('y');
     expect(c.pendingReq, isNull);
-    expect(c.notice, isNot(contains('HTTP 410')));
+    expect(c.notice?.text, isNot(contains('HTTP 410')));
   });
 
   test('cancelUi:cancelled:true 路径,✕ 无二次确认', () async {
@@ -238,6 +238,43 @@ void main() {
     await pushG({'t': 'task_done', 'id': 'other2', 'name': 'x'});
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(c.bgAsks.containsKey('other2'), isFalse);
+  });
+
+  test('task_done 站内通知:带凭据可回跳;name 缺失按列表反查', () async {
+    final server = await startServer();
+    addTearDown(server.close);
+    final c = await attach(server);
+    addTearDown(c.dispose);
+
+    // 新服务端:task_done 带 name/path → 通知带回跳凭据
+    await pushG({'t': 'task_done', 'id': 'bg1', 'cwd': '/w', 'name': '后台会话', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    final n = c.notice!;
+    expect(n.text, '「后台会话」已完成');
+    expect(n.canJump, isTrue);
+    expect((n.sid, n.cwd, n.path), ('bg1', '/w', '/w/.pi/sessions/bg1.jsonl'));
+
+    // 「查看」回跳:GET 列表 → POST {cwd,path} → 切到该会话
+    await c.openSession(sid: 'bg1', cwd: '/w', path: '/w/.pi/sessions/bg1.jsonl');
+    expect(posts.single.body, {'cwd': '/w', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    expect(c.sessionId, 'bg1');
+
+    // 老服务端:不带 name/path → 按列表反查名字,仍可凭 sid+cwd 跳(id 匹配)
+    await c.useSession('s9', '测试会话'); // 回到 s9:bg1 不再是当前会话,task_done 才会提醒
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    c.notice = null;
+    gets.clear();
+    posts.clear();
+    await pushG({'t': 'task_done', 'id': 'bg1', 'cwd': '/w'});
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(c.notice!.text, '「后台会话」已完成'); // 反查拿到 bg1 的名字
+    expect(c.notice!.path, isNull);
+    expect(c.notice!.canJump, isTrue);
+    await c.openSession(sid: 'bg1', cwd: '/w');
+    expect(gets.length, 2); // 反查名字一次 + 回跳列表一次
+    expect(gets.last.contains('cwd=%2Fw'), isTrue);
+    expect(posts.single.body, {'cwd': '/w', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    expect(c.sessionId, 'bg1');
   });
 
   /// [settle]=false 给带倒计时的卡:ticker 常驻时 pumpAndSettle 永不收敛,改走定长 pump
@@ -375,14 +412,14 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 60));
     await c.manualUi();
     await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(c.notice, isNot(contains('410')));
+    expect(c.notice?.text, isNot(contains('410')));
 
     uiResponseStatus = 500;
     await push({'t': 'ui_request', 'req': _autoReq('r3'), 'seq': 12});
     await Future<void>.delayed(const Duration(milliseconds: 60));
     await c.manualUi();
     await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(c.notice, contains('HTTP 500'));
+    expect(c.notice?.text, contains('HTTP 500'));
     expect(c.pendingReq?.id, 'r3'); // 卡不动
   });
 

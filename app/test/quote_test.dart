@@ -71,7 +71,7 @@ void main() {
       expect(c.addQuote(Quote('2', 'assistant')), isTrue);
       expect(c.addQuote(Quote('3', 'assistant')), isTrue);
       expect(c.addQuote(Quote('4', 'assistant')), isFalse);
-      expect(c.notice, '最多引用 $quoteMax 段');
+      expect(c.notice?.text, '最多引用 $quoteMax 段');
     });
   });
 
