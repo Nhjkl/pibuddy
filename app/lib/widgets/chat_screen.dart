@@ -104,11 +104,8 @@ class _ChatScreenState extends State<ChatScreen>
             action: n.canJump
                 ? SnackBarAction(
                     label: '查看',
-                    onPressed: () => c.openSession(
-                      sid: n.sid!,
-                      cwd: n.cwd!,
-                      path: n.path,
-                    ),
+                    onPressed: () =>
+                        c.openSession(sid: n.sid!, cwd: n.cwd!, path: n.path),
                   )
                 : null,
           ),
@@ -1153,7 +1150,11 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text(ok ? '「${r.title}」完成 · ${fmtMs(r.ms)}' : '「${r.title}」${stateLabel(r)} · ${fmtMs(r.ms)}'),
+        content: Text(
+          ok
+              ? '「${r.title}」完成 · ${fmtMs(r.ms)}'
+              : '「${r.title}」${stateLabel(r)} · ${fmtMs(r.ms)}',
+        ),
         action: SnackBarAction(
           label: ok ? '查看' : '交给 AI',
           onPressed: () {
@@ -1188,46 +1189,65 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
                 for (final r in runs)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
-                    child: Material(
-                      color: cs.surfaceContainerHighest,
-                      elevation: 4,
-                      shadowColor: Colors.black.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(T.rChip),
-                      child: InkWell(
+                    child: DecoratedBox(
+                      // 阴影走 palette.shadowLift:tokens 规定阴影不写死(review #10)
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
                         borderRadius: BorderRadius.circular(T.rChip),
-                        onTap: () => showScriptRunSheet(context, widget.c, r.id),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                width: 12,
-                                height: 12,
-                                child: CircularProgressIndicator(strokeWidth: 1.5, color: p.accent),
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  [
-                                    '「${r.title}」',
-                                    fmtMs(
-                                      DateTime.now().millisecondsSinceEpoch - r.startedAt + widget.c.serverSkewMs,
-                                    ),
-                                    if (r.detached) '重连中',
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: T.fsLabel,
-                                    fontWeight: FontWeight.w600,
-                                    color: cs.onSurfaceVariant,
+                        boxShadow: p.shadowLift,
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(T.rChip),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(T.rChip),
+                          onTap: () =>
+                              showScriptRunSheet(context, widget.c, r.id),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.5,
+                                    color: p.accent,
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Icon(Icons.chevron_right_rounded, size: 16, color: cs.onSurfaceVariant),
-                            ],
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    [
+                                      '「${r.title}」',
+                                      fmtMs(
+                                        DateTime.now().millisecondsSinceEpoch -
+                                            r.startedAt +
+                                            widget.c.serverSkewMs,
+                                      ),
+                                      if (r.detached) '重连中',
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: T.fsLabel,
+                                      fontWeight: FontWeight.w600,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 16,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

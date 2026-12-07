@@ -65,7 +65,7 @@ class _ScriptButtonState extends State<ScriptButton> {
         // 本项目的按钮:运行中带耗时,一眼看出状态
         RadialAction(
           icon: _iconFor(s),
-          label: _menuLabel(sc, s),
+          label: _menuLabel(sc, s, c.serverSkewMs),
           color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent),
           onTap: () {
             _close();
@@ -146,17 +146,21 @@ class _ScriptButtonState extends State<ScriptButton> {
   void _generate({bool regenerate = false}) {
     final c = widget.c;
     if (c.busy) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('AI 正在运行,稍后再试')));
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(const SnackBar(content: Text('AI 正在运行,稍后再试')));
       return;
     }
     c.generateScripts(regenerate: regenerate);
   }
 
-  static String _menuLabel(ScriptController sc, PbScript s) {
+  static String _menuLabel(ScriptController sc, PbScript s, int skewMs) {
     final run = sc.runningOf(s) ?? sc.lastRunOf(s);
     if (run == null) return s.title;
     if (run.running) {
-      final ms = DateTime.now().millisecondsSinceEpoch - run.startedAt;
+      final ms =
+          DateTime.now().millisecondsSinceEpoch -
+          run.startedAt +
+          skewMs; // 与浮条/管理页同源钟差(review #8)
       return '${s.title} · ${fmtMs(ms < 0 ? 0 : ms)}';
     }
     if (run.state == 'aborted') return s.title;
@@ -184,13 +188,22 @@ class _ScriptButtonState extends State<ScriptButton> {
                 width: 26,
                 height: 26,
                 child: Center(
-                  child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent)),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: p.accent,
+                    ),
+                  ),
                 ),
               )
             : Icon(
                 Icons.playlist_play_rounded,
                 size: 26,
-                color: dim ? cs.onSurfaceVariant.withValues(alpha: .55) : cs.onSurfaceVariant,
+                color: dim
+                    ? cs.onSurfaceVariant.withValues(alpha: .55)
+                    : cs.onSurfaceVariant,
               );
         return Material(
           color: p.fillSubtle,
@@ -217,7 +230,10 @@ class _ScriptButtonState extends State<ScriptButton> {
                           child: Container(
                             width: 7,
                             height: 7,
-                            decoration: BoxDecoration(color: p.danger, shape: BoxShape.circle),
+                            decoration: BoxDecoration(
+                              color: p.danger,
+                              shape: BoxShape.circle,
+                            ),
                           ),
                         ),
                     ],
@@ -238,44 +254,281 @@ IconData _iconFor(PbScript s) {
   return s.long ? Icons.bolt_rounded : Icons.play_arrow_rounded;
 }
 
-/// 管理页:列出本项目全部按钮,点一个进「改 / 删 / 最近运行 / 复制路径」
+/// 管理页:列出本项目全部按钮,按 @group 分组,≥8 个出搜索框;
+/// 运行中实时耗时,跑过的显示上次结果;点卡片进「改 / 删 / 带参数运行」菜单。
 Future<void> showManageSheet(BuildContext context, ChatController c) {
-  final p = context.palette;
   return showModalBottomSheet(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
     builder: (ctx) => ListenableBuilder(
-      listenable: c,
-      builder: (ctx, _) => SafeArea(
+      // c:scripts_changed 重拉/切工作区;sc:运行中每秒刷耗时
+      listenable: Listenable.merge([c, c.scripts]),
+      builder: (ctx, _) => _ManageSheet(c: c),
+    ),
+  );
+}
+
+class _ManageSheet extends StatefulWidget {
+  final ChatController c;
+  const _ManageSheet({required this.c});
+  @override
+  State<_ManageSheet> createState() => _ManageSheetState();
+}
+
+class _ManageSheetState extends State<_ManageSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final sc = widget.c.scripts;
+    final all = sc.scripts;
+    final q = _q.trim().toLowerCase();
+    final list = q.isEmpty
+        ? all
+        : all
+              .where(
+                (s) => '${s.title} ${s.desc} ${s.group} ${s.file}'
+                    .toLowerCase()
+                    .contains(q),
+              )
+              .toList();
+    // 分组:按 @group 首次出现顺序,未分组的归「其它」;整体只有一组时省组头
+    final order = <String>[];
+    final byGroup = <String, List<PbScript>>{};
+    for (final s in list) {
+      final g = s.group.isEmpty ? '其它' : s.group;
+      if (!byGroup.containsKey(g)) {
+        byGroup[g] = [];
+        order.add(g);
+      }
+      byGroup[g]!.add(s);
+    }
+    final showHeaders =
+        order.length > 1 || (order.length == 1 && order.first != '其它');
+    return SafeArea(
+      child: ConstrainedBox(
+        // 按钮多时限高滚动,不再 Column 溢出
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.72,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final s in c.scripts.scripts)
-              ListTile(
-                leading: Icon(_iconFor(s), color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent)),
-                title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(
-                  s.desc.isEmpty ? s.file : s.desc,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: T.fsMicro, color: p.thinking),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '管理按钮',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          all.isEmpty
+                              ? '还没有任何按钮'
+                              : '${all.length} 个 · 改 / 删交给 AI',
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            color: p.thinking,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (all.isNotEmpty)
+                    IconButton(
+                      tooltip: '重新扫描',
+                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                      onPressed: () => sc.refresh(
+                        widget.c.api,
+                        widget.c.cwdPath,
+                        force: true,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (all.length >= 8)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: TextField(
+                  onChanged: (v) => setState(() => _q = v),
+                  style: const TextStyle(fontSize: T.fsBody),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    hintText: '搜索按钮…',
+                    hintStyle: TextStyle(
+                      fontSize: T.fsMicro,
+                      color: p.thinking,
+                    ),
+                    filled: true,
+                    fillColor: p.codeBg,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(T.rInner),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
                 ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  showScriptMenu(context, c, s);
-                },
+              ),
+            if (all.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                child: Column(
+                  children: [
+                    Icon(Icons.widgets_outlined, size: 32, color: p.thinking),
+                    const SizedBox(height: 8),
+                    Text(
+                      '本项目还没有快捷按钮',
+                      style: const TextStyle(fontSize: T.fsBody),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: sc.generatePrompt.isEmpty
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              widget.c.input.text = sc.generatePrompt;
+                              widget.c.send();
+                            },
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                      label: const Text('让 AI 按规范生成'),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.only(bottom: 8),
+                  children: [
+                    for (final g in order) ...[
+                      if (showHeaders)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                          child: Text(
+                            g,
+                            style: TextStyle(
+                              fontSize: T.fsMicro,
+                              fontWeight: FontWeight.w700,
+                              color: p.thinking,
+                            ),
+                          ),
+                        ),
+                      for (final s in byGroup[g]!) _tile(s),
+                    ],
+                    if (list.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          '没有匹配「$_q」的按钮',
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            color: p.thinking,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _tile(PbScript s) {
+    final p = context.palette;
+    final sc = widget.c.scripts;
+    final running = sc.runningOf(s);
+    // 上次已结束的运行:trailing 显示结果小图标
+    ScriptRun? last;
+    for (final r in sc.runs.values) {
+      if (r.scriptId != s.id || r.running) continue;
+      if (last == null || r.startedAt > last.startedAt) last = r;
+    }
+    final head = s.desc.isNotEmpty ? s.desc : s.file;
+    final meta = [
+      if (head.isNotEmpty) head,
+      if (s.params.isNotEmpty) '${s.params.length} 参数',
+      if (s.confirm.isNotEmpty) '需确认',
+      if (s.then.isNotEmpty) 'then',
+    ].join(' · ');
+    return ListTile(
+      leading: Icon(
+        _iconFor(s),
+        color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent),
+      ),
+      title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: meta.isEmpty
+          ? null
+          : Text(
+              meta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: T.fsMicro, color: p.thinking),
+            ),
+      trailing: running != null
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.fiber_manual_record, size: 8, color: p.accent),
+                const SizedBox(width: 4),
+                Builder(
+                  builder: (ctx) {
+                    final elapsed =
+                        DateTime.now().millisecondsSinceEpoch -
+                        running.startedAt +
+                        widget.c.serverSkewMs;
+                    return Text(
+                      fmtMs(elapsed < 0 ? 0 : elapsed),
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        color: p.accent,
+                        fontFamily: 'monospace',
+                      ),
+                    );
+                  },
+                ),
+              ],
+            )
+          : last != null
+          ? Icon(
+              last.ok
+                  ? Icons.check_circle_outline_rounded
+                  : last.state == 'aborted'
+                  ? Icons.stop_circle_outlined
+                  : Icons.error_outline_rounded,
+              size: 18,
+              color: last.ok
+                  ? p.success
+                  : (last.state == 'aborted' ? p.thinking : p.danger),
+            )
+          : Icon(Icons.chevron_right_rounded, size: 18, color: p.thinking),
+      onTap: () {
+        Navigator.pop(context);
+        showScriptMenu(context, widget.c, s); // 进「改/删/带参数运行」菜单,不是直接跑
+      },
+    );
+  }
 }
 
 /// 点按钮的唯一入口:运行中 → 看运行卡;需参数 → 表单;需确认 → 对话框;然后启动。
 /// 启动后不自动开运行卡:顶部浮条接管进度,结束有回执,聊天不被打断。
 /// [forceForm] 强制弹参数表单(管理页「带参数运行」用,改参数重跑)。
-Future<void> tapScript(BuildContext context, ChatController c, PbScript s, {bool forceForm = false}) async {
+Future<void> tapScript(
+  BuildContext context,
+  ChatController c,
+  PbScript s, {
+  bool forceForm = false,
+}) async {
   final api = c.api;
   if (api == null) return;
   final sc = c.scripts;
@@ -295,10 +548,14 @@ Future<void> tapScript(BuildContext context, ChatController c, PbScript s, {bool
   }
 
   // 参数全有默认值(选项/默认)→ 直接用默认跑,不弹表单;要改参数走「带参数运行」
-  final skippable = s.params.every((p) => p.choices.isNotEmpty || p.hasDefault); // [] 空默认也算
+  final skippable = s.params.every(
+    (p) => p.choices.isNotEmpty || p.hasDefault,
+  ); // [] 空默认也算
   var args = <String>[];
   if (s.params.isNotEmpty && (forceForm || !skippable)) {
-    args = await showParamSheet(context, s, last: sc.lastParams[s.id]) ?? <String>[];
+    args =
+        await showParamSheet(context, s, last: sc.lastParams[s.id]) ??
+        <String>[];
     if (args.isEmpty) return;
   } else if (s.params.isNotEmpty) {
     args = [
@@ -306,8 +563,8 @@ Future<void> tapScript(BuildContext context, ChatController c, PbScript s, {bool
         p.choices.isEmpty
             ? p.defaultValue
             : p.choices.contains(p.defaultValue)
-                ? p.defaultValue
-                : p.choices.first,
+            ? p.defaultValue
+            : p.choices.first,
     ];
   }
   if (s.confirm.isNotEmpty) {
@@ -322,12 +579,24 @@ Future<void> tapScript(BuildContext context, ChatController c, PbScript s, {bool
           children: [
             Text(s.confirm),
             const SizedBox(height: 8),
-            Text(s.file, style: TextStyle(fontSize: T.fsMicro, color: ctx.palette.thinking)),
+            Text(
+              s.file,
+              style: TextStyle(
+                fontSize: T.fsMicro,
+                color: ctx.palette.thinking,
+              ),
+            ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('执行')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('执行'),
+          ),
         ],
       ),
     );
@@ -338,18 +607,25 @@ Future<void> tapScript(BuildContext context, ChatController c, PbScript s, {bool
   } on ScriptException catch (e) {
     if (!context.mounted) return;
     if (e.runId != null) return showScriptRunSheet(context, c, e.runId!);
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(e.message)));
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(e.message)));
   }
 }
 
 /// 参数表单:按声明顺序;choices → 分段选择,否则文本框(helper = 说明 · 默认);
 /// [last] 上次填的值,优先于默认值预填
-Future<List<String>?> showParamSheet(BuildContext context, PbScript s, {List<String>? last}) {
+Future<List<String>?> showParamSheet(
+  BuildContext context,
+  PbScript s, {
+  List<String>? last,
+}) {
   return showModalBottomSheet<List<String>>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * .7,
+    ),
     builder: (_) => _ParamSheet(s: s, last: last),
   );
 }
@@ -371,22 +647,28 @@ class _ParamSheetState extends State<_ParamSheet> {
     super.initState();
     final last = widget.last;
     String lastOf(int i, String fallback) {
-      if (last == null || i >= last.length || last[i].trim().isEmpty) return fallback;
+      if (last == null || i >= last.length || last[i].trim().isEmpty)
+        return fallback;
       return last[i].trim();
     }
+
     _ctl = [
       for (var i = 0; i < widget.s.params.length; i++)
         TextEditingController(
-          text: widget.s.params[i].choices.isEmpty ? lastOf(i, widget.s.params[i].defaultValue) : '',
+          text: widget.s.params[i].choices.isEmpty
+              ? lastOf(i, widget.s.params[i].defaultValue)
+              : '',
         ),
     ];
     _picked = [
       for (var i = 0; i < widget.s.params.length; i++)
         widget.s.params[i].choices.contains(lastOf(i, ''))
             ? lastOf(i, '')
-            : widget.s.params[i].choices.contains(widget.s.params[i].defaultValue)
-                ? widget.s.params[i].defaultValue
-                : null,
+            : widget.s.params[i].choices.contains(
+                widget.s.params[i].defaultValue,
+              )
+            ? widget.s.params[i].defaultValue
+            : null,
     ];
   }
 
@@ -403,16 +685,31 @@ class _ParamSheetState extends State<_ParamSheet> {
     final p = context.palette;
     final s = widget.s;
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        MediaQuery.viewInsetsOf(context).bottom + 16,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            Icon(_iconFor(s), size: 16, color: p.accent),
-            const SizedBox(width: 8),
-            Expanded(child: Text(s.title, style: TextStyle(fontSize: T.fsBody, fontWeight: FontWeight.w700))),
-          ]),
+          Row(
+            children: [
+              Icon(_iconFor(s), size: 16, color: p.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.title,
+                  style: TextStyle(
+                    fontSize: T.fsBody,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           for (var i = 0; i < s.params.length; i++) ...[
             if (i > 0) const SizedBox(height: 12),
@@ -424,7 +721,15 @@ class _ParamSheetState extends State<_ParamSheet> {
               final args = <String>[];
               for (var i = 0; i < s.params.length; i++) {
                 final prm = s.params[i];
-                args.add(prm.choices.isEmpty ? _ctl[i].text.trim() : (_picked[i] ?? prm.defaultValue));
+                args.add(
+                  prm.choices.isEmpty
+                      ? _ctl[i].text.trim()
+                      // 与渲染一致(:624 选中态)和 skippable 同款 fallback:choices 无默认时提交第一项而不是空串(review #2)
+                      : (_picked[i] ??
+                            (prm.choices.contains(prm.defaultValue)
+                                ? prm.defaultValue
+                                : prm.choices.first)),
+                );
               }
               Navigator.pop(context, args);
             },
@@ -443,11 +748,21 @@ class _ParamSheetState extends State<_ParamSheet> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(fontSize: T.fsLabel, fontWeight: FontWeight.w600)),
-          if (prm.desc.isNotEmpty) Text(prm.desc, style: TextStyle(fontSize: T.fsMicro, color: p.thinking)),
+          Text(
+            label,
+            style: TextStyle(fontSize: T.fsLabel, fontWeight: FontWeight.w600),
+          ),
+          if (prm.desc.isNotEmpty)
+            Text(
+              prm.desc,
+              style: TextStyle(fontSize: T.fsMicro, color: p.thinking),
+            ),
           const SizedBox(height: 6),
           SegmentedButton<String>(
-            segments: [for (final ch in prm.choices) ButtonSegment(value: ch, label: Text(ch))],
+            segments: [
+              for (final ch in prm.choices)
+                ButtonSegment(value: ch, label: Text(ch)),
+            ],
             selected: {_picked[i] ?? prm.choices.first},
             showSelectedIcon: false,
             onSelectionChanged: (set) => setState(() => _picked[i] = set.first),
@@ -459,7 +774,11 @@ class _ParamSheetState extends State<_ParamSheet> {
       controller: _ctl[i],
       decoration: InputDecoration(
         labelText: label,
-        helperText: [prm.desc, if (prm.hasDefault) '默认:${prm.defaultValue.isEmpty ? '(空)' : prm.defaultValue}'].where((x) => x.isNotEmpty).join(' · '),
+        helperText: [
+          prm.desc,
+          if (prm.hasDefault)
+            '默认:${prm.defaultValue.isEmpty ? '(空)' : prm.defaultValue}',
+        ].where((x) => x.isNotEmpty).join(' · '),
         helperMaxLines: 2,
         isDense: true,
       ),
@@ -487,7 +806,11 @@ void scriptHandToAi(ChatController c, ScriptRun r) {
 }
 
 /// 长按按钮:改 / 删 / 看最近日志 / 复制路径(改与删都是把要求交给 AI,脚本由 AI 维护)
-Future<void> showScriptMenu(BuildContext context, ChatController c, PbScript s) async {
+Future<void> showScriptMenu(
+  BuildContext context,
+  ChatController c,
+  PbScript s,
+) async {
   final p = context.palette;
   final last = c.scripts.runningOf(s) ?? c.scripts.lastRunOf(s);
   await showModalBottomSheet(
@@ -498,8 +821,19 @@ Future<void> showScriptMenu(BuildContext context, ChatController c, PbScript s) 
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
-            title: Text(s.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text(s.file, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: T.fsMicro, fontFamily: 'monospace')),
+            title: Text(
+              s.title,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              s.file,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: T.fsMicro,
+                fontFamily: 'monospace',
+              ),
+            ),
           ),
           if (s.isRun && s.params.isNotEmpty && last == null)
             ListTile(
@@ -533,7 +867,11 @@ Future<void> showScriptMenu(BuildContext context, ChatController c, PbScript s) 
             ListTile(
               leading: Icon(Icons.receipt_long_outlined, color: p.thinking),
               title: Text(last.running ? '查看运行' : '最近一次运行'),
-              subtitle: Text(last.running ? '运行中' : '${stateLabel(last)} · ${last.logFile}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                last.running ? '运行中' : '${stateLabel(last)} · ${last.logFile}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               onTap: () {
                 Navigator.pop(ctx);
                 showScriptRunSheet(context, c, last.id);
@@ -571,19 +909,34 @@ String stateLabel(ScriptRun r) {
 
 String _fmtMs(int ms) => fmtMs(ms);
 
-String _fmtSize(int n) => n >= 1048576 ? '${(n / 1048576).toStringAsFixed(1)}M' : n >= 1024 ? '${(n / 1024).toStringAsFixed(0)}K' : '${n}B';
+String _fmtSize(int n) => n >= 1048576
+    ? '${(n / 1048576).toStringAsFixed(1)}M'
+    : n >= 1024
+    ? '${(n / 1024).toStringAsFixed(0)}K'
+    : '${n}B';
 
 String _tailLines(ScriptRun r, int n) =>
-    (r.lines.length <= n ? r.lines : r.lines.sublist(r.lines.length - n)).map((l) => l.line).join('\n');
+    (r.lines.length <= n ? r.lines : r.lines.sublist(r.lines.length - n))
+        .map((l) => l.line)
+        .join('\n');
 
 /// 运行卡:状态 + 计时 / 步骤 chip / 日志(reverse 列表自动贴底)/ 产物 / 停止·重连·交给 AI
-Future<void> showScriptRunSheet(BuildContext context, ChatController c, String runId) {
+Future<void> showScriptRunSheet(
+  BuildContext context,
+  ChatController c,
+  String runId,
+) {
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .78),
-    builder: (_) => ListenableBuilder(listenable: c, builder: (_, _) => _RunSheet(c: c, runId: runId)),
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * .78,
+    ),
+    builder: (_) => ListenableBuilder(
+      listenable: c,
+      builder: (_, _) => _RunSheet(c: c, runId: runId),
+    ),
   );
 }
 
@@ -628,8 +981,18 @@ class _RunSheetState extends State<_RunSheet> {
     }
     _arm();
     final running = r.running;
-    final elapsed = running ? DateTime.now().millisecondsSinceEpoch - r.startedAt + widget.c.serverSkewMs : r.ms;
-    final color = running ? p.accent : r.ok ? p.success : r.state == 'aborted' ? p.thinking : p.danger;
+    final elapsed = running
+        ? DateTime.now().millisecondsSinceEpoch -
+              r.startedAt +
+              widget.c.serverSkewMs
+        : r.ms;
+    final color = running
+        ? p.accent
+        : r.ok
+        ? p.success
+        : r.state == 'aborted'
+        ? p.thinking
+        : p.danger;
     final api = widget.c.api;
     final script = widget.c.scripts.byId(r.scriptId);
     // 状态行:运行中=状态+实时耗时;结束后附步骤/产物数,一眼看到结果概要
@@ -653,17 +1016,51 @@ class _RunSheetState extends State<_RunSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: T.fsBody, fontWeight: FontWeight.w700)),
+                      Text(
+                        r.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsBody,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       const SizedBox(height: 2),
-                      Row(children: [
-                        if (running) ...[
-                          SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 1.5, color: color)),
-                          const SizedBox(width: 6),
+                      Row(
+                        children: [
+                          if (running) ...[
+                            SizedBox(
+                              width: 10,
+                              height: 10,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                                color: color,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            statusText,
+                            style: TextStyle(fontSize: T.fsMicro, color: color),
+                          ),
+                          if (running && r.detached)
+                            Text(
+                              ' · 连接断开,自动重连中',
+                              style: TextStyle(
+                                fontSize: T.fsMicroDecor,
+                                color: p.thinking,
+                              ),
+                            ),
+                          if (r.dropped > 0)
+                            Text(
+                              ' · 省略 ${r.dropped} 行',
+                              style: TextStyle(
+                                fontSize: T.fsMicroDecor,
+                                color: p.thinking,
+                              ),
+                            ),
                         ],
-                        Text(statusText, style: TextStyle(fontSize: T.fsMicro, color: color)),
-                        if (running && r.detached) Text(' · 连接断开,自动重连中', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
-                        if (r.dropped > 0) Text(' · 省略 ${r.dropped} 行', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
-                      ]),
+                      ),
                     ],
                   ),
                 ),
@@ -674,7 +1071,10 @@ class _RunSheetState extends State<_RunSheet> {
                     label: const Text('停止'),
                   )
                 else
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('关闭'),
+                  ),
               ],
             ),
           ),
@@ -689,7 +1089,10 @@ class _RunSheetState extends State<_RunSheet> {
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: Chip(
-                        label: Text(st, style: TextStyle(fontSize: T.fsMicroDecor)),
+                        label: Text(
+                          st,
+                          style: TextStyle(fontSize: T.fsMicroDecor),
+                        ),
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
                         backgroundColor: p.fillSubtle,
@@ -703,27 +1106,38 @@ class _RunSheetState extends State<_RunSheet> {
             child: Container(
               margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: p.codeBg, borderRadius: BorderRadius.circular(T.rInner)),
+              decoration: BoxDecoration(
+                color: p.codeBg,
+                borderRadius: BorderRadius.circular(T.rInner),
+              ),
               child: r.lines.isEmpty && running
-                  ? Center(child: Text('等待输出…', style: TextStyle(fontSize: T.fsMicro, color: p.thinking)))
-                  : !running
-                      ? _StepLogs(r: r) // 结束后按 ## 步骤折叠,默认只展开最后一步
-                      : ListView.builder(
-                          reverse: true,
-                          itemCount: r.lines.length,
-                          itemBuilder: (_, i) {
-                            final l = r.lines[r.lines.length - 1 - i];
-                            return SelectableText(
-                              l.line,
-                              style: TextStyle(
-                                fontSize: T.fsMicro,
-                                height: 1.35,
-                                fontFamily: 'monospace',
-                                color: l.s == 'err' ? p.danger : p.tool,
-                              ),
-                            );
-                          },
+                  ? Center(
+                      child: Text(
+                        '等待输出…',
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          color: p.thinking,
                         ),
+                      ),
+                    )
+                  : !running
+                  ? _StepLogs(r: r) // 结束后按 ## 步骤折叠,默认只展开最后一步
+                  : ListView.builder(
+                      reverse: true,
+                      itemCount: r.lines.length,
+                      itemBuilder: (_, i) {
+                        final l = r.lines[r.lines.length - 1 - i];
+                        return SelectableText(
+                          l.line,
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            height: 1.35,
+                            fontFamily: 'monospace',
+                            color: l.s == 'err' ? p.danger : p.tool,
+                          ),
+                        );
+                      },
+                    ),
             ),
           ),
           if (r.outputs.isNotEmpty)
@@ -735,8 +1149,15 @@ class _RunSheetState extends State<_RunSheet> {
                 children: [
                   for (final o in r.outputs) ...[
                     ActionChip(
-                      avatar: Icon(Icons.attach_file_rounded, size: 14, color: o.fresh ? p.success : p.thinking),
-                      label: Text('${o.name} · ${_fmtSize(o.size)}', style: TextStyle(fontSize: T.fsMicro)),
+                      avatar: Icon(
+                        Icons.attach_file_rounded,
+                        size: 14,
+                        color: o.fresh ? p.success : p.thinking,
+                      ),
+                      label: Text(
+                        '${o.name} · ${_fmtSize(o.size)}',
+                        style: TextStyle(fontSize: T.fsMicro),
+                      ),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _download(context, r, o),
                     ),
@@ -750,7 +1171,12 @@ class _RunSheetState extends State<_RunSheet> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(r.error, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: T.fsMicro, color: p.danger)),
+                child: Text(
+                  r.error,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: T.fsMicro, color: p.danger),
+                ),
               ),
             ),
           SafeArea(
@@ -769,7 +1195,13 @@ class _RunSheetState extends State<_RunSheet> {
                     ),
                   if (running && r.long && r.port > 0 && api != null)
                     TextButton.icon(
-                      onPressed: kIsWeb ? () => launchUrl(Uri.parse('http://${Uri.parse(api.s.serverUrl).host}:${r.port}')) : null,
+                      onPressed: kIsWeb
+                          ? () => launchUrl(
+                              Uri.parse(
+                                'http://${Uri.parse(api.s.serverUrl).host}:${r.port}',
+                              ),
+                            )
+                          : null,
                       icon: const Icon(Icons.open_in_browser_rounded, size: 16),
                       label: Text(kIsWeb ? '打开 :${r.port}' : '端口 ${r.port}'),
                     ),
@@ -790,18 +1222,24 @@ class _RunSheetState extends State<_RunSheet> {
                         widget.c.input.text = script!.then;
                         widget.c.send();
                       },
-                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
+                      icon: const Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 16,
+                      ),
                       label: const Text('告诉 AI'),
                     ),
                   if (r.logFile.isNotEmpty)
                     TextButton.icon(
-                      onPressed: () => Clipboard.setData(ClipboardData(text: r.logFile)),
+                      onPressed: () =>
+                          Clipboard.setData(ClipboardData(text: r.logFile)),
                       icon: const Icon(Icons.copy_rounded, size: 16),
                       label: const Text('日志路径'),
                     ),
                   if (r.lines.length > 3)
                     TextButton.icon(
-                      onPressed: () => Clipboard.setData(ClipboardData(text: _tailLines(r, 50))),
+                      onPressed: () => Clipboard.setData(
+                        ClipboardData(text: _tailLines(r, 50)),
+                      ),
                       icon: const Icon(Icons.plagiarism_outlined, size: 16),
                       label: const Text('复制尾部 50 行'),
                     ),
@@ -818,7 +1256,11 @@ class _RunSheetState extends State<_RunSheet> {
   Future<void> _download(BuildContext context, ScriptRun r, RunOutput o) async {
     final api = widget.c.api;
     if (api == null) return;
-    final u = api.uri('/api/scripts/file', {'cwd': r.cwd, 'path': o.path, 'token': api.s.token});
+    final u = api.uri('/api/scripts/file', {
+      'cwd': r.cwd,
+      'path': o.path,
+      'token': api.s.token,
+    });
     await launchUrl(u, mode: LaunchMode.externalApplication);
   }
 }
@@ -834,11 +1276,24 @@ class _StepLogs extends StatefulWidget {
 
 class _StepLogsState extends State<_StepLogs> {
   final _ctl = ScrollController();
-  Set<int> _expanded = {}; // 首次 build 初始化为只展开最后一段
+  // initState 里一次算死分组与默认展开:原来在 build 里 if(_expanded.isEmpty) 会把用户收起的最后一段又弹回(review #6)
+  late final List<int> _order;
+  late final Map<int, List<RunLine>> _groups;
+  late final Set<int> _expanded;
 
   @override
   void initState() {
     super.initState();
+    _order = <int>[];
+    _groups = <int, List<RunLine>>{};
+    for (final l in widget.r.lines) {
+      if (!_groups.containsKey(l.k)) {
+        _groups[l.k] = [];
+        _order.add(l.k);
+      }
+      _groups[l.k]!.add(l);
+    }
+    _expanded = _order.isEmpty ? <int>{} : {_order.last};
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_ctl.hasClients) _ctl.jumpTo(_ctl.position.maxScrollExtent);
     });
@@ -850,65 +1305,82 @@ class _StepLogsState extends State<_StepLogs> {
     super.dispose();
   }
 
+  TextStyle _lineStyle(RunLine l) {
+    final p = context.palette;
+    return TextStyle(
+      fontSize: T.fsMicro,
+      height: 1.35,
+      fontFamily: 'monospace',
+      color: l.s == 'err' ? p.danger : p.tool,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final r = widget.r;
     if (r.lines.isEmpty) {
-      return Center(child: Text('无输出', style: TextStyle(fontSize: T.fsMicro, color: p.thinking)));
+      return Center(
+        child: Text(
+          '无输出',
+          style: TextStyle(fontSize: T.fsMicro, color: p.thinking),
+        ),
+      );
     }
-    // 连续相同 k 的行为一段;段名取 steps[k]
-    final order = <int>[];
-    final groups = <int, List<RunLine>>{};
-    for (final l in r.lines) {
-      if (!groups.containsKey(l.k)) {
-        groups[l.k] = [];
-        order.add(l.k);
-      }
-      groups[l.k]!.add(l);
-    }
-    if (_expanded.isEmpty) _expanded = {order.last};
-    TextStyle lineStyle(RunLine l) => TextStyle(
-          fontSize: T.fsMicro,
-          height: 1.35,
-          fontFamily: 'monospace',
-          color: l.s == 'err' ? p.danger : p.tool,
-        );
-    return ListView(
+    // builder 化 + 纯 Text:结束态日志可达 MAX_LINES=2000 行,一次性建全部 SelectableText 低端机明显卡
+    // (review #11);复制诉求由「复制尾部 50 行」动作承担
+    return ListView.builder(
       controller: _ctl,
-      children: [
-        for (final k in order) ...[
-          InkWell(
-            onTap: () => setState(() {
-              _expanded.contains(k) ? _expanded.remove(k) : _expanded.add(k);
-            }),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  Icon(
-                    _expanded.contains(k) ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                    size: 14,
-                    color: p.thinking,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      k >= 0 && k < r.steps.length ? r.steps[k] : '输出',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: T.fsMicro, fontWeight: FontWeight.w600, color: p.thinking),
+      itemCount: _order.length,
+      itemBuilder: (context, i) {
+        final k = _order[i];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              onTap: () => setState(() {
+                _expanded.contains(k) ? _expanded.remove(k) : _expanded.add(k);
+              }),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Icon(
+                      _expanded.contains(k)
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 14,
+                      color: p.thinking,
                     ),
-                  ),
-                  Text('${groups[k]!.length} 行', style: TextStyle(fontSize: T.fsMicroDecor, color: p.thinking)),
-                ],
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        k >= 0 && k < r.steps.length ? r.steps[k] : '输出',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          fontWeight: FontWeight.w600,
+                          color: p.thinking,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${_groups[k]!.length} 行',
+                      style: TextStyle(
+                        fontSize: T.fsMicroDecor,
+                        color: p.thinking,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          if (_expanded.contains(k))
-            for (final l in groups[k]!) SelectableText(l.line, style: lineStyle(l)),
-        ],
-      ],
+            if (_expanded.contains(k))
+              for (final l in _groups[k]!) Text(l.line, style: _lineStyle(l)),
+          ],
+        );
+      },
     );
   }
 }

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 
 import 'api.dart';
 
@@ -27,13 +28,13 @@ class PbParam {
   });
 
   factory PbParam.fromMap(Map<String, dynamic> m) => PbParam(
-        name: '${m['name'] ?? ''}',
-        required: m['required'] == true,
-        desc: '${m['desc'] ?? ''}',
-        defaultValue: '${m['default'] ?? ''}',
-        hasDefault: m['hasDefault'] == true,
-        choices: (m['choices'] as List? ?? []).map((e) => '$e').toList(),
-      );
+    name: '${m['name'] ?? ''}',
+    required: m['required'] == true,
+    desc: '${m['desc'] ?? ''}',
+    defaultValue: '${m['default'] ?? ''}',
+    hasDefault: m['hasDefault'] == true,
+    choices: (m['choices'] as List? ?? []).map((e) => '$e').toList(),
+  );
 }
 
 class PbScript {
@@ -80,44 +81,46 @@ class PbScript {
   bool get isOpen => type == 'open';
 
   factory PbScript.fromMap(Map<String, dynamic> m) => PbScript(
-        id: '${m['id'] ?? ''}',
-        file: '${m['file'] ?? ''}',
-        root: '${m['root'] ?? ''}',
-        title: '${m['title'] ?? m['id'] ?? ''}',
-        desc: '${m['desc'] ?? ''}',
-        group: '${m['group'] ?? ''}',
-        type: '${m['type'] ?? 'run'}',
-        icon: '${m['icon'] ?? ''}',
-        confirm: '${m['confirm'] ?? ''}',
-        then: '${m['then'] ?? ''}',
-        open: '${m['open'] ?? ''}',
-        prompt: '${m['prompt'] ?? ''}',
-        long: m['long'] == true,
-        port: (m['port'] as num?)?.toInt() ?? 0,
-        outputs: (m['outputs'] as List? ?? []).map((e) => '$e').toList(),
-        params: (m['params'] as List? ?? []).map((e) => PbParam.fromMap(e as Map<String, dynamic>)).toList(),
-        running: m['running'] as String?,
-      );
+    id: '${m['id'] ?? ''}',
+    file: '${m['file'] ?? ''}',
+    root: '${m['root'] ?? ''}',
+    title: '${m['title'] ?? m['id'] ?? ''}',
+    desc: '${m['desc'] ?? ''}',
+    group: '${m['group'] ?? ''}',
+    type: '${m['type'] ?? 'run'}',
+    icon: '${m['icon'] ?? ''}',
+    confirm: '${m['confirm'] ?? ''}',
+    then: '${m['then'] ?? ''}',
+    open: '${m['open'] ?? ''}',
+    prompt: '${m['prompt'] ?? ''}',
+    long: m['long'] == true,
+    port: (m['port'] as num?)?.toInt() ?? 0,
+    outputs: (m['outputs'] as List? ?? []).map((e) => '$e').toList(),
+    params: (m['params'] as List? ?? [])
+        .map((e) => PbParam.fromMap(e as Map<String, dynamic>))
+        .toList(),
+    running: m['running'] as String?,
+  );
 
   PbScript copyWithRunning(String? runId) => PbScript(
-        id: id,
-        file: file,
-        root: root,
-        title: title,
-        desc: desc,
-        group: group,
-        type: type,
-        icon: icon,
-        confirm: confirm,
-        then: then,
-        open: open,
-        prompt: prompt,
-        long: long,
-        port: port,
-        outputs: outputs,
-        params: params,
-        running: runId,
-      );
+    id: id,
+    file: file,
+    root: root,
+    title: title,
+    desc: desc,
+    group: group,
+    type: type,
+    icon: icon,
+    confirm: confirm,
+    then: then,
+    open: open,
+    prompt: prompt,
+    long: long,
+    port: port,
+    outputs: outputs,
+    params: params,
+    running: runId,
+  );
 }
 
 class RunLine {
@@ -179,19 +182,22 @@ class ScriptRun {
     this.long = false,
     this.port = 0,
     this.cwd = '',
-  })  : steps = steps ?? [],
-        lines = lines ?? [],
-        outputs = outputs ?? [];
+  }) : steps = steps ?? [],
+       lines = lines ?? [],
+       outputs = outputs ?? [];
 
   bool get running => state == 'running';
   bool get ok => state == 'done';
 
-  factory ScriptRun.fromMap(Map<String, dynamic> m, {PbScript? script}) => ScriptRun(
+  factory ScriptRun.fromMap(Map<String, dynamic> m, {PbScript? script}) =>
+      ScriptRun(
         id: '${m['id'] ?? ''}',
         scriptId: '${m['scriptId'] ?? script?.id ?? ''}',
         title: '${m['title'] ?? script?.title ?? ''}',
         state: '${m['state'] ?? 'running'}',
-        startedAt: (m['startedAt'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        startedAt:
+            (m['startedAt'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
         endedAt: (m['endedAt'] as num?)?.toInt() ?? 0,
         ms: (m['ms'] as num?)?.toInt() ?? 0,
         code: (m['code'] as num?)?.toInt(),
@@ -200,12 +206,25 @@ class ScriptRun {
         error: '${m['error'] ?? ''}',
         steps: ((m['steps'] as List?) ?? []).map((e) => '$e').toList(),
         lines: ((m['lines'] as List?) ?? [])
-            .map((e) => RunLine('${e['s'] ?? 'out'}', '${e['line'] ?? ''}', (e['k'] as num?)?.toInt() ?? -1))
+            .map(
+              (e) => RunLine(
+                '${e['s'] ?? 'out'}',
+                '${e['line'] ?? ''}',
+                (e['k'] as num?)?.toInt() ?? -1,
+              ),
+            )
             .toList(),
         dropped: (m['dropped'] as num?)?.toInt() ?? 0,
         outputs: ((m['outputs'] as List?) ?? [])
-            .map((e) => RunOutput('${e['path'] ?? ''}', '${e['name'] ?? ''}', '${e['rel'] ?? ''}',
-                (e['size'] as num?)?.toInt() ?? 0, e['fresh'] == true))
+            .map(
+              (e) => RunOutput(
+                '${e['path'] ?? ''}',
+                '${e['name'] ?? ''}',
+                '${e['rel'] ?? ''}',
+                (e['size'] as num?)?.toInt() ?? 0,
+                e['fresh'] == true,
+              ),
+            )
             .toList(),
         logFile: '${m['logFile'] ?? ''}',
         long: m['long'] == true || (script?.long ?? false),
@@ -224,13 +243,16 @@ class ScriptRun {
     timedOut = n.timedOut;
     aborted = n.aborted;
     error = n.error;
-    if (n.steps.isNotEmpty) steps
-      ..clear()
-      ..addAll(n.steps);
-    if (n.lines.isNotEmpty) lines
-      ..clear()
-      ..addAll(n.lines);
-    dropped = n.dropped;
+    if (n.steps.isNotEmpty)
+      steps
+        ..clear()
+        ..addAll(n.steps);
+    if (n.lines.isNotEmpty)
+      lines
+        ..clear()
+        ..addAll(n.lines);
+    if (m['dropped'] != null)
+      dropped = n.dropped; // done 事件不带 dropped,别把「省略 N 行」徽标清零(review #5)
     if (n.outputs.isNotEmpty) outputs = n.outputs;
     if (n.logFile.isNotEmpty) logFile = n.logFile;
   }
@@ -277,7 +299,8 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
 
   final Map<String, ScriptRun> runs = {};
   final Map<String, String> lastRun = {}; // scriptId → 最近一次 runId
-  final Map<String, List<String>> lastParams = {}; // scriptId → 上次填的参数(表单预填/无默认值时用)
+  final Map<String, List<String>> lastParams =
+      {}; // scriptId → 上次填的参数(表单预填/无默认值时用)
   final Map<String, StreamSubscription<Map<String, dynamic>>> _subs = {};
   final Map<String, Future<void> Function()> _cancels = {};
   final Map<String, int> _resyncTries = {}; // 流连续断开的次数,决定退避与放弃
@@ -286,6 +309,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   String? _loadedCwd;
   String? _loadingCwd;
   int _gen = 0;
+  bool _disposed = false; // dispose 后 resync 定时器回调直接放弃,不许复活订阅/ticker(review #7)
   final Set<String> _reported = {}; // 已发过结束回执的 runId(重连/停止补快照不重复报)
   Timer? _ticker; // 有运行中的按钮时每秒一跳,驱动顶部浮条与菜单里的耗时
 
@@ -295,10 +319,14 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   bool get hasScripts => scripts.isNotEmpty;
   bool get anyRunning => scripts.any((s) => s.running != null);
 
-  List<ScriptRun> get activeRuns => [for (final r in runs.values) if (r.running) r];
+  List<ScriptRun> get activeRuns => [
+    for (final r in runs.values)
+      if (r.running) r,
+  ];
 
   ScriptRun? operator [](String runId) => runs[runId];
-  ScriptRun? runningOf(PbScript s) => s.running == null ? null : runs[s.running];
+  ScriptRun? runningOf(PbScript s) =>
+      s.running == null ? null : runs[s.running];
   ScriptRun? lastRunOf(PbScript s) {
     final id = lastRun[s.id];
     return id == null ? null : runs[id];
@@ -325,7 +353,9 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final m = await api.get('/api/scripts', {'cwd': cwd});
       if (gen != _gen) return; // 期间换目录了
-      scripts = ((m['scripts'] as List?) ?? []).map((e) => PbScript.fromMap(e as Map<String, dynamic>)).toList();
+      scripts = ((m['scripts'] as List?) ?? [])
+          .map((e) => PbScript.fromMap(e as Map<String, dynamic>))
+          .toList();
       dir = '${m['dir'] ?? ''}';
       root = '${m['root'] ?? ''}';
       generatePrompt = '${m['generatePrompt'] ?? ''}';
@@ -338,7 +368,15 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
         lastRun[s.id] = rid;
         final r = runs[rid];
         if (r == null || !r.running) {
-          final nr = runs[rid] ??= ScriptRun(id: rid, scriptId: s.id, title: s.title, startedAt: DateTime.now().millisecondsSinceEpoch, long: s.long, port: s.port, cwd: cwd);
+          final nr = runs[rid] ??= ScriptRun(
+            id: rid,
+            scriptId: s.id,
+            title: s.title,
+            startedAt: DateTime.now().millisecondsSinceEpoch,
+            long: s.long,
+            port: s.port,
+            cwd: cwd,
+          );
           attach(api, nr);
         }
       }
@@ -363,16 +401,22 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 启动:服务端返回 runId 后立刻附着推流;被拒抛 ScriptException
-  Future<ScriptRun> start(Api api, String cwd, PbScript s, List<String> args, {bool confirmed = false}) async {
+  Future<ScriptRun> start(
+    Api api,
+    String cwd,
+    PbScript s,
+    List<String> args, {
+    bool confirmed = false,
+  }) async {
     _api = api;
     _cwd = cwd;
     lastParams[s.id] = args; // 记住本次参数,下次表单预填
     Map<String, dynamic> m;
     try {
-      m = await api.post('/api/scripts/run?cwd=${Uri.encodeQueryComponent(cwd)}&id=${Uri.encodeQueryComponent(s.id)}', {
-        'params': args,
-        'confirm': confirmed,
-      });
+      m = await api.post(
+        '/api/scripts/run?cwd=${Uri.encodeQueryComponent(cwd)}&id=${Uri.encodeQueryComponent(s.id)}',
+        {'params': args, 'confirm': confirmed},
+      );
     } on ApiException catch (e) {
       String code = '', msg = e.body;
       String? runId;
@@ -384,7 +428,15 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
       } catch (_) {}
       if (code == 'running' && runId != null) {
         // 已在跑:直接附着到那次运行
-        final r = runs[runId] ??= ScriptRun(id: runId, scriptId: s.id, title: s.title, startedAt: DateTime.now().millisecondsSinceEpoch, long: s.long, port: s.port, cwd: cwd);
+        final r = runs[runId] ??= ScriptRun(
+          id: runId,
+          scriptId: s.id,
+          title: s.title,
+          startedAt: DateTime.now().millisecondsSinceEpoch,
+          long: s.long,
+          port: s.port,
+          cwd: cwd,
+        );
         if (r.running) attach(api, r);
         throw ScriptException('已在运行', code: code, runId: runId);
       }
@@ -392,7 +444,15 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final runId = '${m['runId'] ?? ''}';
     if (runId.isEmpty) throw const ScriptException('服务端没有返回 runId');
-    final r = ScriptRun(id: runId, scriptId: s.id, title: s.title, startedAt: DateTime.now().millisecondsSinceEpoch, long: s.long, port: s.port, cwd: cwd);
+    final r = ScriptRun(
+      id: runId,
+      scriptId: s.id,
+      title: s.title,
+      startedAt: DateTime.now().millisecondsSinceEpoch,
+      long: s.long,
+      port: s.port,
+      cwd: cwd,
+    );
     runs[runId] = r;
     _markRunning(s.id, runId);
     attach(api, r);
@@ -414,7 +474,13 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
           final snap = ev['run'];
           if (snap is Map<String, dynamic>) _applySnap(run, snap);
         } else if (t == 'log') {
-          run.lines.add(RunLine('${ev['s'] ?? 'out'}', '${ev['line'] ?? ''}', (ev['k'] as num?)?.toInt() ?? -1));
+          run.lines.add(
+            RunLine(
+              '${ev['s'] ?? 'out'}',
+              '${ev['line'] ?? ''}',
+              (ev['k'] as num?)?.toInt() ?? -1,
+            ),
+          );
           if (run.lines.length > 2000) {
             run.lines.removeAt(0);
             run.dropped++;
@@ -434,7 +500,8 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _onClosed(ScriptRun run) {
-    final wasAttached = _subs.containsKey(run.id) || _cancels.containsKey(run.id);
+    final wasAttached =
+        _subs.containsKey(run.id) || _cancels.containsKey(run.id);
     _detach(run.id);
     if (!run.running) return _notify();
     // 流断了(切后台/网络抖动/onError 后紧跟 onDone 只记一次):运行可能还在也可能早已结束,
@@ -452,8 +519,10 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     final api = _api;
     if (api == null) return;
     Future.delayed(Duration(seconds: seconds), () {
+      if (_disposed) return; // dispose 不清 runs,回调会看到 run 还在跑而错误 attach
       final r = runs[runId];
-      if (r == null || !r.running || (_subs.containsKey(runId) && !r.detached)) return;
+      if (r == null || !r.running || (_subs.containsKey(runId) && !r.detached))
+        return;
       attach(api, r); // 连上会清零计数;再断会再排(直到 n>8 放弃,只剩手动重连)
     });
   }
@@ -477,7 +546,8 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   void _markRunning(String scriptId, String? runId) {
     if (runId != null) lastRun[scriptId] = runId;
     scripts = [
-      for (final s in scripts) (s.id == scriptId && s.running != runId) ? s.copyWithRunning(runId) : s,
+      for (final s in scripts)
+        (s.id == scriptId && s.running != runId) ? s.copyWithRunning(runId) : s,
     ];
   }
 
@@ -502,6 +572,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
     _gen++;
     _ticker?.cancel();
     try {

@@ -39,11 +39,12 @@ class _Fake extends ChatController {
   }
 }
 
-Map<String, dynamic> _script(String id, String title, {String type = 'run', String confirm = '', String prompt = ''}) => {
+Map<String, dynamic> _script(String id, String title, {String type = 'run', String confirm = '', String prompt = '', String group = ''}) => {
       'id': id,
       'file': '/p/.agents/scripts/$id.sh',
       'root': '/p',
       'title': title,
+      'group': group,
       'type': type,
       'confirm': confirm,
       'prompt': prompt,
@@ -198,6 +199,84 @@ void main() {
     expect(c.input.text, contains('请删除项目快捷按钮「检查」'));
     expect(c.sent, isEmpty); // 只预填,用户确认后再发
   });
+
+  testWidgets('管理:按 @group 分组显示,组头计数与未分组归其它', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    c.scripts.scripts = [
+      PbScript.fromMap(_script('chk', '检查脚本', group: '构建')),
+      PbScript.fromMap(_script('release', '发版', group: '发布')),
+      PbScript.fromMap(_script('misc', '杂项')), // 未分组 → 其它
+    ];
+    await tester.pumpWidget(_host(c));
+    await _openMenu(tester);
+    await tester.tap(find.text('管理按钮'));
+    await tester.pumpAndSettle();
+    expect(find.text('构建'), findsOneWidget);
+    expect(find.text('发布'), findsOneWidget);
+    expect(find.text('其它'), findsOneWidget);
+    expect(find.text('3 个 · 改 / 删交给 AI'), findsOneWidget);
+  });
+
+  testWidgets('管理:≥8 个出搜索框可过滤,只有一组且未命名时省组头', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    c.scripts.scripts = [for (var i = 0; i < 8; i++) PbScript.fromMap(_script('s$i', '按钮$i'))];
+    await tester.pumpWidget(_host(c));
+    await _openMenu(tester);
+    await tester.tap(find.text('管理按钮'));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索按钮…'), findsOneWidget);
+    expect(find.text('其它'), findsNothing); // 单一未命名组不显组头
+    await tester.enterText(find.byType(TextField), '按钮7');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, '按钮7'), findsOneWidget); // 搜索框内容也算 text,用 ListTile 限定
+    expect(find.widgetWithText(ListTile, '按钮0'), findsNothing);
+  });
+
+  testWidgets('管理:运行中 tile 显示实时耗时,跑过的显示上次结果图标', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    c.scripts.scripts = [
+      PbScript.fromMap(_script('release', '发版')..['running'] = 'r1'),
+      PbScript.fromMap(_script('check', '检查')),
+    ];
+    c.scripts.runs['r1'] = ScriptRun(id: 'r1', scriptId: 'release', title: '发版', startedAt: now);
+    c.scripts.runs['r0'] = ScriptRun(
+      id: 'r0', scriptId: 'check', title: '检查', startedAt: now - 65000, endedAt: now - 2000, ms: 63000,
+    )..state = 'done';
+    await tester.pumpWidget(_host(c));
+    // 运行中按钮让 ticker 每秒出帧,pumpAndSettle 永不收敛,改定步 pump
+    await tester.tap(_btn);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('管理按钮'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('0s'), findsOneWidget); // 运行中耗时 chip
+    expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget); // 上次成功
+  });
+
+  testWidgets('管理:空项目引导「让 AI 按规范生成」直接发送', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    c.scripts.generatePrompt = '请按规范生成按钮';
+    await tester.pumpWidget(_host(c));
+    showManageSheet(tester.element(find.byType(Scaffold)), c); // 空项目菜单无「管理按钮」入口,直接开
+    await tester.pumpAndSettle();
+    expect(find.text('本项目还没有快捷按钮'), findsOneWidget);
+    await tester.tap(find.text('让 AI 按规范生成'));
+    await tester.pumpAndSettle();
+    expect(c.sent.single, '请按规范生成按钮');
+  });
   test('停止:运行其实早已结束(流断过没收到 done)时,用服务端带回的快照直接收尾', () async {
     SharedPreferences.setMockInitialValues({});
     final c = _Fake();
@@ -219,5 +298,49 @@ void main() {
     expect(c.scripts.scripts.single.running, isNull, reason: '按钮上的转圈要消失');
     expect(c.scripts.lastRunOf(c.scripts.scripts.single)?.id, 'r1');
     c.dispose();
+  });
+
+  testWidgets('表单:choices 参数无默认时,不点选直接提交发第一项而不是空串(review #2)', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    final s = PbScript.fromMap({
+      ..._script('deploy', '部署'),
+      'params': [
+        {'name': 'env', 'choices': ['dev', 'prod']}, // 无默认
+        {'name': 'dir', 'desc': '目录'},
+      ],
+    });
+    await tester.pumpWidget(_host(c));
+    // 不能先 await:future 要等 pop 才完成,先点「运行」再收结果
+    final done = showParamSheet(tester.element(find.byType(Scaffold)), s);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('运行'));
+    final args = await done;
+    expect(args, ['dev', '']); // 与界面显示的选中态一致
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('运行卡:收起最后一段后不弹回(review #6)', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    c.scripts.runs['r9'] = ScriptRun(
+      id: 'r9', scriptId: 'check', title: '检查', startedAt: now - 60000, endedAt: now - 1000, ms: 59000,
+      steps: ['步骤一', '步骤二'],
+      lines: [RunLine('out', 'a1', 0), RunLine('out', 'b1', 1), RunLine('out', 'b2', 1)],
+    )..state = 'done';
+    await tester.pumpWidget(_host(c));
+    showScriptRunSheet(tester.element(find.byType(Scaffold)), c, 'r9');
+    await tester.pumpAndSettle();
+    expect(find.text('b1'), findsOneWidget); // 最后一段默认展开
+    // 「步骤二」在头部步骤 chip 里也有一份,用段头所在的 InkWell 限定
+    await tester.tap(find.ancestor(of: find.text('步骤二'), matching: find.byType(InkWell)).last);
+    await tester.pumpAndSettle();
+    expect(find.text('b1'), findsNothing); // 收起且不被 build 里的默认展开弹回
+    expect(find.text('a1'), findsNothing); // 第一段保持收起
   });
 }
