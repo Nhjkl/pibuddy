@@ -229,21 +229,24 @@ test("closeClients: 逐个 end 全部客户端流并清空;个别 end 抛错不�
   closeClients(entry); // 空集合幂等
 });
 
-test("卸载会话的三处(DELETE/clear-sessions/sweeper)都走 closeClients;会话 /events 心跳刷新 used(挂机查看不被 TTL 回收)", async () => {
+test("卸载路径(DELETE/clear-sessions/sweeper)统一走 sessions.unloadEntry/closeClients;会话 /events 心跳刷新 used(挂机不被 TTL 回收)", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-  // DELETE 在 session_routes.mjs,clear-sessions/sweeper 在 index.mjs
   const idx = read("index.mjs");
   const sro = read("session_routes.mjs");
-  const calls = [...idx.matchAll(/closeClients\(/g)].length + [...sro.matchAll(/closeClients\(/g)].length;
-  assert.ok(calls >= 3, `closeClients( 调用(index+session_routes)应 ≥3 处(sweeper/DELETE/clear-sessions),实际 ${calls}`);
-  assert.ok(!/for \(const res of \w+\.clients\) res\.end\(\)/.test(idx + sro), "手写循环已由 closeClients 取代");
+  const core = read("sessions.mjs");
+  // 断流统一走 closeClients:unloadEntry + sweeper 至少两处;任何文件不得手写 clients end 循环
+  const cc = (core.match(/closeClients\(/g) || []).length;
+  assert.ok(cc >= 2, `sessions.mjs 里 closeClients( 调用应 ≥2 处(unloadEntry/sweeper),实际 ${cc}`);
+  assert.ok(!/for \(const res of \w+\.clients\) res\.end\(\)/.test(idx + sro + core), "手写循环已由 closeClients 取代");
+  // DELETE 与 clear-sessions 都经由 unloadEntry(sweeper 是轻量回收,保持原有不 settle 语义)
+  assert.ok(/unloadEntry\(/.test(sro), "session_routes DELETE 要走 unloadEntry");
+  assert.ok(/unloadEntry\(/.test(idx), "clear-sessions 要走 unloadEntry");
   assert.ok(
     /onHeartbeat:\s*\(\)\s*=>\s*touch\(entry\)/.test(sro),
     "会话 SSE 心跳回调里要 touch(entry):连着的客户端 = 在用(openSse onHeartbeat)",
   );
 });
-
 test('safeUploadName: 保留中文与扩展名,去掉分隔符/控制字符/空白,不允许隐藏文件', () => {
   assert.equal(safeUploadName('需求文档 v2.pdf'), '需求文档_v2.pdf');
   assert.equal(safeUploadName('a/b\\c.txt'), 'a_b_c.txt');

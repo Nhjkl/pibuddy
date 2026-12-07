@@ -3,7 +3,7 @@
 // 兼容旧别名:无 /api 前缀的 /sessions/* 也认(历史客户端)。未命中的 sessions 路径返回 false,由入口统一 404。
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { send, readBody, closeClients, openSse } from "./http.mjs";
+import { send, readBody, openSse } from "./http.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
 import { sanitizeTitle, lastMessagePreview } from "./naming.mjs";
 
@@ -12,7 +12,7 @@ export function createSessionRoutes(deps) {
     live, cmdLock, openSession, runPrompt, chatModels, getModelRuntime,
     broadcast, gSend, touch, defaultCwd,
     sessionList, // (cwd) => SessionManager.list(cwd),注入以便测试替换
-    simplifiedMessages,
+    simplifiedMessages, unloadEntry, // 统一卸载:解决卡→断流→dispose→摘表
     invalidateWorkspaces, // 会话文件增删后工作区派生缓存失效
   } = deps;
 
@@ -120,10 +120,7 @@ export function createSessionRoutes(deps) {
       if (!sub && req.method === "DELETE") {
         const delFile = url.searchParams.get("file") === "1";
         if (entry) {
-          settleAllPendingUi(entry); // 卸载前解决未决决策卡,别让工具 Promise 吊死
-          closeClients(entry); // 先断流再 dispose:其他端立刻走重连阶梯(404 → revive → 文件已删 → 清场)
-          await entry.s.dispose();
-          live.delete(id);
+          await unloadEntry(id, entry, { swallowDispose: false }); // dispose 出错保持旧语义:500 且不摘表
         } else if (!delFile) {
           return send(res, 404, { error: "session not loaded" });
         }

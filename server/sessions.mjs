@@ -1,0 +1,203 @@
+// sessions.mjs — 会话核心:live 表 / 打开会话 / SSE 广播 / TTL 回收 / 统一卸载
+// 纯会话域,不含 HTTP 路由;modelRuntime 由组装根经 getModelRuntime() 注入(惰性);
+// 跨域回调经 hooks 注入(onSessionCreated/onSettled),避免 core↔workspaces/scripts 循环依赖。
+import fs from "node:fs";
+import { createAgentSession, SessionManager, DefaultResourceLoader, getAgentDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
+import { createCmdLock, createInflight } from "./concurrency.mjs";
+import { createSimplifyCache, simplifyMessage, toolPreview, toolTitle } from "./messages.mjs";
+import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_user.mjs";
+import { closeClients } from "./http.mjs";
+import { makeAutoName } from "./naming.mjs";
+
+export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
+  const { defaultCwd, tempCwd, idleTtlMs, sweepIntervalMs } = config;
+
+  // id -> { s: AgentSession, clients: Set<ServerResponse>, cwd, naming, seq, used, askBridge }
+  const live = new Map();
+  const cmdLock = createCmdLock(); // 会话级命令串行:发送/中止/撤回排队按到达顺序互斥执行,防交错
+  const openInflight = createInflight(); // 同一文件的 openSession 在途去重:并发重连/懒创建只建一次
+
+  const gClients = new Set();
+
+  function gSend(obj) {
+    const line = `data: ${JSON.stringify(obj)}\n\n`;
+    for (const res of gClients) res.write(line);
+  }
+
+  function simplifiedMessages(entry) {
+    entry._simplify ||= createSimplifyCache();
+    return entry._simplify(entry.s.messages);
+  }
+
+  function sseSend(entry, obj) {
+    obj.seq = ++entry.seq; // 会话级事件序号:客户端以 lastSeq 为门,快照已含的旧事件直接丢弃,重连重放免疫
+    const line = `data: ${JSON.stringify(obj)}\n\n`;
+    for (const res of entry.clients) res.write(line);
+  }
+
+  let modelList = null; // memoized authed chat models [{id,name,provider,cw}] (cw=contextWindow)
+
+  async function chatModels() {
+    if (!getModelRuntime()) return [];
+    if (!modelList) {
+      const avail = await getModelRuntime().getAvailableOfType("chat").catch(() => []);
+      modelList = avail.map((m) => ({
+        id: (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id,
+        name: m.name,
+        provider: typeof m.provider === "string" ? m.provider : m.provider?.id ?? "",
+        cw: m.contextWindow,
+      }));
+    }
+    return modelList;
+  }
+
+  function broadcast(id, obj) {
+    const entry = live.get(id);
+    if (entry) sseSend(entry, obj);
+  }
+
+  function touch(entry) {
+    entry.used = Date.now(); // TTL 回收计时点:读写会话都续命
+  }
+
+  // ---------- 会话自动命名 ----------
+  // 实现收进 naming.mjs;此处建同名注入实例(modelRuntime 惰性取,broadcast/gSend 引用本文件的)
+  const autoName = makeAutoName({ getModelRuntime, broadcast, gSend });
+  async function openSessionUncached({ cwd, path }) {
+    // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
+    if (path) {
+      for (const [id, e] of live) {
+        if (e.s.sessionFile === path) {
+          touch(e);
+          return { id, cwd: e.cwd, sessionFile: path, running: e.s.isStreaming };
+        }
+      }
+    }
+    const workdir = cwd || defaultCwd;
+    // /tmp 重启即清空:临时工作目录按需重建(只建这一处,不为客户端传入的任意 cwd 建目录)
+    if (workdir === tempCwd) await fs.promises.mkdir(workdir, { recursive: true });
+    const opts = { cwd: workdir, modelRuntime: (getModelRuntime() || undefined) };
+    const sm = path ? SessionManager.open(path) : SessionManager.create(workdir);
+    opts.sessionManager = sm;
+    // MCP:SDK 默认不带 MCP/codemode/tool_search 扩展,这里装配后读 ~/.pi/agent/mcp.json。
+    // 每会话独立 loader+实例:MCP 扩展内部状态是会话级的,共享实例会互踩;代价是每个在内存会话各持一套连接
+    opts.resourceLoader = new DefaultResourceLoader({
+      cwd: workdir,
+      agentDir: getAgentDir(),
+      extensionFactories: [makeAskUserExtension(), createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
+    });
+    await opts.resourceLoader.reload();
+
+    const { session } = await createAgentSession(opts);
+    const id = session.sessionId;
+    const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false, seq: 0, used: Date.now() };
+    // mode:"rpc" 必须显式声明,否则 hasUI=false,ask_user 会被静默吞掉(默认 print 模式的坑);
+    // uiContext 把工具里的 ctx.ui.select 接到 SSE 决策卡,空 {} 则 MCP 的 select 也会无声消失
+    await session.bindExtensions({ uiContext: makeUiContext(entry, id, { broadcast, gSend }), mode: "rpc" }); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
+    live.set(id, entry);
+    hooks.onSessionCreated?.(); // 新会话文件落盘:工作区派生缓存失效
+
+    session.subscribe((event) => {
+      if (event.type === "message_update") {
+        const e = event.assistantMessageEvent;
+        if (e?.type === "text_delta") broadcast(id, { t: "delta", text: e.delta });
+        else if (e?.type === "thinking_delta" && e.delta) broadcast(id, { t: "thinking", text: e.delta });
+        else if (e?.type === "toolcall_end") {
+          const tc = e.toolCall || {};
+          broadcast(id, { t: "tool_begin", id: tc.id, name: tc.name || "", title: toolTitle(tc), preview: toolPreview(tc) });
+        }
+      } else if (event.type === "message_end") {
+        const m = event.message ? simplifyMessage(event.message) : null;
+        if (m?.role === "assistant")
+          broadcast(id, {
+            t: "assistant",
+            message: m,
+            usage: m.usage ? { input: m.usage.input, cacheRead: m.usage.cacheRead, cacheWrite: m.usage.cacheWrite, output: m.usage.output } : undefined,
+          });
+        else if (m?.role === "toolResult") broadcast(id, { t: "toolResult", message: m });
+        else if (m?.role === "user")
+          // 用户消息回显:SDK 落盘的最终文本(/skill: 已展开成 <skill> 块),客户端据此把
+          // 发出时落的原文气泡对齐成与重载后一致(发出即见 skill 折叠)
+          broadcast(id, { t: "user", message: m });
+      } else if (event.type === "thinking_level_changed") {
+        broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
+      } else if (event.type === "queue_update") {
+        // 排队变化:followUp 里每弹一条,客户端就把最早"排队中"的气泡转为运行
+        broadcast(id, { t: "queue", n: event.followUp?.length ?? 0 });
+      } else if (event.type === "agent_settled") {
+        broadcast(id, { t: "done" });
+        // 全局通道:让不在看这个会话的客户端也知道;带 cwd/name 免客户端反查(打开中/已回收的会话拿不到名字),
+        // path 供客户端站内通知「查看」回跳(服务器重启后旧 id 失效,path 是可靠凭据)
+        gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "", path: entry.s.sessionFile });
+        hooks.onSettled?.(entry, id); // AI 可能刚写了 .agents/scripts:签名变了才广播
+        autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
+      }
+    });
+
+    return { id, cwd: workdir, sessionFile: session.sessionFile, running: false };
+  }
+
+  // openSession 在途去重:同一文件并发重开/同 cwd 并发懒创建只建一次,后来者共享同一结果
+  // (原实现两次并发 POST 可双开会话:第二个 id 抢走客户端的 sessionId,第一个变孤儿且 abort 打不到它)
+  function openSession({ cwd, path }) {
+    return openInflight.run(path ? `p:${path}` : `c:${cwd || defaultCwd}`, () => openSessionUncached({ cwd, path }));
+  }
+
+  async function runPrompt(id, text, steer = false) {
+    const entry = live.get(id);
+    if (!entry) throw new Error("session not loaded");
+    touch(entry);
+    broadcast(id, { t: "busy", v: true }); // 轮次真开始:不依赖 hello 时序,客户端终止键靠它
+    const mode = steer && entry.s.isStreaming ? "steer" : "followUp"; // 空闲时插话降级为普通发送
+    try {
+      await entry.s.prompt(text, { streamingBehavior: mode }); // 忙时排队/插话,当前轮结束后接着跑
+    } catch (err) {
+      broadcast(id, { t: "error", message: String(err?.message || err) });
+    }
+    // "done" is emitted by agent_settled
+
+  }
+
+  // ---------- 统一卸载 / 回收 ----------
+  // settle → 断流 → dispose → 摘表,四步一处。swallowDispose=false 时 dispose 抛错向上传
+  // (DELETE 语义:出错 500 且不摘表);true 吞掉继续(clear-sessions 批量清理不能被单个坏会话打断)
+  async function unloadEntry(id, entry, { swallowDispose = true } = {}) {
+    settleAllPendingUi(entry); // 先解决未决决策卡,别让工具 Promise 吊死
+    closeClients(entry); // 先断流再 dispose:其他端立刻走重连阶梯,而非对着僵尸连接假在线
+    try {
+      await entry.s.dispose();
+    } catch (e) {
+      if (!swallowDispose) throw e;
+    }
+    live.delete(id);
+  }
+
+  function startSweeper() {
+    const t = setInterval(() => {
+      const now = Date.now();
+      for (const [id, e] of live) {
+        // 有待答决策卡的会话不回收:用户可能挂着问题离开半天,卡没了 AI 就永远等不到答案
+        if (e.s.isStreaming || e.askBridge?.pending.size || now - (e.used || 0) < idleTtlMs) continue;
+        live.delete(id);
+        closeClients(e);
+        e.s.dispose()?.catch(() => {}); // SDK dispose() 返回 undefined(非 promise),?. 防炸——此前曾把进程崩死
+      }
+    }, sweepIntervalMs);
+    t.unref?.();
+    return t;
+  }
+
+  // 进程退出前:解决未决决策卡 + dispose(工具 Promise 不悬挂到进程死)
+  function settleAndDisposeAll() {
+    for (const [, e] of live) {
+      settleAllPendingUi(e);
+      e.s.dispose();
+    }
+  }
+
+  return {
+    live, cmdLock, gClients,
+    gSend, broadcast, sseSend, touch, simplifiedMessages, chatModels,
+    open: openSession, runPrompt, unloadEntry, startSweeper, settleAndDisposeAll,
+  };
+}
