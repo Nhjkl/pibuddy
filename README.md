@@ -27,6 +27,8 @@ npm install        # 首次
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/version` | 最新 APK 版本(扫 dl 目录文件名推导) |
+| GET | `/api/models` | 可用 chat 模型,返回 `{models:[{id:"provider/id",name,provider,cw(contextWindow)}]}` |
+| GET | `/api/events` | 全局 SSE:`hello`(含会话忙闲快照)+ `busy`/`task_done`/`session_name`/`scripts_changed` 等跨会话事件 |
 | GET | `/api/fs?path=...` | 列目录子文件夹(设置页选 cwd 用),返回 `{path,parent,dirs[],error}` |
 | GET | `/api/mcp` | MCP 服务器列表(读 `~/.pi/agent/mcp.json`),返回 `{servers:[{name,type,detail}]}` |
 | GET | `/api/skills?cwd=...` | Skill 列表(输入框 / 联想与设置页共用;全局 `~/.pi/agent/skills` + 项目 `<cwd>/.pi/skills`,项目同名覆盖),返回 `{skills:[{name,description,source,path,disableModelInvocation}]}` |
@@ -38,16 +40,23 @@ npm install        # 首次
 | GET | `/api/scripts/runs/:runId` | 运行 SSE:`hello`(run 快照,含末 300 行)→ `step`/`log` → `done`(state/ms/code/outputs/logFile);结束后流关闭,中途断开可重新附着 |
 | POST | `/api/scripts/runs/:runId/abort` | 停止运行(SIGTERM 进程组),返 `{ok:true}` |
 | GET | `/api/scripts/file?cwd=&path=` | 下载某脚本 `@output` 白名单内的产物(其它路径 404),带 token |
-| GET/POST | `/api/sessions/:id/thinking` | 查看/设置思考等级（POST `{level}`，会自动钐制到模型支持范围） |
+| GET/POST | `/api/sessions/:id/model` | 查看/切换模型(GET 返 `{id:"provider/id"}`,未加载返 null;POST `{id}` 未知返 400,成功广播 `model`) |
+| GET/POST | `/api/sessions/:id/thinking` | 查看/设置思考等级（POST `{level}`，会自动钳制到模型支持范围） |
 | GET | `/api/sessions?cwd=...` | 列出工作目录的历史会话 |
 | POST | `/api/sessions` `{cwd, path?}` | 新建会话;带 `path` 则恢复历史会话 |
-| GET | `/api/sessions/:id/messages` | 消息快照；含 `pendingUi[]`(未决决策卡 req,断线重连恢复用) |
-| GET | `/api/sessions/:id/events` | SSE 流(delta/thinking/tool/assistant/done/error/ui_request/ui_hold/ui_resolve) |
+| GET | `/api/sessions/:id/messages` | 消息快照 `{messages,lastSeq,running,queued}`;含 `pendingUi[]`(未决决策卡 req,断线重连恢复用) |
+| GET | `/api/sessions/:id/events` | 会话 SSE:首帧 `hello {id,busy,queued,lastSeq}`,事件 `busy/delta/thinking/tool_begin/toolResult/assistant/user/queue/done/error/ui_request/ui_hold/ui_resolve/session_name/model`;每帧带自增 `seq`(重连按 lastSeq 去重重放) |
 | POST | `/api/sessions/:id/message` `{text}` | 发消息;忙时返回 `queued:true` 并排队(当前轮后接着跑) |
 | POST | `/api/sessions/:id/ui_response` | 应答决策卡：`{id,value}`(选项/自定义，value trim 1–1000 字符;可带 `auto:true` 表示倒计时到期按推荐项自动应答)、`{id,cancelled:true}` 或 `{id,manual:true}`(撤掉倒计时改为手动);reqId 无未决返 410 |
 | POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑 |
+| POST | `/api/sessions/:id/rename` `{name}` | 重命名会话;对未加载会话带 `?path=` 也可改(文件仍在时) |
+| GET | `/api/toolimg/:sid/:callId/:idx` | 工具结果里的第 idx 张图(按 toolCallId 从内存消息现抽,`Cache-Control: private, max-age=86400`) |
 | DELETE | `/api/sessions/:id/queue?index=i` | 撤回第 i 条排队消息;不动当前轮,剩余原样重排 |
-| DELETE | `/api/sessions/:id` | 从内存卸载(文件保留) |
+| DELETE | `/api/sessions/:id` | 从内存卸载(文件保留);`?file=1` 连会话文件一起删 |
+| GET | `/api/workspaces` | 工作区列表(置顶 + 扫 `~/.pi/agent/sessions` 按 cwd 聚合 + 最近),返回 `{home,pins,hidden,workspaces:[{cwd,name,parent,sessionCount,running,modified,pinned,fromRecent}]}` |
+| POST | `/api/workspaces/pin` `{cwd,pinned}` | 置顶/取消置顶(存 `~/.pi/agent/pibuddy-workspaces.json`) |
+| POST | `/api/workspaces/hide` `{cwd或cwds,hidden}` | 隐藏/恢复条目(不动会话文件,隐藏顺带取消置顶) |
+| POST | `/api/workspaces/clear-sessions` `{cwd或cwds}` | 删除工作区全部本地会话文件;在跑的跳过,内存中空闲的先逐出再删;返 `{ok,deleted,skipped}` |
 
 ## 客户端(APK)
 

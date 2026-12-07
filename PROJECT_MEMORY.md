@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-06, 当前版本 v1.2.45 (已发版+服务已重启)
+> 最后更新: 2026-12-07, 当前版本 v1.2.71 (已发版;服务端完成 6 步模块化重构,见下)
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -9,14 +9,14 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - 构建: `/home/sean/.local/share/mise/installs/flutter/3.50.1/bin/flutter`
 
 ## 目录/关键文件
-- `server/index.mjs` (~970行,零依赖): REST + SSE。要点:
-  - 会话: POST `/api/sessions` (cwd+path,openSession 在途去重 key=`p:path`/`c:cwd`), GET `/api/sessions?cwd=`, DELETE `/api/sessions/:id?file=1&cwd=`
-  - **seq 协议**: `sseSend` 给每条会话事件盖自增 `seq`;hello 带 `lastSeq`;GET messages 返回 `{messages,lastSeq,running,queued}`(先取 messages 再取 lastSeq → seq>lastSeq 的事件可安全重放;半截流式消息由 message_end 全量覆盖自愈)
-  - **命令锁**: `cmdLock.run(id,…)` 串行化 message/abort/queue-delete(锁体同步返回即放锁,不跨 prompt 轮次);abort=clearQueue→abort→逐条 runPrompt 重排,响应带 `requeued`
-  - **TTL 回收**: 5min sweeper(.unref),非 streaming 且 idle>30min 的 live 会话 dispose+断流(SSE end 触发客户端自愈)
-  - `readBody` 1MiB 上限;http 回调 route().catch 全局兜错;`touch(entry)` 维护 used 时间戳
-  - task_done 全局事件带 `{id,cwd,name}`(老客户端按 id 反查)
-- `server/lib.mjs`: `createCmdLock()`(per-key FIFO 链,前序失败不毒化) + `createInflight()`(同 key 在途合并);`server/test/lib.test.mjs` 7 测试(node --test test/lib.test.mjs,目录形式在 Node 22 会 MODULE_NOT_FOUND)
+- `server/`(2026-12-07 模块化重构后,index 只是组装根):
+  - `index.mjs`(235行):读 config → createSessionCore → 逐域挂路由 → listen;SIGINT/SIGTERM `settleAndDisposeAll` 后延迟 200ms 退出(flush ui_resolve)
+  - `config.mjs`:`loadConfig(env)` 唯一读 process.env(host/port/token/defaultCwd/tempCwd/idleTtl 30min/sweep 5min)
+  - `sessions.mjs`:`createSessionCore({config,getModelRuntime,hooks})` → live 表/cmdLock/openSession(在途去重 key=`p:path`/`c:cwd`)/runPrompt/chatModels/`unloadEntry`(settle→断流→dispose→摘表 四步统一;DELETE 用 swallowDispose:false 保持 dispose 抛错 500 且不摘表)/TTL sweeper/退出清理;跨域经 hooks.onSessionCreated/onSettled 解循环
+  - `session_routes.mjs`:`createSessionRoutes(deps).handle` — /api/sessions 域全部子路由(含无 /api 前缀旧别名 /sessions/*)
+  - `http.mjs`:send/authorized/readBody(坏 JSON reject EBADJSON → 入口 400)/readRaw/`openSse`(SSE_HEADERS+首帧 hello+15s 心跳+onAttach/onDetach)
+  - `messages.mjs`(消息纯函数+simplify 缓存)、`ask_user.mjs`(决策卡桥)、`naming.mjs`(标题清洗/自动命名)、`upload.mjs`、`misc_routes.mjs`(health/version/mcp/fs+/dl)、`skills.mjs`、`workspaces.mjs`(+cwdListFromBody)、`scripts_routes.mjs`、`concurrency.mjs`(createCmdLock/createInflight)、`project_scripts.mjs`(711行,未动)
+  - 测试:`npm test` = `node --test test/*.test.mjs test/*_test.mjs`(49 个):lib.test(行为+跨文件静态回归)/modules_test(import-export 一致性、未用 import、禁手写 clients end 循环;project_scripts 豁免)/title_test/decision_card_test/project_scripts.test/**contract_shapes.mjs 契约形状快照**(26 探测,`CONTRACT_UPDATE=1` 重生成 test/contract_snapshot.json,服务不在则 SKIP;形状=键集+类型,不锁值)
 - `app/lib/`: `models.dart`(Msg/UserMsg(failed)/AssistantMsg/T…), `api.dart`, `chat_controller.dart`(~1530行, ChangeNotifier,SSE 解析/pendingQ/strips/**命令链/seq 门**), `util.dart`, `error_log.dart`, `tokens.dart`(T.* 设计令牌), `widgets/`(chat_screen, bubbles, input_bar, radial_send_button, workspace_tree_sheet(工作区+历史树,入口=输入卡路径条/AppBar 标题), settings, cwd_picker, mdl_sheet)
 - `app/test/`: 22 个文件 87 个测试,全部通过
 
@@ -57,7 +57,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 
 ## 已知未做/可改进
 - 代码块横向滚动(v1.2.54 发现,非本次引入):手指/鼠标从代码**文字**上起手的横向拖动不滚动代码块——SelectableText 的 TapAndHorizontalDragGestureRecognizer 赢了 arena(text_selection.dart onDragSelectionStart 对所有指针类型都接),只有从留白起手才滚;真机一直如此。要修可考虑未聚焦时暂不启用交互选择,或用 RawGesture 拦截
-- ⚠️ pi SDK 的 AgentSession.dispose() 返回 undefined(非 promise),绝不能在返回值上链 .catch——TTL 回收器曾因此把进程崩死(2026-12-05 07:11 实崩,44be9610 修复);静态回归测试在 lib.test.mjs 扫描 index.mjs 禁止 dispose() 后直接链任何方法
+- ⚠️ pi SDK 的 AgentSession.dispose() 返回 undefined(非 promise),绝不能在返回值上链 .catch——TTL 回收器曾因此把进程崩死(2026-12-05 07:11 实崩,44be9610 修复);静态回归测试(modules_test.mjs + lib.test.mjs,跨全部 server/*.mjs 扫描)禁止 dispose() 后直接链任何方法
 - 服务端 `/api/workspaces` 已有 30s TTL 缓存+失效(index.mjs wsCache);GET messages 已做 simplify 增量缓存(createSimplifyCache,温路径 0.032ms/GET vs 全量 1.23ms),但仍是全历史扫描——真正的分页/分段加载未做
 - 折叠条 ☁/💬 计数语义:用户已拍板不改(m00820「3. 不用改」)。
 - 浏览器长列表已深测(5a,2026-12-05):真实 900+ 条会话渲染/展开/流式/粘底全部 OK,无控制台错误,CLS 0.00;顺带修了两个 bug——①stick=false(翻过历史)时切会话不重置贴底(chat_screen _lastSid 检测,v1.2.27 起就存在),②恢复期快照拉取失败(实测:跑 flutter test 饿死 Node 事件循环 ~58s,两次快照 10s 超时)后静默空 transcript 永不自愈——现带退避重试(chat_controller _scheduleResync,2/4/8…s,上限 6 次,snapshot_retry_test)。已知限制:合成滚轮/键盘事件进不了 CanvasKit,滚动流畅度仍靠人工验证+widget test。恢复期本机 CPU 饥饿仍可能让快照慢十几秒(重试自愈),属环境现象非代码缺陷

@@ -2,24 +2,24 @@
 /**
  * PiBuddy server — minimal OhMyBuddy-style backend on the Pi SDK.
  *
- * Env:
- *   PIBUDDY_HOST   listen host   (default 0.0.0.0)
- *   PIBUDDY_PORT   listen port   (default 8788)
- *   PIBUDDY_TOKEN  auth token    (auto-generated + printed if missing)
- *   PIBUDDY_HOME   default workspace cwd for new sessions (default $HOME)
+ * 本文件只是组装根:读配置(config.mjs)→ 建 core(sessions.mjs)→ 逐域挂路由 → listen。
+ * 完整 API 表见 README.md;各域实现:
+ *   config.mjs          环境变量 → 运行配置(唯一读 process.env 的地方)
+ *   sessions.mjs        会话核心态:live 表/命令锁/懒创建在途去重/runPrompt/TTL sweeper/unloadEntry
+ *   session_routes.mjs  /api/sessions 域全部子路由(含无 /api 前缀旧别名)
+ *   http.mjs            send/readBody/authorized/openSse(SSE 样板+心跳)
+ *   messages.mjs        消息/工具结果纯函数 + 简化缓存
+ *   ask_user.mjs        决策卡桥(ui_request/ui_hold/ui_resolve)
+ *   naming.mjs          标题清洗/自动命名
+ *   upload.mjs          /api/upload /api/file
+ *   misc_routes.mjs     health/version/mcp/fs + /dl 静态
+ *   skills.mjs          /api/skills(TTL 缓存)
+ *   workspaces.mjs      工作区列表/置顶/隐藏(clear-sessions 留在本文件:要逐出 live)
+ *   scripts_routes.mjs  /api/scripts(实现在 project_scripts.mjs)
+ *   concurrency.mjs     createCmdLock/createInflight
  *
- * API (all /api/* need `Authorization: Bearer <token>`):
- *   GET    /api/health
- *   GET    /api/sessions?cwd=/path            list persisted sessions
- *   POST   /api/sessions {cwd, path?}         create new (or open existing) session
- *   GET    /api/sessions/:id/messages         transcript snapshot
- *   GET    /api/sessions/:id/events           SSE stream
- *   POST   /api/sessions/:id/message {text}   send prompt (async, stream via SSE)
- *   POST   /api/sessions/:id/abort
- *   POST   /api/sessions/:id/rename {name}    rename session (?path= for unloaded files)
- *   DELETE /api/sessions/:id?file=1&cwd=...   unload from memory; file=1 also deletes the .jsonl
- *   POST   /api/upload?name=<文件名>           body = raw bytes (image or any file, ≤15MB) → {path, size, name}
- *   GET    /api/file?path=/abs/path           echo an uploaded file (upload dir only; images inline, others attachment)
+ * Env: PIBUDDY_HOST / PIBUDDY_PORT / PIBUDDY_TOKEN / PIBUDDY_HOME(config.mjs 里有默认值)
+ * API (all /api/* need `Authorization: Bearer <token>`)
  */
 import http from "node:http";
 import fs from "node:fs";
