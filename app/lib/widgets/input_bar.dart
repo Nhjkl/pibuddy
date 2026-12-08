@@ -513,9 +513,18 @@ class InputBar extends StatelessWidget {
                         clipBehavior: Clip.none,
                         children: [
                           GestureDetector(
-                            onTap: () => showImageViewer(
+                            // 待发送的图也能左右滑看(只含这一组待发送缩略图)
+                            onTap: () => showGalleryViewer(
                               bc,
-                              Image.memory(img.thumb, fit: BoxFit.contain),
+                              index: i,
+                              items: [
+                                for (final p in List.of(c.pendingImages))
+                                  GalleryItem(
+                                    key: p.serverPath,
+                                    caption: p.serverPath.split('/').last,
+                                    load: () => p.thumb,
+                                  ),
+                              ],
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(T.rCard),

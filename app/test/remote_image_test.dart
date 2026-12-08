@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 1. 用户气泡回显:消息里的图片路径 → GET /api/file → 显示字节
 /// 2. 工具结果图:imgs>0 → GET `/api/toolimg/<sessionId>/<toolCallId>/<idx>`
 /// 3. 失败退回路径文本;点图进全屏查看器;同 path+server 走 LRU 缓存不重复拉
+/// (会话图集的左右滑/缩放见 image_gallery_test.dart)
 ///
 /// 分两层:路由/鉴权用真本地 HttpServer(普通 test,无 FakeAsync 限制);
 /// 展示层用 Api 子类直接回字节 —— widget 的 _load 在 FakeAsync 区发起的
@@ -101,7 +102,7 @@ void main() {
     await tester.tap(find.byType(RawImage));
     await tester.pumpAndSettle();
     expect(
-      find.byWidgetPredicate((w) => w.runtimeType.toString() == '_ImageViewer'),
+      find.byWidgetPredicate((w) => w.runtimeType.toString() == '_GalleryViewer'),
       findsOneWidget,
     );
   });

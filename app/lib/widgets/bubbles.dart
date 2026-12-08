@@ -14,6 +14,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'attach_button.dart';
 import 'code_block.dart';
+import 'image_viewer.dart';
 import 'quotes.dart';
 import 'typing.dart';
 import 'remote_image.dart';
@@ -68,6 +69,106 @@ UserMsg? _questionBefore(ChatController c, AssistantMsg m) {
     if (it is UserMsg) return it;
   }
   return null;
+}
+
+// ---------------- 会话图集:点任意一张图,从这张开始左右滑看整个会话的图 ----------------
+
+/// 客户端展开选中的技能注入块(含 name 属性),在用户气泡里折成芯片
+final _skillRe = RegExp(
+  r'^<skill\b[^>]*name="([^"]+)"[^>]*>[\s\S]*?</skill\s*>',
+  caseSensitive: false,
+);
+
+/// 服务端上传为防重名给文件加的前缀(`时间戳36进制+6位随机-`),图集小字里去掉
+final _uploadPrefixRe = RegExp(r'^[0-9a-z]{14}-');
+
+typedef _ParsedUser = ({
+  List<Quote> quotes,
+  String? skillName,
+  String? skillFull,
+  String text,
+  List<String> imgs,
+  List<String> files,
+});
+
+/// 用户消息拆解,气泡渲染与会话图集共用同一套解析:引用块(`> [Quoted text · …]`)
+/// 拆两段——带技能标签时引用块排在技能注入块之后,所以先拆裸露在开头的,剥掉技能块
+/// 后再拆一次;最后逐行提取附件(`[附件] 路径` / 裸图片路径),正文按行重组
+/// (保留用户消息里的换行,不再把多行输入拍平成一行——存量 bug,B3 折叠测试暴露)
+_ParsedUser _parseUser(UserMsg m) {
+  final quotes = <Quote>[];
+  var sq = splitQuotes(m.text);
+  quotes.addAll(sq.quotes);
+  var body = sq.text.trim();
+  // 开头的 <skill name="…">注入块 → 折成芯片,点开才展开源文
+  String? skillName;
+  String? skillFull;
+  final sm = _skillRe.firstMatch(body);
+  if (sm != null) {
+    skillName = sm.group(1);
+    skillFull = sm.group(0);
+    body = body.substring(sm.end).trim();
+  }
+  sq = splitQuotes(body);
+  quotes.addAll(sq.quotes);
+  final parsed = parseAttachments(sq.text);
+  return (
+    quotes: quotes,
+    skillName: skillName,
+    skillFull: skillFull,
+    text: parsed.text.replaceAll(RegExp('\n{3,}'), '\n\n').trim(),
+    imgs: parsed.attachments.where(isImagePath).toList(),
+    files: parsed.attachments.where((p) => !isImagePath(p)).toList(),
+  );
+}
+
+/// 会话里的全部图片按时间顺序排列:用户上传的(文件名做小字)+ 工具结果图
+/// (工具名 · 标题做小字)。每项 key 唯一定位「点的是第几张」:用户图按上传路径
+/// (服务端加了防重名前缀,全局唯一)而不是消息下标——消息实例会被服务端回显替换
+List<GalleryItem> sessionGallery(ChatController c) {
+  final out = <GalleryItem>[];
+  for (final it in c.items) {
+    if (it is UserMsg) {
+      final imgs = _parseUser(it).imgs;
+      for (var i = 0; i < imgs.length; i++) {
+        out.add(_fileImage(c, imgs[i], i));
+      }
+    } else if (it is AssistantMsg) {
+      for (final t in it.tools) {
+        for (var i = 0; i < t.imgs; i++) {
+          out.add(_toolImage(c, t, i));
+        }
+      }
+    }
+  }
+  return out;
+}
+
+GalleryItem _fileImage(ChatController c, String path, int imgIdx) {
+  final name = path.split('/').last;
+  return GalleryItem(
+    key: 'u:$path#$imgIdx',
+    caption: name.replaceFirst(_uploadPrefixRe, ''),
+    load: () => loadImageBytes(c.api, path),
+  );
+}
+
+GalleryItem _toolImage(ChatController c, ToolItem t, int i) {
+  final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
+  return GalleryItem(
+    key: 't${t.id}#$i',
+    caption: t.title.isEmpty ? label : '$label · ${t.title}',
+    load: () =>
+        loadImageBytes(c.api, '${c.sessionId}/${t.id}/$i', toolImg: true),
+  );
+}
+
+/// 点气泡/时间轴里的一张图 → 从它在会话图集里的位置打开看图器;
+/// 找不到(比如消息刚被撤销移除)就只看这一张
+void _openGallery(BuildContext context, ChatController c, GalleryItem self) {
+  final all = sessionGallery(c);
+  final i = all.indexWhere((g) => g.key == self.key);
+  showGalleryViewer(context, items: i < 0 ? [self] : all, index: i < 0 ? 0 : i);
 }
 
 /// 完成的答案卡:套 SelectionArea,长按选词 → 工具条(复制选中 / 引用 / 复制全文 /
@@ -796,39 +897,15 @@ class _TranscriptViewState extends State<TranscriptView> {
   double _bubbleMax(BuildContext context) =>
       math.min(MediaQuery.sizeOf(context).width - 24, 720.0);
 
-  // 客户端展开选中的技能注入块(含 name 属性),在用户气泡里折成芯片
-  static final _skillRe = RegExp(
-    r'^<skill\b[^>]*name="([^"]+)"[^>]*>[\s\S]*?</skill\s*>',
-    caseSensitive: false,
-  );
-
   Widget _userBubble(BuildContext context, UserMsg m) {
     final cs = Theme.of(context).colorScheme;
-    // 引用块(`> [Quoted text · …]`)→ 卡片;带技能标签时引用块排在技能注入块
-    // 之后,所以拆两段:先拆裸露在开头的,剥掉技能块后再拆一次
-    final quotes = <Quote>[];
-    var sq = splitQuotes(m.text);
-    quotes.addAll(sq.quotes);
-    var body = sq.text.trim();
-    // 开头的 <skill name="…">注入块 → 折成芯片,点开才展开源文
-    String? skillName;
-    String? skillFull;
-    final sm = _skillRe.firstMatch(body);
-    if (sm != null) {
-      skillName = sm.group(1);
-      skillFull = sm.group(0);
-      body = body.substring(sm.end).trim();
-    }
-    sq = splitQuotes(body);
-    quotes.addAll(sq.quotes);
-    // 逐行提取附件(`[附件] 路径` / 裸图片路径)后按行重组:保留用户消息里的换行,
-    // 不再把多行输入拍平成一行(存量 bug,B3 折叠测试暴露)
-    final parsed = parseAttachments(sq.text);
-    final imgs = parsed.attachments.where(isImagePath).toList();
-    final files = parsed.attachments.where((p) => !isImagePath(p)).toList();
-    var rest = parsed.text
-        .replaceAll(RegExp('\n{3,}'), '\n\n')
-        .trim();
+    final u = _parseUser(m);
+    final quotes = u.quotes;
+    final skillName = u.skillName;
+    final skillFull = u.skillFull;
+    final imgs = u.imgs;
+    final files = u.files;
+    final rest = u.text;
     final ts = fmtTs(m.ts);
     final tag = m.failed ? '发送失败' : (m.steered ? '已插入当前轮' : null);
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
@@ -851,10 +928,19 @@ class _TranscriptViewState extends State<TranscriptView> {
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final p in imgs)
+                for (var i = 0; i < imgs.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
-                    child: RemoteImage(c.api, p, key: ValueKey(p)),
+                    child: RemoteImage(
+                      c.api,
+                      imgs[i],
+                      key: ValueKey(imgs[i]),
+                      onTap: () => _openGallery(
+                        context,
+                        c,
+                        _fileImage(c, imgs[i], i),
+                      ),
+                    ),
                   ),
                 for (final p in files)
                   Padding(
@@ -1496,6 +1582,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                       '${c.sessionId}/${t.id}/$i',
                       toolImg: true,
                       key: ValueKey('${t.id}/$i'),
+                      onTap: () => _openGallery(context, c, _toolImage(c, t, i)),
                     ),
                 ],
               ),
