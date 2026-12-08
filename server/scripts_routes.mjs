@@ -4,6 +4,7 @@
 //   POST /api/scripts/trust?cwd=             → body {cwd?};写入 ~/.pi/agent/trust.json,客户端「信任此项目」用
 //   GET  /api/scripts/runs/:runId            → 附着到运行(SSE,先补快照)
 //   POST /api/scripts/runs/:runId/abort      → 停止
+//   GET  /api/scripts/outputs?cwd=          → {outputs:[…]} 产物历史(索引文件跨重启在,exists 现查)
 //   GET  /api/scripts/file?cwd=&path=        → 下载 @output 白名单内的产物
 // 运行器 + 目录监听在这里持有;目录变了走全局通道 scripts_changed(客户端自动刷新按钮菜单),
 // gSend 经 createScriptsRoutes({ gSend, defaultCwd }) 注入;openSession 侧脚本目录签名检查调 settled(cwd)。
@@ -13,8 +14,8 @@ import fs from "node:fs";
 import { describeScripts, scanScripts, resolveOutputFile, createScriptRunner, createScriptsWatcher } from "./project_scripts.mjs";
 import { send, readBody } from "./http.mjs";
 
-export function createScriptsRoutes({ gSend, defaultCwd, disableScripts = false, trustFile }) {
-  const scriptRunner = createScriptRunner({ runsDir: path.join(os.tmpdir(), "pibuddy", "runs") });
+export function createScriptsRoutes({ gSend, defaultCwd, disableScripts = false, trustFile, runsDir }) {
+  const scriptRunner = createScriptRunner({ runsDir: runsDir || path.join(os.tmpdir(), "pibuddy", "runs") });
   const scriptsWatcher = createScriptsWatcher((cwd) => gSend({ t: "scripts_changed", cwd }));
 
   // 信任门:与 pi CLI 共用 ~/.pi/agent/trust.json("<绝对路径>": true 的平表)。
@@ -92,6 +93,10 @@ export function createScriptsRoutes({ gSend, defaultCwd, disableScripts = false,
       res.setHeader("content-type", "application/octet-stream");
       res.setHeader("content-disposition", `attachment; filename="${path.basename(r.file)}"`);
       fs.createReadStream(r.file).on("error", () => res.end()).pipe(res);
+      return true;
+    }
+    if (parts[2] === "outputs" && req.method === "GET") {
+      send(res, 200, { outputs: scriptRunner.outputsIndexEntries(cwd) });
       return true;
     }
     if (parts[2] === "runs" && parts[3]) {

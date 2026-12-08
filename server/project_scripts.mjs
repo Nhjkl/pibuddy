@@ -360,6 +360,30 @@ export function resolveOutputFile(cwd, filePath) {
   return null;
 }
 
+// 产物历史索引读取:最新在前,只留指定 cwd 的;exists 现查(产物可能已被后续构建清掉)
+export function readOutputsIndex(file, cwd, limit = 60) {
+  const root = path.resolve(String(cwd || ""));
+  let lines;
+  try {
+    lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
+    let e;
+    try {
+      e = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    if (path.resolve(String(e.cwd || "")) !== root) continue;
+    e.outputs = (e.outputs || []).map((o) => ({ ...o, exists: fs.existsSync(o.path) }));
+    out.push(e);
+  }
+  return out;
+}
+
 // ---------- 监听:目录变化 / agent 收工 → 签名比对 → 只在真的变了时回调 ----------
 
 export function createScriptsWatcher(onChange, { debounceMs = 300 } = {}) {
@@ -444,6 +468,9 @@ export function userPathExtras(home = os.homedir()) {
 export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_000, now = Date.now }) {
   fs.mkdirSync(runsDir, { recursive: true });
   const runs = new Map();
+  // 产物历史索引:内存里的 run 30 分钟就 sweep,手机上晚点才来拿 APK 就没了 →
+  // 跑完把产物落一行 JSONL(跨重启在);读的时候现查 exists(构建产物可能已被清理)
+  const outputsIndex = path.join(runsDir, "outputs.jsonl");
   let counter = 0;
 
   // 启动清理:7 天前的日志
@@ -543,6 +570,7 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
       }
       run.outputs.sort((a, b) => Number(b.fresh) - Number(a.fresh) || b.name.localeCompare(a.name));
       run.outputs = run.outputs.slice(0, 30);
+      indexRun(run);
     }
     emit(run, {
       t: "done", state: run.state, code: run.code, ms: run.ms, timedOut: run.timedOut, aborted: run.aborted,
@@ -666,6 +694,21 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
     for (const r of left.slice(0, Math.max(0, left.length - maxFinished))) runs.delete(r.id);
   }
 
+  function indexRun(run) {
+    if (!run.outputs.length) return;
+    try {
+      fs.appendFileSync(
+        outputsIndex,
+        JSON.stringify({
+          runId: run.id, scriptId: run.script.id, title: run.script.title, state: run.state,
+          startedAt: run.startedAt, endedAt: run.endedAt, cwd: run.cwd, outputs: run.outputs,
+        }) + "\n",
+      );
+      const lines = fs.readFileSync(outputsIndex, "utf8").split("\n").filter(Boolean);
+      if (lines.length > 200) fs.writeFileSync(outputsIndex, lines.slice(-200).join("\n") + "\n");
+    } catch {}
+  }
+
   const sweeper = setInterval(sweep, 60_000);
   sweeper.unref();
 
@@ -673,6 +716,7 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
     start, abort, attach, snapshot, sweep,
     get: (id) => runs.get(id) || null,
     active: () => [...runs.values()].filter((r) => r.state === "running"),
+    outputsIndexEntries: (cwd, limit) => readOutputsIndex(outputsIndex, cwd, limit),
   };
 }
 

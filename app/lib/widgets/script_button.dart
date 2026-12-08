@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../api.dart';
 import '../chat_controller.dart';
 import '../scripts.dart';
 import '../tokens.dart';
@@ -104,11 +105,14 @@ class _ScriptButtonState extends State<ScriptButton> {
             },
           ),
       if (has) ...[
+        // 信息架构:脚本胶囊是主视觉,管理类固定项全部收进栈底图标条(compact)
         RadialAction(
           icon: Icons.tune_rounded,
           label: '管理按钮',
           color: cs.onSurfaceVariant,
           dividedAbove: true,
+          compact: true,
+          key: const ValueKey('menu-管理按钮'),
           onTap: () {
             _close();
             showManageSheet(context, c);
@@ -119,6 +123,8 @@ class _ScriptButtonState extends State<ScriptButton> {
           icon: Icons.auto_awesome_outlined,
           label: '让 AI 补齐缺失的按钮',
           color: cs.primary,
+          compact: true,
+          key: const ValueKey('menu-让 AI 补齐'),
           onTap: c.busy
               ? null
               : () {
@@ -130,6 +136,8 @@ class _ScriptButtonState extends State<ScriptButton> {
           icon: Icons.edit_outlined,
           label: '自定义一个按钮',
           color: cs.onSurfaceVariant,
+          compact: true,
+          key: const ValueKey('menu-自定义'),
           onTap: () {
             _close();
             _prefill(c, '加一个项目按钮:');
@@ -147,10 +155,24 @@ class _ScriptButtonState extends State<ScriptButton> {
                   _generate();
                 },
         ),
+      // 产物历史不依赖当前还有没有按钮:按钮删了,跑出来的产物也该能找到
+      RadialAction(
+        icon: Icons.inventory_2_outlined,
+        label: '产物下载',
+        color: cs.onSurfaceVariant,
+        compact: true,
+        key: const ValueKey('menu-产物下载'),
+        onTap: () {
+          _close();
+          showOutputsSheet(context, c);
+        },
+      ),
       RadialAction(
         icon: Icons.refresh_rounded,
         label: '刷新',
         color: cs.onSurfaceVariant,
+        compact: true,
+        key: const ValueKey('menu-刷新'),
         onTap: () {
           _close();
           sc.refresh(c.api, c.cwdPath, force: true);
@@ -230,31 +252,44 @@ class _ScriptButtonState extends State<ScriptButton> {
             key: const ValueKey('script-button'),
             onTap: _open,
             borderRadius: BorderRadius.circular(T.rChip),
-            child: Tooltip(
-              message: dim ? '项目快捷按钮(还没生成,点开让 AI 生成)' : '项目快捷按钮',
-              child: ConstrainedBox(
-                // 底行按钮热区统一 44(input-polish 定值),图标比 + 键小一档
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                child: Padding(
-                  padding: const EdgeInsets.all(9),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      glyph,
-                      if (failed && !running)
-                        Positioned(
-                          right: -1,
-                          top: -1,
-                          child: Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: p.danger,
-                              shape: BoxShape.circle,
+            child: Semantics(
+              // 显式 button + 状态进 label:运行中图标换转圈后,读屏仍按按钮播报(a11y 评审)
+              button: true,
+              excludeSemantics: true,
+              label: running
+                  ? '项目快捷按钮,有任务在运行'
+                  : dim
+                  ? '项目快捷按钮,还没生成,点开让 AI 生成'
+                  : '项目快捷按钮',
+              child: Tooltip(
+                message: dim ? '项目快捷按钮(还没生成,点开让 AI 生成)' : '项目快捷按钮',
+                child: ConstrainedBox(
+                  // 底行按钮热区统一 44(input-polish 定值),图标比 + 键小一档
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(9),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        glyph,
+                        if (failed && !running)
+                          Positioned(
+                            right: -1,
+                            top: -1,
+                            child: Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: p.danger,
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -610,7 +645,10 @@ Future<void> tapScript(
               const SizedBox(height: 8),
               Text(
                 '此目录还没加入信任,首次运行请先确认脚本内容。',
-                style: TextStyle(fontSize: T.fsLabel, color: ctx.palette.thinking),
+                style: TextStyle(
+                  fontSize: T.fsLabel,
+                  color: ctx.palette.thinking,
+                ),
               ),
             ],
             // 将用的参数一并亮出来：跑什么心里有数（评审：确认框只显示命令名）
@@ -664,7 +702,10 @@ Future<void> tapScript(
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, 'once'),
             child: const Text('仅运行一次'),
@@ -694,7 +735,11 @@ Future<void> tapScript(
 }
 
 /// 确认框/信任框共用的参数行(name: value,空值显示「(默认)」)
-List<Widget> _confirmParamRows(BuildContext ctx, PbScript s, List<String> args) => [
+List<Widget> _confirmParamRows(
+  BuildContext ctx,
+  PbScript s,
+  List<String> args,
+) => [
   const SizedBox(height: 8),
   for (var i = 0; i < s.params.length; i++)
     Padding(
@@ -712,9 +757,7 @@ List<Widget> _confirmParamRows(BuildContext ctx, PbScript s, List<String> args) 
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              i < args.length && args[i].trim().isNotEmpty
-                  ? args[i]
-                  : '(默认)',
+              i < args.length && args[i].trim().isNotEmpty ? args[i] : '(默认)',
               style: TextStyle(
                 fontSize: T.fsLabel,
                 color: ctx.palette.thinking,
@@ -762,8 +805,7 @@ class _ParamSheetState extends State<_ParamSheet> {
     super.initState();
     final last = widget.last;
     String lastOf(int i, String fallback) {
-      if (last == null || i >= last.length || last[i].trim().isEmpty)
-        return fallback;
+      if (last == null || i >= last.length || last[i].trim().isEmpty) return fallback;
       return last[i].trim();
     }
 
@@ -1045,6 +1087,238 @@ String _tailLines(ScriptRun r, int n) =>
         .map((l) => l.line)
         .join('\n');
 
+String _recStateLabel(String s) {
+  switch (s) {
+    case 'running':
+      return '运行中';
+    case 'done':
+      return '完成';
+    case 'failed':
+      return '失败';
+    case 'aborted':
+      return '已停止';
+    case 'timeout':
+      return '超时';
+    default:
+      return s;
+  }
+}
+
+/// 相对时间;服务端毫秒时间戳,加钟差再算(与浮条/管理页同源,review #8)
+String _ago(int serverMs, int skewMs) {
+  final d = DateTime.now().millisecondsSinceEpoch + skewMs - serverMs;
+  if (d < 60e3) {
+    return '刚刚';
+  }
+  if (d < 3600e3) {
+    return '${(d / 60e3).floor()} 分钟前';
+  }
+  if (d < 86400e3) {
+    return '${(d / 3600e3).floor()} 小时前';
+  }
+  return '${(d / 86400e3).floor()} 天前';
+}
+
+/// 产物下载:白名单路由 + token,交给系统浏览器(runtime 卡/产物面板两处共用)
+Future<void> _downloadOutput(
+  BuildContext context,
+  Api? api,
+  String cwd,
+  RunOutput o,
+) async {
+  if (api == null) return;
+  final u = api.uri('/api/scripts/file', {
+    'cwd': cwd,
+    'path': o.path,
+    'token': api.s.token,
+  });
+  await launchUrl(u, mode: LaunchMode.externalApplication);
+}
+
+/// 产物历史面板:服务端跑完落盘的索引(跨重启在),按运行分组、点文件走浏览器下载。
+/// 运行卡上的产物 chips 只属于当次运行;这里解决「重启/切走后产物找不到了」。
+Future<void> showOutputsSheet(BuildContext context, ChatController c) {
+  return showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    barrierColor: kModalBarrier,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * .78,
+    ),
+    builder: (_) => _OutputsSheet(c: c),
+  );
+}
+
+class _OutputsSheet extends StatefulWidget {
+  final ChatController c;
+  const _OutputsSheet({required this.c});
+  @override
+  State<_OutputsSheet> createState() => _OutputsSheetState();
+}
+
+class _OutputsSheetState extends State<_OutputsSheet> {
+  late final Future<List<OutputRec>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    final api = widget.c.api;
+    final cwd = widget.c.cwdPath;
+    _future = api == null
+        ? Future.error(StateError('还没连接服务'))
+        : fetchOutputs(api, cwd);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final skew = widget.c.serverSkewMs;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(T.sp4, T.sp2, T.sp4, T.sp4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: T.sp2),
+              child: Text(
+                '产物下载',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            FutureBuilder<List<OutputRec>>(
+              future: _future,
+              builder: (ctx, snap) {
+                if (snap.connectionState != ConnectionState.done) {
+                  return const SizedBox(
+                    height: 120,
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (snap.hasError) {
+                  return SizedBox(
+                    height: 120,
+                    child: Center(
+                      child: Text(
+                        '加载失败,下拉重试或稍后再看',
+                        style: TextStyle(
+                          color: p.thinking,
+                          fontSize: T.fsLabel,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                final recs = snap.data ?? const <OutputRec>[];
+                if (recs.isEmpty) {
+                  return SizedBox(
+                    height: 120,
+                    child: Center(
+                      child: Text(
+                        '还没有产物记录\n跑带 @output 的按钮后会出现在这里',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: p.thinking,
+                          fontSize: T.fsLabel,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                return Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final rec in recs) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: T.sp2,
+                            bottom: T.sp1,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  rec.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: T.fsLabel,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${_ago(rec.startedAt, skew)} · ${_recStateLabel(rec.state)}',
+                                style: TextStyle(
+                                  color: p.thinking,
+                                  fontSize: T.fsMicro,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        for (final o in rec.outputs)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              Icons.insert_drive_file_outlined,
+                              size: 20,
+                              color: o.fresh ? p.success : p.thinking,
+                            ),
+                            title: Text(
+                              '${o.name} · ${_fmtSize(o.size)}',
+                              style: const TextStyle(fontSize: T.fsLabel),
+                            ),
+                            subtitle: o.rel.contains('/')
+                                ? Text(
+                                    o.rel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: T.fsMicro,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  )
+                                : null,
+                            trailing: o.exists
+                                ? Icon(
+                                    Icons.download_rounded,
+                                    size: 20,
+                                    color: p.accent,
+                                  )
+                                : Text(
+                                    '已不在',
+                                    style: TextStyle(
+                                      color: p.thinking,
+                                      fontSize: T.fsMicro,
+                                    ),
+                                  ),
+                            onTap: o.exists
+                                ? () => _downloadOutput(
+                                    context,
+                                    widget.c.api,
+                                    rec.cwd,
+                                    o,
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 运行卡:状态 + 计时 / 步骤 chip / 日志(reverse 列表自动贴底)/ 产物 / 停止·重连·交给 AI
 Future<void> showScriptRunSheet(
   BuildContext context,
@@ -1285,7 +1559,8 @@ class _RunSheetState extends State<_RunSheet> {
                         style: TextStyle(fontSize: T.fsMicro),
                       ),
                       visualDensity: VisualDensity.compact,
-                      onPressed: () => _download(context, r, o),
+                      onPressed: () =>
+                          _downloadOutput(context, widget.c.api, r.cwd, o),
                     ),
                     const SizedBox(width: 6),
                   ],
@@ -1379,16 +1654,6 @@ class _RunSheetState extends State<_RunSheet> {
   }
 
   // 产物下载:服务端按 @output 白名单放行;web 直接下,Android 走浏览器
-  Future<void> _download(BuildContext context, ScriptRun r, RunOutput o) async {
-    final api = widget.c.api;
-    if (api == null) return;
-    final u = api.uri('/api/scripts/file', {
-      'cwd': r.cwd,
-      'path': o.path,
-      'token': api.s.token,
-    });
-    await launchUrl(u, mode: LaunchMode.externalApplication);
-  }
 }
 
 /// 结束后的日志:按 ## 步骤折叠成段(服务端每行带步骤下标 k),默认只展开最后一段;

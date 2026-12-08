@@ -136,7 +136,50 @@ class RunOutput {
   final String rel;
   final int size;
   final bool fresh; // 本次运行新产出
-  const RunOutput(this.path, this.name, this.rel, this.size, this.fresh);
+  final bool exists; // 文件现在还在吗(产物历史索引现查,后续构建清掉后 false)
+  const RunOutput(this.path, this.name, this.rel, this.size, this.fresh, [this.exists = true]);
+
+  factory RunOutput.fromMap(Map<String, dynamic> m) => RunOutput(
+    '${m['path'] ?? ''}',
+    '${m['name'] ?? ''}',
+    '${m['rel'] ?? ''}',
+    (m['size'] as num?)?.toInt() ?? 0,
+    m['fresh'] == true,
+    m['exists'] != false,
+  );
+}
+
+/// 产物历史一条(一次运行的产物清单)。服务端跑完落盘 outputs.jsonl 索引,
+/// 内存里的运行 30 分钟就 sweep,重启也没了 —— 靠这个跨重启可查。
+class OutputRec {
+  final String runId;
+  final String scriptId;
+  final String title;
+  final String state;
+  final int startedAt;
+  final int endedAt;
+  final String cwd;
+  final List<RunOutput> outputs;
+  const OutputRec(this.runId, this.scriptId, this.title, this.state, this.startedAt, this.endedAt, this.cwd, this.outputs);
+
+  factory OutputRec.fromMap(Map<String, dynamic> m) => OutputRec(
+    '${m['runId'] ?? ''}',
+    '${m['scriptId'] ?? ''}',
+    '${m['title'] ?? ''}',
+    '${m['state'] ?? ''}',
+    (m['startedAt'] as num?)?.toInt() ?? 0,
+    (m['endedAt'] as num?)?.toInt() ?? 0,
+    '${m['cwd'] ?? ''}',
+    ((m['outputs'] as List?) ?? []).map((e) => RunOutput.fromMap(e as Map<String, dynamic>)).toList(),
+  );
+}
+
+/// 产物历史:最新在前、只含 cwd;文件本体仍走 /api/scripts/file 白名单下载
+Future<List<OutputRec>> fetchOutputs(Api api, String cwd) async {
+  final m = await api.get('/api/scripts/outputs', {'cwd': cwd});
+  return ((m['outputs'] as List?) ?? [])
+      .map((e) => OutputRec.fromMap(e as Map<String, dynamic>))
+      .toList();
 }
 
 class ScriptRun {
@@ -215,17 +258,7 @@ class ScriptRun {
             )
             .toList(),
         dropped: (m['dropped'] as num?)?.toInt() ?? 0,
-        outputs: ((m['outputs'] as List?) ?? [])
-            .map(
-              (e) => RunOutput(
-                '${e['path'] ?? ''}',
-                '${e['name'] ?? ''}',
-                '${e['rel'] ?? ''}',
-                (e['size'] as num?)?.toInt() ?? 0,
-                e['fresh'] == true,
-              ),
-            )
-            .toList(),
+        outputs: ((m['outputs'] as List?) ?? []).map((e) => RunOutput.fromMap(e as Map<String, dynamic>)).toList(),
         logFile: '${m['logFile'] ?? ''}',
         long: m['long'] == true || (script?.long ?? false),
         port: (m['port'] as num?)?.toInt() ?? script?.port ?? 0,

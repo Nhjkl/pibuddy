@@ -11,12 +11,19 @@ class RadialAction {
   final Color color;
   final VoidCallback? onTap;
   final bool dividedAbove;
+  /// true = 不占栈里一根胶囊,收进栈底一行紧凑图标条(菜单信息架构:脚本胶囊
+  /// 是主要视觉,管理类固定项全部降级到图标条);[label] 仍用于长按提示与读屏。
+  final bool compact;
+  /// 测试锚点(图标条没有文字,用 key 找)。
+  final Key? key;
   const RadialAction({
     required this.icon,
     required this.label,
     required this.color,
     this.onTap,
     this.dividedAbove = false,
+    this.compact = false,
+    this.key,
   });
 }
 
@@ -102,14 +109,21 @@ class _RadialMenuView extends StatelessWidget {
     const pillH = 38.0;
     const pillGap = 4.0;
     const dividerH = 11.0; // 发丝线 + 上下各 5 呼吸
+    const chipW = 40.0;
+    const chipGap = 6.0;
+    // compact 项收进栈底图标条,不占胶囊;普通项(脚本/停止/主行动)竖排
+    final pills = [for (final a in actions) if (!a.compact) a];
+    final footer = [for (final a in actions) if (a.compact) a];
+    final footerW = footer.length * chipW + (footer.length - 1) * chipGap;
     // 栈高 = 胶囊 + 普通间隔;分组处用 dividerH 替代普通间隔
     var stackH = 0.0;
-    for (var i = 0; i < actions.length; i++) {
+    for (var i = 0; i < pills.length; i++) {
       if (i > 0) {
-        stackH += actions[i].dividedAbove ? dividerH : pillGap;
+        stackH += pills[i].dividedAbove ? dividerH : pillGap;
       }
       stackH += pillH;
     }
+    if (footer.isNotEmpty) stackH += dividerH + pillH;
     // 栈底悬在锚点钮上方:锚点半高 20 + 10 呼吸;顶到屏幕上沿时保底 12 边距
     final top = (center.dy - 30 - stackH).clamp(12.0, double.infinity);
     // 默认栈右缘对齐锚点右缘;左对齐时栈左缘对齐锚点左缘;窄屏保底 12 边距
@@ -153,8 +167,8 @@ class _RadialMenuView extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: alignLeft ? CrossAxisAlignment.start : CrossAxisAlignment.end,
                 children: [
-                  for (var i = 0; i < actions.length; i++) ...[
-                    if (i > 0 && actions[i].dividedAbove)
+                  for (var i = 0; i < pills.length; i++) ...[
+                    if (i > 0 && pills[i].dividedAbove)
                       // 分组发丝线:右对齐短横线,宽同最小胶囊
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
@@ -166,7 +180,28 @@ class _RadialMenuView extends StatelessWidget {
                       )
                     else if (i > 0)
                       const SizedBox(height: pillGap),
-                    _pill(actions[i]),
+                    _pill(pills[i]),
+                  ],
+                  if (footer.isNotEmpty) ...[
+                    // 图标条与胶囊之间的分组发丝线,宽随图标条
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Container(
+                        width: footerW,
+                        height: 1,
+                        color: context.palette.hairline,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < footer.length; i++) ...[
+                          if (i > 0) const SizedBox(width: chipGap),
+                          _compactChip(footer[i]),
+                        ],
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -219,6 +254,40 @@ class _RadialMenuView extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 栈底紧凑图标条的一格:40×38 图标 chip,长按出文字提示,
+  /// 读屏显式 button + 完整文字(图标对读屏是匿名的)。
+  Widget _compactChip(RadialAction a) {
+    final disabled = a.onTap == null;
+    final r = BorderRadius.circular(12);
+    return Semantics(
+      button: true,
+      enabled: !disabled,
+      excludeSemantics: true,
+      label: a.label,
+      child: Opacity(
+        opacity: disabled ? 0.35 : 1,
+        child: Tooltip(
+          message: a.label,
+          child: Material(
+            key: a.key,
+            color: cs.surfaceContainerHighest,
+            borderRadius: r,
+            elevation: 4,
+            child: InkWell(
+              borderRadius: r,
+              onTap: a.onTap,
+              child: SizedBox(
+                width: 40,
+                height: 38,
+                child: Icon(a.icon, size: 18, color: a.color),
               ),
             ),
           ),

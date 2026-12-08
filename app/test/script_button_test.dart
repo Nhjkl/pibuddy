@@ -146,7 +146,7 @@ void main() {
 
     await _openMenu(tester);
     expect(find.text('让 AI 生成项目按钮'), findsOneWidget);
-    expect(find.text('刷新'), findsOneWidget);
+    expect(find.byKey(const ValueKey('menu-刷新')), findsOneWidget); // 刷新进图标条,按键找
     await tester.tap(find.text('让 AI 生成项目按钮'));
     await tester.pumpAndSettle();
     expect(c.sent, ['请按 project-scripts 规范为本项目生成按钮']);
@@ -176,8 +176,8 @@ void main() {
     await _openMenu(tester);
     expect(find.text('检查'), findsOneWidget);
     expect(find.text('部署到测试'), findsOneWidget);
-    expect(find.text('管理按钮'), findsOneWidget);
-    expect(find.text('让 AI 补齐缺失的按钮'), findsOneWidget);
+    expect(find.byKey(const ValueKey('menu-管理按钮')), findsOneWidget); // 图标条:无文字,按键找
+    expect(find.byKey(const ValueKey('menu-让 AI 补齐')), findsOneWidget); // 图标条:无文字,按键找
 
     await tester.tap(find.text('部署到测试'));
     await tester.pumpAndSettle();
@@ -207,6 +207,25 @@ void main() {
     expect(api.posts, isEmpty);
   });
 
+  testWidgets('菜单信息架构:脚本胶囊留主视觉,管理类固定项收进栈底图标条', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    c.scripts.scripts = [PbScript.fromMap(_script('check', '检查'))];
+    await tester.pumpWidget(_host(c));
+    await _openMenu(tester);
+    // 脚本仍是带文字的胶囊(主视觉)
+    expect(find.text('检查'), findsOneWidget);
+    // 管理类固定项变成图标条:没有文字,按键找
+    expect(find.text('管理按钮'), findsNothing);
+    expect(find.text('产物下载'), findsNothing);
+    expect(find.text('刷新'), findsNothing);
+    for (final k in ['menu-管理按钮', 'menu-让 AI 补齐', 'menu-自定义', 'menu-产物下载', 'menu-刷新']) {
+      expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
+    }
+  });
+
   testWidgets('管理:列出全部按钮,进去改/删都只是预填交给 AI,不自己动文件', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = _Fake();
@@ -215,7 +234,7 @@ void main() {
     c.scripts.scripts = [PbScript.fromMap(_script('check', '检查'))];
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
-    await tester.tap(find.text('管理按钮'));
+    await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
     await tester.pumpAndSettle();
     expect(find.text('检查'), findsOneWidget);
     await tester.tap(find.text('检查'));
@@ -240,7 +259,7 @@ void main() {
     ];
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
-    await tester.tap(find.text('管理按钮'));
+    await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
     await tester.pumpAndSettle();
     expect(find.text('构建'), findsOneWidget);
     expect(find.text('发布'), findsOneWidget);
@@ -264,7 +283,7 @@ void main() {
     ];
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
-    await tester.tap(find.text('管理按钮'));
+    await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('发版'));
     await tester.pumpAndSettle();
@@ -290,7 +309,7 @@ void main() {
     c.scripts.lastRun['check'] = 'r0'; // lastRunOf 走 lastRun 索引,只塞 runs 不够
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
-    await tester.tap(find.text('管理按钮'));
+    await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('检查'));
     await tester.pumpAndSettle();
@@ -307,7 +326,7 @@ void main() {
     c.scripts.scripts = [for (var i = 0; i < 8; i++) PbScript.fromMap(_script('s$i', '按钮$i'))];
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
-    await tester.tap(find.text('管理按钮'));
+    await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
     await tester.pumpAndSettle();
     expect(find.text('搜索按钮…'), findsOneWidget);
     expect(find.text('其它'), findsNothing); // 单一未命名组不显组头
@@ -335,7 +354,7 @@ void main() {
     // 运行中按钮让 ticker 每秒出帧,pumpAndSettle 永不收敛,改定步 pump
     await tester.tap(_btn);
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('管理按钮'));
+    await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('<1s'), findsOneWidget); // 运行中耗时 chip,亚秒显示 <1s 不是 0s
     expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
@@ -572,7 +591,7 @@ void main() {
       ];
       await tester.pumpWidget(_host(c));
       await _openMenu(tester);
-      await tester.tap(find.text('管理按钮'));
+      await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('检查')); // 点卡片进二级菜单(曾在 600 高溢出 39px)
@@ -658,6 +677,91 @@ void main() {
       await c.scripts.refresh(api, '/q', force: true);
       expect(c.scripts.trusted, isTrue);
       expect(c.scripts.disabled, isFalse);
+    });
+  });
+
+  group('产物面板(评审:产物列全部历史)', () {
+    test('OutputRec/RunOutput 解析:exists 缺省 true,显式 false 保留;cwd 带出', () {
+      final rec = OutputRec.fromMap({
+        'runId': 'r1', 'scriptId': 'mk', 'title': '造产物', 'state': 'done',
+        'startedAt': 1000, 'endedAt': 2000, 'cwd': '/w',
+        'outputs': [
+          {'path': '/w/out/a.apk', 'name': 'a.apk', 'rel': 'out/a.apk', 'size': 21000000, 'fresh': true},
+          {'path': '/w/out/old.apk', 'name': 'old.apk', 'rel': 'out/old.apk', 'size': 5, 'fresh': false, 'exists': false},
+        ],
+      });
+      expect(rec.cwd, '/w');
+      expect(rec.outputs[0].exists, isTrue, reason: '运行快照不带 exists,默认当还在');
+      expect(rec.outputs[1].exists, isFalse, reason: '历史索引现查,清掉的标 false');
+      // 运行快照里也没有 exists 字段:ScriptRun 解析同源默认
+      final r = ScriptRun.fromMap({
+        'id': 'r2', 'scriptId': 'mk', 'title': '造产物', 'state': 'done', 'startedAt': 1000,
+        'outputs': [{'path': '/w/out/a.apk', 'name': 'a.apk', 'rel': 'out/a.apk', 'size': 1, 'fresh': true}],
+      });
+      expect(r.outputs.single.exists, isTrue);
+    });
+
+    testWidgets('▷ 菜单「产物下载」→ 面板按运行分组列出;已不在的行不可点', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final c = _Fake();
+      addTearDown(c.dispose);
+      final api = _SpyApi(c.settings);
+      c.api = api;
+      api.getMap = {
+        'scripts': [
+          {'id': 'mk', 'title': '造产物', 'file': '.agents/scripts/mk.sh', 'type': 'run'},
+        ],
+      };
+      await c.scripts.refresh(api, '/w');
+      api.getMap = {
+        'outputs': [
+          {
+            'runId': 'r1', 'scriptId': 'mk', 'title': '造产物', 'state': 'done',
+            'startedAt': DateTime.now().millisecondsSinceEpoch - 65000,
+            'endedAt': DateTime.now().millisecondsSinceEpoch - 2000,
+            'cwd': '/w',
+            'outputs': [
+              {'path': '/w/out/a.apk', 'name': 'a.apk', 'rel': 'out/a.apk', 'size': 21000000, 'fresh': true, 'exists': true},
+              {'path': '/w/out/old.apk', 'name': 'old.apk', 'rel': 'out/old.apk', 'size': 5, 'fresh': false, 'exists': false},
+            ],
+          },
+        ],
+      };
+      await tester.pumpWidget(_host(c));
+      await tester.pump(const Duration(milliseconds: 400)); // refresh 落定
+      await tester.tap(_btn);
+      await tester.pump(const Duration(milliseconds: 400)); // 径向菜单展开
+      await tester.tap(find.byKey(const ValueKey('menu-产物下载')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400)); // fetch 落定
+      expect(find.text('产物下载'), findsOneWidget); // 面板标题(菜单入口已是图标条)
+      expect(find.text('a.apk · 20.0M'), findsOneWidget);
+      expect(find.text('old.apk · 5B'), findsOneWidget);
+      expect(find.text('已不在'), findsOneWidget);
+      expect(find.textContaining('完成'), findsWidgets, reason: '运行头带相对时间 + 状态');
+      // 已不在的行 onTap 为 null:tap 不触发下载(launchUrl 在测试里本就会抛 MissingPluginException)
+      await tester.tap(find.text('old.apk · 5B'), warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 200));
+      // 存在的行 tap 会 launchUrl(测试环境抛插件异常),不点它,只验证行存在
+    });
+
+    testWidgets('产物面板空态:没有索引时显示引导文案', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final c = _Fake();
+      addTearDown(c.dispose);
+      final api = _SpyApi(c.settings);
+      c.api = api;
+      api.getMap = {'scripts': []};
+      await c.scripts.refresh(api, '/w');
+      api.getMap = {'outputs': []};
+      await tester.pumpWidget(_host(c));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(_btn);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('menu-产物下载')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('还没有产物记录'), findsOneWidget);
     });
   });
 }
