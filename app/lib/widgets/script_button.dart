@@ -366,6 +366,8 @@ class _ManageSheetState extends State<_ManageSheet> {
     }
     final showHeaders =
         order.length > 1 || (order.length == 1 && order.first != '其它');
+    // 双列卡宽:屏宽 - 左右 16×2 - 列间 8
+    final cardW = (MediaQuery.sizeOf(context).width - 32 - 8) / 2;
     return SafeArea(
       child: ConstrainedBox(
         // 按钮多时限高滚动,不再 Column 溢出
@@ -481,7 +483,17 @@ class _ManageSheetState extends State<_ManageSheet> {
                             ),
                           ),
                         ),
-                      for (final s in byGroup[g]!) _tile(s),
+                      // 双列卡片:一屏看得下更多按钮(原型拍板 b);组头下方空 4 再排
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final s in byGroup[g]!) _card(s, cardW),
+                          ],
+                        ),
+                      ),
                     ],
                     if (list.isEmpty)
                       Padding(
@@ -503,82 +515,178 @@ class _ManageSheetState extends State<_ManageSheet> {
     );
   }
 
-  Widget _tile(PbScript s) {
+  /// 双列管理卡(原型 manage-sheet b):类型图标+标题 / 标签行 / 底部状态+行内快捷钮。
+  /// 点卡体进操作菜单(带参数跑、改、删、最近一次、复制路径),行内钮直达高频动作。
+  Widget _card(PbScript s, double w) {
     final p = context.palette;
     final sc = widget.c.scripts;
     final running = sc.runningOf(s);
-    // 上次已结束的运行:trailing 显示结果小图标
-    ScriptRun? last;
-    for (final r in sc.runs.values) {
-      if (r.scriptId != s.id || r.running) continue;
-      if (last == null || r.startedAt > last.startedAt) last = r;
+    final last = sc.lastRunOf(s);
+    final iconColor = s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent);
+    void closeThen(void Function(BuildContext page) go) {
+      Navigator.pop(context);
+      final page = widget.pageContext; // 二级页挂页面 context,弹层即将卸载
+      if (!page.mounted) return;
+      go(page);
     }
-    final head = s.desc.isNotEmpty ? s.desc : s.file;
-    final meta = [
-      if (head.isNotEmpty) head,
-      if (s.params.isNotEmpty) '${s.params.length} 参数',
-      if (s.confirm.isNotEmpty) '需确认',
-      if (s.then.isNotEmpty) 'then',
-    ].join(' · ');
-    return ListTile(
-      leading: Icon(
-        _iconFor(s),
-        color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent),
-      ),
-      title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: meta.isEmpty
-          ? null
-          : Text(
-              meta,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: T.fsMicro, color: p.thinking),
-            ),
-      trailing: running != null
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
+
+    Widget act(IconData i, String sem, Color c, VoidCallback on) => Semantics(
+          button: true,
+          label: sem,
+          excludeSemantics: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: on,
+            child: SizedBox(width: 30, height: 30, child: Icon(i, size: 15, color: c)),
+          ),
+        );
+
+    return SizedBox(
+      width: w,
+      child: Material(
+        color: p.fillSubtle,
+        borderRadius: BorderRadius.circular(T.rCard),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(T.rCard),
+          onTap: () => closeThen((page) => showScriptMenu(page, widget.c, s)),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.fiber_manual_record, size: 8, color: p.accent),
-                const SizedBox(width: 4),
-                Builder(
-                  builder: (ctx) {
-                    final elapsed =
-                        DateTime.now().millisecondsSinceEpoch -
-                        running.startedAt +
-                        widget.c.serverSkewMs;
-                    return Text(
-                      fmtMs(elapsed < 0 ? 0 : elapsed),
-                      style: TextStyle(
-                        fontSize: T.fsMicro,
-                        color: p.accent,
-                        fontFamily: 'monospace',
+                Row(
+                  children: [
+                    Icon(_iconFor(s), size: 16, color: iconColor),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        s.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: T.fsLabel,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    );
-                  },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(spacing: 4, runSpacing: 4, children: _tags(s)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _status(running, last)),
+                    act(
+                      Icons.play_arrow_rounded,
+                      '运行 ${s.title}',
+                      iconColor,
+                      () => closeThen((page) => tapScript(page, widget.c, s)),
+                    ),
+                    act(
+                      Icons.edit_outlined,
+                      '修改按钮 ${s.title}',
+                      p.tool,
+                      () => closeThen(
+                        (_) => _prefill(
+                          widget.c,
+                          '请修改项目快捷按钮「${s.title}」(脚本 ${s.file}):',
+                        ),
+                      ),
+                    ),
+                    act(
+                      Icons.delete_outline_rounded,
+                      '删除按钮 ${s.title}',
+                      p.danger,
+                      () => closeThen(
+                        (_) => _prefill(
+                          widget.c,
+                          '请删除项目快捷按钮「${s.title}」及脚本文件 ${s.file}。',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
-            )
-          : last != null
-          ? Icon(
-              last.ok
-                  ? Icons.check_circle_outline_rounded
-                  : last.state == 'aborted'
-                  ? Icons.stop_circle_outlined
-                  : Icons.error_outline_rounded,
-              size: 18,
-              color: last.ok
-                  ? p.success
-                  : (last.state == 'aborted' ? p.thinking : p.danger),
-            )
-          : Icon(Icons.chevron_right_rounded, size: 18, color: p.thinking),
-      onTap: () {
-        Navigator.pop(context);
-        // 弹层即将卸载:二级菜单挂回页面 context,不能用弹层自己的
-        final page = widget.pageContext;
-        if (!page.mounted) return;
-        showScriptMenu(page, widget.c, s); // 进「改/删/带参数运行」菜单,不是直接跑
-      },
+            ),
+          ),
+        ),
+      ),
     );
+  }
+
+  /// 标签行:类型 / 需确认(信息性,用 fsMicro 警示色)/ 参数数 / 产物数
+  List<Widget> _tags(PbScript s) {
+    final p = context.palette;
+    Widget tag(String t, {Color? c, Color? bc, bool info = false}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: bc ?? p.hairline),
+          ),
+          child: Text(
+            t,
+            style: TextStyle(
+              fontSize: info ? T.fsMicro : T.fsMicroDecor,
+              color: c ?? p.microInk,
+            ),
+          ),
+        );
+    return [
+      tag(s.isRun ? '运行' : s.isSend ? '发送' : '打开'),
+      if (s.confirm.isNotEmpty)
+        tag('需确认', c: p.warn, bc: p.warn.withValues(alpha: .4), info: true),
+      if (s.params.isNotEmpty) tag('${s.params.length} 参数'),
+      if (s.outputs.isNotEmpty) tag('产物 ${s.outputs.length}'),
+    ];
+  }
+
+  /// 卡底状态:运行中小圆点(拍板:不描边不耗时)/ 上次结果+相对时间 / —
+  Widget _status(ScriptRun? running, ScriptRun? last) {
+    final p = context.palette;
+    if (running != null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            '运行中',
+            style: TextStyle(fontSize: T.fsMicro, color: p.accent),
+          ),
+        ],
+      );
+    }
+    if (last != null) {
+      final ok = last.ok;
+      final icon = ok
+          ? Icons.check_rounded
+          : last.state == 'aborted'
+              ? Icons.stop_circle_outlined
+              : Icons.error_outline_rounded;
+      final c = ok ? p.success : (last.state == 'aborted' ? p.thinking : p.danger);
+      final t = last.endedAt > 0 ? last.endedAt : last.startedAt;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: c),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              _ago(t, widget.c.serverSkewMs),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: T.fsMicro, color: c),
+            ),
+          ),
+        ],
+      );
+    }
+    return Text('—', style: TextStyle(fontSize: T.fsMicro, color: p.microInk));
   }
 }
 

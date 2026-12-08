@@ -332,11 +332,11 @@ void main() {
     expect(find.text('其它'), findsNothing); // 单一未命名组不显组头
     await tester.enterText(find.byType(TextField), '按钮7');
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(ListTile, '按钮7'), findsOneWidget); // 搜索框内容也算 text,用 ListTile 限定
-    expect(find.widgetWithText(ListTile, '按钮0'), findsNothing);
+    expect(find.widgetWithText(InkWell, '按钮7'), findsOneWidget); // 卡片标题;搜索框输入内容也算 Text,用卡片 InkWell 限定
+    expect(find.widgetWithText(InkWell, '按钮0'), findsNothing);
   });
 
-  testWidgets('管理:运行中 tile 显示实时耗时,跑过的显示上次结果图标', (tester) async {
+  testWidgets('管理卡:运行中只标小点(拍板,不显耗时),跑过的显示结果图标+相对时间', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = _Fake();
     addTearDown(c.dispose);
@@ -350,15 +350,17 @@ void main() {
     c.scripts.runs['r0'] = ScriptRun(
       id: 'r0', scriptId: 'check', title: '检查', startedAt: now - 65000, endedAt: now - 2000, ms: 63000,
     )..state = 'done';
+    c.scripts.lastRun['check'] = 'r0'; // 卡底状态走 lastRunOf,只塞 runs 不够
     await tester.pumpWidget(_host(c));
     // 运行中按钮让 ticker 每秒出帧,pumpAndSettle 永不收敛,改定步 pump
     await tester.tap(_btn);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('<1s'), findsOneWidget); // 运行中耗时 chip,亚秒显示 <1s 不是 0s
-    expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget); // 上次成功
+    expect(find.text('运行中'), findsOneWidget); // 运行中:小圆点+文字(拍板:不加耗时)
+    expect(find.text('<1s'), findsNothing);
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget); // 上次成功:结果图标
+    expect(find.text('刚刚'), findsOneWidget); // + 相对时间
   });
 
   testWidgets('管理:空项目引导「让 AI 按规范生成」直接发送', (tester) async {
@@ -677,6 +679,106 @@ void main() {
       await c.scripts.refresh(api, '/q', force: true);
       expect(c.scripts.trusted, isTrue);
       expect(c.scripts.disabled, isFalse);
+    });
+  });
+
+  group('管理页双列卡片(原型拍板 b)', () {
+    Future<ChatController> openManage(WidgetTester tester, ChatController c) async {
+      SharedPreferences.setMockInitialValues({});
+      addTearDown(c.dispose);
+      c.api = Api(c.settings);
+      await tester.pumpWidget(_host(c));
+      await _openMenu(tester);
+      await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
+      await tester.pumpAndSettle();
+      return c;
+    }
+
+    testWidgets('双列卡片:标题/标签/状态;点卡体还是进操作菜单', (tester) async {
+      final c = _Fake();
+      c.scripts.scripts = [
+        PbScript.fromMap(_script('check', '检查', confirm: '会跑 analyze+test', params: [
+          {'name': 'target', 'hasDefault': true, 'default': 'web'},
+        ])),
+        PbScript.fromMap(_script('deploy', '部署到测试', type: 'send', prompt: '部署')),
+      ];
+      await openManage(tester, c);
+      expect(find.text('检查'), findsOneWidget);
+      expect(find.text('部署到测试'), findsOneWidget);
+      expect(find.text('需确认'), findsOneWidget); // 信息性标签,fsMicro
+      expect(find.text('1 参数'), findsOneWidget);
+      expect(find.text('—'), findsWidgets); // 没跑过的卡
+      // 点卡体 → 操作菜单(不是直接跑)
+      await tester.tap(find.text('检查'));
+      await tester.pumpAndSettle();
+      expect(find.text('改这个按钮'), findsOneWidget);
+    });
+
+    testWidgets('行内快捷钮:跑走 tapScript(带确认先弹框),改/删只预填给 AI', (tester) async {
+      final c = _Fake();
+      c.scripts.scripts = [
+        PbScript.fromMap(_script('check', '检查', confirm: '会跑 analyze+test,大约 2 分钟')),
+      ];
+      await openManage(tester, c);
+      await tester.tap(find.bySemanticsLabel('修改按钮 检查'));
+      await tester.pumpAndSettle();
+      expect(c.input.text, contains('请修改项目快捷按钮「检查」'));
+      // 行内钮会先关掉管理页,每个动作都要重开
+      await tester.tap(_btn);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('删除按钮 检查'));
+      await tester.pumpAndSettle();
+      expect(c.input.text, contains('请删除项目快捷按钮「检查」及脚本文件'));
+      await tester.tap(_btn);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('运行 检查'));
+      await tester.pumpAndSettle();
+      expect(find.text('执行「检查」'), findsOneWidget); // @confirm 先弹框,没直接跑
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('运行状态:运行中只标小点不显耗时;跑完显示相对时间', (tester) async {
+      final c = _Fake();
+      c.scripts.scripts = [
+        PbScript.fromMap({..._script('check', '检查'), 'running': 'r1'}),
+      ];
+      final now = DateTime.now().millisecondsSinceEpoch;
+      c.scripts.runs['r1'] = ScriptRun.fromMap({
+        'id': 'r1',
+        'scriptId': 'check',
+        'title': '检查',
+        'state': 'running',
+        'startedAt': now,
+      });
+      c.scripts.lastRun['check'] = 'r1'; // 真实流程里 start() 记下
+      // 运行中让 ▷ 转圈 ticker 每秒出帧,pumpAndSettle 不收敛,全程定步 pump
+      SharedPreferences.setMockInitialValues({});
+      addTearDown(c.dispose);
+      c.api = Api(c.settings);
+      await tester.pumpWidget(_host(c));
+      await tester.tap(_btn);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('运行中'), findsOneWidget); // 只标小点+文字,不显耗时
+      c.scripts.runs['r1'] = ScriptRun.fromMap({
+        'id': 'r1',
+        'scriptId': 'check',
+        'title': '检查',
+        'state': 'done',
+        'startedAt': now - 30000,
+        'endedAt': now - 2000,
+      });
+      c.scripts.scripts[0] = c.scripts.scripts.single.copyWithRunning(null); // 真实流程:收尾时清掉按钮上的运行态
+      c.notifyListeners();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('运行中'), findsNothing);
+      expect(find.text('刚刚'), findsOneWidget); // 上次结果相对时间
     });
   });
 
