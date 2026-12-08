@@ -50,7 +50,7 @@ const { unloadEntry } = core; // clear-sessions 批量逐出用(统一卸载:解
 const wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd });
 hooks.onSessionCreated = () => wsStore.invalidate();
 // 项目脚本(.agents/scripts 规范):运行器+目录监听收进 scripts_routes.mjs;变了走全局通道 scripts_changed
-const scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd });
+const scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd, disableScripts: config.disableScripts });
 hooks.onSettled = (entry) => scriptRoutes.settled(entry.cwd);
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({

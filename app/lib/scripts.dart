@@ -296,6 +296,8 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   String generatePrompt = '';
   String regeneratePrompt = '';
   bool loading = false;
+  bool trusted = true; // 服务端 trust.json 平表(~/.pi/agent/trust.json,与 pi CLI 共用);旧服务端不带该字段 → 默认 true 不拦
+  bool disabled = false; // PIBUDDY_DISABLE_SCRIPTS 总开关:▷ 整个藏起来
   String? error;
 
   final Map<String, ScriptRun> runs = {};
@@ -390,6 +392,8 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
       root = '${m['root'] ?? ''}';
       generatePrompt = '${m['generatePrompt'] ?? ''}';
       regeneratePrompt = '${m['regeneratePrompt'] ?? ''}';
+      trusted = m['trusted'] != false;
+      disabled = m['disabled'] == true;
       _loadedCwd = cwd;
       // 服务端告知仍在跑的(如重连/换页回来):记为最近运行并接着附着
       for (final s in scripts) {
@@ -431,6 +435,14 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 启动:服务端返回 runId 后立刻附着推流;被拒抛 ScriptException
+  /// 「信任此项目」:写入服务端 ~/.pi/agent/trust.json(与 pi CLI 共用平表),之后未信任首跑确认不再弹。
+  /// 失败照抛(调用方自行兜底;服务端门禁仍在,写不进去只是每次都问)
+  Future<void> trustCurrent(Api api, String cwd) async {
+    await api.post('/api/scripts/trust', {'cwd': cwd});
+    trusted = true;
+    _notify();
+  }
+
   Future<ScriptRun> start(
     Api api,
     String cwd,

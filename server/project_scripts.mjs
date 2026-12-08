@@ -402,6 +402,7 @@ export function createScriptsWatcher(onChange, { debounceMs = 300 } = {}) {
         if (watchers.has(dir)) continue;
         try {
           const w = fs.watch(dir, { recursive: true }, () => fire(dir, dir));
+          w.unref?.(); // 单测能自然退出的辅助(Linux 上 recursive watch 的 unref 实际无效,彻底释放靠 close())
           w.on("error", () => {});
           w.on("close", () => watchers.delete(dir));
           watchers.set(dir, w);

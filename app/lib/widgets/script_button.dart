@@ -193,6 +193,7 @@ class _ScriptButtonState extends State<ScriptButton> {
       listenable: widget.c, // 列表/运行态变化经 ChatController 通知
       builder: (context, _) {
         final sc = widget.c.scripts;
+        if (sc.disabled) return const SizedBox.shrink(); // 服务端 PIBUDDY_DISABLE_SCRIPTS:整个入口藏起来
         final running = sc.anyRunning;
         final failed = sc.scripts.any((s) {
           final r = sc.lastRunOf(s);
@@ -605,38 +606,15 @@ Future<void> tapScript(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(s.confirm),
-            // 将用的参数一并亮出来：跑什么心里有数（评审：确认框只显示命令名）
-            if (s.params.isNotEmpty) ...[
+            if (!sc.trusted) ...[
               const SizedBox(height: 8),
-              for (var i = 0; i < s.params.length; i++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${s.params[i].name}:',
-                        style: const TextStyle(
-                          fontSize: T.fsLabel,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          i < args.length && args[i].trim().isNotEmpty
-                              ? args[i]
-                              : '(默认)',
-                          style: TextStyle(
-                            fontSize: T.fsLabel,
-                            color: ctx.palette.thinking,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              Text(
+                '此目录还没加入信任,首次运行请先确认脚本内容。',
+                style: TextStyle(fontSize: T.fsLabel, color: ctx.palette.thinking),
+              ),
             ],
+            // 将用的参数一并亮出来：跑什么心里有数（评审：确认框只显示命令名）
+            if (s.params.isNotEmpty) ..._confirmParamRows(ctx, s, args),
             const SizedBox(height: 8),
             Text(
               s.file,
@@ -660,6 +638,50 @@ Future<void> tapScript(
       ),
     );
     if (ok != true) return;
+  } else if (!sc.trusted) {
+    // 信任门客户端侧:服务端对未信任目录一律要 confirm(硬门禁),这里把确认提前做到位——
+    // 没 @confirm 的按钮也不能点了就跑。「信任此项目」写 trust.json,以后不再问
+    if (!context.mounted) return;
+    final choice = await showDialog<String>(
+      context: context,
+      barrierColor: kModalBarrier,
+      builder: (ctx) => AlertDialog(
+        title: Text('执行「${s.title}」'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('此目录还没加入信任。运行前建议先看一眼脚本内容;信任后这个项目不再弹确认。'),
+            if (s.params.isNotEmpty) ..._confirmParamRows(ctx, s, args),
+            const SizedBox(height: 8),
+            Text(
+              s.file,
+              style: TextStyle(
+                fontSize: T.fsMicro,
+                color: ctx.palette.thinking,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'once'),
+            child: const Text('仅运行一次'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'trust'),
+            child: const Text('信任此项目'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    if (choice == 'trust') {
+      try {
+        await sc.trustCurrent(api, c.cwdPath);
+      } catch (_) {} // 写失败也放行本次:服务端门禁还在,下次再问
+    }
   }
   try {
     await sc.start(api, c.cwdPath, s, args, confirmed: true);
@@ -670,6 +692,39 @@ Future<void> tapScript(
         ?.showSnackBar(SnackBar(content: Text(e.message)));
   }
 }
+
+/// 确认框/信任框共用的参数行(name: value,空值显示「(默认)」)
+List<Widget> _confirmParamRows(BuildContext ctx, PbScript s, List<String> args) => [
+  const SizedBox(height: 8),
+  for (var i = 0; i < s.params.length; i++)
+    Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${s.params[i].name}:',
+            style: const TextStyle(
+              fontSize: T.fsLabel,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              i < args.length && args[i].trim().isNotEmpty
+                  ? args[i]
+                  : '(默认)',
+              style: TextStyle(
+                fontSize: T.fsLabel,
+                color: ctx.palette.thinking,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+];
 
 /// 参数表单:按声明顺序;choices → 分段选择,否则文本框(helper = 说明 · 默认);
 /// [last] 上次填的值,优先于默认值预填
