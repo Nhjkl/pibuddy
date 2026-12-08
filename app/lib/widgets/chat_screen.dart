@@ -1133,39 +1133,18 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
     super.dispose();
   }
 
-  // 结束回执:失败 → 「交给 AI」直达;成功 → 「查看」回运行卡。
+  // 结束后浮条转入「已完成」段(pushRecent),常驻顶部作回看入口,不再发 SnackBar
+  // (4 秒即逝、是唯一回看桥,review #1);失败直达「交给 AI」在浮条上。
   // 已停止不打扰(刚点完停止,结果就在眼前)。app 在后台时 Notifier 同步弹本地通知。
   void _onFinished(ScriptRun r) {
     if (r.state == 'aborted') return;
-    final ok = r.ok;
     Notifier.showRunDone(
-      title: ok ? '「${r.title}」完成' : '「${r.title}」${stateLabel(r)}',
+      title: r.ok ? '「${r.title}」完成' : '「${r.title}」${stateLabel(r)}',
       body: [
         fmtMs(r.ms),
         if (r.error.isNotEmpty) r.error,
-        if (!ok && r.lines.isNotEmpty) r.lines.last.line,
+        if (!r.ok && r.lines.isNotEmpty) r.lines.last.line,
       ].where((x) => x.isNotEmpty).join(' · '),
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? '「${r.title}」完成 · ${fmtMs(r.ms)}'
-              : '「${r.title}」${stateLabel(r)} · ${fmtMs(r.ms)}',
-        ),
-        action: SnackBarAction(
-          label: ok ? '查看' : '交给 AI',
-          onPressed: () {
-            if (ok) {
-              showScriptRunSheet(context, widget.c, r.id);
-            } else {
-              scriptHandToAi(widget.c, r);
-            }
-          },
-        ),
-      ),
     );
   }
 
@@ -1177,12 +1156,13 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
       listenable: widget.c.scripts,
       builder: (context, _) {
         final runs = widget.c.scripts.activeRuns;
+        final fin = widget.c.scripts.recentFinished;
         return Positioned(
           left: 12,
           right: 12,
           top: 8,
           child: IgnorePointer(
-            ignoring: runs.isEmpty,
+            ignoring: runs.isEmpty && fin.isEmpty,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1253,11 +1233,88 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
                       ),
                     ),
                   ),
+                for (final r in fin) _recentRow(r, p, cs),
               ],
             ),
           ),
         );
       },
+    );
+  }
+
+  // 已完成条:状态图标 + 标题·耗时,点回运行卡;失败直达「交给 AI」,✕ 收走。
+  // 结束后不再自动消失——跑完回看不再抓 4 秒 SnackBar(review #1 跑完回看闭环)。
+  Widget _recentRow(ScriptRun r, Palette p, ColorScheme cs) {
+    final ok = r.ok;
+    final stopped = r.state == 'aborted';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(T.rChip),
+          boxShadow: p.shadowLift,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(T.rChip),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(T.rChip),
+            onTap: () => showScriptRunSheet(context, widget.c, r.id),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    stopped
+                        ? Icons.stop_circle_rounded
+                        : ok
+                            ? Icons.check_circle_rounded
+                            : Icons.error_rounded,
+                    size: 16,
+                    color: stopped
+                        ? cs.onSurfaceVariant
+                        : ok
+                            ? p.success
+                            : cs.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      '「${r.title}」 · ${fmtMs(r.ms)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: T.fsLabel,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (!ok && !stopped)
+                    IconButton(
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                      color: cs.onSurfaceVariant,
+                      tooltip: '交给 AI',
+                      onPressed: () => scriptHandToAi(widget.c, r),
+                    ),
+                  IconButton(
+                    padding: const EdgeInsets.all(6),
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                    color: cs.onSurfaceVariant,
+                    tooltip: '关闭',
+                    onPressed: () => widget.c.scripts.dismissRecent(r.id),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

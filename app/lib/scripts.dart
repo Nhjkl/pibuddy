@@ -313,8 +313,11 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> _reported = {}; // 已发过结束回执的 runId(重连/停止补快照不重复报)
   Timer? _ticker; // 有运行中的按钮时每秒一跳,驱动顶部浮条与菜单里的耗时
 
-  /// 运行结束(含重连/停止时才发现已结束)的一次性回调;UI 层接 toast/通知
+  /// 运行结束(含重连/停止时才发现已结束)的一次性回调;UI 层接通知
   void Function(ScriptRun run)? onRunFinished;
+
+  /// 顶部浮条「已完成」段:结束后保留、点回运行卡，✕ 收走;会话内,不持久化(新→旧)
+  final List<ScriptRun> recentFinished = [];
 
   bool get hasScripts => scripts.isNotEmpty;
   bool get anyRunning => scripts.any((s) => s.running != null);
@@ -323,6 +326,24 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     for (final r in runs.values)
       if (r.running) r,
   ];
+
+  /// 结束入列(已停止不打扰——刚点完停止,结果就在眼前);同脚本旧完成条让位,
+  /// 新→旧,最多留 2 条(再早的走脚本菜单「最近一次运行」)
+  void pushRecent(ScriptRun run) {
+    if (run.state == 'aborted') return;
+    recentFinished.removeWhere((x) => x.id == run.id || x.scriptId == run.scriptId);
+    recentFinished.insert(0, run);
+    while (recentFinished.length > 2) {
+      recentFinished.removeLast();
+    }
+    _notify();
+  }
+
+  void dismissRecent(String runId) {
+    final n = recentFinished.length;
+    recentFinished.removeWhere((x) => x.id == runId);
+    if (recentFinished.length != n) _notify();
+  }
 
   ScriptRun? operator [](String runId) => runs[runId];
   ScriptRun? runningOf(PbScript s) =>
@@ -591,7 +612,10 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     run.apply(m);
     if (wasRunning && !run.running) {
       _markRunning(run.scriptId, null);
-      if (_reported.add(run.id)) onRunFinished?.call(run);
+      if (_reported.add(run.id)) {
+        pushRecent(run);
+        onRunFinished?.call(run);
+      }
     }
   }
 

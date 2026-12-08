@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/scripts.dart';
+import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:pibuddy_app/widgets/script_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -402,4 +403,74 @@ void main() {
     expect(find.text('b1'), findsNothing); // 收起且不被 build 里的默认展开弹回
     expect(find.text('a1'), findsNothing); // 第一段保持收起
   });
+
+  group('结束浮条(跑完回看闭环)', () {
+    test('pushRecent:同脚本让位、上限 2、已停止不入列', () {
+      final c = _Fake();
+      addTearDown(c.dispose);
+      final sc = c.scripts;
+      sc.pushRecent(_run('1'));
+      sc.pushRecent(_run('2'));
+      expect(sc.recentFinished.map((r) => r.id), ['2']);
+      sc.pushRecent(_run('3', scriptId: 'b'));
+      sc.pushRecent(_run('4', scriptId: 'c'));
+      expect(sc.recentFinished.map((r) => r.id), ['4', '3']); // 超上限撒旧
+      sc.pushRecent(_run('5', scriptId: 'b', state: 'aborted')); // 已停止不入列
+      expect(sc.recentFinished.map((r) => r.id), ['4', '3']);
+      sc.dismissRecent('3');
+      expect(sc.recentFinished.map((r) => r.id), ['4']);
+    });
+
+    testWidgets('完成后浮条保留、不发 SnackBar,点回运行卡', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final c = _Fake();
+      addTearDown(c.dispose);
+      c.api = Api(c.settings);
+      c.scripts.scripts = [PbScript.fromMap(_script('check', '检查'))];
+      final r = _run('r0');
+      c.scripts.runs['r0'] = r;
+      c.scripts.pushRecent(r);
+      await tester.pumpWidget(_pillHost(c));
+      c.scripts.onRunFinished?.call(r); // 结束回调路径:只发 Notifier,无 SnackBar
+      await tester.pump();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('「检查」 · 1m3s'), findsOneWidget);
+      await tester.tap(find.text('「检查」 · 1m3s'));
+      await tester.pumpAndSettle();
+      expect(find.text('日志路径'), findsOneWidget);
+    });
+
+    testWidgets('失败条「交给 AI」直达,✕ 收走', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final c = _Fake();
+      addTearDown(c.dispose);
+      c.scripts.scripts = [PbScript.fromMap(_script('check', '检查'))];
+      final r = _run('r1', state: 'failed')..error = 'boom';
+      c.scripts.runs['r1'] = r;
+      c.scripts.pushRecent(r);
+      await tester.pumpWidget(_pillHost(c));
+      await tester.tap(find.byTooltip('交给 AI'));
+      await tester.pumpAndSettle();
+      expect(c.sent.single, contains('按钮「检查」运行失败'));
+      expect(find.text('「检查」 · 1m3s'), findsOneWidget); // 点 AI 不收浮条
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.text('「检查」 · 1m3s'), findsNothing);
+      expect(c.scripts.recentFinished, isEmpty);
+    });
+  });
 }
+
+ScriptRun _run(String id, {String state = 'done', String title = '检查', String scriptId = 'check'}) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  return ScriptRun(
+    id: id, scriptId: scriptId, title: title,
+    startedAt: now - 65000, endedAt: now - 2000, ms: 63000,
+  )..state = state..logFile = '/tmp/pbs/$id.log';
+}
+
+Widget _pillHost(ChatController c) =>
+    MaterialApp(home: Scaffold(body: Stack(children: [ScriptRunsPill(c)])));
