@@ -271,6 +271,7 @@ class ScriptException implements Exception {
 /// 时长:84s / 3m12s / 1h5m(浮条、菜单、运行卡、回执共用)
 String fmtMs(int ms) {
   final s = ms ~/ 1000;
+  if (s < 1) return '<1s'; // 「0s」像没跑起来,亚秒统一显示 <1s
   if (s < 60) return '${s}s';
   final m = s ~/ 60;
   return m >= 60 ? '${m ~/ 60}h${m % 60}m' : '${m}m${s % 60}s';
@@ -320,7 +321,13 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   final List<ScriptRun> recentFinished = [];
 
   bool get hasScripts => scripts.isNotEmpty;
-  bool get anyRunning => scripts.any((s) => s.running != null);
+
+  /// ▷ 转圈依据:本列表在跑 + 跨工作区仍在跑的运行——切走工作区后运行
+  /// 还在续(SSE/浮条都续),只看当前 scripts 会让 ▷ 停转、菜单丢停止项
+  /// (PROJECT_MEMORY review #9)
+  bool get anyRunning =>
+      scripts.any((s) => s.running != null) ||
+      runs.values.any((r) => r.running);
 
   List<ScriptRun> get activeRuns => [
     for (final r in runs.values)
@@ -331,7 +338,9 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   /// 新→旧,最多留 2 条(再早的走脚本菜单「最近一次运行」)
   void pushRecent(ScriptRun run) {
     if (run.state == 'aborted') return;
-    recentFinished.removeWhere((x) => x.id == run.id || x.scriptId == run.scriptId);
+    recentFinished.removeWhere(
+      (x) => x.id == run.id || x.scriptId == run.scriptId,
+    );
     recentFinished.insert(0, run);
     while (recentFinished.length > 2) {
       recentFinished.removeLast();

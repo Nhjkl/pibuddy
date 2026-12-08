@@ -11,6 +11,9 @@ import '../tokens.dart';
 
 import 'radial_menu.dart';
 
+/// 弹层遮罩：统一 60% 黑（默认 black54 偏浅，压深一层更有模态感；评审 2026-12-08）
+const Color kModalBarrier = Color(0x99000000);
+
 /// 底行 + 键左侧的 ▷ 钮(.agents/scripts 项目快捷按钮的唯一入口):
 /// 点开在上方弹出纵向栈菜单(与底行 + 键同一套浮动菜单),列出本项目的按钮,
 /// 下面跟「管理 / 让 AI 补齐 / 自定义 / 刷新」;空项目也显示,菜单里只有「让 AI 生成」。
@@ -86,6 +89,20 @@ class _ScriptButtonState extends State<ScriptButton> {
             },
           ),
       ],
+      // 跨工作区仍在跑的运行：▷ 已随 anyRunning 转圈（scripts.dart），这里补
+      // 停止入口，不然切走工作区后就没法停了（PROJECT_MEMORY review #9）
+      for (final r in sc.activeRuns)
+        if (sc.byId(r.scriptId) == null)
+          RadialAction(
+            icon: Icons.stop_rounded,
+            label: '停止「${r.title}」',
+            color: p.danger,
+            onTap: () {
+              _close();
+              final api = c.api;
+              if (api != null) sc.stop(api, r.id);
+            },
+          ),
       if (has) ...[
         RadialAction(
           icon: Icons.tune_rounded,
@@ -261,6 +278,7 @@ Future<void> showManageSheet(BuildContext context, ChatController c) {
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    barrierColor: kModalBarrier,
     builder: (ctx) => ListenableBuilder(
       // c:scripts_changed 重拉/切工作区;sc:运行中每秒刷耗时
       listenable: Listenable.merge([c, c.scripts]),
@@ -271,6 +289,7 @@ Future<void> showManageSheet(BuildContext context, ChatController c) {
 
 class _ManageSheet extends StatefulWidget {
   final ChatController c;
+
   /// 打开管理页时的页面 context:二级菜单必须挂在页面上——
   /// 弹层自己的 context 随 pop 卸载,二级菜单里读 MediaQuery 直接崩
   /// (「带参数运行」「最近一次运行」曾因此必崩,review 2026-12-08 #1)
@@ -578,6 +597,7 @@ Future<void> tapScript(
     if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
+      barrierColor: kModalBarrier,
       builder: (ctx) => AlertDialog(
         title: Text('执行「${s.title}」'),
         content: Column(
@@ -585,6 +605,38 @@ Future<void> tapScript(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(s.confirm),
+            // 将用的参数一并亮出来：跑什么心里有数（评审：确认框只显示命令名）
+            if (s.params.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (var i = 0; i < s.params.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${s.params[i].name}:',
+                        style: const TextStyle(
+                          fontSize: T.fsLabel,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          i < args.length && args[i].trim().isNotEmpty
+                              ? args[i]
+                              : '(默认)',
+                          style: TextStyle(
+                            fontSize: T.fsLabel,
+                            color: ctx.palette.thinking,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
             const SizedBox(height: 8),
             Text(
               s.file,
@@ -629,6 +681,7 @@ Future<List<String>?> showParamSheet(
   return showModalBottomSheet<List<String>>(
     context: context,
     showDragHandle: true,
+    barrierColor: kModalBarrier,
     isScrollControlled: true,
     constraints: BoxConstraints(
       maxHeight: MediaQuery.sizeOf(context).height * .7,
@@ -822,77 +875,87 @@ Future<void> showScriptMenu(
   final last = c.scripts.runningOf(s) ?? c.scripts.lastRunOf(s);
   await showModalBottomSheet(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
+    barrierColor: kModalBarrier,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * .72,
+    ),
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            title: Text(
-              s.title,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(
-              s.file,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: T.fsMicro,
-                fontFamily: 'monospace',
+      // 条目多/视口矮时（桌面 800×600、小屏）限高滚动，不再 Column 溢出
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                s.title,
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-            ),
-          ),
-          if (s.isRun && s.params.isNotEmpty && last == null)
-            ListTile(
-              leading: Icon(Icons.tune_rounded, color: p.accent),
-              title: const Text('带参数运行'),
-              subtitle: const Text('修改参数后再跑'),
-              onTap: () {
-                Navigator.pop(ctx);
-                tapScript(context, c, s, forceForm: true);
-              },
-            ),
-          if (s.isRun)
-            ListTile(
-              leading: Icon(Icons.edit_outlined, color: p.tool),
-              title: const Text('改这个按钮'),
-              subtitle: const Text('告诉 AI 要改什么'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _prefill(c, '请修改项目快捷按钮「${s.title}」(脚本 ${s.file}):');
-              },
-            ),
-          ListTile(
-            leading: Icon(Icons.delete_outline_rounded, color: p.danger),
-            title: const Text('删掉这个按钮'),
-            onTap: () {
-              Navigator.pop(ctx);
-              _prefill(c, '请删除项目快捷按钮「${s.title}」及脚本文件 ${s.file}。');
-            },
-          ),
-          if (last != null)
-            ListTile(
-              leading: Icon(Icons.receipt_long_outlined, color: p.thinking),
-              title: Text(last.running ? '查看运行' : '最近一次运行'),
               subtitle: Text(
-                last.running ? '运行中' : '${stateLabel(last)} · ${last.logFile}',
-                maxLines: 1,
+                s.file,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: T.fsMicro,
+                  fontFamily: 'monospace',
+                ),
               ),
+            ),
+            if (s.isRun && s.params.isNotEmpty && last == null)
+              ListTile(
+                leading: Icon(Icons.tune_rounded, color: p.accent),
+                title: const Text('带参数运行'),
+                subtitle: const Text('修改参数后再跑'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  tapScript(context, c, s, forceForm: true);
+                },
+              ),
+            if (s.isRun)
+              ListTile(
+                leading: Icon(Icons.edit_outlined, color: p.tool),
+                title: const Text('改这个按钮'),
+                subtitle: const Text('告诉 AI 要改什么'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _prefill(c, '请修改项目快捷按钮「${s.title}」(脚本 ${s.file}):');
+                },
+              ),
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: p.danger),
+              title: const Text('删掉这个按钮'),
               onTap: () {
                 Navigator.pop(ctx);
-                showScriptRunSheet(context, c, last.id);
+                _prefill(c, '请删除项目快捷按钮「${s.title}」及脚本文件 ${s.file}。');
               },
             ),
-          ListTile(
-            leading: Icon(Icons.copy_rounded, color: p.thinking),
-            title: const Text('复制脚本路径'),
-            onTap: () {
-              Navigator.pop(ctx);
-              Clipboard.setData(ClipboardData(text: s.file));
-            },
-          ),
-        ],
+            if (last != null)
+              ListTile(
+                leading: Icon(Icons.receipt_long_outlined, color: p.thinking),
+                title: Text(last.running ? '查看运行' : '最近一次运行'),
+                subtitle: Text(
+                  last.running
+                      ? '运行中'
+                      : '${stateLabel(last)} · ${last.logFile}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showScriptRunSheet(context, c, last.id);
+                },
+              ),
+            ListTile(
+              leading: Icon(Icons.copy_rounded, color: p.thinking),
+              title: const Text('复制脚本路径'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Clipboard.setData(ClipboardData(text: s.file));
+              },
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -937,6 +1000,7 @@ Future<void> showScriptRunSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    barrierColor: kModalBarrier,
     constraints: BoxConstraints(
       maxHeight: MediaQuery.sizeOf(context).height * .78,
     ),

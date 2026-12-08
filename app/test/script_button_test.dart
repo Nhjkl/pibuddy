@@ -15,10 +15,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _SpyApi extends Api {
   _SpyApi(super.s);
   final posts = <String>[];
+  Map<String, dynamic> reply = const {'runId': 'r-x'};
   @override
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
     posts.add(path);
-    return {'runId': 'r-x'};
+    return reply;
   }
 }
 
@@ -318,7 +319,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('管理按钮'));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('0s'), findsOneWidget); // 运行中耗时 chip
+    expect(find.text('<1s'), findsOneWidget); // 运行中耗时 chip,亚秒显示 <1s 不是 0s
     expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget); // 上次成功
   });
@@ -460,6 +461,106 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('「检查」 · 1m3s'), findsNothing);
       expect(c.scripts.recentFinished, isEmpty);
+    });
+  });
+
+  group('小抛光批(评审 2026-12-08 第二轮)', () {
+    test('fmtMs:亚秒显示 <1s,秒/分/时不走样', () {
+      expect(fmtMs(0), '<1s');
+      expect(fmtMs(999), '<1s');
+      expect(fmtMs(1000), '1s');
+      expect(fmtMs(63000), '1m3s');
+      expect(fmtMs(3700000), '1h1m');
+    });
+
+    test('anyRunning:跨工作区运行(runs 里在跑)也让 ▷ 转圈,不依赖当前 scripts 列表', () {
+      final c = _Fake();
+      addTearDown(c.dispose);
+      final sc = c.scripts;
+      expect(sc.anyRunning, isFalse);
+      sc.runs['rx'] = ScriptRun.fromMap({
+        'id': 'rx', 'scriptId': 'other-ws-btn', 'title': '远端构建',
+        'state': 'running', 'startedAt': 1000, 'cwd': '/other',
+      });
+      expect(sc.anyRunning, isTrue, reason: '切走工作区后运行还在续,▷ 不能停转(review #9)');
+    });
+
+    testWidgets('跨工作区运行:菜单补「停止」入口,点击发 abort(review #9)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final c = _Fake();
+      addTearDown(c.dispose);
+      final api = _SpyApi(c.settings);
+      c.api = api;
+      // abort 带回终态快照,stop() 才不会安排轮询 timer(测试结束还有 pending timer 会炸)
+      api.reply = {
+        'ok': true,
+        'run': {'id': 'rx', 'scriptId': 'other-ws-btn', 'state': 'aborted', 'startedAt': 1000},
+      };
+      c.scripts.runs['rx'] = ScriptRun.fromMap({
+        'id': 'rx', 'scriptId': 'other-ws-btn', 'title': '远端构建',
+        'state': 'running', 'startedAt': 1000, 'cwd': '/other',
+      });
+      await tester.pumpWidget(_host(c));
+      // 运行中每秒出帧,pumpAndSettle 不收敛,定步 pump
+      await tester.tap(_btn);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('停止「远端构建」'), findsOneWidget);
+      await tester.tap(find.textContaining('停止「远端构建」'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(api.posts.where((p) => p.contains('/abort')), isNotEmpty);
+    });
+
+    testWidgets('确认框:把将用的参数亮出来,取消不发请求', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final c = _Fake();
+      addTearDown(c.dispose);
+      final api = _SpyApi(c.settings);
+      c.api = api;
+      final s = PbScript.fromMap({
+        ..._script('deploy', '部署'),
+        'confirm': '确认执行部署?',
+        'params': [
+          {'name': 'env', 'default': 'prod', 'hasDefault': true}, // hasDefault 是服务端快照的显式标志位,不从 default 值推导
+          {'name': 'dir', 'default': '/tmp', 'hasDefault': true},
+        ],
+      });
+      await tester.pumpWidget(_host(c));
+      final done = tapScript(tester.element(_btn), c, s);
+      await tester.pumpAndSettle();
+      expect(find.text('执行「部署」'), findsOneWidget);
+      expect(find.text('确认执行部署?'), findsOneWidget);
+      expect(find.text('env:'), findsOneWidget);
+      expect(find.text('prod'), findsOneWidget);
+      expect(find.text('dir:'), findsOneWidget);
+      expect(find.text('/tmp'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await done; // 取消 → 不 start
+      expect(api.posts.where((p) => p.contains('/start')), isEmpty);
+    });
+
+    testWidgets('窄视口 800×600:管理页与二级菜单不溢出(菜单限高可滚动)', (tester) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final c = _Fake();
+      addTearDown(c.dispose);
+      c.api = Api(c.settings);
+      c.scripts.scripts = [
+        PbScript.fromMap(_script('check', '检查')),
+        PbScript.fromMap(_script('build', '构建', group: '流水线')),
+        PbScript.fromMap(_script('deploy', '部署', group: '流水线')),
+      ];
+      await tester.pumpWidget(_host(c));
+      await _openMenu(tester);
+      await tester.tap(find.text('管理按钮'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('检查')); // 点卡片进二级菜单(曾在 600 高溢出 39px)
+      await tester.pumpAndSettle();
+      expect(find.text('复制脚本路径'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }
