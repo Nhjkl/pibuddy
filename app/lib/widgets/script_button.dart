@@ -264,14 +264,18 @@ Future<void> showManageSheet(BuildContext context, ChatController c) {
     builder: (ctx) => ListenableBuilder(
       // c:scripts_changed 重拉/切工作区;sc:运行中每秒刷耗时
       listenable: Listenable.merge([c, c.scripts]),
-      builder: (ctx, _) => _ManageSheet(c: c),
+      builder: (ctx, _) => _ManageSheet(c: c, pageContext: context),
     ),
   );
 }
 
 class _ManageSheet extends StatefulWidget {
   final ChatController c;
-  const _ManageSheet({required this.c});
+  /// 打开管理页时的页面 context:二级菜单必须挂在页面上——
+  /// 弹层自己的 context 随 pop 卸载,二级菜单里读 MediaQuery 直接崩
+  /// (「带参数运行」「最近一次运行」曾因此必崩,review 2026-12-08 #1)
+  final BuildContext pageContext;
+  const _ManageSheet({required this.c, required this.pageContext});
   @override
   State<_ManageSheet> createState() => _ManageSheetState();
 }
@@ -514,7 +518,10 @@ class _ManageSheetState extends State<_ManageSheet> {
           : Icon(Icons.chevron_right_rounded, size: 18, color: p.thinking),
       onTap: () {
         Navigator.pop(context);
-        showScriptMenu(context, widget.c, s); // 进「改/删/带参数运行」菜单,不是直接跑
+        // 弹层即将卸载:二级菜单挂回页面 context,不能用弹层自己的
+        final page = widget.pageContext;
+        if (!page.mounted) return;
+        showScriptMenu(page, widget.c, s); // 进「改/删/带参数运行」菜单,不是直接跑
       },
     );
   }

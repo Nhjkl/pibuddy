@@ -39,7 +39,15 @@ class _Fake extends ChatController {
   }
 }
 
-Map<String, dynamic> _script(String id, String title, {String type = 'run', String confirm = '', String prompt = '', String group = ''}) => {
+Map<String, dynamic> _script(
+  String id,
+  String title, {
+  String type = 'run',
+  String confirm = '',
+  String prompt = '',
+  String group = '',
+  List<Object> params = const [],
+}) => {
       'id': id,
       'file': '/p/.agents/scripts/$id.sh',
       'root': '/p',
@@ -48,7 +56,7 @@ Map<String, dynamic> _script(String id, String title, {String type = 'run', Stri
       'type': type,
       'confirm': confirm,
       'prompt': prompt,
-      'params': <Object>[],
+      'params': params,
       'outputs': <Object>[],
     };
 
@@ -218,6 +226,57 @@ void main() {
     expect(find.text('发布'), findsOneWidget);
     expect(find.text('其它'), findsOneWidget);
     expect(find.text('3 个 · 改 / 删交给 AI'), findsOneWidget);
+  });
+
+  testWidgets('管理:「带参数运行」开参数表单(二级菜单挂页面 context,弹层卸载不崩)', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    // 手机尺寸测试面:默认 800×600 下弹层内容会溢出,那是另一个问题
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    c.scripts.scripts = [
+      PbScript.fromMap(_script('release', '发版', params: [
+        {'name': 'version', 'default': '', 'hasDefault': true},
+      ])),
+    ];
+    await tester.pumpWidget(_host(c));
+    await _openMenu(tester);
+    await tester.tap(find.text('管理按钮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发版'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('带参数运行'));
+    await tester.pumpAndSettle();
+    expect(find.text('运行'), findsOneWidget); // 表单开出,无 MediaQuery 崩溃
+  });
+
+  testWidgets('管理:「最近一次运行」开运行卡(同修:页面 context)', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final c = _Fake();
+    addTearDown(c.dispose);
+    c.api = Api(c.settings);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    c.scripts.scripts = [PbScript.fromMap(_script('check', '检查'))];
+    c.scripts.runs['r0'] = ScriptRun(
+      id: 'r0', scriptId: 'check', title: '检查', startedAt: now - 65000, endedAt: now - 2000, ms: 63000,
+    )..state = 'done'
+    ..logFile = '/tmp/pbs/r0.log'; // 「日志路径」钮只在 logFile 非空时出现
+    c.scripts.lastRun['check'] = 'r0'; // lastRunOf 走 lastRun 索引,只塞 runs 不够
+    await tester.pumpWidget(_host(c));
+    await _openMenu(tester);
+    await tester.tap(find.text('管理按钮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('检查'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('最近一次运行'));
+    await tester.pumpAndSettle();
+    expect(find.text('日志路径'), findsOneWidget); // 运行卡开出,无崩溃
   });
 
   testWidgets('管理:≥8 个出搜索框可过滤,只有一组且未命名时省组头', (tester) async {

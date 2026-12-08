@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   parseParam, parseHeader, bodyOf, scanScripts, scriptsSignature, globToRegExp, expandGlob,
   resolveOutputFile, createScriptRunner, describeScripts, globalScriptsDir, userPathExtras,
+  createScriptsWatcher,
 } from "../project_scripts.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pbs-"));
@@ -119,6 +120,37 @@ test("scriptsSignature:文件变化才变", () => {
     assert.equal(scriptsSignature(root), s2);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("watcher.settled:首次且已有脚本也广播(空项目 AI 刚生成完的场景)", () => {
+  const root = tmp();
+  const fired = [];
+  const w = createScriptsWatcher((cwd) => fired.push(cwd), { debounceMs: 0 });
+  const empty = tmp();
+  try {
+    // 目录还不存在:首拉挂不上 watch,settled 只清记录
+    w.settled(root);
+    assert.deepEqual(fired, []);
+    // AI 生成按钮 → agent_settled:首次见到签名,但已有脚本,必须广播
+    write(path.join(root, ".agents", "scripts", "a.sh"), "# @title 检查\necho");
+    w.settled(root);
+    assert.deepEqual(fired, [root]);
+    // 没变化:不重复广播
+    w.settled(root);
+    assert.deepEqual(fired, [root]);
+    // 再改一次:照常广播(体积变化保证签名一定变)
+    write(path.join(root, ".agents", "scripts", "a.sh"), "# @title 检查\necho 22");
+    w.settled(root);
+    assert.deepEqual(fired, [root, root]);
+    // 首次且目录空:仍不广播(没东西可报,也不给客户端白添一次强刷)
+    fs.mkdirSync(path.join(empty, ".agents", "scripts"), { recursive: true });
+    w.settled(empty);
+    assert.deepEqual(fired, [root, root]);
+  } finally {
+    w.close();
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(empty, { recursive: true, force: true });
   }
 });
 

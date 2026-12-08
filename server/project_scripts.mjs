@@ -392,7 +392,9 @@ export function createScriptsWatcher(onChange, { debounceMs = 300 } = {}) {
       if (last.get(cwd) === sig) return;
       const first = !last.has(cwd);
       last.set(cwd, sig);
-      if (!first) onChange(cwd); // 首次只记签名
+      // 首次通常只记签名;但首次就已有脚本(AI 刚生成完 / 服务重启后首轮)也要广播,
+      // 否则空项目生成按钮后菜单不刷新(生成前目录不存在,fs.watch 挂不上)
+      if (!first || sig) onChange(cwd);
     },
     // 客户端拉列表时调用:确保相关目录都在监听
     watch(dirs) {

@@ -5,7 +5,7 @@
 # @order 30
 # @timeout 1800
 # @param version=[] 版本号(留空 = patch +1)
-# @param note=[ ] 发版备注
+# @param note=[] 发版备注
 # @confirm 会提交 git、更新版本号并替换 server/dl 里的 APK,确认发版?
 # @output server/dl/PiBuddy-v*.apk
 # @then 发版完成,请把版本号和备注写进 PROJECT_MEMORY.md 的「近期已交付」
