@@ -1,0 +1,345 @@
+import 'models.dart';
+
+/// 转录归约:会话事件 / 历史快照 → 气泡列表(items)+ 待发队列(pendingQ)。
+/// 纯归约:不读系统时钟(时间戳由调用方经 now 传入)、不发通知、不碰运行态
+/// (busy / queueN / 钟差估计在 ChatController)——调用方每次调用后按原位置 _notify()
+class Transcript {
+  final List<ChatItem> items = [];
+
+  /// 排队消息原文:不进气泡,轮到开跑才落盘 UI
+  final List<String> pendingQ = [];
+
+  /// id→工具项:SSE tool_end/长历史装载 O(1) 查找
+  final Map<String, ToolItem> _toolIdx = {};
+
+  /// 重连对齐后:首个队列事件只裁剪不落气泡(消息已在拉回的历史里)
+  bool _queueJustSynced = false;
+
+  /// 当前流式轮的落点(排队的已不入列,直接找尾部流式中的 assistant)
+  AssistantMsg? streamingTurn() {
+    final i = items.length - 1;
+    if (i >= 0 &&
+        items[i] is AssistantMsg &&
+        (items[i] as AssistantMsg).streaming) {
+      return items[i] as AssistantMsg;
+    }
+    return null;
+  }
+
+  AssistantMsg streamMsg({required int now}) {
+    final cur = streamingTurn();
+    if (cur != null) return cur;
+    final a = AssistantMsg(ts: now);
+    items.add(a);
+    return a;
+  }
+
+  ToolItem? findTool(String id) => _toolIdx[id];
+
+  // ---- SSE 内容事件 ----
+
+  /// thinking 增量:落到当前流式轮(没有则新开);被工具/文本打断后再来算新的一段
+  AssistantMsg onThinking(String text, {required int now}) {
+    final a = streamMsg(now: now);
+    if (!a.thinkOpen) {
+      a.thinkOpen = true;
+      a.thinkSegs++;
+    }
+    a.thinking += text;
+    return a;
+  }
+
+  /// 正文增量:思考段就此收口
+  void onDelta(String text, {required int now}) {
+    final a = streamMsg(now: now);
+    a
+      ..thinkOpen = false
+      ..text += text;
+  }
+
+  void onToolBegin(
+    String id,
+    String name,
+    String title,
+    String preview, {
+    required int now,
+  }) {
+    final a = streamMsg(now: now)..thinkOpen = false;
+    _addTool(a, ToolItem(id: id, name: name, title: title, preview: preview));
+  }
+
+  void onToolEnd(String id) {
+    findTool(id)?.running = false;
+  }
+
+  /// 轮收尾(message_end 的完整消息):[endTs] 由调用方按服务端时间轴算好传入;
+  /// live 收尾时去重(toolcall_end 可能已建工具胶囊);
+  /// 整轮什么都没有(连点都没有)才整条丢弃
+  void closeTurn(
+    Map<String, dynamic> m, {
+    required int endTs,
+    required int now,
+    Map<String, dynamic>? usage,
+  }) {
+    final cur = streamingTurn();
+    final AssistantMsg a;
+    if (cur != null) {
+      a = cur;
+    } else {
+      a = AssistantMsg(ts: now);
+      items.add(a);
+    }
+    a
+      ..text = (m['text'] ?? '') as String
+      ..thinking = (m['thinking'] ?? '') as String
+      ..thinkOpen = false
+      ..usage = usage
+      ..endTs = endTs
+      ..streaming = false;
+    _applyStopNote(a, m);
+    // tool calls from the final message (dedupe vs toolcall_end events)
+    _toolsFromMsg(a, m, dedupe: true);
+    // drop only if the turn carries nothing at all (no dot)
+    if (a.text.isEmpty &&
+        a.thinking.isEmpty &&
+        a.stopNote.isEmpty &&
+        a.tools.isEmpty) {
+      items.remove(a);
+    }
+  }
+
+  /// 落一条 toolResult:找到(或补建)工具胶囊并填结果;
+  /// 新胶囊依次找宿主:当前流式轮 → 尾部已收尾的轮 → 补一个历史轮(孤儿收容)
+  void onToolResult(Map<String, dynamic> m) {
+    _applyToolResult(
+      m,
+      hostOf: () =>
+          streamingTurn() ??
+          (items.isNotEmpty && items.last is AssistantMsg
+              ? items.last as AssistantMsg
+              : _defaultToolHost()),
+    );
+  }
+
+  /// 轮次级失败:错误气泡入列(收尾仍按队列/运行态收敛,由调用方做)
+  void addError(String text) {
+    items.add(ErrorMsg(text));
+  }
+
+  // ---- 队列 / 收尾 ----
+
+  /// 以服务端队列长度为准对齐本地挂起队列:轮到的消息开跑,此刻才进消息体
+  void syncQueue(int n, {required int now}) {
+    if (_queueJustSynced) {
+      // 重连对齐后的首个队列事件:被消费的排队消息已在拉回的历史里,只裁剪防重复进气泡
+      _queueJustSynced = false;
+      if (pendingQ.length > n) pendingQ.removeRange(0, pendingQ.length - n);
+      return;
+    }
+    while (pendingQ.length > n) {
+      items.add(UserMsg(pendingQ.removeAt(0), ts: now));
+    }
+  }
+
+  /// 轮次收尾:工具停转、流式收口(空轮补「已中止」)、去掉空轮次
+  void settleTurn() {
+    for (final it in items) {
+      if (it is AssistantMsg) {
+        for (final t2 in it.tools) {
+          t2.running = false;
+        }
+        if (it.streaming) {
+          it.streaming = false;
+          if (it.text.isEmpty && it.thinking.isEmpty && it.tools.isEmpty) {
+            it.stopNote = '已中止';
+          }
+        }
+      }
+    }
+    items.removeWhere(
+      (it) =>
+          it is AssistantMsg &&
+          it.text.isEmpty &&
+          it.thinking.isEmpty &&
+          it.stopNote.isEmpty &&
+          it.tools.isEmpty,
+    );
+  }
+
+  // ---- 用户消息回显对齐 ----
+
+  static final skillCmdRe = RegExp(r'^/skill:(\S+)(?:\s([\s\S]*))?$');
+  static final skillBlockRe = RegExp(
+    r'^<skill\b[^>]*\bname="([^"]+)"[^>]*>[\s\S]*?</skill\s*>(?:\s+([\s\S]*))?$',
+    caseSensitive: false,
+  );
+
+  /// 回显对齐用的归一键:原始命令 `/skill:name 参数` 与 SDK 展开后的
+  /// `<skill …>…</skill>\n\n参数` 都归一成 (name, 参数),其余文本按全文比
+  static (String, String) _echoKey(String text) {
+    final m = skillCmdRe.firstMatch(text) ?? skillBlockRe.firstMatch(text);
+    if (m == null) return ('', text.trim());
+    return (m.group(1)!, (m.group(2) ?? '').trim());
+  }
+
+  /// 服务端回显用户消息(SDK 落盘的最终文本):本地气泡在发出时/排队转正时落的是
+  /// 原文(`/skill:x 参数`),此刻换成回显文本 → 发出即见 skill 折叠,与重载后一致。
+  /// 按 (skill 名, 参数) 归一匹配而不按位置:插话与排队交错时回显次序 ≠ 气泡次序;
+  /// 对不上(另一端发的消息、扩展改写过)就不动,维持现状等快照对齐。
+  /// 返回 matched = 是否改写了气泡,ts = 该消息的服务端时间戳(没带则 null)
+  ({bool matched, int? ts}) onUserEcho(Map<String, dynamic> m) {
+    final text = (m['text'] ?? '') as String;
+    if (text.isEmpty) return (matched: false, ts: null);
+    final key = _echoKey(text);
+    for (var i = items.length - 1; i >= 0; i--) {
+      final it = items[i];
+      if (it is UserMsg &&
+          !it.echoed &&
+          !it.failed &&
+          _echoKey(it.text) == key) {
+        final ts = m['ts'];
+        final serverTs = ts is num ? ts.toInt() : null;
+        it
+          ..text =
+              text // 换新实例:气泡缓存按 text 身份判变
+          ..ts = serverTs ?? it.ts
+          ..echoed = true;
+        return (matched: true, ts: serverTs);
+      }
+    }
+    return (matched: false, ts: null);
+  }
+
+  // ---- 快照 / 历史 ----
+
+  /// 清空转录:[keepQueue] 为 true 时保留待发队列(快照对齐用:排队消息未落盘,
+  /// 快照里看不到,得留着等首个 queue 事件裁剪)
+  void clear({bool keepQueue = false}) {
+    items.clear();
+    if (!keepQueue) pendingQ.clear();
+    _toolIdx.clear();
+    _queueJustSynced = false;
+  }
+
+  /// 快照对齐的转录部分:历史入列、半截消息标回 streaming。
+  /// 排队中的消息未落盘,快照里看不到:先留着,等首个 queue 事件对齐裁剪
+  void applySnapshot(List<dynamic> messages, {required bool running}) {
+    clear(keepQueue: true);
+    loadHistory(messages);
+    if (running) {
+      for (final it in items.reversed) {
+        if (it is AssistantMsg) {
+          it.streaming = true; // 快照含当前轮半截消息:标回流式,delta 续接
+          break;
+        }
+      }
+    }
+    _queueJustSynced = true;
+  }
+
+  void loadHistory(List<dynamic> messages) {
+    for (final raw in messages) {
+      final m = raw as Map<String, dynamic>;
+      final role = m['role'] as String;
+      if (role == 'user') {
+        items.add(
+          UserMsg(
+            (m['text'] ?? '') as String,
+            ts: m['ts'] as int?,
+            echoed: true,
+          ),
+        );
+      } else if (role == 'assistant') {
+        final a = AssistantMsg(ts: m['ts'] as int?)
+          ..text = (m['text'] ?? '') as String
+          ..thinking = (m['thinking'] ?? '') as String
+          ..usage = m['usage'] as Map<String, dynamic>?
+          ..streaming = false;
+        // 历史轮的结束时刻:pi 落盘的 durationMs(模型耗时,timestamp 为起点)
+        if (a.ts != null && m['durationMs'] is num) {
+          a.endTs = a.ts! + (m['durationMs'] as num).toInt();
+        }
+        if (a.thinking.isNotEmpty) a.thinkSegs = 1; // 历史每条 assistant 消息即一段
+        _applyStopNote(a, m);
+        _toolsFromMsg(a, m);
+        if (a.text.isNotEmpty ||
+            a.thinking.isNotEmpty ||
+            a.stopNote.isNotEmpty ||
+            a.tools.isNotEmpty) {
+          items.add(a);
+        }
+      } else if (role == 'toolResult') {
+        _applyToolResult(m);
+      }
+    }
+  }
+
+  // ---- 内部 ----
+
+  /// 添加工具项并登记索引(items 里只经此入口加工具,保证索引完整)
+  void _addTool(AssistantMsg host, ToolItem t) {
+    host.tools.add(t);
+    _toolIdx[t.id] = t;
+  }
+
+  /// stopReason/errorMessage → 停止说明(历史加载与收尾事件共用)
+  void _applyStopNote(AssistantMsg a, Map<String, dynamic> m) {
+    final sr = (m['stopReason'] ?? '') as String;
+    if (sr == 'aborted') a.stopNote = '已中止';
+    if (sr == 'length') a.stopNote = '达到长度上限';
+    if ((m['errorMessage'] ?? '') != '') {
+      a.stopNote = (m['errorMessage'] as String);
+    }
+  }
+
+  /// 从消息体补建工具胶囊;live 收尾时去重(toolcall_end 可能已建)
+  void _toolsFromMsg(
+    AssistantMsg a,
+    Map<String, dynamic> m, {
+    bool dedupe = false,
+  }) {
+    for (final tc in ((m['toolCalls'] ?? []) as List)) {
+      final c = tc as Map<String, dynamic>;
+      if (dedupe && findTool(c['id'] as String) != null) continue;
+      _addTool(
+        a,
+        ToolItem(
+          id: c['id'] as String,
+          name: c['name'] as String,
+          preview: (c['preview'] ?? '') as String,
+        ),
+      );
+    }
+  }
+
+  /// 缺宿主轮时补一个已收尾的历史轮(工具结果孤儿收容)
+  AssistantMsg _defaultToolHost() {
+    if (items.isNotEmpty && items.last is AssistantMsg) {
+      return items.last as AssistantMsg;
+    }
+    final h = AssistantMsg()..streaming = false;
+    items.add(h);
+    return h;
+  }
+
+  /// 落一条 toolResult:找到(或补建)工具胶囊并填结果;hostOf 决定新胶囊挂哪轮
+  void _applyToolResult(
+    Map<String, dynamic> m, {
+    AssistantMsg Function()? hostOf,
+  }) {
+    var tool = findTool(m['toolCallId'] as String);
+    if (tool == null) {
+      tool = ToolItem(
+        id: m['toolCallId'] as String,
+        name: (m['toolName'] ?? '') as String,
+      );
+      _addTool(hostOf?.call() ?? _defaultToolHost(), tool);
+    }
+    tool
+      ..result = (m['text'] ?? '') as String
+      ..imgs = ((m['imgs'] ?? 0) as num).toInt()
+      ..isError = m['isError'] == true
+      ..running = false
+      ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
+  }
+}

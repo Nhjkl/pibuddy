@@ -34,9 +34,10 @@ E2E 浏览器测试默认不做,只在用户明确要求时才做。
 ## 代码结构
 
 - `server/index.mjs`:组合根(装配 + 内联少量路由);服务端逻辑按域拆在同目录 `*.mjs`(sessions / session_routes / workspaces / skills / messages / misc_routes / http / upload / naming / concurrency),无框架
-- `app/lib/tokens.dart`:design token(`T.*`),改主题/圆角/配色只改这里,不要在 widget 里写死颜色
-- `app/lib/chat_controller.dart`:ChangeNotifier 门面——会话命令链、消息组装(transcript reducer)、决策卡;经构造直传(`widget.c`),widget 用 `ListenableBuilder` 订阅。会话 SSE 生命周期在 `session_link.dart`(SessionLink:订阅/seq 门/快照对齐/重连),通知托盘+未读账本+后台决策卡+全局流在 `notice_ledger.dart`(NoticeLedger);两者自带状态与持久化,变化经门面转发通知
-- `app/lib/widgets/`:chat_screen / bubbles / input_bar / radial_send_button / sessions_sheet / settings 等
+- `app/lib/tokens.dart`:design token(`T.*` + `Palette` + `SchemeTones`),改主题/圆角/配色只改这里,lib 内不许出现 `Color(0x…)`
+- `app/lib/chat_controller.dart`:ChangeNotifier 门面——会话命令链、决策卡;经构造直传(`widget.c`),widget 用 `ListenableBuilder` 订阅。SSE 生命周期在 `session_link.dart`(SessionLink:订阅/seq 门/快照对齐/重连),通知托盘+未读账本+后台决策卡+全局流在 `notice_ledger.dart`(NoticeLedger),把事件变成气泡的规则在 `transcript.dart`(Transcript:items/pendingQ/工具索引,无 Flutter 依赖、不发通知、时钟由调用方传);三者自带状态,变化经门面转发通知
+- `app/lib/store.dart`:持久化唯一入口(`Store.instance` + 键名 `K`),`settings.dart`:Settings/ServerProfile;lib 内其它文件不直接碰 SharedPreferences
+- `app/lib/widgets/`:chat_screen / bubbles / input_bar / settings 等。千行级 widget 一律用 `part`/`part of` 拆成同 library 的小文件(气泡 bubbles_*.dart、面板 script_*_sheet.dart、工作区树 tree_*.dart、输入栏 input_*.dart);State 太大时把普通方法搬进 `extension on _XxxState` 的 part,extension 里刷 UI 走类内的 `_refresh(setState)` 转发(`setState` 是 @protected),不要用 ignore 压警告。单文件 ≤1000 行、单 build ≤120 行为界
 - 无状态管理框架:ChangeNotifier + 构造直传 + ListenableBuilder,保持这个模式
 - 注释只写当前约束(为什么这样、不能怎样),不写变更史("不再/原先/review #N");变更史进 PROJECT_MEMORY.md
 
@@ -54,5 +55,7 @@ E2E 浏览器测试默认不做,只在用户明确要求时才做。
 
 - 浏览器 E2E:先 JS 执行 `document.querySelector('flt-semantics-placeholder').click()` 开 a11y,再 take_snapshot 用 uid 点击;输入用 点击输入框+Ctrl+A+type_text(mcp fill 吞 CJK 首字)
 - 合成 wheel/pointer/长按事件到不了 Flutter CanvasKit;滚动交互只能写 widget test
+- 真服务端交互的测试用 `test/support/fake_server.dart`:`initTestEnv()`(装 MemStore + 关 HttpOverrides)、`ctrlFor(server)`、`until(条件)`;`FakeServer.start()` 进程内假服务端,`holdEvents` 拿流推事件,`routes` 兜底特殊语义,`hits/bodies` 断言请求;持久化断言读 `Store.instance as MemStore` 的 `[K.x]`,不要直接碰 SharedPreferences
+- `flutter analyze` 默认 `--fatal-infos`,带 60 条 material_ui 弃用 info 时要加 `--no-fatal-infos` 才 exit 0(release.sh 已如此)
 - flutter test 里 debugPrint 会丢行;调试打印用 `throw StateError('PROBE ...')` 或 `fail(...)`
 - 消息 ground truth 看会话 jsonl: `ls -t ~/.pi/agent/sessions/<cwd-slug>/*.jsonl | head -1`
