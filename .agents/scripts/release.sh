@@ -18,7 +18,7 @@ export PATH=$JAVA_HOME/bin:$PATH
 # 质量门必须在 app/ 里跑:仓库根没有 pubspec.yaml,flutter test 直接挂(review #1)
 cd "${PB_PROJECT}/app"
 echo "## 质量门(analyze + test)"
-flutter analyze --no-fatal-warnings --no-fatal-infos 2>&1 | tail -5 || { echo "analyze 有 error"; exit 1; }
+flutter analyze --fatal-warnings --no-fatal-infos 2>&1 | tail -5 || { echo "analyze 有 error/warning"; exit 1; }
 # pipefail 让 flutter test 的非零穿透,不 grep 措辞(footer 措辞一变就误杀,review #4);tail 兜住输出不刷屏
 flutter test 2>&1 | tail -20 || { echo "测试未全过"; exit 1; }
 cd "${PB_PROJECT}"
