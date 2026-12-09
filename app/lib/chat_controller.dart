@@ -10,7 +10,6 @@ import 'package:flutter/material.dart'
         GlobalKey,
         WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'deeplink.dart';
@@ -22,6 +21,7 @@ import 'scripts.dart';
 import 'notice_ledger.dart';
 import 'session_link.dart';
 import 'util.dart';
+import '../store.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
 /// UI 层(chat_screen 等)通过 ListenableBuilder 监听 rebuild。
@@ -269,8 +269,7 @@ class ChatController extends ChangeNotifier {
   Future<void> toggleCompact() async {
     settings.compact = !settings.compact;
     refresh();
-    final p = await SharedPreferences.getInstance();
-    await p.setBool('compact', settings.compact);
+    await Store.instance.setBool(K.compact, settings.compact);
   }
 
   // ---- startup ----
@@ -279,9 +278,8 @@ class ChatController extends ChangeNotifier {
     if (demo) {
       return _fillDemo(); // screenshot-only build: --dart-define=DEMO=true
     }
-    final p = await SharedPreferences.getInstance();
     // 多服务器:读全部配置 + 启用项,Settings 仍只承载当前启用服务器的运行时值
-    final (servers, activeId) = await ServerProfile.load(p);
+    final (servers, activeId) = await ServerProfile.load();
     final act = servers.firstWhere(
       (s) => s.id == activeId,
       orElse: () => servers.first,
@@ -290,7 +288,7 @@ class ChatController extends ChangeNotifier {
       ..serverUrl = act.serverUrl
       ..token = act.token
       ..cwd = act.cwd
-      ..compact = p.getBool('compact') ?? false;
+      ..compact = await Store.instance.getBool(K.compact) ?? false;
     recentCwds = List.of(act.recentCwds);
     lastSession = Map.of(act.lastSession);
     if (_disposed) return;
@@ -680,31 +678,31 @@ TextFormField(
     final sk = selectedSkill?.name;
     final qs = [for (final q in pendingQuotes) q.toJson()];
     _draftTimer = Timer(const Duration(milliseconds: 600), () async {
-      final p = await SharedPreferences.getInstance();
-      await p.setString('draft.$key', txt);
+      final p = Store.instance;
+      await p.setString(K.draft(key), txt);
       // skill tag 随草稿同键族持久化(select/clear 也调本方法刷新)
       if (sk != null) {
-        await p.setString('skill.$key', sk);
+        await p.setString(K.skill(key), sk);
       } else {
-        await p.remove('skill.$key');
+        await p.remove(K.skill(key));
       }
       // 引用 chip 同理(纯文本,比图片/文件附件更适合持久化)
       if (qs.isNotEmpty) {
-        await p.setString('quotes.$key', jsonEncode(qs));
+        await p.setString(K.quotes(key), jsonEncode(qs));
       } else {
-        await p.remove('quotes.$key');
+        await p.remove(K.quotes(key));
       }
     });
   }
 
   Future<void> restoreDraft() async {
-    final p = await SharedPreferences.getInstance();
+    final p = Store.instance;
     if (_disposed) return;
     final key = temp ? 'temp' : (sessionId ?? 'new');
-    final d = p.getString('draft.$key') ?? '';
+    final d = await p.getString(K.draft(key)) ?? '';
     // 引用 chip 先于正文装回:正文触发的草稿回写会把它一并带上
     pendingQuotes.clear();
-    final qr = p.getString('quotes.$key');
+    final qr = await p.getString(K.quotes(key));
     if (qr != null && qr.isNotEmpty) {
       try {
         pendingQuotes.addAll(
@@ -715,7 +713,7 @@ TextFormField(
       } catch (_) {} // 损坏就当没有
     }
     if (input.text != d) input.text = d;
-    final sk = p.getString('skill.$key');
+    final sk = await p.getString(K.skill(key));
     selectedSkill = sk == null
         ? null
         // 列表还没拉到时降级为仅名字:tag 照常显示,描述留空
@@ -980,15 +978,14 @@ TextFormField(
   Future<void> _persistProfile() {
     _persistChain = _persistChain.then((_) async {
       try {
-        final p = await SharedPreferences.getInstance();
-        final (servers, activeId) = await ServerProfile.load(p);
+        final (servers, activeId) = await ServerProfile.load();
         final i = servers.indexWhere((s) => s.id == activeId);
         if (i == -1) return;
         servers[i]
           ..cwd = settings.cwd
           ..recentCwds = List.of(recentCwds)
           ..lastSession = Map.of(lastSession);
-        await ServerProfile.save(p, servers, activeId);
+        await ServerProfile.save(servers, activeId);
       } catch (_) {} // 持久化失败不影响内存态
     });
     return _persistChain;
@@ -1445,14 +1442,10 @@ TextFormField(
     final draftKey = temp ? 'temp' : (sessionId ?? 'new');
     input.clear();
     // 发出即清草稿(文本 + skill tag + 引用 chip 同步清)
-    unawaited(
-      SharedPreferences.getInstance().then((p) {
-        p
-          ..remove('draft.$draftKey')
-          ..remove('skill.$draftKey')
-          ..remove('quotes.$draftKey');
-      }),
-    );
+    final p = Store.instance;
+    unawaited(p.remove(K.draft(draftKey)));
+    unawaited(p.remove(K.skill(draftKey)));
+    unawaited(p.remove(K.quotes(draftKey)));
     pendingImages.clear();
     pendingFiles.clear();
     pendingQuotes.clear();

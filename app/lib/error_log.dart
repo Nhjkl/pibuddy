@@ -1,4 +1,4 @@
-import 'package:shared_preferences/shared_preferences.dart';
+import 'store.dart';
 
 /// 持久化错误日志(最近200条),所有 error/SSE 断连都写入;设置页可查看。
 class ErrorLog {
@@ -6,10 +6,9 @@ class ErrorLog {
   static Future<void>? _ready;
 
   static Future<void> _doInit() async {
-    final p = await SharedPreferences.getInstance();
     entries
       ..clear()
-      ..addAll(p.getStringList('errorLog') ?? []);
+      ..addAll(await Store.instance.getStringList(K.errorLog) ?? []);
   }
 
   /// 幂等初始化:重复调用只加载一次;未调用时 add 会自动触发,
@@ -24,14 +23,12 @@ class ErrorLog {
       '${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}:${two(n.second)} $text',
     );
     if (entries.length > 200) entries.removeRange(0, entries.length - 200);
-    final p = await SharedPreferences.getInstance();
-    await p.setStringList('errorLog', entries);
+    await Store.instance.setStringList(K.errorLog, entries);
   }
 
   static Future<void> clear() async {
     await (_ready ??= _doInit());
     entries.clear();
-    final p = await SharedPreferences.getInstance();
-    await p.setStringList('errorLog', []);
+    await Store.instance.setStringList(K.errorLog, []);
   }
 }

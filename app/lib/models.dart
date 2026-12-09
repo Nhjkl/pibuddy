@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'store.dart';
 
 // ---------------- models ----------------
 
@@ -79,9 +79,10 @@ class ServerProfile {
 
   /// 读取全部服务器 + 启用的 id。首次使用(无列表)时从旧版单值键
   /// serverUrl/token/cwd 迁移,或按平台默认值新建,保证老安装无缝升级。
-  static Future<(List<ServerProfile>, String)> load(SharedPreferences p) async {
+  static Future<(List<ServerProfile>, String)> load() async {
+    final p = Store.instance;
     var list = <ServerProfile>[];
-    final raw = p.getString(kList);
+    final raw = await p.getString(kList);
     if (raw != null && raw.isNotEmpty) {
       try {
         // 单条损坏只跳过该条,不拖垮整份配置(曾因一条坏数据丢光所有服务器)
@@ -104,24 +105,24 @@ class ServerProfile {
           id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
           name: '默认服务器',
           serverUrl:
-              p.getString('serverUrl') ??
+              await p.getString(K.serverUrl) ??
               (kIsWeb ? Settings.localUrl : Settings.vpnUrl),
-          token: p.getString('token') ?? Settings.defToken,
-          cwd: p.getString('cwd') ?? Settings.defCwd,
+          token: await p.getString(K.token) ?? Settings.defToken,
+          cwd: await p.getString(K.cwd) ?? Settings.defCwd,
         ),
       ];
     }
-    var active = p.getString(kActive);
+    var active = await p.getString(kActive);
     if (active == null || !list.any((s) => s.id == active))
       active = list.first.id;
     return (list, active);
   }
 
   static Future<void> save(
-    SharedPreferences p,
     List<ServerProfile> list,
     String activeId,
   ) async {
+    final p = Store.instance;
     await p.setString(kList, jsonEncode(list.map((s) => s.toJson()).toList()));
     await p.setString(kActive, activeId);
   }

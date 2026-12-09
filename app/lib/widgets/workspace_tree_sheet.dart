@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat_controller.dart';
 import '../error_log.dart';
@@ -12,6 +11,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'dialogs.dart';
 import 'settings_screen.dart' show CwdPicker;
+import '../store.dart';
 
 /// 工作区树几何(逻辑 px),2026-12 原型 ws-style「紧凑」拍板:
 /// 列表边距 12 / 卡片间距 4 / 搜索框到首卡 10 / 工作区行内距 4 / 会话行内距 5 / 会话缩进 40
@@ -140,18 +140,17 @@ class _TreeSheetState extends State<_TreeSheet> {
   // ---------------- 数据 ----------------
 
   Future<void> _loadPins() async {
-    final p = await SharedPreferences.getInstance();
+    final pinned = await Store.instance.getStringList(K.pinnedSessions);
     if (!mounted) return;
     setState(() {
-      _pinned = {...?p.getStringList('pinnedSessions')};
+      _pinned = {...?pinned};
       // 置顶决定子列表分组, pins 可能晚于列表到达:到齐后重排一次
       _sessions.updateAll((_, v) => _sortSess(v));
     });
   }
 
   Future<void> _savePins() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setStringList('pinnedSessions', _pinned.toList());
+    await Store.instance.setStringList(K.pinnedSessions, _pinned.toList());
   }
 
   /// 置顶在前(保持存储顺序),其余维持服务端的 modified 倒序

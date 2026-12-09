@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_controller.dart' show ChatController;
 import 'deeplink.dart';
@@ -10,6 +9,7 @@ import 'notify.dart';
 import 'tokens.dart';
 import 'util.dart';
 import 'widgets/chat_screen.dart';
+import 'store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,9 +34,9 @@ Future<void> main() async {
   }
   // 外观模式先于首帧读出,避免深浅闪一下;震动开关一并读出
   try {
-    final p = await SharedPreferences.getInstance();
-    appThemeMode.value = parseThemeMode(p.getString('themeMode'));
-    Haptics.enabled = p.getString('haptics') != 'off';
+    final p = Store.instance;
+    appThemeMode.value = parseThemeMode(await p.getString(K.themeMode));
+    Haptics.enabled = await p.getString(K.haptics) != 'off';
   } catch (_) {}
   await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload
   await Deeplinker.init(); // 外部派活入口(pibuddy:// 链接/分享面板,Android only,失败静默);同上先拿到冷启动 intent

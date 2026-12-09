@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
@@ -11,6 +10,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'dialogs.dart';
 import 'log_screen.dart';
+import '../store.dart';
 
 // ---------------- 设置页(两个页面共用的小部件) ----------------
 
@@ -154,8 +154,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    final (list, active) = await ServerProfile.load(p);
+    final (list, active) = await ServerProfile.load();
     if (!mounted) return;
     setState(() {
       _servers = list;
@@ -171,8 +170,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _setMode(ThemeMode m) async {
     setState(() => _mode = m);
     appThemeMode.value = m;
-    final p = await SharedPreferences.getInstance();
-    await p.setString('themeMode', themeModeKey(m));
+    await Store.instance.setString(K.themeMode, themeModeKey(m));
   }
 
   /// 外观行:三段式分段控件(跟随系统 / 浅色 / 深色),选中段滑块式高亮
@@ -273,8 +271,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final act = _active;
     if (act == null) return; // 列表不许删空,activeId 必命中
     Haptics.send();
-    final p = await SharedPreferences.getInstance();
-    await ServerProfile.save(p, _servers, _activeId);
+    await ServerProfile.save(_servers, _activeId);
     widget.settings
       ..serverUrl = act.serverUrl
       ..token = act.token
@@ -286,8 +283,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _toggleHaptics(bool v) async {
     Haptics.enabled = v;
     if (v) Haptics.light();
-    final p = await SharedPreferences.getInstance();
-    await p.setString('haptics', v ? 'on' : 'off');
+    await Store.instance.setString(K.haptics, v ? 'on' : 'off');
     if (mounted) setState(() {});
   }
 
@@ -1148,9 +1144,8 @@ class _CwdPickerState extends State<CwdPicker> {
   }
 
   Future<void> _loadRecents() async {
-    final p = await SharedPreferences.getInstance();
-    if (mounted)
-      setState(() => recents = p.getStringList('recentCwds') ?? const []);
+    final recents = await Store.instance.getStringList(K.recentCwds) ?? const [];
+    if (mounted) setState(() => this.recents = recents);
   }
 
   /// 使用目录时回写最近记录(去重,最多 5 条)
@@ -1158,8 +1153,7 @@ class _CwdPickerState extends State<CwdPicker> {
     if (p.isEmpty || p == '/') return;
     final next = [p, ...recents.where((r) => r != p)];
     if (next.length > 5) next.removeRange(5, next.length);
-    final sp = await SharedPreferences.getInstance();
-    await sp.setStringList('recentCwds', next);
+    await Store.instance.setStringList(K.recentCwds, next);
   }
 
   /// 面包屑只展示尾部两段(完整路径放 Tooltip),避免长路径被截头留尾

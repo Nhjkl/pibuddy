@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_server.dart';
 
@@ -71,8 +70,7 @@ void main() {
 
     // 持久化链(读-改-写 ServerProfile)落地
     await Future<void>.delayed(const Duration(milliseconds: 120));
-    final p = await SharedPreferences.getInstance();
-    final (servers, active) = await ServerProfile.load(p);
+    final (servers, active) = await ServerProfile.load();
     final prof = servers.firstWhere((s) => s.id == active);
     expect(prof.cwd, '/b');
     expect(prof.recentCwds, ['/b']);
@@ -315,8 +313,7 @@ void main() {
     expect(c.lastSession['/b'], '/p/sB.jsonl');
 
     await Future<void>.delayed(const Duration(milliseconds: 120));
-    final p = await SharedPreferences.getInstance();
-    final (servers, active) = await ServerProfile.load(p);
+    final (servers, active) = await ServerProfile.load();
     expect(servers.firstWhere((s) => s.id == active).cwd, '/b');
 
     // 临时会话不算工作区:不改 settings.cwd

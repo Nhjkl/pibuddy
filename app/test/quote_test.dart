@@ -7,9 +7,11 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 import 'package:pibuddy_app/widgets/quotes.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:pibuddy_app/store.dart';
 
 import 'support/fake_server.dart';
+import 'support/prefs.dart';
 
 // 选区引用:线格式往返、发送拼接、三条还原路径、草稿持久化、气泡渲染、
 // 代码块与外层选区互不干扰。服务端只当普通文本,这里全程不碰真实服务端。
@@ -136,9 +138,9 @@ void main() {
       c.addQuote(Quote('草稿里的引用', 'assistant'));
       c.input.text = '草稿';
       await Future<void>.delayed(const Duration(milliseconds: 800));
-      final p = await SharedPreferences.getInstance();
-      expect(p.getString('draft.s1'), '草稿');
-      expect(jsonDecode(p.getString('quotes.s1')!), [
+      final p = Store.instance as MemStore;
+      expect(p[K.draft('s1')], '草稿');
+      expect(jsonDecode(p[K.quotes('s1')]!), [
         {'text': '草稿里的引用', 'source': 'assistant'},
       ]);
       c.pendingQuotes.clear();

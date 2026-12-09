@@ -4,9 +4,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/notices.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:pibuddy_app/store.dart';
 
 import 'support/fake_server.dart';
+import 'support/prefs.dart';
 
 /// 任务完成通知托盘(notices.dart + chat_controller 接线):
 /// task_done 入列/合并/置顶,当前会话仅后台收尾才记,takeNotices 点开即清,
@@ -105,9 +107,9 @@ void main() {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await c.useSession('s7', '当前');
     expect(c.notices, isEmpty, reason: '进入该会话时它的未读通知清掉');
-    final p = await SharedPreferences.getInstance();
+    final p = Store.instance as MemStore;
     expect(
-      await until(() => p.getString('notices.${fake.baseUrl}') == '[]'),
+      await until(() => p[K.notices(fake.baseUrl)] == '[]'),
       isTrue,
       reason: '清除要落盘',
     );
@@ -122,9 +124,9 @@ void main() {
     fake.push({'t': 'task_done', 'id': 's10', 'name': 'B', 'cwd': '/w2'});
     expect(await until(() => c1.notices.length == 2), isTrue);
 
-    final p = await SharedPreferences.getInstance();
+    final p = Store.instance as MemStore;
     expect(
-      decodeNotices(p.getString('notices.${fake.baseUrl}')).length,
+      decodeNotices(p[K.notices(fake.baseUrl)]).length,
       2,
       reason: '每条变化即持久化',
     );
@@ -137,7 +139,7 @@ void main() {
     expect(c1.notices.length, 1);
     expect(
       await until(
-        () => decodeNotices(p.getString('notices.${fake.baseUrl}')).length == 1,
+        () => decodeNotices(p[K.notices(fake.baseUrl)]).length == 1,
       ),
       isTrue,
     );
@@ -217,9 +219,9 @@ void main() {
     final c = mk();
     addTearDown(c.dispose);
     await c.applySettings(); // 启动即基线扫描
-    final p = await SharedPreferences.getInstance();
+    final p = Store.instance as MemStore;
     expect(
-      await until(() => p.getString('seen.${fake.baseUrl}') != null),
+      await until(() => p[K.seen(fake.baseUrl)] != null),
       isTrue,
       reason: '基线落盘',
     );
@@ -281,9 +283,9 @@ void main() {
     final c = mk();
     addTearDown(c.dispose);
     await c.applySettings(); // 基线:两个都写 seen,不报
-    final p = await SharedPreferences.getInstance();
+    final p = Store.instance as MemStore;
     expect(
-      await until(() => p.getString('seen.${fake.baseUrl}') != null),
+      await until(() => p[K.seen(fake.baseUrl)] != null),
       isTrue,
     );
     expect(c.notices, isEmpty);
@@ -328,9 +330,9 @@ void main() {
     final c = mk();
     addTearDown(c.dispose);
     await c.applySettings();
-    final p0 = await SharedPreferences.getInstance();
+    final p0 = Store.instance as MemStore;
     expect(
-      await until(() => p0.getString('seen.${fake.baseUrl}') != null),
+      await until(() => p0[K.seen(fake.baseUrl)] != null),
       isTrue,
       reason: '等基线扫描完成(否则 _sweeping 会拆掉强制扫描)',
     );

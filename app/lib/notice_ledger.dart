@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'notices.dart';
 import 'notify.dart';
+import '../store.dart';
 
 /// 全局事件流(/api/events)之上的三样东西,都是"人不在场时发生了什么"的账:
 /// - 通知托盘:后台会话收尾 → 未读条目(notices),点开即清;
@@ -64,12 +64,14 @@ class NoticeLedger extends ChangeNotifier {
     if (url.isEmpty || _noticesServer == url) return;
     _noticesServer = url;
     _unreadReady = false;
-    final p = await SharedPreferences.getInstance();
-    final stored = decodeNotices(p.getString('notices.$url'));
-    final hadSeenKey = p.containsKey('seen.$url'); // 键不存在 = 首次:本轮扫描只建基线不报未读
+    final p = Store.instance;
+    final stored = decodeNotices(await p.getString(K.notices(url)));
+    final hadSeenKey = await p.containsKey(
+      K.seen(url),
+    ); // 键不存在 = 首次:本轮扫描只建基线不报未读
     _seen
       ..clear()
-      ..addAll(decodeSeen(p.getString('seen.$url')));
+      ..addAll(decodeSeen(await p.getString(K.seen(url))));
     if (_disposed) return;
     final mem = List<NoticeEntry>.of(notices);
     final sids = {for (final n in mem) n.sid};
@@ -336,10 +338,8 @@ class NoticeLedger extends ChangeNotifier {
     unawaited(_persistNotices());
   }
 
-  Future<void> _persistNotices() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('notices.${serverUrl()}', encodeNotices(notices));
-  }
+  Future<void> _persistNotices() async =>
+      Store.instance.setString(K.notices(serverUrl()), encodeNotices(notices));
 
   /// 冷启动/全局重连扫描:拉各工作区会话列表,凡 settledAt > seen[sid] 的会话
   /// 合并进托盘——这就是「App 关着时完成的任务」的唯一来源。
@@ -422,10 +422,8 @@ class NoticeLedger extends ChangeNotifier {
     return true;
   }
 
-  Future<void> _persistSeen() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('seen.${serverUrl()}', encodeSeen(_seen));
-  }
+  Future<void> _persistSeen() async =>
+      Store.instance.setString(K.seen(serverUrl()), encodeSeen(_seen));
 
   /// 测试入口:绕过节流立即扫描一次(ChatController.debugSweepUnread 转发)
   Future<void> debugSweepUnread() => _sweepUnread(force: true);

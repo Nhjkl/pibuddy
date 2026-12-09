@@ -6,14 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'prefs.dart';
 
 /// 测试通用前置:flutter_test 默认把所有 HttpClient 请求 mock 成 400,
-/// 真 socket 测试要卸掉它;prefs 走内存。
+/// 真 socket 测试要卸掉它;持久化换成内存 Store。
 void initTestEnv([Map<String, Object> prefs = const {}]) {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues(prefs);
+  MemStore.install(prefs);
 }
 
 /// 连到 [s] 的控制器(serverUrl/token/api 三件套)。

@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:pibuddy_app/store.dart';
 
 import 'support/fake_server.dart';
+import 'support/prefs.dart';
 
 List<Map<String, dynamic>> fakeSkills() => [
   {
@@ -57,7 +59,7 @@ void main() {
     final queueDeletes = <String>[];
 
     setUp(() async {
-      SharedPreferences.setMockInitialValues({});
+      MemStore.install();
       queueDeletes.clear();
       server = await FakeServer.start();
       addTearDown(server.close);
@@ -119,9 +121,9 @@ void main() {
       c.selectSkill(c.skills.firstWhere((s) => s.name == 'toktok-api'));
       // 600ms 防抖后落盘(key 捕获自当下:无会话时为 .new)
       await Future.delayed(const Duration(milliseconds: 700));
-      final p = await SharedPreferences.getInstance();
-      expect(p.getString('draft.new'), '参数草稿');
-      expect(p.getString('skill.new'), 'toktok-api');
+      final p = Store.instance as MemStore;
+      expect(p[K.draft('new')], '参数草稿');
+      expect(p[K.skill('new')], 'toktok-api');
 
       c.input.clear();
       c.selectedSkill = null;
