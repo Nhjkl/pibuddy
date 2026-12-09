@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../chat_controller.dart';
 import '../notices.dart';
 import '../tokens.dart';
 import '../util.dart';
@@ -55,37 +56,56 @@ class NoticeBell extends StatelessWidget {
   }
 }
 
-/// 通知面板:展示 takeNotices() 的快照(打开面板时托盘已清空,铃铛已消失)。
-/// 条目点击 → pop 后 onOpen 跳会话;清空 / 左滑删除只影响面板内快照
+/// 通知面板:活绑定 controller.notices(只读展示,不清托盘)。
+/// 消未读的途径:点条目进会话 / 左滑单条已读 / 「全部已读」;托盘空了自动收起
 Future<void> showNoticeSheet(
   BuildContext context, {
-  required List<NoticeEntry> entries,
+  required ChatController controller,
   required ValueChanged<NoticeEntry> onOpen,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (_) => _NoticeSheet(entries: List.of(entries), onOpen: onOpen),
+    builder: (_) => _NoticeSheet(controller: controller, onOpen: onOpen),
   );
 }
 
 class _NoticeSheet extends StatefulWidget {
-  final List<NoticeEntry> entries;
+  final ChatController controller;
   final ValueChanged<NoticeEntry> onOpen;
-  const _NoticeSheet({required this.entries, required this.onOpen});
+  const _NoticeSheet({required this.controller, required this.onOpen});
 
   @override
   State<_NoticeSheet> createState() => _NoticeSheetState();
 }
 
 class _NoticeSheetState extends State<_NoticeSheet> {
-  late List<NoticeEntry> _list = widget.entries;
+  ChatController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    c.addListener(_onChanged); // 活绑定:进会话消一条时面板实时收缩
+  }
+
+  @override
+  void dispose() {
+    c.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (c.notices.isEmpty) Navigator.of(context).pop(); // 读空了自动收起
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
+    final list = c.notices;
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -106,23 +126,23 @@ class _NoticeSheetState extends State<_NoticeSheet> {
                     ),
                   ),
                   const Spacer(),
-                  if (_list.isNotEmpty)
+                  if (list.isNotEmpty)
                     TextButton(
-                      onPressed: () => setState(_list.clear),
-                      child: const Text('清空'),
+                      onPressed: c.markAllNoticesRead,
+                      child: const Text('全部已读'),
                     ),
                 ],
               ),
             ),
             Flexible(
-              child: _list.isEmpty
+              child: list.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(
                         vertical: T.sp6,
                         horizontal: T.sp5,
                       ),
                       child: Text(
-                        '没有新通知',
+                        '没有未读',
                         style: TextStyle(
                           color: p.microInk,
                           fontSize: T.fsBody,
@@ -137,9 +157,9 @@ class _NoticeSheetState extends State<_NoticeSheet> {
                         T.sp4,
                         T.sp4,
                       ),
-                      itemCount: _list.length,
+                      itemCount: list.length,
                       itemBuilder: (_, i) =>
-                          _tile(context, _list[i], cs: cs, p: p),
+                          _tile(context, list[i], cs: cs, p: p),
                     ),
             ),
           ],
@@ -169,7 +189,7 @@ class _NoticeSheetState extends State<_NoticeSheet> {
           ),
           child: Icon(Icons.delete_outline, color: cs.onError),
         ),
-        onDismissed: (_) => setState(() => _list.remove(e)),
+        onDismissed: (_) => c.markNoticeRead(e.sid, e.ts), // 左滑=单条已读(推 seen,扫描不重报)
         child: Material(
           color: p.fillSubtle,
           borderRadius: BorderRadius.circular(T.rBubble),

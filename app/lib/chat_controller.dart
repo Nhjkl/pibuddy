@@ -13,6 +13,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'deeplink.dart';
 import 'error_log.dart';
 import 'models.dart';
 import 'notices.dart';
@@ -150,7 +151,7 @@ class ChatController extends ChangeNotifier {
   AppNotice? notice; // 站内轻提示(技能加载失败/引用上限等),由 ChatScreen 消费后置 null
 
   // ---- 任务完成通知托盘(未读,点开即清,详见 notices.dart) ----
-  /// 未读任务完成通知(最新在前):铃铛数据源;打开面板 takeNotices() 全部取走
+  /// 未读任务完成通知(最新在前):铃铛数据源;进对应会话/单条已读/全部已读才消,面板只读不清
   final List<NoticeEntry> notices = [];
   String? _noticesServer; // 托盘当前对应的服务器(切服时换载各自的通知)
 
@@ -323,6 +324,9 @@ class ChatController extends ChangeNotifier {
     if (!kIsWeb) unawaited(checkVersion()); // Android 启动静默查新版(web 永远是最新)
     Notifier.onOpen = openAsk; // 通知点击回跳(含冷启动 payload)
     unawaited(Notifier.consumeLaunch());
+    // 外部派活(pibuddy:// 链接 / 分享面板 / 选中文字):时序同上,就绪后消费冷启动攒下的
+    Deeplinker.onDispatch = dispatchPrompt;
+    unawaited(Deeplinker.consume());
   }
 
   /// 通知点击回跳:payload 'sessionId|reqId|cwd|path',按 cwd+path 重开会话后
@@ -334,6 +338,26 @@ class ChatController extends ChangeNotifier {
     final cwd = parts[2];
     final path = parts.sublist(3).join('|'); // 路径本身理论可含 '|',合并回去
     await openSession(sid: sid, cwd: cwd, path: path);
+  }
+
+  /// 外部派活(pibuddy://run 链接 / 分享面板 / 选中文字):填入输入框即发,
+  /// 忙时走既有排队;带 cwd 先切工作区。服务器未配置时 send 返 false,
+  /// 文字留在输入框,配置好后手动发即可
+  Future<void> dispatchPrompt(String text, {String? cwd}) async {
+    if (_disposed || text.isEmpty) return;
+    if (cwd != null && cwd.isNotEmpty && cwd != (openCwd ?? (temp ? tempCwd : settings.cwd))) {
+      try {
+        await switchWorkspace(cwd);
+      } catch (_) {
+        // 切工作区失败(服务器不可达等):退回当前工作区发
+      }
+    }
+    input.text = text;
+    input.selection = TextSelection.collapsed(offset: text.length);
+    if (await send() == false) {
+      notice = AppNotice('还没配置服务器,内容已留在输入框');
+      _notify();
+    }
   }
 
   /// 跳到指定会话(决策卡系统通知 / 站内任务完成通知「查看」共用):
@@ -1308,14 +1332,26 @@ TextFormField(
     unawaited(_persistNotices());
   }
 
-  /// 打开面板时取走全部(点开即清空,铃铛随之消失;面板展示的是快照)
-  List<NoticeEntry> takeNotices() {
-    if (notices.isEmpty) return const [];
-    final out = List<NoticeEntry>.of(notices);
+  /// 单条标记已读(面板左滑/后续交互):推进 seen(扫描不重报)+ 移出托盘
+  void markNoticeRead(String sid, int ts) {
+    if (_markSeen(sid, settledAt: ts)) unawaited(_persistSeen());
+    if (!notices.any((n) => n.sid == sid)) return;
+    notices.removeWhere((n) => n.sid == sid);
+    _notify();
+    unawaited(_persistNotices());
+  }
+
+  /// 全部已读:逐条推 seen 后清空托盘
+  void markAllNoticesRead() {
+    var dirty = false;
+    for (final n in List.of(notices)) {
+      if (_markSeen(n.sid, settledAt: n.ts)) dirty = true;
+    }
+    if (dirty) unawaited(_persistSeen());
+    if (notices.isEmpty) return;
     notices.clear();
     _notify();
     unawaited(_persistNotices());
-    return out;
   }
 
   Future<void> _persistNotices() async {

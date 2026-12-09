@@ -133,16 +133,14 @@ class _ChatScreenState extends State<ChatScreen>
     super.dispose();
   }
 
-  /// 通知面板:点开即清空托盘(铃铛消失),快照交面板展示;
-  /// 条目点击回跳对应会话(误关面板后不可找回,是已确认的取舍)
+  /// 通知面板:只读展示,不取走托盘;进哪个会话消哪条,其余保留(左滑/全部已读兑底)
   Future<void> _openNotices() async {
     if (!LayerGuard.begin('notices')) return; // 连点防重:面板已在栈顶时忽略
     try {
-      final entries = c.takeNotices();
-      if (!mounted || entries.isEmpty) return;
+      if (!mounted || c.noticeTotal == 0) return;
       await showNoticeSheet(
         context,
-        entries: entries,
+        controller: c,
         onOpen: (e) => c.openSession(sid: e.sid, cwd: e.cwd, path: e.path),
       );
     } finally {

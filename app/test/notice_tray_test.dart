@@ -135,17 +135,12 @@ void main() {
       reason: '每条变化即持久化',
     );
 
-    final taken = c1.takeNotices();
-    expect(taken.length, 2);
-    expect(c1.notices, isEmpty);
-    expect(
-      await _until(() => p.getString('notices.${fake.baseUrl}') == '[]'),
-      isTrue,
-    );
+    // 面板只读不清托盘;单条已读语义见 markNoticeRead 用例
+    expect(c1.notices.length, 2, reason: '打开面板不再取走托盘');
 
-    // 清空后继续收事件:照常入列并落盘
-    fake.push({'t': 'task_done', 'id': 's11', 'name': 'C', 'cwd': '/w'});
-    expect(await _until(() => c1.notices.length == 1), isTrue);
+    // 清空场景改由「全部已读」承担:单条清空后继续收事件照常入列并落盘
+    c1.markNoticeRead('s9', c1.notices.where((n) => n.sid == 's9').first.ts);
+    expect(c1.notices.length, 1);
     expect(
       await _until(
         () => decodeNotices(p.getString('notices.${fake.baseUrl}')).length == 1,
@@ -313,6 +308,54 @@ void main() {
     expect(back.length, seenMax);
     expect(back.containsKey('s0'), isFalse, reason: 'value 最小者被丢');
     expect(back['s${seenMax + 4}'], 1000 + seenMax + 4);
+  });
+
+  test('单条/全部已读:推 seen,扫描不重报', () async {
+    final t0 = DateTime.now().millisecondsSinceEpoch;
+    fake.sessions.add({
+      'id': 's1',
+      'name': 'A',
+      'cwd': '/w',
+      'settledAt': t0,
+      'running': false,
+    });
+    final c = mk();
+    addTearDown(c.dispose);
+    await c.applySettings();
+    final p0 = await SharedPreferences.getInstance();
+    expect(
+      await _until(() => p0.getString('seen.${fake.baseUrl}') != null),
+      isTrue,
+      reason: '等基线扫描完成(否则 _sweeping 会拆掉强制扫描)',
+    );
+    fake.sessions[0]['settledAt'] = t0 + 1000;
+    await c.debugSweepUnread();
+    expect(c.notices.single.sid, 's1');
+
+    // 左滑单条已读 → 再扫不重报(seen 已推进)
+    c.markNoticeRead('s1', t0 + 1000);
+    expect(c.notices, isEmpty);
+    await c.debugSweepUnread();
+    expect(c.notices, isEmpty, reason: '已读过的收尾不再报');
+
+    // 两条未读 → 全部已读 → 再扫不重报
+    fake.sessions.add({
+      'id': 's2',
+      'name': 'B',
+      'cwd': '/w',
+      'settledAt': t0 + 2000,
+      'running': false,
+    });
+    await c.debugSweepUnread();
+    expect(c.notices.length, 1); // 只有 s2:s1 的收尾已看过
+    fake.sessions[0]['settledAt'] = t0 + 3000;
+    await c.debugSweepUnread();
+    expect(c.notices.length, 2);
+
+    c.markAllNoticesRead();
+    expect(c.notices, isEmpty);
+    await c.debugSweepUnread();
+    expect(c.notices, isEmpty, reason: '全部已读后扫描不重报');
   });
 }
 

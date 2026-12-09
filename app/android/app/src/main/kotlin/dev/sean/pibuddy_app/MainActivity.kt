@@ -1,5 +1,6 @@
 package dev.sean.pibuddy_app
 
+import android.content.Intent
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -15,6 +16,10 @@ import io.flutter.plugin.common.MethodChannel
  * 强度仍跟随系统「触感强度」。
  */
 class MainActivity : FlutterActivity() {
+    /// 外部派活通道 `pibuddy/links`:冷启动 Dart 侧调 initial 拿当前 intent,
+    /// 运行中 onNewIntent 经 onLink 推给 Dart(app/lib/deeplink.dart 解析派发)
+    private var links: MethodChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pibuddy/haptics")
@@ -31,6 +36,35 @@ class MainActivity : FlutterActivity() {
                 play(vib, call.argument<String>("effect"))
                 result.success(true)
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pibuddy/links")
+            .also { ch ->
+                ch.setMethodCallHandler { call, result ->
+                    if (call.method == "initial") {
+                        result.success(payloadOf(intent))
+                    } else {
+                        result.notImplemented()
+                    }
+                }
+                links = ch
+            }
+    }
+
+    /// singleTop:已在栈顶时新 intent 走这里而非重建 Activity
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val p = payloadOf(intent) ?: return
+        links?.invokeMethod("onLink", p)
+    }
+
+    /// ACTION_VIEW(pibuddy:// 链接)→ dataString;SEND/PROCESS_TEXT(分享/选中文字)
+    /// → "share:<文本>";其余(普通启动)→ null
+    private fun payloadOf(intent: Intent?): String? = when (intent?.action) {
+        Intent.ACTION_VIEW -> intent.dataString
+        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { "share:$it" }
+        Intent.ACTION_PROCESS_TEXT -> intent.getStringExtra(Intent.EXTRA_PROCESS_TEXT)?.let { "share:$it" }
+        else -> null
     }
 
     /// effect: light(发送/轻交互) | medium(重要到达) | heavy(告警,双击)
