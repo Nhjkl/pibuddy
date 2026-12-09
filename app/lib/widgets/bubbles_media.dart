@@ -1,0 +1,124 @@
+// _TranscriptViewState 气泡构建:时间轴工具行(命令 / 结果 / 结果图)
+part of 'bubbles.dart';
+
+extension on _TranscriptViewState {
+  /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果
+  Widget _tlTool(BuildContext context, ToolItem t) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
+    // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
+    final cmd = t.preview.isNotEmpty ? t.preview : t.title;
+    Widget trailing;
+    if (t.running) {
+      trailing = const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    } else if (t.isError) {
+      trailing = Icon(Icons.close, size: 15, color: cs.error);
+    } else {
+      trailing = Icon(Icons.check, size: 14, color: p.success);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => c.toggleTool(t),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    // 折叠态就带上目标(bash 的命令/读写的路径),不用展开才知道干了什么
+                    (t.title.isNotEmpty && t.title != label)
+                        ? '$label · ${t.title}'
+                        : label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      height: 1.3,
+                      fontWeight: FontWeight.w500,
+                      color: t.isError ? cs.error : cs.onSurface,
+                    ),
+                  ),
+                ),
+                trailing,
+                // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不重复标)
+                if (t.imgs > 0 && !t.open) ...[
+                  const SizedBox(width: 6),
+                  Icon(Icons.photo_outlined, size: 13, color: p.violet),
+                  const SizedBox(width: 2),
+                  Text(
+                    '${t.imgs}',
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      fontWeight: FontWeight.w600,
+                      color: p.violet,
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 4),
+                Icon(
+                  t.open ? Icons.expand_less : Icons.expand_more,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (t.open) ...[
+          // 工具结果图:缩略图懒加载(64MiB 缓存),点开全屏;字节走 /api/toolimg 不随 messages 传输
+          if (t.imgs > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < t.imgs; i++)
+                    RemoteImage(
+                      c.api,
+                      '${c.sessionId}/${t.id}/$i',
+                      toolImg: true,
+                      key: ValueKey('${t.id}/$i'),
+                      onTap: () =>
+                          _openGallery(context, c, _toolImage(c, t, i)),
+                    ),
+                ],
+              ),
+            ),
+          // preview 是完整命令/参数(不裁剪),title 只是单行标签;多行脚本也能完整展示
+          if (cmd.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: CodeBlockView(
+                cmd,
+                title: '$label · 命令',
+                fontSize: 12,
+                inlineLines: 3, // 普通展示省略(3行/200字),全屏看完整命令
+                inlineChars: 200,
+              ),
+            ),
+          if (t.result.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: CodeBlockView(
+                t.result,
+                title: '$label · 结果',
+                fontSize: 12,
+                inlineLines: 8, // 普通展示省略(8行/500字),全屏看完整结果
+                inlineChars: 500,
+                color: t.isError ? cs.error : null,
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}

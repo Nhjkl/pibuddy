@@ -13,6 +13,10 @@ import 'dialogs.dart';
 import 'settings_screen.dart' show CwdPicker;
 import '../store.dart';
 
+part 'rename_dialog.dart';
+part 'rows_skeleton.dart';
+part 'tree_cache.dart';
+
 /// 工作区树几何(逻辑 px),2026-12 原型 ws-style「紧凑」拍板:
 /// 列表边距 12 / 卡片间距 4 / 搜索框到首卡 10 / 工作区行内距 4 / 会话行内距 5 / 会话缩进 40
 const double _kListPadH = 12;
@@ -1656,104 +1660,6 @@ class _TreeSheetState extends State<_TreeSheet> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// 弹层关闭后保留的数据缓存:工作区列表 + 已加载的子会话列表 + 展开状态 + 隐藏记录。
-/// 内存级(app 进程内),按 serverUrl 隔离;打开弹层先渲染缓存,再后台静默刷新。
-class _TreeCache {
-  final String apiIdent;
-  String home = '';
-  List<WorkspaceInfo> items = [];
-  List<String> pins = [];
-  List<String> hidden = [];
-  final Map<String, List<SessionInfo>> sessions = {};
-  final Map<String, String> wsErr = {};
-  final Set<String> expanded = {};
-  _TreeCache({required this.apiIdent});
-}
-
-/// 首次加载的占位:几条工作区形状的灰条,避免闪一下"空"
-class _RowsSkeleton extends StatelessWidget {
-  const _RowsSkeleton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    Widget bar(double w, double h, double r) => Container(
-      width: w,
-      height: h,
-      decoration: BoxDecoration(
-        color: p.fillHover,
-        borderRadius: BorderRadius.circular(r),
-      ),
-    );
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(_kListPadH, 0, _kListPadH, 8),
-      children: [
-        for (var i = 0; i < 6; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: _kGroupGap),
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              decoration: BoxDecoration(
-                color: p.fillSubtle,
-                borderRadius: BorderRadius.circular(T.rCard),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [bar(120, 10, 5), bar(i.isEven ? 200 : 160, 8, 4)],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// 重命名对话框:输入框自持 controller,弹层退场动画期间外部 dispose 不会炸到它
-class _RenameDialog extends StatefulWidget {
-  final String initial;
-  const _RenameDialog({required this.initial});
-
-  @override
-  State<_RenameDialog> createState() => _RenameDialogState();
-}
-
-class _RenameDialogState extends State<_RenameDialog> {
-  late final TextEditingController _ctl = TextEditingController(
-    text: widget.initial,
-  );
-
-  @override
-  void dispose() {
-    _ctl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('重命名会话'),
-      content: TextField(
-        controller: _ctl,
-        autofocus: true,
-        decoration: const InputDecoration(hintText: '会话名称'),
-        onSubmitted: (v) => Navigator.pop(context, v),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _ctl.text),
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }
