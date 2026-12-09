@@ -173,6 +173,7 @@ class _Ctl extends ChatController {
     bool keepLocal = false,
     String? cwd,
     String? path,
+    int? settledAt,
   }) async {
     uses.add({'id': id, 'name': name, 'temp': temp, 'cwd': cwd, 'path': path});
     sessionId = id;

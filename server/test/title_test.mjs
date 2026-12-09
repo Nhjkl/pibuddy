@@ -32,3 +32,24 @@ test('stripTitleNoise: 其它 XML 标签一并剥掉,预览不漏原始标记', 
   assert.equal(stripTitleNoise('<think>嗯</think>答案'), ' 答案');
   assert.ok(!stripTitleNoise('<b>粗</b>体').includes('<'));
 });
+
+// ---------- 未读凭据:lastSettledAt 读尾部 pibuddy:settled 标记行 ----------
+import fs from "node:fs";
+import os from "node:os";
+import path from 'node:path';
+import { lastSettledAt } from '../naming.mjs';
+
+test('lastSettledAt: 无标记返回 {at:0};有标记取 at/aborted;标记后追加消息/坏行不影响', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'settled-'));
+  const f = path.join(dir, 's.jsonl');
+  try {
+    fs.writeFileSync(f, '{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"hi"}}\n');
+    assert.deepEqual(await lastSettledAt(f), { at: 0, aborted: false });
+    fs.appendFileSync(f, JSON.stringify({ type: 'custom', customType: 'pibuddy:settled', data: { aborted: true, at: 1234 } }) + '\n');
+    assert.deepEqual(await lastSettledAt(f), { at: 1234, aborted: true });
+    fs.appendFileSync(f, '{"type":"message","timestamp":"2026-01-01T00:02:00Z","message":{"role":"assistant","content":"ok"}}\nnot-json\n');
+    assert.deepEqual(await lastSettledAt(f), { at: 1234, aborted: true });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

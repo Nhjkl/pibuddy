@@ -131,10 +131,16 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
         broadcast(id, { t: "queue", n: event.followUp?.length ?? 0 });
       } else if (event.type === "agent_settled") {
         broadcast(id, { t: "done" });
+        // 未读凭据:落盘收尾标记(jsonl 尾部 custom 行),客户端冷启动拿列表里的 settledAt
+        // 对比本地 seen 账本,补出「App 关着时完成的任务」;aborted 随行记录中止状态
+        const settled = { aborted: event.aborted === true, at: Date.now() };
+        try {
+          entry.sm?.appendCustomEntry?.("pibuddy:settled", settled);
+        } catch {}
         // 全局通道:让不在看这个会话的客户端也知道;带 cwd/name 免客户端反查(打开中/已回收的会话拿不到名字),
         // path 供客户端站内通知回跳(服务器重启后旧 id 失效,path 是可靠凭据),
-        // aborted 供客户端把被中止的轮次标为「已中止」(旧客户端忽略)
-        gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "", path: entry.s.sessionFile, aborted: event.aborted === true });
+        // aborted 供客户端把被中止的轮次标为「已中止」(旧客户端忽略);at 与标记行同一时钟,推进客户端 seen 账本
+        gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "", path: entry.s.sessionFile, ...settled });
         hooks.onSettled?.(entry, id); // AI 可能刚写了 .agents/scripts:签名变了才广播
         autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
       }

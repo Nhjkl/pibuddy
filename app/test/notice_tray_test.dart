@@ -210,6 +210,110 @@ void main() {
     expect(decodeNotices('not-json'), isEmpty);
     expect(decodeNotices('{"a":1}'), isEmpty);
   });
+
+  test('冷启动账本:首轮扫描建基线不报未读;新收尾报未读且不重复计数', () async {
+    final t0 = DateTime.now().millisecondsSinceEpoch;
+    fake.sessions.add({
+      'id': 's1',
+      'name': 'A',
+      'cwd': '/w',
+      'path': '/w/s1.jsonl',
+      'settledAt': t0,
+      'running': false,
+    });
+    final c = mk();
+    addTearDown(c.dispose);
+    await c.applySettings(); // 启动即基线扫描
+    final p = await SharedPreferences.getInstance();
+    expect(
+      await _until(() => p.getString('seen.${fake.baseUrl}') != null),
+      isTrue,
+      reason: '基线落盘',
+    );
+    expect(c.notices, isEmpty, reason: '基线轮只建账不报未读');
+
+    // App 关着期间任务收尾:settledAt 前进 → 扫描报未读
+    fake.sessions[0]['settledAt'] = t0 + 1000;
+    await c.debugSweepUnread();
+    expect(c.notices.single.sid, 's1');
+    expect(c.notices.single.ts, t0 + 1000);
+
+    // 再扫一次:托盘已有同会话同收尾 → 不重复计数
+    await c.debugSweepUnread();
+    expect(c.noticeTotal, 1);
+  });
+
+  test('task_done 事件带 at 推进 seen:随后的扫描不重复报同一条', () async {
+    final c = mk();
+    addTearDown(c.dispose);
+    await c.applySettings();
+    expect(await _until(() => c.gConnected), isTrue);
+    final t0 = DateTime.now().millisecondsSinceEpoch;
+    fake.push({'t': 'task_done', 'id': 's2', 'name': 'B', 'cwd': '/w', 'at': t0});
+    expect(await _until(() => c.noticeTotal == 1), isTrue);
+
+    fake.sessions.add({
+      'id': 's2',
+      'name': 'B',
+      'cwd': '/w',
+      'settledAt': t0,
+      'running': false,
+    });
+    await c.debugSweepUnread();
+    expect(c.noticeTotal, 1, reason: '事件已推 seen,扫描不再报');
+  });
+
+  test('running 行跳过;进会话推 seen 后不再报', () async {
+    final t0 = DateTime.now().millisecondsSinceEpoch;
+    fake.sessions.add({
+      'id': 's3',
+      'name': 'R',
+      'cwd': '/w',
+      'settledAt': t0 + 9000,
+      'running': true,
+    });
+    fake.sessions.add({
+      'id': 's4',
+      'name': 'D',
+      'cwd': '/w',
+      'settledAt': t0,
+      'running': false,
+    });
+    final c = mk();
+    addTearDown(c.dispose);
+    await c.applySettings(); // 基线:两个都写 seen,不报
+    final p = await SharedPreferences.getInstance();
+    expect(await _until(() => p.getString('seen.${fake.baseUrl}') != null), isTrue);
+    expect(c.notices, isEmpty);
+
+    fake.sessions[0]
+      ..['running'] = false
+      ..['settledAt'] = t0 + 10000;
+    await c.debugSweepUnread();
+    expect(c.notices.single.sid, 's3', reason: '收尾后不再是 running,报未读');
+
+    // 人进 s3:settledAt 透传推 seen + 未读就地清,后续扫描不再报
+    c.api = Api(c.settings);
+    await c.useSession('s3', 'R', cwd: '/w', settledAt: t0 + 10000);
+    expect(c.notices, isEmpty);
+    await c.debugSweepUnread();
+    expect(c.notices, isEmpty, reason: 'seen 已推进');
+  });
+
+  test('decodeSeen/encodeSeen:坏输入兜底,超量丢最旧', () {
+    expect(decodeSeen(null), isEmpty);
+    expect(decodeSeen(''), isEmpty);
+    expect(decodeSeen('bad'), isEmpty);
+    expect(decodeSeen('[1]'), isEmpty);
+    final m = decodeSeen(jsonEncode({'a': 1, 'x': 0, '': 2, 'b': 2}));
+    expect(m, {'a': 1, 'b': 2}, reason: '空键/非正数跳过');
+
+    final big = {for (var i = 0; i < seenMax + 5; i++) 's$i': 1000 + i};
+    final back = decodeSeen(encodeSeen(big));
+    expect(back.length, seenMax);
+    expect(back.containsKey('s0'), isFalse, reason: 'value 最小者被丢');
+    expect(back['s${seenMax + 4}'], 1000 + seenMax + 4);
+  });
 }
 
 Future<bool> _until(bool Function() f, {int ms = 3000}) async {
@@ -241,6 +345,9 @@ class _Fake {
   late final HttpServer server;
   final List<HttpResponse> _streams = [];
   final Map<String, List<HttpResponse>> _sessionStreams = {};
+
+  /// GET /api/sessions 返回的会话行(测试可改):空列表时旧行为不变
+  final List<Map<String, dynamic>> sessions = [];
 
   String get baseUrl => 'http://127.0.0.1:${server.port}';
 
@@ -299,6 +406,7 @@ class _Fake {
         'pendingUi': [],
       });
     }
+    if (p == '/api/sessions') return _json(req, 200, {'sessions': sessions});
     if (p == '/api/models') return _json(req, 200, {'models': []});
     return _json(req, 200, <String, dynamic>{});
   }

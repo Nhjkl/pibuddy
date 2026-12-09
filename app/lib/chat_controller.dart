@@ -154,6 +154,16 @@ class ChatController extends ChangeNotifier {
   final List<NoticeEntry> notices = [];
   String? _noticesServer; // 托盘当前对应的服务器(切服时换载各自的通知)
 
+  // ---- 未读账本(跨 App 关闭的「有结果没看过」判定,与托盘配套) ----
+  /// sid → 已看到的收尾时间(ms,服务端时钟)。SSE 收到 task_done / 进会话 / 扫描基线都会推进
+  final Map<String, int> _seen = {};
+  final Map<String, int> _settledAt = {}; // 最近一次列表扫描得到的各会话 settledAt 缓存
+  final Map<String, bool> _settledAborted = {}; // 同上,收尾是否被中止
+  bool _unreadReady = false; // seen 账本已从存储载入:扫描只能在载入后跑,否则空账本会被误判成首次基线
+  bool _sweeping = false; // 扫描去重(重连风暴时只留一个在飞)
+  int _lastSweepAt = 0; // 节流:hello 每次重连都触发,5s 内不重复扫
+  static const _sweepMinGapMs = 5000;
+
   /// 未读完成总数(同会话多次跑完合并,角标按次数累加)
   int get noticeTotal => notices.fold(0, (a, n) => a + n.count);
 
@@ -350,6 +360,7 @@ class ChatController extends ChangeNotifier {
         _notify();
         return;
       }
+      final hs = (hit['settledAt'] ?? 0) as num;
       final nr = await api!.post('/api/sessions', {
         'cwd': cwd,
         'path': hit['path'],
@@ -360,6 +371,7 @@ class ChatController extends ChangeNotifier {
         running: nr['running'] == true,
         cwd: cwd,
         path: hit['path'] as String?,
+        settledAt: hs > 0 ? hs.toInt() : null,
       );
     } catch (_) {
       notice = AppNotice('打开会话失败,请重试');
@@ -948,12 +960,14 @@ TextFormField(
       }
       hit ??= list.isEmpty ? null : (list.first as Map); // 进最近一次会话
       if (hit != null) {
+        final hs = (hit['settledAt'] ?? 0) as num;
         await useSession(
           hit['id'] as String,
           (hit['name'] ?? '') as String,
           running: hit['running'] == true,
           cwd: cwd,
           path: hit['path'] as String?,
+          settledAt: hs > 0 ? hs.toInt() : null,
         );
         return;
       }
@@ -1008,6 +1022,7 @@ TextFormField(
     bool keepLocal = false, // 懒创建首发场景:保留本地 transcript/pending,不拉空历史
     String? cwd, // 会话文件所属工作目录(从历史列表进入时传)
     String? path, // 会话文件路径:记入 lastSession,切回工作区时恢复现场
+    int? settledAt, // 列表行带来的收尾时间:进入即推 seen 账本(未读基准)
   }) async {
     final gen = ++_sessGen; // 后续每个 await 后都检查代际:用户已切走就不再抢写状态
     if (temp != null) this.temp = temp;
@@ -1037,6 +1052,7 @@ TextFormField(
     sessionId = id;
     sessionName = name;
     if (path != null && path.isNotEmpty) curPath = path;
+    if (_markSeen(id, settledAt: settledAt)) unawaited(_persistSeen());
     if (notices.any((n) => n.sid == id)) {
       // 人已经点进这个会话:它的未读完成通知就地清掉(看着的会话不用再提醒)
       notices.removeWhere((n) => n.sid == id);
@@ -1102,6 +1118,7 @@ TextFormField(
           gConnected = true;
           // 重连/首连对齐:hello 带各会话仍待答的决策卡快照(旧服务端不带 asks → 跳过,维持旧行为)
           if (ev.containsKey('asks')) _reconcileBgAsks(ev['asks'] as List);
+          unawaited(_sweepUnread()); // 重连扫描:补出断线(App 关着/后台被杀)期间收尾的任务
           return;
         }
         // AI 刚写了 / 用户改了 .agents/scripts:按钮菜单自动刷新(服务端已按签名去重)
@@ -1144,12 +1161,14 @@ TextFormField(
         if (ev['t'] == 'task_done' && gid is String && gid != sessionId) {
           bgAsks.remove(gid); // 任务收尾时卡必然已解决(模型不答不继续),警示点同步摘除
           if (bgAskMeta.remove(gid) != null) Notifier.cancelAsk(gid);
+          final at = (ev['at'] ?? 0) as num;
           _recordTaskDone(
             gid,
             name: ev['name'] as String?,
             cwd: ev['cwd'] as String?,
             path: ev['path'] as String?,
             aborted: ev['aborted'] == true,
+            at: at > 0 ? at.toInt() : null,
           );
         }
       },
@@ -1206,9 +1225,10 @@ TextFormField(
     if (changed) _notify();
   }
 
-  /// 后台(或其他工作区)会话收尾:记入通知托盘(铃铛),不再弹 SnackBar
+  /// 后台(或其他工作区)会话收尾:记入通知托盘(铃铛),不再弹 SnackBar。
+  /// [at] 为服务端收尾时钟(与 jsonl 标记行同源):入托盘并推 seen,冷启动扫描才不会重复报同一条
   Future<void> _recordTaskDone(String id,
-      {String? name, String? cwd, String? path, bool aborted = false}) async {
+      {String? name, String? cwd, String? path, bool aborted = false, int? at}) async {
     var n = (name != null && name.isNotEmpty) ? name : '';
     if (n.isEmpty) {
       // 老服务端不带 name:按会话列表反查(仅打开过的会话拿得到)
@@ -1221,14 +1241,18 @@ TextFormField(
       } catch (_) {}
     }
     if (_disposed) return;
+    final ts = at ?? DateTime.now().millisecondsSinceEpoch;
     _addNotice(NoticeEntry(
       sid: id,
       cwd: (cwd != null && cwd.isNotEmpty) ? cwd : _cwd,
       path: path,
       name: n,
-      ts: DateTime.now().millisecondsSinceEpoch,
+      ts: ts,
       aborted: aborted,
     ));
+    _settledAt[id] = ts;
+    _settledAborted[id] = aborted;
+    if (_markSeen(id, settledAt: ts)) unawaited(_persistSeen());
   }
 
   /// 当前会话自然收尾:人不在前台也记进托盘(前台时用户全程看着,无需提醒)
@@ -1237,13 +1261,17 @@ TextFormField(
     if (lc == null || lc == AppLifecycleState.resumed) return;
     final sid = sessionId;
     if (sid == null) return;
+    final ts = DateTime.now().millisecondsSinceEpoch;
     _addNotice(NoticeEntry(
       sid: sid,
       cwd: _cwd,
       path: _safeCurPath,
       name: sessionName,
-      ts: DateTime.now().millisecondsSinceEpoch,
+      ts: ts,
     ));
+    _settledAt[sid] = ts;
+    _settledAborted[sid] = false;
+    if (_markSeen(sid, settledAt: ts)) unawaited(_persistSeen());
   }
 
   /// 当前会话文件路径:仅当与 lastSession 一致(= 该 cwd 的恢复现场)才可信;
@@ -1295,13 +1323,19 @@ TextFormField(
     await p.setString('notices.${settings.serverUrl}', encodeNotices(notices));
   }
 
-  /// 启动/切服务器后换载该服务器的托盘;加载途中已收到的内存条目按 sid 保留(较新)
+  /// 启动/切服务器后换载该服务器的托盘;加载途中已收到的内存条目按 sid 保留(较新);
+  /// 同时载入未读账本并触发一次冷启动扫描(补出 App 关着时完成的任务)
   Future<void> _ensureNoticesLoaded() async {
     final url = settings.serverUrl;
     if (url.isEmpty || _noticesServer == url) return;
     _noticesServer = url;
+    _unreadReady = false;
     final p = await SharedPreferences.getInstance();
     final stored = decodeNotices(p.getString('notices.$url'));
+    final hadSeenKey = p.containsKey('seen.$url'); // 键不存在 = 首次:本轮扫描只建基线不报未读
+    _seen
+      ..clear()
+      ..addAll(decodeSeen(p.getString('seen.$url')));
     if (_disposed) return;
     final mem = List<NoticeEntry>.of(notices);
     final sids = {for (final n in mem) n.sid};
@@ -1312,8 +1346,101 @@ TextFormField(
     if (notices.length > noticeMax) {
       notices.removeRange(noticeMax, notices.length);
     }
+    _unreadReady = true; // 账本就绪,扫描可以跑了
     _notify();
+    unawaited(_sweepUnread(baseline: !hadSeenKey));
   }
+
+  /// 冷启动/全局重连扫描:拉各工作区会话列表,凡 settledAt > seen[sid] 的会话
+  /// 合并进托盘——这就是「App 关着时完成的任务」的唯一来源。
+  /// [baseline] 为真(首次换载该服务器)时只把当前各会话的 settledAt 写进 seen 建基线,
+  /// 不报未读:避免升级首日所有历史会话全部冒出来
+  Future<void> _sweepUnread({bool baseline = false, bool force = false}) async {
+    final api = this.api;
+    if (api == null || _disposed || !_unreadReady || _sweeping) return;
+    final gen = _sessGen;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // 节流只拦常规重连扫描;基线(首次建账)和测试 force 不受限——
+    // 基线被节流掉会让空 seen 窗口把全部历史会话误报成未读
+    if (!baseline && !force && now - _lastSweepAt < _sweepMinGapMs) return;
+    _lastSweepAt = now;
+    _sweeping = true;
+    try {
+      final cwds = <String>{
+        if (settings.cwd.isNotEmpty) settings.cwd,
+        ...recentCwds,
+      };
+      var dirty = false;
+      for (final cwd in cwds.take(8)) {
+        final List list;
+        try {
+          final r = await api.get('/api/sessions', {'cwd': cwd});
+          list = (r['sessions'] ?? []) as List;
+        } catch (_) {
+          continue; // 单个工作区拉不到不影响其余
+        }
+        if (_disposed || gen != _sessGen) return;
+        for (final s in list.cast<Map>()) {
+          final sid = s['id'] as String?;
+          final at = (s['settledAt'] ?? 0) as num;
+          if (sid == null || sid.isEmpty || at <= 0) continue;
+          final atMs = at.toInt();
+          _settledAt[sid] = atMs;
+          _settledAborted[sid] = s['settledAborted'] == true;
+          if (baseline) {
+            if (atMs > (_seen[sid] ?? 0)) {
+              _seen[sid] = atMs;
+              dirty = true;
+            }
+            continue; // 基线轮不报未读
+          }
+          if (atMs <= (_seen[sid] ?? 0)) continue; // 看过了
+          if (s['running'] == true) continue; // 还在跑的不算「有结果没看过」(列表红点在管)
+          // 托盘里已有同会话且不旧于此收尾的条目 → 不重复计数
+          final old = notices.where((n) => n.sid == sid).firstOrNull;
+          if (old != null && old.ts >= atMs) continue;
+          _addNotice(NoticeEntry(
+            sid: sid,
+            cwd: (s['cwd'] ?? cwd) as String? ?? cwd,
+            path: (s['path'] ?? '') as String? ?? '',
+            name: (s['name'] ?? '') as String? ?? '',
+            ts: atMs,
+            aborted: _settledAborted[sid] ?? false,
+          )); // _addNotice 自行落盘托盘;seen 不动(看过与否由进会话/task_done 事件推进)
+        }
+      }
+      // 扫描尾部:当前会话若此刻在列表里查到了更晚的 settledAt,人正在里面看,直接推 seen
+      final cur = sessionId;
+      if (!baseline && cur != null) {
+        final at = _settledAt[cur] ?? 0;
+        if (at > (_seen[cur] ?? 0)) {
+          _seen[cur] = at;
+          dirty = true;
+        }
+      }
+      if (dirty) unawaited(_persistSeen());
+    } finally {
+      _sweeping = false;
+    }
+  }
+
+  /// 推进未读账本:settledAt 已知用服务端时钟;未知(如懒创建)不动,等扫描补齐。
+  /// 返回是否真的推进了(供调用方决定是否落盘)
+  bool _markSeen(String sid, {int? settledAt}) {
+    final at = settledAt ?? _settledAt[sid] ?? 0;
+    if (at <= 0 || at <= (_seen[sid] ?? 0)) return false;
+    _seen[sid] = at;
+    return true;
+  }
+
+  Future<void> _persistSeen() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('seen.${settings.serverUrl}', encodeSeen(_seen));
+  }
+
+  /// 测试入口:绕过节流立即扫描一次
+  @visibleForTesting
+  Future<void> debugSweepUnread() => _sweepUnread(force: true);
 
   void _subscribeSse() {
     // 订阅即开始暂存事件:hello 与快照之间不丢事件,快照对齐后按 seq 门统一应用

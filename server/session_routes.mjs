@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
-import { sanitizeTitle, lastMessagePreview } from "./naming.mjs";
+import { sanitizeTitle, lastMessagePreview, lastSettledAt } from "./naming.mjs";
 
 export function createSessionRoutes(deps) {
   const {
@@ -38,7 +38,14 @@ export function createSessionRoutes(deps) {
             messageCount: s.messageCount,
             running: runningPaths.has(s.path),
           }));
-        await Promise.all(raw.map(async (s) => { s.preview = await lastMessagePreview(s.path); })); // 尾部消息预览,并发读
+        await Promise.all(
+          raw.map(async (s) => {
+            s.preview = await lastMessagePreview(s.path);
+            const st = await lastSettledAt(s.path); // 未读凭据:最后一次 PiBuddy 收尾的时间/状态
+            s.settledAt = st.at;
+            s.settledAborted = st.aborted;
+          }),
+        );
         return send(res, 200, { sessions: raw });
       }
 

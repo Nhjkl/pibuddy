@@ -339,6 +339,10 @@ class SessionInfo {
 
   /// 末条消息摘要(服务端从 jsonl 提取;旧服务端没有 → '')
   final String preview;
+
+  /// 未读凭据:该会话最后一次 PiBuddy 收尾的时间(ms)/是否中止;旧服务端没有 → 0/false
+  final int settledAt;
+  final bool settledAborted;
   SessionInfo(
     this.id,
     this.name,
@@ -349,6 +353,8 @@ class SessionInfo {
     this.cwd = '',
     this.isTemp = false,
     this.preview = '',
+    this.settledAt = 0,
+    this.settledAborted = false,
   });
 
   /// 服务端 /api/sessions 行 → 实体(缺字段给安全默认值;cwd 缺省退回 [cwdFallback])
@@ -366,6 +372,8 @@ class SessionInfo {
     cwd: (j['cwd'] ?? cwdFallback) as String,
     isTemp: temp,
     preview: (j['preview'] ?? '') as String,
+    settledAt: ((j['settledAt'] ?? 0) as num).toInt(),
+    settledAborted: j['settledAborted'] == true,
   );
 
   /// 不可变实体:改字段用 copyWith
@@ -379,6 +387,8 @@ class SessionInfo {
     cwd: cwd,
     isTemp: isTemp,
     preview: preview,
+    settledAt: settledAt,
+    settledAborted: settledAborted,
   );
 }
 

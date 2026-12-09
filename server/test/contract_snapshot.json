@@ -112,7 +112,9 @@
           "name": "string",
           "path": "string",
           "preview": "string",
-          "running": "boolean"
+          "running": "boolean",
+          "settledAt": "number",
+          "settledAborted": "boolean"
         }
       ]
     }

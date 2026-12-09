@@ -62,6 +62,34 @@ export async function lastMessagePreview(file) {
   return "";
 }
 
+// 未读凭据:读 jsonl 尾部最后一个 pibuddy:settled 标记行(agent_settled 时落盘),返回 { at, aborted };
+// 没有/读不到返回 { at: 0 } = 从没在 PiBuddy 里跑完过。标记行可能被后续消息推出尾部窗口,窗口取 64KB 够宽:
+// 收尾后若用户又聊了一长串,说明这个「新结果」已经被看过,过期与否不影响正确性(客户端以 seen 比对)
+export async function lastSettledAt(file) {
+  try {
+    const fh = await fs.promises.open(file, "r");
+    try {
+      const size = (await fh.stat()).size;
+      const len = Math.min(size, 65536);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, size - len);
+      const lines = buf.toString("utf8").split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].includes("pibuddy:settled")) continue; // 免去整行 JSON.parse,快一个量级
+        try {
+          const e = JSON.parse(lines[i]);
+          if (e?.type === "custom" && e.customType === "pibuddy:settled") {
+            return { at: typeof e.data?.at === "number" ? e.data.at : 0, aborted: e.data?.aborted === true };
+          }
+        } catch {}
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch {}
+  return { at: 0, aborted: false };
+}
+
 // ---------- 会话自动命名 ----------
 // 首轮 agent_settled 后,用一次性 in-memory 会话(与会话同模型、零工具)生成 ≤16 字标题,
 // appendSessionInfo 写入原生 session_info 条目(pi CLI 与列表接口都能读到),整个生命周期只命名一次

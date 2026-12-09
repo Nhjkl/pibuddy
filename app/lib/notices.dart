@@ -77,3 +77,33 @@ List<NoticeEntry> decodeNotices(String? raw) {
 
 String encodeNotices(List<NoticeEntry> list) =>
     jsonEncode([for (final e in list) e.toJson()]);
+
+/// 未读账本:sid → 已看到的收尾时间(ms,服务端时钟)。与托盘同机制按服务器分键持久化;
+/// 冷启动/重连扫描拿列表行 settledAt 与之比对,补出「App 关着时完成的任务」
+const seenMax = 300; // 账本容量上限:超量丢最旧(值最小)的,防会话 id 无限累积
+
+Map<String, int> decodeSeen(String? raw) {
+  if (raw == null || raw.isEmpty) return const {};
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    return const {};
+  }
+  if (decoded is! Map) return const {};
+  final m = <String, int>{};
+  decoded.forEach((k, v) {
+    if (k is String && k.isNotEmpty && v is int && v > 0) m[k] = v;
+  });
+  return m;
+}
+
+String encodeSeen(Map<String, int> m) {
+  if (m.length > seenMax) {
+    final sorted = m.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
+    for (final e in sorted.take(m.length - seenMax)) {
+      m.remove(e.key); // 丢最旧
+    }
+  }
+  return jsonEncode(m);
+}
