@@ -14,7 +14,7 @@
  *   upload.mjs          /api/upload /api/file
  *   misc_routes.mjs     health/version/mcp/fs + /dl 静态
  *   skills.mjs          /api/skills(TTL 缓存)
- *   workspaces.mjs      工作区列表/置顶/隐藏(clear-sessions 留在本文件:要逐出 live)
+ *   workspaces.mjs      工作区列表/置顶/隐藏/清空会话(clear-sessions:逐出空闲 live 会话后删文件)
  *   scripts_routes.mjs  /api/scripts(实现在 project_scripts.mjs)
  *   concurrency.mjs     createCmdLock/createInflight
  *
@@ -22,16 +22,15 @@
  * API (all /api/* need `Authorization: Bearer <token>`)
  */
 import http from "node:http";
-import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { send, authorized, readBody, openSse } from "./http.mjs";
+import { send, authorized, openSse } from "./http.mjs";
 import { pickToolImage } from "./messages.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
-import { handleSkillsApi } from "./skills.mjs";
-import { createWorkspaces, cwdListFromBody } from "./workspaces.mjs";
+import { createSkills } from "./skills.mjs";
+import { createWorkspaces } from "./workspaces.mjs";
 import { createScriptsRoutes } from "./scripts_routes.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
 import { createSessionCore } from "./sessions.mjs";
@@ -44,14 +43,18 @@ process.env.PATH = path.dirname(process.execPath) + ":" + (process.env.PATH || "
 const config = loadConfig();
 const TOKEN = config.token || randomBytes(16).toString("hex");
 let modelRuntime = null; // loaded at listen() below
-const hooks = {}; // 跨域回调,各模块建好后回填(避免构造顺序依赖)
+// 跨域回调要用的 live/gSend 由 core 创建,故 wsStore/scriptRoutes 声明在前、赋值在 core 之后(回调只在事件时才触发)
+let wsStore;
+let scriptRoutes;
+const hooks = {
+  onSessionCreated: () => wsStore.invalidate(),
+  onSettled: (entry) => scriptRoutes.settled(entry.cwd),
+};
 const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks });
-const { unloadEntry } = core; // clear-sessions 批量逐出用(统一卸载:解决卡→断流→dispose→摘表)
-const wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd });
-hooks.onSessionCreated = () => wsStore.invalidate();
+wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd, unloadEntry: core.unloadEntry });
 // 项目脚本(.agents/scripts 规范):运行器+目录监听收进 scripts_routes.mjs;变了走全局通道 scripts_changed
-const scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd, disableScripts: config.disableScripts });
-hooks.onSettled = (entry) => scriptRoutes.settled(entry.cwd);
+scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd, disableScripts: config.disableScripts });
+const handleSkillsApi = createSkills({ defaultCwd: config.defaultCwd });
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({
   live: core.live, cmdLock: core.cmdLock, openSession: core.open, runPrompt: core.runPrompt,
@@ -63,7 +66,6 @@ const sessionRoutes = createSessionRoutes({
   unloadEntry: core.unloadEntry,
   invalidateWorkspaces: () => wsStore.invalidate(),
 });
-
 const server = http.createServer((req, res) => {
   // 兜底:任何路由抛错(含原 try 块之前的转发段)都必须回包,不能挂着请求让客户端干等超时
   route(req, res).catch((err) => {
@@ -114,8 +116,8 @@ async function route(req, res) {
     return send(res, 200, { models: await core.chatModels() });
   }
 
-  // skill 列表(输入框 / 联想用):实现收进 skills.mjs(DefaultResourceLoader 同源 + TTL 缓存,失败退回两目录扫描)
-  if (await handleSkillsApi(req, res, url, config.defaultCwd)) return;
+  // skill 列表(输入框 / 联想用):实现在 skills.mjs
+  if (await handleSkillsApi(req, res, url)) return;
 
   if (await handleMiscApi(req, res, url)) return;
 
@@ -137,63 +139,10 @@ async function route(req, res) {
     return void res.end(hit.buffer);
   }
 
-  // 工作区列表/置顶/隐藏:实现收进 workspaces.mjs(clear-sessions 留下:要逐出 core.live 会话)
+  // 工作区列表/置顶/隐藏/清空会话:实现在 workspaces.mjs
   if (await wsStore.handle(req, res, url)) return;
 
-  // 删除工作区(可批量)的全部本地会话文件;正在运行任务的会话跳过保留,
-  // 其余在内存中打开的空闲会话先逐出再删——不逐出会被 liveFiles 挡住删不掉,
-  // 目录会带着残余会话在派生列表里复活
-  if (url.pathname === "/api/workspaces/clear-sessions" && req.method === "POST") {
-    const body = await readBody(req);
-    const list = cwdListFromBody(body);
-    if (!list.length) return send(res, 400, { error: "cwd/cwds required" });
-    // realpath 失败退回字面 resolve:目录刚被删时仍能按 slug 匹配找会话文件
-    const realOf = async (p) => {
-      try {
-        return await fs.promises.realpath(p);
-      } catch {
-        return path.resolve(p);
-      }
-    };
-    const want = new Set();
-    for (const c of list) want.add(await realOf(c));
-    for (const [id, e] of [...core.live]) {
-      if (!e.s?.sessionFile || e.s.isStreaming || !e.cwd) continue;
-      const real = await realOf(e.cwd);
-      if (!want.has(real)) continue;
-      // 工作区清理顺带卸载会话:解决卡→断流→dispose→摘表;单个坏会话不阻断批量(swallowDispose 默认 true)
-      await unloadEntry(id, e);
-    }
-    const liveFiles = new Set(
-      [...core.live.values()].map((e) => e.s?.sessionFile).filter(Boolean),
-    );
-    let deleted = 0;
-    let skipped = 0;
-    for (const c of list) {
-      // 目录已删时 realOf 退回字面路径,仍试一次按 slug 找会话文件
-      const real = await realOf(c);
-      let sessions = [];
-      try {
-        sessions = await SessionManager.list(real);
-      } catch {}
-      for (const s of sessions) {
-        if (liveFiles.has(s.path)) {
-          skipped++;
-          continue;
-        }
-        try {
-          await fs.promises.rm(s.path, { force: true });
-          deleted++;
-        } catch {
-          skipped++;
-        }
-      }
-    }
-    wsStore.invalidate(); // 会话数变了,派生缓存失效
-    return send(res, 200, { ok: true, deleted, skipped });
-  }
-
-  // /api/scripts:项目快捷按钮;实现收进 scripts_routes.mjs(运行器+目录监听在那边持有)
+  // /api/scripts:项目快捷按钮;实现在 scripts_routes.mjs(运行器+目录监听在那边持有)
   if (await scriptRoutes.handle(req, res, url, parts)) return;
 
   // /api/sessions 域全部路由:实现在 session_routes.mjs(core.live 表/锁/broadcast 经 deps 注入);

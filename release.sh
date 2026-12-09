@@ -9,7 +9,9 @@ export PATH=/home/sean/.local/share/mise/installs/flutter/3.50.1/bin:$PATH
 export ANDROID_HOME=/home/sean/.local/share/mise/installs/android-sdk/23.0
 export JAVA_HOME=/home/sean/.local/share/mise/installs/java/21
 export PATH=$JAVA_HOME/bin:$PATH
-TOKEN=pibuddy-7f3a9c2e1d
+# 服务 token 的唯一运行时来源是 systemd 用户单元 pibuddy 的环境;这里取同一份(也可用 PIBUDDY_TOKEN 覆盖),不在脚本里存副本
+TOKEN="${PIBUDDY_TOKEN:-$(systemctl --user show pibuddy -p Environment --value 2>/dev/null | tr ' ' '\n' | sed -n 's/^PIBUDDY_TOKEN=//p')}"
+[ -n "$TOKEN" ] || { echo "拿不到服务 token:设 PIBUDDY_TOKEN,或确认 systemd 用户单元 pibuddy 在" >&2; exit 1; }
 
 # ---- 版本号 ----
 CUR=$(grep -m1 '^version:' app/pubspec.yaml | awk '{print $2}' | cut -d+ -f1)

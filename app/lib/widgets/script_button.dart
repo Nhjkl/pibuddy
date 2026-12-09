@@ -721,7 +721,7 @@ Future<void> tapScript(
       title: '执行「${s.title}」',
       action: '执行',
       destructive: false,
-      barrierColor: kModalBarrier,
+      barrierColor: T.barrier,
       contentWidget: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

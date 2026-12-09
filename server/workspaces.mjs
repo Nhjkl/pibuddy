@@ -1,6 +1,7 @@
 // workspaces.mjs — 工作区列表派生 + 置顶/隐藏偏好
 // 「最近用过」=「最近有会话」,不落盘;置顶/隐藏存 ~/.pi/agent/pibuddy-workspaces.json(原子写 0600)。
-// live 会话表经 createWorkspaces({ live, tempCwd }) 注入(只读,统计运行中会话),不回调会话表方法。
+// live 会话表经 createWorkspaces({ live, tempCwd, unloadEntry }) 注入:派生列表时只读(统计运行中会话),
+// clear-sessions 逐出空闲会话时经 unloadEntry(统一卸载路径)。
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
@@ -13,13 +14,13 @@ async function dirReadable(real) {
 }
 
 // body.cwd 单个或 body.cwds 数组 → 绝对路径字符串数组(hide 与 clear-sessions 共用)
-export function cwdListFromBody(body) {
+function cwdListFromBody(body) {
   return (Array.isArray(body.cwds) ? body.cwds : [body.cwd]).filter(
     (p) => typeof p === "string" && path.isAbsolute(p),
   );
 }
 
-export function createWorkspaces({ live, tempCwd }) {
+export function createWorkspaces({ live, tempCwd, unloadEntry }) {
   const WORKSPACE_PREFS = path.join(getAgentDir(), "pibuddy-workspaces.json");
   let wsCache = null; // { at, items } — 派生结果缓存 30s;openSession/删会话时 invalidate()
 
@@ -100,8 +101,55 @@ export function createWorkspaces({ live, tempCwd }) {
     wsCache = null; // 会话文件增删后调用:派生缓存失效
   }
 
-  // 处理 GET /api/workspaces、POST /api/workspaces/pin、POST /api/workspaces/hide
-  // (clear-sessions 留在 index.mjs:要逐出 live 会话,属于会话表操作)。命中并回包返回 true。
+  // realpath 失败退回字面 resolve:目录刚被删时仍能按 slug 匹配找会话文件
+  async function realOf(p) {
+    try {
+      return await fs.promises.realpath(p);
+    } catch {
+      return path.resolve(p);
+    }
+  }
+
+  // 删除工作区(可批量)的全部本地会话文件。正在运行任务的会话跳过保留;
+  // 其它在内存中打开的空闲会话先逐出再删——不逐出会被 liveFiles 挡住删不掉,
+  // 目录会带着残余会话在派生列表里复活
+  async function clearSessions(req, res) {
+    const body = await readBody(req);
+    const list = cwdListFromBody(body);
+    if (!list.length) return send(res, 400, { error: "cwd/cwds required" });
+    const want = new Set();
+    for (const c of list) want.add(await realOf(c));
+    for (const [id, e] of [...live]) {
+      if (!e.s?.sessionFile || e.s.isStreaming || !e.cwd) continue;
+      if (!want.has(await realOf(e.cwd))) continue;
+      await unloadEntry(id, e); // 单个坏会话不阻断批量(swallowDispose 默认 true)
+    }
+    const liveFiles = new Set([...live.values()].map((e) => e.s?.sessionFile).filter(Boolean));
+    let deleted = 0;
+    let skipped = 0;
+    for (const c of list) {
+      let sessions = [];
+      try {
+        sessions = await SessionManager.list(await realOf(c));
+      } catch {}
+      for (const s of sessions) {
+        if (liveFiles.has(s.path)) {
+          skipped++;
+          continue;
+        }
+        try {
+          await fs.promises.rm(s.path, { force: true });
+          deleted++;
+        } catch {
+          skipped++;
+        }
+      }
+    }
+    invalidate();
+    return send(res, 200, { ok: true, deleted, skipped });
+  }
+
+  // 处理 GET /api/workspaces、POST /api/workspaces/pin、POST /api/workspaces/hide、POST /api/workspaces/clear-sessions。命中并回包返回 true。
   async function handle(req, res, url) {
     // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做
     if (url.pathname === "/api/workspaces" && req.method === "GET") {
@@ -178,6 +226,11 @@ export function createWorkspaces({ live, tempCwd }) {
       const hidden = [...set].slice(-200); // 上限防膨胀
       await writeWorkspacePrefs({ version: 1, pins: prefs.pins, hidden });
       send(res, 200, { ok: true, pins: prefs.pins, hidden });
+      return true;
+    }
+
+    if (url.pathname === "/api/workspaces/clear-sessions" && req.method === "POST") {
+      await clearSessions(req, res);
       return true;
     }
 

@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
-import { sanitizeTitle, lastMessagePreview, lastSettledAt } from "./naming.mjs";
+import { sanitizeTitle, lastMessagePreview, lastSettledAt, readTail } from "./naming.mjs";
 
 export function createSessionRoutes(deps) {
   const {
@@ -75,15 +75,10 @@ export function createSessionRoutes(deps) {
           try {
             const fh = await fs.promises.open(file, "r+");
             try {
-              const size = (await fh.stat()).size;
-              const tail = Buffer.alloc(Math.min(size, 4096));
-              await fh.read(tail, 0, tail.length, size - tail.length);
+              const { size, entries } = await readTail(fh, 4096);
               let lastId = null;
-              for (const line of tail.toString("utf8").split("\n").filter(Boolean)) {
-                try {
-                  const e = JSON.parse(line);
-                  if (e?.id && e.type !== "session") lastId = e.id;
-                } catch {}
+              for (const e of entries) {
+                if (e?.id && e.type !== "session") lastId = e.id;
               }
               const info = {
                 type: "session_info",

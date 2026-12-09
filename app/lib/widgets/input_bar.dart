@@ -560,7 +560,7 @@ class InputBar extends StatelessWidget {
                                       shape: BoxShape.circle,
                                       boxShadow: const [
                                         BoxShadow(
-                                          color: Color(0x66000000),
+                                          color: T.shadowTight,
                                           blurRadius: 6,
                                         ),
                                       ],

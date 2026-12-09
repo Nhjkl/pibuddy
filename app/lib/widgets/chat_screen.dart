@@ -787,7 +787,7 @@ class _EmptyStateState extends State<_EmptyState>
                         ),
                         boxShadow: const [
                           BoxShadow(
-                            color: Color(0x40000000),
+                            color: T.shadow,
                             blurRadius: 20,
                             offset: Offset(0, 8),
                           ),

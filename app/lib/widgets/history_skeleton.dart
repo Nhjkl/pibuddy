@@ -48,11 +48,7 @@ class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin 
           shaderCallback: (bounds) => LinearGradient(
             begin: Alignment(dx - 0.8, -0.6),
             end: Alignment(dx + 0.8, 0.6),
-            colors: const [
-              Color(0x00FFFFFF),
-              Color(0x59FFFFFF),
-              Color(0x00FFFFFF),
-            ],
+            colors: T.sheen,
             stops: const [0, 0.5, 1],
           ).createShader(bounds),
           child: widget.child,

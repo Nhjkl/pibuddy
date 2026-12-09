@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // 契约形状测试:对在跑的服务采集各接口响应的「形状」(键集合 + 值类型,剔除具体值),
@@ -9,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 //   npm test                     # 服务在跑则校验,不在跑则 SKIP(离线也能 npm test)
 //   CONTRACT_UPDATE=1 npm test   # 对当前服务重新生成快照(只应在协议评审后用)
 // 环境变量:PIBUDDY_CONTRACT_BASE(默认 http://127.0.0.1:8788)、
-//          PIBUDDY_CONTRACT_TOKEN、PIBUDDY_CONTRACT_CWD(默认本仓库根)。
+//          PIBUDDY_CONTRACT_CWD(默认本仓库根)。token 来源:PIBUDDY_CONTRACT_TOKEN / PIBUDDY_TOKEN,\n//          否则读 systemd 用户单元 pibuddy 的环境(与运行中的服务同源,仓库里不留副本)
 
 const BASE = process.env.PIBUDDY_CONTRACT_BASE || 'http://127.0.0.1:8788';
-const TOKEN = process.env.PIBUDDY_CONTRACT_TOKEN || 'pibuddy-7f3a9c2e1d';
+const TOKEN = process.env.PIBUDDY_CONTRACT_TOKEN || process.env.PIBUDDY_TOKEN || systemdToken();
 const CWD = process.env.PIBUDDY_CONTRACT_CWD || '/home/sean/.local/learn/pibuddy';
 const SNAP = new URL('./contract_snapshot.json', import.meta.url);
 const UPDATE = !!process.env.CONTRACT_UPDATE;
@@ -37,6 +38,15 @@ function shapeOf(v, depth = 0) {
 }
 
 const auth = (withToken = true) => (withToken ? { authorization: `Bearer ${TOKEN}` } : {});
+
+function systemdToken() {
+  try {
+    const env = execSync('systemctl --user show pibuddy -p Environment --value', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return (env.match(/(?:^|\s)PIBUDDY_TOKEN=(\S+)/) || [])[1] || '';
+  } catch {
+    return '';
+  }
+}
 
 const PROBES = [
   { name: 'GET /api/health', method: 'GET', path: '/api/health' },

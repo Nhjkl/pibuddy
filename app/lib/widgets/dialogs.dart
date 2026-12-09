@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-
-/// 弹层遮罩：统一 60% 黑（默认 black54 偏浅，压深一层更有模态感；评审 2026-12-08）
-const Color kModalBarrier = Color(0x99000000);
+import '../tokens.dart';
 
 /// 底部弹层公共参数:可滚动 + 拖把 + 统一遮罩;maxH 为屏高占比限高
 Future<R?> showSheet<R>(
@@ -12,7 +10,7 @@ Future<R?> showSheet<R>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  barrierColor: kModalBarrier,
+  barrierColor: T.barrier,
   constraints: maxH == null
       ? null
       : BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * maxH),

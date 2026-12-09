@@ -264,6 +264,17 @@ abstract final class T {
   static const textOnGradient =
       Colors.white; // text & icons over brand gradients
 
+  // ---- overlay(深浅通用:只与层级有关,与主题无关) ----
+  static const scrim = Color(0x3D000000); // 径向菜单展开时的底层压暗
+  static const barrier = Color(0x99000000); // 模态遮罩
+  static const shadow = Color(0x40000000); // 悬浮件投影
+  static const shadowTight = Color(0x66000000); // 小物件(圆点/按键)投影
+  static const sheen = [
+    Color(0x00FFFFFF),
+    Color(0x59FFFFFF),
+    Color(0x00FFFFFF),
+  ]; // 骨架流光高光
+
   // ---- type scale:五种角色,层级差要够大 ----
   // 信息性文字下限 12(4.5:1 才可读);纯装饰(行号、徽章)用 fsMicroDecor
   static const fsMicro = 12.0; // 时间戳、计数、provider 名

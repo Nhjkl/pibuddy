@@ -182,7 +182,7 @@ class _RadialMenuView extends StatelessWidget {
               behavior: HitTestBehavior.translucent,
               onTap: onDismiss,
               // 轻微压暗底层,让动作成为唯一焦点(input-bottom 原型:保留)
-              child: const ColoredBox(color: Color(0x3D000000)),
+              child: const ColoredBox(color: T.scrim),
             ),
           ),
           Positioned(

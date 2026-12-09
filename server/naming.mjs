@@ -33,23 +33,31 @@ export function sanitizeTitle(raw) {
   return t || "新会话"; // 全是标签/符号 → 兜底名,不再显示原始 XML
 }
 
+// 读 jsonl 尾部(最多 bytes 字节)并逐行解析,返回 { size, entries }:entries 按文件顺序(旧→新)。
+// 首行可能从半行开始,解析失败自然丢弃;pre 为原始行的子串预过滤(免整段 JSON.parse),不要则传 null
+export async function readTail(fh, bytes, pre = null) {
+  const size = (await fh.stat()).size;
+  const len = Math.min(size, bytes);
+  const buf = Buffer.alloc(len);
+  await fh.read(buf, 0, len, size - len);
+  const entries = [];
+  for (const line of buf.toString("utf8").split("\n")) {
+    if (!line || (pre && !line.includes(pre))) continue;
+    try {
+      entries.push(JSON.parse(line));
+    } catch {}
+  }
+  return { size, entries };
+}
+
 // 列表预览:读会话 jsonl 尾部最近一条消息,限 60 字(轻量,每次列表调 50 次内可接受)
 export async function lastMessagePreview(file) {
   try {
     const fh = await fs.promises.open(file, "r");
     try {
-      const size = (await fh.stat()).size;
-      const len = Math.min(size, 8192);
-      const buf = Buffer.alloc(len);
-      await fh.read(buf, 0, len, size - len);
-      const lines = buf.toString("utf8").split("\n").filter(Boolean);
-      for (let i = lines.length - 1; i >= 0; i--) {
-        let e;
-        try {
-          e = JSON.parse(lines[i]);
-        } catch {
-          continue;
-        }
+      const { entries } = await readTail(fh, 8192);
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const e = entries[i];
         if (e?.type !== "message" || !e.message) continue;
         const text = extractText(e.message.content ?? "").replace(/\s+/g, " ").trim();
         if (!text) continue;
@@ -69,19 +77,12 @@ export async function lastSettledAt(file) {
   try {
     const fh = await fs.promises.open(file, "r");
     try {
-      const size = (await fh.stat()).size;
-      const len = Math.min(size, 65536);
-      const buf = Buffer.alloc(len);
-      await fh.read(buf, 0, len, size - len);
-      const lines = buf.toString("utf8").split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        if (!lines[i].includes("pibuddy:settled")) continue; // 免去整行 JSON.parse,快一个量级
-        try {
-          const e = JSON.parse(lines[i]);
-          if (e?.type === "custom" && e.customType === "pibuddy:settled") {
-            return { at: typeof e.data?.at === "number" ? e.data.at : 0, aborted: e.data?.aborted === true };
-          }
-        } catch {}
+      const { entries } = await readTail(fh, 65536, "pibuddy:settled");
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const e = entries[i];
+        if (e?.type === "custom" && e.customType === "pibuddy:settled") {
+          return { at: typeof e.data?.at === "number" ? e.data.at : 0, aborted: e.data?.aborted === true };
+        }
       }
     } finally {
       await fh.close();

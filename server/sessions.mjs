@@ -40,20 +40,25 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
     for (const res of entry.clients) res.write(line);
   }
 
-  let modelList = null; // memoized authed chat models [{id,name,provider,cw}] (cw=contextWindow)
+  // 模型列表缓存 60s:加 key/改模型配置后最多一分钟生效,不用重启服务
+  let modelCache = { at: 0, models: null }; // { at, models:[{id,name,provider,cw}] } (cw=contextWindow)
+  const MODEL_TTL = 60_000;
 
   async function chatModels() {
     if (!getModelRuntime()) return [];
-    if (!modelList) {
+    if (!modelCache.models || Date.now() - modelCache.at > MODEL_TTL) {
       const avail = await getModelRuntime().getAvailableOfType("chat").catch(() => []);
-      modelList = avail.map((m) => ({
-        id: modelId(m),
-        name: m.name,
-        provider: typeof m.provider === "string" ? m.provider : m.provider?.id ?? "",
-        cw: m.contextWindow,
-      }));
+      modelCache = {
+        at: Date.now(),
+        models: avail.map((m) => ({
+          id: modelId(m),
+          name: m.name,
+          provider: typeof m.provider === "string" ? m.provider : m.provider?.id ?? "",
+          cw: m.contextWindow,
+        })),
+      };
     }
-    return modelList;
+    return modelCache.models;
   }
 
   function broadcast(id, obj) {
