@@ -5,12 +5,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../error_log.dart';
-import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
 import 'dialogs.dart';
 import 'log_screen.dart';
 import '../store.dart';
+import '../settings.dart';
 
 // ---------------- 设置页(两个页面共用的小部件) ----------------
 

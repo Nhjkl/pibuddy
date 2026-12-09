@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/remote_image.dart';
 

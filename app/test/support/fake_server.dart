@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
-import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/settings.dart';
 
 import 'prefs.dart';
 

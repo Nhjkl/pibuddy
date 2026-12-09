@@ -22,6 +22,7 @@ import 'notice_ledger.dart';
 import 'session_link.dart';
 import 'util.dart';
 import '../store.dart';
+import 'settings.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
 /// UI 层(chat_screen 等)通过 ListenableBuilder 监听 rebuild。

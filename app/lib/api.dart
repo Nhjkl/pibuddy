@@ -5,9 +5,9 @@ import 'dart:math' show min;
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:http/http.dart' as http;
 
-import 'models.dart';
 import 'sse/sse.dart';
 import 'sse/sse_error.dart';
+import 'settings.dart';
 
 // ---------------- API client ----------------
 

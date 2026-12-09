@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/main.dart' show PiBuddyApp;
-import 'package:pibuddy_app/models.dart' show ServerProfile;
+import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:pibuddy_app/widgets/history_skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';

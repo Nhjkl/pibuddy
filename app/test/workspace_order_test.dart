@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/settings.dart';
 
 WorkspaceInfo ws(String cwd, {int modified = 0, int sessionCount = 1}) =>
     WorkspaceInfo(
