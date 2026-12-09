@@ -13,6 +13,10 @@ import '../tokens.dart';
 import 'dialogs.dart';
 import 'radial_menu.dart';
 
+part 'script_manage_sheet.dart';
+part 'script_outputs_sheet.dart';
+part 'script_param_sheet.dart';
+part 'script_run_sheet.dart';
 part 'script_sheets.dart';
 part 'step_logs.dart';
 
