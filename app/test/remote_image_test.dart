@@ -9,7 +9,8 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/remote_image.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 /// 展示服务端返回图片的功能(RemoteImage):
 /// 1. 用户气泡回显:消息里的图片路径 → GET /api/file → 显示字节
@@ -21,24 +22,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 展示层用 Api 子类直接回字节 —— widget 的 _load 在 FakeAsync 区发起的
 /// 真实 socket IO 事件出不了 fake zone,连 runAsync 窗口也收不到连接。
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
 
   final png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   );
 
   // ---------- 路由层:真本地服务端 ----------
-  test('Api.getFile → /api/file?path= 带鉴权;getToolImgSpec → 编码后的 /api/toolimg 三段', () async {
-    final sawFile = <String>[]; // query path
-    final sawTool = <List<String>>[]; // pathSegments
-    String? auth;
-    final server = await HttpServer.bind('127.0.0.1', 0);
-    addTearDown(server.close);
-    server.listen((req) async {
-      auth = req.headers.value('authorization');
-      if (req.uri.path == '/api/file') {
+  test(
+    'Api.getFile → /api/file?path= 带鉴权;getToolImgSpec → 编码后的 /api/toolimg 三段',
+    () async {
+      final sawFile = <String>[]; // query path
+      final sawTool = <List<String>>[]; // pathSegments
+      String? auth;
+      final server = await FakeServer.start();
+      addTearDown(server.close);
+      server.unknownStatus = 404; // 只允许这两条路由,别的都是 bug
+      server.routes['/api/file'] = (req, _) async {
+        auth = req.headers.value('authorization');
         final p = req.uri.queryParameters['path'] ?? '';
         sawFile.add(p);
         if (p == '/tmp/gone.png') {
@@ -49,34 +50,35 @@ void main() {
         req.response.headers.contentType = ContentType.binary;
         req.response.add(png);
         await req.response.close();
-      } else if (req.uri.path.startsWith('/api/toolimg/')) {
+      };
+      // fixture 路由按精确 path 匹配(无前缀路由):键 = spec 各段 encodeComponent 后的样子
+      server.routes['/api/toolimg/s%201/t%209/0'] = (req, _) async {
         sawTool.add(req.uri.pathSegments.sublist(2));
         req.response.headers.contentType = ContentType.binary;
         req.response.add(png);
         await req.response.close();
-      } else {
-        req.response.statusCode = 404;
-        await req.response.close();
-      }
-    });
+      };
 
-    final api = Api(Settings()
-      ..serverUrl = 'http://127.0.0.1:${server.port}'
-      ..token = 't');
+      final api = Api(
+        Settings()
+          ..serverUrl = server.baseUrl
+          ..token = 't',
+      );
 
-    final bytes = await api.getFile('/tmp/pic.png');
-    expect(bytes, png);
-    expect(sawFile, ['/tmp/pic.png']);
-    expect(auth, 'Bearer t');
+      final bytes = await api.getFile('/tmp/pic.png');
+      expect(bytes, png);
+      expect(sawFile, ['/tmp/pic.png']);
+      expect(auth, 'Bearer t');
 
-    // spec 里带空格 → encodeComponent,服务端收到的 segment 解码后还原
-    final tool = await api.getToolImgSpec('s 1/t 9/0');
-    expect(tool, png);
-    expect(sawTool.single, ['s 1', 't 9', '0']);
+      // spec 里带空格 → encodeComponent,服务端收到的 segment 解码后还原
+      final tool = await api.getToolImgSpec('s 1/t 9/0');
+      expect(tool, png);
+      expect(sawTool.single, ['s 1', 't 9', '0']);
 
-    // 404 → 抛异常(RemoteImage 据此退回路径文本)
-    await expectLater(api.getFile('/tmp/gone.png'), throwsException);
-  });
+      // 404 → 抛异常(RemoteImage 据此退回路径文本)
+      await expectLater(api.getFile('/tmp/gone.png'), throwsException);
+    },
+  );
 
   // ---------- 展示层:Api 子类直接回字节 ----------
   _FakeApi fakeApi(String tag) => _FakeApi(tag, png);
@@ -94,7 +96,9 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
     // 解码在真引擎线程:runAsync 等它完成,否则 Image 未解码是 0x0 点不到
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pump();
     expect(find.byType(RawImage), findsOneWidget); // 解码完成真像素上屏
 
@@ -102,7 +106,9 @@ void main() {
     await tester.tap(find.byType(RawImage));
     await tester.pumpAndSettle();
     expect(
-      find.byWidgetPredicate((w) => w.runtimeType.toString() == '_GalleryViewer'),
+      find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_GalleryViewer',
+      ),
       findsOneWidget,
     );
   });
@@ -166,7 +172,9 @@ void main() {
     addTearDown(c.dispose);
     c.api = api;
     c.items.add(UserMsg('看看这张 /tmp/pic.png 行不行', ts: 1700000000000));
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
 
     expect(find.byType(RemoteImage), findsOneWidget); // 路径被抽成图片位
     expect(find.textContaining('看看这张'), findsOneWidget); // 正文保留
@@ -175,7 +183,9 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
   });
 
-  testWidgets('工具气泡结果图:imgs=2 展开时挂两张,按 sessionId/toolCallId/idx 拉', (tester) async {
+  testWidgets('工具气泡结果图:imgs=2 展开时挂两张,按 sessionId/toolCallId/idx 拉', (
+    tester,
+  ) async {
     final api = fakeApi('srv5');
     final c = ChatController();
     addTearDown(c.dispose);
@@ -184,13 +194,19 @@ void main() {
     final a = AssistantMsg()
       ..streaming = false
       ..text = '截图好了';
-    a.tools.add(ToolItem(id: 't9', name: 'screenshot', title: '截图')
-      ..running = false
-      ..imgs = 2
-      ..open = true);
-    c.items.add(UserMsg('截个图', ts: 1700000000000)..runOpen = true); // 工具行在展开时间轴里
+    a.tools.add(
+      ToolItem(id: 't9', name: 'screenshot', title: '截图')
+        ..running = false
+        ..imgs = 2
+        ..open = true,
+    );
+    c.items.add(
+      UserMsg('截个图', ts: 1700000000000)..runOpen = true,
+    ); // 工具行在展开时间轴里
     c.items.add(a);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
 
     expect(find.byType(RemoteImage), findsNWidgets(2));
     await tester.pumpAndSettle();
@@ -207,10 +223,16 @@ void main() {
     final a = AssistantMsg()
       ..streaming = false
       ..text = '读到了';
-    a.tools.add(ToolItem(id: 't1', name: 'read', title: 'a.png')..running = false..imgs = 1);
+    a.tools.add(
+      ToolItem(id: 't1', name: 'read', title: 'a.png')
+        ..running = false
+        ..imgs = 1,
+    );
     c.items.add(UserMsg('看下图', ts: 1700000000000)..runOpen = true);
     c.items.add(a);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
 
     // 收起态:折叠条 chip + 行尾徽标都在(条不随展开消失),图未加载
     expect(find.byIcon(Icons.photo_outlined), findsNWidgets(2));
@@ -235,10 +257,16 @@ void main() {
     final a = AssistantMsg()
       ..streaming = false
       ..text = '好了';
-    a.tools.add(ToolItem(id: 't2', name: 'read', title: 'b.png')..running = false..imgs = 2);
+    a.tools.add(
+      ToolItem(id: 't2', name: 'read', title: 'b.png')
+        ..running = false
+        ..imgs = 2,
+    );
     c.items.add(UserMsg('看下图', ts: 1700000000000)); // runOpen 默认 false → 折叠条
     c.items.add(a);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
 
     expect(find.byIcon(Icons.photo_outlined), findsOneWidget); // chip
     expect(find.text('×2'), findsOneWidget); // chip 计数格式 ×N(imgs=2 才带数)
@@ -259,7 +287,11 @@ class _FakeApi extends Api {
   int fileCalls = 0;
   final toolCalls = <String>[];
   _FakeApi(String tag, this.bytes)
-    : super(Settings()..serverUrl = tag..token = 't');
+    : super(
+        Settings()
+          ..serverUrl = tag
+          ..token = 't',
+      );
 
   @override
   Future<Uint8List> getFile(String path) async {

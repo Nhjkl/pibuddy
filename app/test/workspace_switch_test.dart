@@ -1,17 +1,9 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _json(HttpRequest req, Object body) async {
-  req.response.headers.contentType = ContentType.json;
-  req.response.write(jsonEncode(body));
-  await req.response.close();
-}
+import 'support/fake_server.dart';
 
 /// 相对时间的 ISO 串:秒级回退,避免用例里写死日期导致“最近活跃”判定随跑测试时刻漂移
 String _isoAgo(int seconds) =>
@@ -19,43 +11,34 @@ String _isoAgo(int seconds) =>
 
 /// switchWorkspace 数据链路:恢复上次会话 / 记录失效兜底 / 持久化 / applySettings 只改 cwd
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
 
-  Future<HttpServer> stubServer(
+  /// GET /api/sessions?cwd= 按目录回列表;历史快照固定一条 old。
+  /// SSE 401 立断、其余路径回 {} 走 fixture 默认(与 first_send_test 同款)
+  Future<FakeServer> stubServer(
     Map<String, List<Map<String, dynamic>>> sessionsByCwd,
   ) async {
-    final server = await HttpServer.bind('127.0.0.1', 0);
+    final server = await FakeServer.start();
     addTearDown(server.close);
-    server.listen((req) async {
-      final path = req.uri.path;
-      if (path == '/api/sessions' && req.method == 'GET') {
-        final cwd = req.uri.queryParameters['cwd'] ?? '';
-        await _json(req, {'sessions': sessionsByCwd[cwd] ?? []});
-      } else if (path.endsWith('/messages')) {
-        await _json(req, {
-          'messages': [
-            {'role': 'user', 'text': 'old', 'ts': 1},
-          ],
-        });
-      } else if (path.endsWith('/events')) {
-        req.response.statusCode = 401;
-        await req.response.close(); // SSE 立即断,与 first_send_test 同款
-      } else {
-        await _json(req, <String, dynamic>{});
-      }
-    });
+    // 关掉 fixture 的 /messages 故障注入:默认 0 = 首个 /events 命中前回 500,
+    // 而 useSession 的 /events 与 /messages 并发在途,谁先到是竞态(旧桩无此依赖)
+    server.msgFailUntilEventsHits = -1;
+    server.routes['GET /api/sessions'] = (req, _) async {
+      final cwd = req.uri.queryParameters['cwd'] ?? '';
+      await FakeServer.json(req, {'sessions': sessionsByCwd[cwd] ?? []});
+    };
+    server.snapshot = {
+      'messages': [
+        {'role': 'user', 'text': 'old', 'ts': 1},
+      ],
+    };
     return server;
   }
 
-  Future<ChatController> controller(HttpServer server) async {
-    final c = ChatController();
+  Future<ChatController> controller(FakeServer server) async {
+    final c = ctrlFor(server);
     addTearDown(c.dispose);
-    c.settings.serverUrl = 'http://127.0.0.1:${server.port}';
-    c.settings.token = 't';
     c.settings.cwd = '/a';
-    c.api = Api(c.settings);
     return c;
   }
 

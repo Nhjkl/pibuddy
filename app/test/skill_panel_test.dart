@@ -1,130 +1,83 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
-import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _json(HttpRequest req, Object body) async {
-  req.response.headers.contentType = ContentType.json;
-  req.response.write(jsonEncode(body));
-  await req.response.close();
-}
+import 'support/fake_server.dart';
 
 List<Map<String, dynamic>> fakeSkills() => [
-      {
-        'name': 'toktok-api',
-        'description': '接口文档查询助手',
-        'source': 'global',
-        'path': '/a',
-        'disableModelInvocation': false,
-      },
-      {
-        'name': 'toktok-publish',
-        'description': '发布体验版',
-        'source': 'global',
-        'path': '/b',
-        'disableModelInvocation': false,
-      },
-      {
-        'name': 'wsl-net-kit',
-        'description': 'WSL2 网络速查',
-        'source': 'global',
-        'path': '/c',
-        'disableModelInvocation': true,
-      },
-      {
-        'name': 'proj-lint',
-        'description': '项目内检查',
-        'source': 'project',
-        'path': '/d',
-        'disableModelInvocation': false,
-      },
-    ];
+  {
+    'name': 'toktok-api',
+    'description': '接口文档查询助手',
+    'source': 'global',
+    'path': '/a',
+    'disableModelInvocation': false,
+  },
+  {
+    'name': 'toktok-publish',
+    'description': '发布体验版',
+    'source': 'global',
+    'path': '/b',
+    'disableModelInvocation': false,
+  },
+  {
+    'name': 'wsl-net-kit',
+    'description': 'WSL2 网络速查',
+    'source': 'global',
+    'path': '/c',
+    'disableModelInvocation': true,
+  },
+  {
+    'name': 'proj-lint',
+    'description': '项目内检查',
+    'source': 'project',
+    'path': '/d',
+    'disableModelInvocation': false,
+  },
+];
 
-/// 进程内假 Api:widget 测试不走真 socket(见 workspace_tree_sheet_test.dart 注释)
-class _FakeApi extends Api {
-  _FakeApi(super.s);
-
-  int skillCalls = 0;
-  bool empty = false; // 模拟项目/机器一个 skill 都没有
-  Completer<Map<String, dynamic>>? gate; // 挂住响应,验证骨架屏
-
-  @override
-  Future<Map<String, dynamic>> get(String path, [Map<String, String>? q]) async {
-    if (path == '/api/skills') {
-      skillCalls++;
-      final g = gate;
-      if (g != null) return g.future;
-      return {'skills': empty ? <Map<String, dynamic>>[] : fakeSkills()};
-    }
-    return {};
-  }
-}
+/// 面板默认假 Api:只认 /api/skills 回 fakeSkills,其余路径回 {}。
+/// widget 测试不走真 socket(见 workspace_tree_sheet_test.dart 注释)
+FakeApi skillApi() => FakeApi()
+  ..onGet = (path) =>
+      path == '/api/skills' ? {'skills': fakeSkills()} : <String, dynamic>{};
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
 
   group('send 拼接与状态流转(真 socket stub)', () {
     late ChatController c;
-    final messageBodies = <Map<String, dynamic>>[];
+    late FakeServer server;
+    // 惰性视图:随到达的请求增长,不是快照
+    late Iterable<Map<String, dynamic>> messageBodies;
     final queueDeletes = <String>[];
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
-      messageBodies.clear();
       queueDeletes.clear();
-      final server = await HttpServer.bind('127.0.0.1', 0);
+      server = await FakeServer.start();
       addTearDown(server.close);
-      server.listen((req) async {
-        final path = req.uri.path;
-        Future<Map<String, dynamic>> body() async {
-          final s = await utf8.decoder.bind(req).join();
-          return s.isEmpty
-              ? <String, dynamic>{}
-              : (jsonDecode(s) as Map).cast<String, dynamic>();
-        }
-
-        if (req.method == 'POST' && path == '/api/sessions') {
-          await body();
-          await _json(req, {'id': 's1'});
-        } else if (req.method == 'POST' &&
-            path == '/api/sessions/s1/message') {
-          messageBodies.add(await body());
-          await _json(req, {'queued': false});
-        } else if (req.method == 'GET' && path == '/api/sessions/s1/messages') {
-          await _json(req, {'messages': []});
-        } else if (path == '/api/sessions/s1/events') {
-          req.response.statusCode = 401;
-          await req.response.close(); // SSE 立即断,同 first_send_test
-        } else if (req.method == 'DELETE' &&
-            path.startsWith('/api/sessions/s1/queue')) {
-          queueDeletes.add(req.uri.queryParameters['index'] ?? '');
-          await _json(req, {});
-        } else if (req.method == 'GET' && path == '/api/skills') {
-          await _json(req, {'skills': fakeSkills()});
-        } else {
-          await _json(req, {}); // model/thinking 等
-        }
-      });
-      c = ChatController();
+      // SSE 立断、/messages 空快照、其余路径回 {}:FakeServer 默认行为
+      server.skills = fakeSkills();
+      server.routes['DELETE /api/sessions/s1/queue'] = (req, _) async {
+        queueDeletes.add(req.uri.queryParameters['index'] ?? '');
+        await FakeServer.json(req, {});
+      };
+      messageBodies = server.bodiesFor('/api/sessions/s1/message');
+      c = ctrlFor(server);
       addTearDown(c.dispose);
-      c.settings.serverUrl = 'http://127.0.0.1:${server.port}';
-      c.settings.token = 't';
-      c.api = Api(c.settings);
     });
 
     test('首发懒创建带 skill:消息以 /skill:name 参数 落到服务端,发出即卸 tag', () async {
       await c.ensureSkills();
-      expect(c.skills.map((s) => s.name), containsAll(['toktok-api', 'proj-lint']));
+      expect(
+        c.skills.map((s) => s.name),
+        containsAll(['toktok-api', 'proj-lint']),
+      );
       expect(c.skills.where((s) => s.source == 'project'), hasLength(1));
 
       c.selectSkill(c.skills.firstWhere((s) => s.name == 'toktok-api'));
@@ -179,11 +132,11 @@ void main() {
   });
 
   group('联想面板(注入 FakeApi)', () {
-    Future<(ChatController, _FakeApi)> pumpBar(
+    Future<(ChatController, FakeApi)> pumpBar(
       WidgetTester tester, {
-      _FakeApi? api,
+      FakeApi? api,
     }) async {
-      final a = api ?? _FakeApi(Settings());
+      final a = api ?? skillApi();
       final c = ChatController();
       addTearDown(c.dispose);
       c.settings.serverUrl = 'http://stub';
@@ -210,7 +163,7 @@ void main() {
       await tester.enterText(find.byType(TextField), '/');
       await tester.pump(); // postFrame → ensureSkills 发请求
       await tester.pumpAndSettle(); // 响应回来 + 入场动画
-      expect(api.skillCalls, 1);
+      expect(api.gets.where((p) => p == '/api/skills'), hasLength(1));
       expect(find.text('toktok-publish'), findsOneWidget);
       expect(find.text('wsl-net-kit'), findsOneWidget);
       expect(find.text('项目'), findsOneWidget);
@@ -270,15 +223,16 @@ void main() {
       // 清掉查询词再输 /:命中缓存,不发第二次
       await tester.enterText(find.byType(TextField), '/');
       await tester.pumpAndSettle();
-      expect(api.skillCalls, 1);
+      expect(api.gets.where((p) => p == '/api/skills'), hasLength(1));
       expect(find.text('toktok-api'), findsOneWidget);
       expect(c.skills, isNotEmpty);
       await tester.pump(const Duration(milliseconds: 700));
     });
 
     testWidgets('首拉中出骨架屏,数据到达换列表', (tester) async {
-      final api = _FakeApi(Settings());
-      api.gate = Completer(); // 提前挂上:pumpBar 首帧 postFrame 就会发请求
+      // 提前挂上:pumpBar 首帧 postFrame 就会发请求
+      final gate = Completer<Map<String, dynamic>>();
+      final api = FakeApi()..onGet = (_) => gate.future;
       final (c, _) = await pumpBar(tester, api: api);
       await tester.enterText(find.byType(TextField), '/');
       await tester.pump(); // postFrame → ensureSkills(被 gate 挂住)
@@ -286,7 +240,7 @@ void main() {
       expect(c.skillsLoading, isTrue);
       expect(find.text('toktok-publish'), findsNothing);
 
-      api.gate!.complete({'skills': fakeSkills()});
+      gate.complete({'skills': fakeSkills()});
       await tester.pumpAndSettle();
       expect(c.skillsLoading, isFalse);
       expect(find.text('toktok-publish'), findsOneWidget);
@@ -294,7 +248,9 @@ void main() {
     });
 
     testWidgets('机器无任何 skill:/ 不出面板,静默退回纯文本', (tester) async {
-      final api = _FakeApi(Settings())..empty = true;
+      // 模拟项目/机器一个 skill 都没有
+      final api = FakeApi()
+        ..onGet = (_) => {'skills': <Map<String, dynamic>>[]};
       await pumpBar(tester, api: api);
       await tester.enterText(find.byType(TextField), '/');
       await tester.pump();

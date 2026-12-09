@@ -1,46 +1,20 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pibuddy_app/api.dart';
-import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _json(HttpRequest req, Object body) async {
-  req.response.headers.contentType = ContentType.json;
-  req.response.write(jsonEncode(body));
-  await req.response.close();
-}
+import 'support/fake_server.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
 
-  ChatController _c(HttpServer server) {
-    final c = ChatController();
-    c.settings.serverUrl = 'http://127.0.0.1:${server.port}';
-    c.settings.token = 't';
-    c.api = Api(c.settings);
-    return c;
-  }
-
-  Future<HttpServer> _stub500(String method, String path) async {
-    final server = await HttpServer.bind('127.0.0.1', 0);
-    server.listen((req) async {
-      if (req.uri.path == path && req.method == method) {
-        await utf8.decoder.bind(req).join();
-        req.response.statusCode = 500;
-        req.response.write('boom');
-        await req.response.close();
-      } else if (req.uri.path.endsWith('/events')) {
-        req.response.statusCode = 401;
-        await req.response.close();
-      } else {
-        await _json(req, <String, dynamic>{});
-      }
-    });
+  /// [method] [path] 回 500 + 'boom'(错误响应的 body 往往不是 JSON);
+  /// 其余路径走 fixture 默认(SSE 401 立断、别的回 {})
+  Future<FakeServer> _stub500(String method, String path) async {
+    final server = await FakeServer.start();
+    server.routes['$method $path'] = (req, _) async {
+      req.response.statusCode = 500;
+      req.response.write('boom');
+      await req.response.close();
+    };
     return server;
   }
 
@@ -49,7 +23,7 @@ void main() {
   test('pickModel 失败只报错:busy 保持 true', () async {
     final server = await _stub500('POST', '/api/sessions/s1/model');
     addTearDown(server.close);
-    final c = _c(server);
+    final c = ctrlFor(server);
     addTearDown(c.dispose);
     c.sessionId = 's1';
     c.busy = true;
@@ -64,7 +38,7 @@ void main() {
   test('pickThink 失败只报错:busy 保持 true', () async {
     final server = await _stub500('POST', '/api/sessions/s1/thinking');
     addTearDown(server.close);
-    final c = _c(server);
+    final c = ctrlFor(server);
     addTearDown(c.dispose);
     c.sessionId = 's1';
     c.busy = true;
@@ -78,7 +52,7 @@ void main() {
   test('撤回排队消息失败:回填原位+报错,busy 不动', () async {
     final server = await _stub500('DELETE', '/api/sessions/s1/queue');
     addTearDown(server.close);
-    final c = _c(server);
+    final c = ctrlFor(server);
     addTearDown(c.dispose);
     c.sessionId = 's1';
     c.busy = true;

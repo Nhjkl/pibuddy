@@ -1,93 +1,81 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/widgets/ask_card.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 /// 决策卡(ask_user)客户端闭环:
 /// SSE ui_request/ui_resolve → pendingReq;快照 pendingUi 恢复;seq 门免疫重放;
 /// answerUi 乐观摘卡 + 410 静默 + 失败恢复;✕/自定义路径;全局流 bgAsks 警示点数据源。
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
 
-  HttpResponse? sseRes;
-  HttpResponse? gRes;
+  late FakeServer fake; // 本用例的服务端(push/pushG 往它的流里写)
   final posts = <({String path, Map<String, dynamic> body})>[];
   final gets = <String>[]; // GET 请求路径,回跳测试用
   int uiResponseStatus = 200; // 每个用例自设
 
   Future<void> push(Map<String, dynamic> ev) async {
-    sseRes!.add(utf8.encode('data: ${jsonEncode(ev)}\n\n'));
-    await sseRes!.flush();
+    fake.pushSession('s9', ev);
   }
 
   Future<void> pushG(Map<String, dynamic> ev) async {
-    gRes!.add(utf8.encode('data: ${jsonEncode(ev)}\n\n'));
-    await gRes!.flush();
+    fake.push(ev);
   }
 
   setUp(() async {
-    sseRes = null;
-    gRes = null;
     posts.clear();
     gets.clear();
     uiResponseStatus = 200;
   });
 
-  Future<HttpServer> startServer({Map<String, dynamic>? snapshot}) async {
-    final server = await HttpServer.bind('127.0.0.1', 0);
-    server.listen((req) async {
-      final path = req.uri.path;
-      if (path == '/api/sessions/s9/events') {
-        final res = req.response
-          ..headers.contentType = ContentType('text', 'event-stream')
-          ..bufferOutput = false;
-        sseRes = res;
-        res.add(utf8.encode(
-          'data: ${jsonEncode({'t': 'hello', 'busy': false, 'queued': 0, 'lastSeq': 5})}\n\n',
-        ));
-        await res.flush();
-      } else if (path == '/api/events') {
-        final res = req.response
-          ..headers.contentType = ContentType('text', 'event-stream')
-          ..bufferOutput = false;
-        gRes = res;
-        await res.flush();
-      } else if (path.endsWith('/messages')) {
-        await json2(req, snapshot ?? {'messages': [], 'lastSeq': 5, 'running': false, 'queued': 0});
-      } else if (path == '/api/sessions' && req.method == 'GET') {
-        gets.add(req.uri.toString());
-        await json2(req, {
-          'sessions': [
-            {'id': 'bg1', 'name': '后台会话', 'path': '/w/.pi/sessions/bg1.jsonl', 'cwd': '/w'},
-            {'id': 's9', 'name': '本会话', 'path': '/w/.pi/sessions/s9.jsonl', 'cwd': '/w'},
-          ],
-        });
-      } else if (path == '/api/sessions' && req.method == 'POST') {
-        posts.add((path: path, body: (jsonDecode(await utf8.decoder.bind(req).join()) as Map).cast<String, dynamic>()));
-        await json2(req, {'id': 'bg1', 'running': false});
-      } else if (path.endsWith('/ui_response') && req.method == 'POST') {
-        final raw = await utf8.decoder.bind(req).join();
-        posts.add((path: path, body: (jsonDecode(raw) as Map).cast<String, dynamic>()));
-        req.response.statusCode = uiResponseStatus;
-        await json2(req, {'ok': true});
-      } else {
-        await json2(req, <String, dynamic>{});
-      }
-    });
+  Future<FakeServer> startServer({Map<String, dynamic>? snapshot}) async {
+    final server = fake = await FakeServer.start();
+    server.holdEvents = true; // 会话流/全局流保持打开
+    server
+      ..snapshot =
+          snapshot ??
+          {'messages': [], 'lastSeq': 5, 'running': false, 'queued': 0}
+      ..sessions = [
+        {
+          'id': 'bg1',
+          'name': '后台会话',
+          'path': '/w/.pi/sessions/bg1.jsonl',
+          'cwd': '/w',
+        },
+        {
+          'id': 's9',
+          'name': '本会话',
+          'path': '/w/.pi/sessions/s9.jsonl',
+          'cwd': '/w',
+        },
+      ];
+    // 不并进上面的级联:箭头函数的函数体会把后续的 .. 吸成它自己的级联
+    server.sessionHello = (id) => {
+      't': 'hello',
+      'id': id,
+      'busy': false,
+      'queued': 0,
+      'lastSeq': 5,
+    };
+    server.routes['GET /api/sessions'] = (req, _) async {
+      gets.add(req.uri.toString());
+      await FakeServer.json(req, {'sessions': server.sessions});
+    };
+    server.routes['POST /api/sessions'] = (req, body) async {
+      posts.add((path: req.uri.path, body: body));
+      await FakeServer.json(req, {'id': 'bg1', 'running': false});
+    };
+    server.routes['POST /api/sessions/s9/ui_response'] = (req, body) async {
+      posts.add((path: req.uri.path, body: body));
+      await FakeServer.json(req, {'ok': true}, status: uiResponseStatus);
+    };
     return server;
   }
 
-  Future<ChatController> attach(HttpServer server) async {
-    final c = ChatController();
-    c.settings.serverUrl = 'http://127.0.0.1:${server.port}';
-    c.settings.token = 't';
+  Future<ChatController> attach(FakeServer server) async {
+    final c = ctrlFor(server);
     // 走真实入口:applySettings 建 Api + 连全局流(/api/events),全局流测试才连得上
     await c.applySettings();
     await c.useSession('s9', '测试会话');
@@ -202,7 +190,10 @@ void main() {
     // 后台会话 payload:GET 列表 → POST {cwd,path} → useSession 切换
     await c.openAsk('bg1|q1|/w|/w/.pi/sessions/bg1.jsonl');
     expect(gets.single.contains('cwd=%2Fw'), isTrue); // /api/sessions?cwd=/w
-    expect(posts.single.body, {'cwd': '/w', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    expect(posts.single.body, {
+      'cwd': '/w',
+      'path': '/w/.pi/sessions/bg1.jsonl',
+    });
     expect(c.sessionId, 'bg1'); // stub POST 返回新 id
     expect(c.sessionName, '后台会话');
   });
@@ -213,7 +204,14 @@ void main() {
     final c = await attach(server);
     addTearDown(c.dispose);
 
-    await pushG({'t': 'ui_request', 'id': 'other1', 'reqId': 'q1', 'title': '选哪个?', 'cwd': '/w', 'path': '/w/.pi/sessions/other1.jsonl'});
+    await pushG({
+      't': 'ui_request',
+      'id': 'other1',
+      'reqId': 'q1',
+      'title': '选哪个?',
+      'cwd': '/w',
+      'path': '/w/.pi/sessions/other1.jsonl',
+    });
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(c.bgAsks['other1'], '选哪个?');
     expect(c.bgAskMeta['other1'], {
@@ -233,7 +231,12 @@ void main() {
     expect(c.bgAskMeta.containsKey('other1'), isFalse); // 凭据同步摘除
 
     // task_done 兜底摘除
-    await pushG({'t': 'ui_request', 'id': 'other2', 'reqId': 'q3', 'title': 't'});
+    await pushG({
+      't': 'ui_request',
+      'id': 'other2',
+      'reqId': 'q3',
+      'title': 't',
+    });
     await Future<void>.delayed(const Duration(milliseconds: 60));
     await pushG({'t': 'task_done', 'id': 'other2', 'name': 'x'});
     await Future<void>.delayed(const Duration(milliseconds: 60));
@@ -247,7 +250,13 @@ void main() {
     addTearDown(c.dispose);
 
     // 新服务端:task_done 带 name/path → 托盘条目带回跳凭据
-    await pushG({'t': 'task_done', 'id': 'bg1', 'cwd': '/w', 'name': '后台会话', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    await pushG({
+      't': 'task_done',
+      'id': 'bg1',
+      'cwd': '/w',
+      'name': '后台会话',
+      'path': '/w/.pi/sessions/bg1.jsonl',
+    });
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(c.notices.length, 1);
     final n = c.notices.single;
@@ -255,8 +264,15 @@ void main() {
     expect((n.sid, n.cwd, n.path), ('bg1', '/w', '/w/.pi/sessions/bg1.jsonl'));
 
     // 「查看」回跳:GET 列表 → POST {cwd,path} → 切到该会话(进入即清同会话未读)
-    await c.openSession(sid: 'bg1', cwd: '/w', path: '/w/.pi/sessions/bg1.jsonl');
-    expect(posts.single.body, {'cwd': '/w', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    await c.openSession(
+      sid: 'bg1',
+      cwd: '/w',
+      path: '/w/.pi/sessions/bg1.jsonl',
+    );
+    expect(posts.single.body, {
+      'cwd': '/w',
+      'path': '/w/.pi/sessions/bg1.jsonl',
+    });
     expect(c.sessionId, 'bg1');
     expect(c.notices, isEmpty, reason: '进入会话即清该会话未读');
 
@@ -272,19 +288,22 @@ void main() {
     await c.openSession(sid: 'bg1', cwd: '/w');
     expect(gets.length, 2); // 反查名字一次 + 回跳列表一次
     expect(gets.last.contains('cwd=%2Fw'), isTrue);
-    expect(posts.single.body, {'cwd': '/w', 'path': '/w/.pi/sessions/bg1.jsonl'});
+    expect(posts.single.body, {
+      'cwd': '/w',
+      'path': '/w/.pi/sessions/bg1.jsonl',
+    });
     expect(c.sessionId, 'bg1');
   });
 
   /// [settle]=false 给带倒计时的卡:ticker 常驻时 pumpAndSettle 永不收敛,改走定长 pump
-  Future<({HttpServer server, ChatController c})> bootWithCard(
+  Future<({FakeServer server, ChatController c})> bootWithCard(
     WidgetTester tester,
     String id, {
     int seq = 8,
     Map<String, dynamic>? req,
     bool settle = true,
   }) async {
-    late HttpServer server;
+    late FakeServer server;
     late ChatController c;
     await tester.runAsync(() async {
       server = await startServer();
@@ -358,37 +377,45 @@ void main() {
     expect(posts.single.body, {'id': 'r1', 'value': 'staging'});
   });
 
-  test('ui_resolve(auto) 延迟 450ms 摘卡(推荐行闪选中可见);ui_hold → pendingReqHeld', () async {
-    final server = await startServer();
-    addTearDown(server.close);
-    final c = await attach(server);
-    addTearDown(c.dispose);
-    await push({'t': 'ui_request', 'req': _autoReq('r1'), 'seq': 8});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(c.pendingReq?.id, 'r1');
-    expect(c.pendingReqLive, isTrue); // 现场到达:倒计时从满格起
-    expect(c.pendingReqHeld, isFalse);
+  test(
+    'ui_resolve(auto) 延迟 450ms 摘卡(推荐行闪选中可见);ui_hold → pendingReqHeld',
+    () async {
+      final server = await startServer();
+      addTearDown(server.close);
+      final c = await attach(server);
+      addTearDown(c.dispose);
+      await push({'t': 'ui_request', 'req': _autoReq('r1'), 'seq': 8});
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(c.pendingReq?.id, 'r1');
+      expect(c.pendingReqLive, isTrue); // 现场到达:倒计时从满格起
+      expect(c.pendingReqHeld, isFalse);
 
-    // 另一端碰了卡:服务端撤倒计时 → 本机一起停表
-    await push({'t': 'ui_hold', 'id': 'r1'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(c.pendingReqHeld, isTrue);
-    expect(c.pendingReq, isNotNull); // 不摘卡,等用户
+      // 另一端碰了卡:服务端撤倒计时 → 本机一起停表
+      await push({'t': 'ui_hold', 'id': 'r1'});
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(c.pendingReqHeld, isTrue);
+      expect(c.pendingReq, isNotNull); // 不摘卡,等用户
 
-    // 服务端到点自动应答:先停 450ms 让"选了哪个"看得见,再收
-    await push({'t': 'ui_resolve', 'id': 'r1', 'value': 'staging', 'auto': true});
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(c.pendingReq?.id, 'r1');
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(c.pendingReq, isNull);
+      // 服务端到点自动应答:先停 450ms 让"选了哪个"看得见,再收
+      await push({
+        't': 'ui_resolve',
+        'id': 'r1',
+        'value': 'staging',
+        'auto': true,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(c.pendingReq?.id, 'r1');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(c.pendingReq, isNull);
 
-    // 非自动 resolve 立即摘,不等
-    await push({'t': 'ui_request', 'req': _autoReq('r2'), 'seq': 10});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    await push({'t': 'ui_resolve', 'id': 'r2', 'value': 'production'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(c.pendingReq, isNull);
-  });
+      // 非自动 resolve 立即摘,不等
+      await push({'t': 'ui_request', 'req': _autoReq('r2'), 'seq': 10});
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await push({'t': 'ui_resolve', 'id': 'r2', 'value': 'production'});
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(c.pendingReq, isNull);
+    },
+  );
 
   test('manualUi:POST {id,manual} 只发一次;410 静默;500 提示倒计时可能继续', () async {
     final server = await startServer();
@@ -422,8 +449,15 @@ void main() {
     expect(c.pendingReq?.id, 'r3'); // 卡不动
   });
 
-  testWidgets('AskCard:倒计时卡=推荐标+秒数+改手动提示;到点闪选中,ui_resolve 不来则兜底 POST auto', (tester) async {
-    final (:server, :c) = await bootWithCard(tester, 'r1', req: _autoReq('r1'), settle: false);
+  testWidgets('AskCard:倒计时卡=推荐标+秒数+改手动提示;到点闪选中,ui_resolve 不来则兜底 POST auto', (
+    tester,
+  ) async {
+    final (:server, :c) = await bootWithCard(
+      tester,
+      'r1',
+      req: _autoReq('r1'),
+      settle: false,
+    );
     expect(find.text('推荐'), findsOneWidget);
     expect(find.textContaining('秒后按推荐继续'), findsOneWidget);
     expect(find.textContaining('点一下改手动'), findsOneWidget);
@@ -443,7 +477,12 @@ void main() {
   });
 
   testWidgets('AskCard:倒计时卡 — 碰卡身不转手动(C9),真交互(点选项)才撤倒计时', (tester) async {
-    final (:server, :c) = await bootWithCard(tester, 'r1', req: _autoReq('r1'), settle: false);
+    final (:server, :c) = await bootWithCard(
+      tester,
+      'r1',
+      req: _autoReq('r1'),
+      settle: false,
+    );
     // C9:碰背景说明文字不再转手动,倒计时继续走
     await tester.runAsync(() async {
       await tester.tap(find.text('背景说明'));
@@ -463,7 +502,12 @@ void main() {
   });
 
   testWidgets('AskCard:展开自定义输入入口 → 转手动(撤服务端倒计时)但不应答', (tester) async {
-    final (:server, :c) = await bootWithCard(tester, 'r1', req: _autoReq('r1'), settle: false);
+    final (:server, :c) = await bootWithCard(
+      tester,
+      'r1',
+      req: _autoReq('r1'),
+      settle: false,
+    );
     await tester.runAsync(() async {
       await tester.tap(find.text('自定义回答'));
       await tester.pump();
@@ -509,9 +553,3 @@ Map<String, dynamic> _req(String id) => {
   'options': ['staging', 'production'],
   'allowCustom': true,
 };
-
-Future<void> json2(HttpRequest req, Object body) async {
-  req.response.headers.contentType = ContentType.json;
-  req.response.write(jsonEncode(body));
-  await req.response.close();
-}

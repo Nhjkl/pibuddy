@@ -1,10 +1,6 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/util.dart';
@@ -12,63 +8,16 @@ import 'package:pibuddy_app/widgets/attach_button.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 import 'package:pibuddy_app/widgets/radial_send_button.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 // 附件(文件上传):消息里每个附件一行 `[附件] <绝对路径>`;气泡据此渲染图片 / 文件卡片;
 // 附件键(现 + 键)复用忙时发送键的纵向栈浮动菜单(会话组 + 附件组)。
 
 const _pdf = '/tmp/pibuddy/abcdefghij1234-需求文档.pdf';
 
-Future<void> _json(HttpRequest req, Object body, [int code = 200]) async {
-  req.response.statusCode = code;
-  req.response.headers.contentType = ContentType.json;
-  req.response.write(jsonEncode(body));
-  await req.response.close();
-}
-
-/// 进程内 stub server(send_order_test 同款):卸掉 flutter_test 的全局 HttpClient mock
-Future<HttpServer> _stub({
-  required List<Map<String, dynamic>> posts,
-  int messageCode = 200,
-}) async {
-  final server = await HttpServer.bind('127.0.0.1', 0);
-  server.listen((req) async {
-    final path = req.uri.path;
-    if (req.method == 'POST' && path == '/api/sessions') {
-      await _json(req, {'id': 's1'});
-    } else if (req.method == 'POST' && path == '/api/sessions/s1/message') {
-      final s = await utf8.decoder.bind(req).join();
-      posts.add((jsonDecode(s) as Map).cast<String, dynamic>());
-      await _json(req, {'queued': false}, messageCode);
-    } else if (path == '/api/sessions/s1/events') {
-      req.response.statusCode = 401;
-      await req.response.close(); // SSE 立即断 → 走重连,dispose 收尾
-    } else {
-      await _json(req, <String, dynamic>{});
-    }
-  });
-  return server;
-}
-
-Future<void> _waitFor(bool Function() done) async {
-  for (var i = 0; i < 100 && !done(); i++) {
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-  }
-}
-
-ChatController _ctrl(HttpServer server) {
-  final c = ChatController();
-  addTearDown(c.dispose);
-  c.settings.serverUrl = 'http://127.0.0.1:${server.port}';
-  c.settings.token = 't';
-  c.api = Api(c.settings);
-  return c;
-}
-
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
 
   group('parseAttachments', () {
     test('`[附件] 路径` 行:路径进附件、文字保留换行;裸图片路径(旧消息)也算附件', () {
@@ -104,31 +53,39 @@ void main() {
   });
 
   test('发送:图片与文件各拼一行 `[附件] 路径` 跟在正文后,待发区清空', () async {
-    final posts = <Map<String, dynamic>>[];
-    final server = await _stub(posts: posts);
+    final server = await FakeServer.start();
     addTearDown(server.close);
-    final c = _ctrl(server);
+    final c = ctrlFor(server);
+    addTearDown(c.dispose);
+    // 惰性视图:随到达的请求增长,不是快照
+    final posts = server.bodiesFor('/api/sessions/s1/message');
     c.pendingImages.add(PendingImage('/tmp/pibuddy/img.jpg', Uint8List(0)));
     c.pendingFiles.add(PendingFile('需求文档.pdf', 10, _pdf));
     c.input.text = '看看这两个';
     expect(await c.send(), isTrue);
-    await _waitFor(() => posts.isNotEmpty);
-    expect(posts.single['text'], '看看这两个\n[附件] /tmp/pibuddy/img.jpg\n[附件] $_pdf');
+    await until(() => posts.isNotEmpty);
+    expect(
+      posts.single['text'],
+      '看看这两个\n[附件] /tmp/pibuddy/img.jpg\n[附件] $_pdf',
+    );
     expect(c.pendingImages, isEmpty);
     expect(c.pendingFiles, isEmpty);
     expect(c.items.whereType<UserMsg>().single.text, posts.single['text']);
   });
 
   test('发送失败:文件与图片一起还原到待发区,正文回输入框,不吞附件', () async {
-    final posts = <Map<String, dynamic>>[];
-    final server = await _stub(posts: posts, messageCode: 500);
+    final server = await FakeServer.start();
     addTearDown(server.close);
-    final c = _ctrl(server);
+    server.messageCode = 500;
+    final c = ctrlFor(server);
+    addTearDown(c.dispose);
+    // 惰性视图:随到达的请求增长,不是快照
+    final posts = server.bodiesFor('/api/sessions/s1/message');
     c.pendingImages.add(PendingImage('/tmp/pibuddy/img.jpg', Uint8List(0)));
     c.pendingFiles.add(PendingFile('需求文档.pdf', 10, _pdf));
     c.input.text = '看看';
     await c.send();
-    await _waitFor(() => posts.isNotEmpty);
+    await until(() => posts.isNotEmpty);
     expect(posts, hasLength(1));
     expect(c.items.whereType<UserMsg>().single.failed, isTrue);
     expect(c.pendingFiles.single.serverPath, _pdf);
@@ -136,9 +93,7 @@ void main() {
     expect(c.input.text, '看看');
   });
 
-  testWidgets('用户气泡:`[附件]` 图片渲染为图片、文件渲染为文件卡片,路径本身不显示', (
-    tester,
-  ) async {
+  testWidgets('用户气泡:`[附件]` 图片渲染为图片、文件渲染为文件卡片,路径本身不显示', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     c.items.add(UserMsg('看这个\n[附件] /tmp/pibuddy/abc.jpg\n[附件] $_pdf'));
@@ -155,17 +110,13 @@ void main() {
     expect(FileCard.displayName('/tmp/pibuddy/oldformat.jpg'), 'oldformat.jpg');
   });
 
-  testWidgets('+键:纵向栈菜单两组(会话组+附件组),中心为关闭;点遮罩收起', (
-    tester,
-  ) async {
+  testWidgets('+键:纵向栈菜单两组(会话组+附件组),中心为关闭;点遮罩收起', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     await tester.pumpWidget(
       // 输入栏贴底,与真机一致:菜单要在锚点上方弹出需要上方有足够空间
       MaterialApp(
-        home: Scaffold(
-          body: Column(children: [const Spacer(), InputBar(c)]),
-        ),
+        home: Scaffold(body: Column(children: [const Spacer(), InputBar(c)])),
       ),
     );
     await tester.tap(find.byTooltip('更多操作'));
@@ -206,14 +157,24 @@ void main() {
       ),
     );
     final faded = tester.widget<Opacity>(
-      find.descendant(of: find.byType(RadialSendButton), matching: find.byType(Opacity)).first,
+      find
+          .descendant(
+            of: find.byType(RadialSendButton),
+            matching: find.byType(Opacity),
+          )
+          .first,
     );
     expect(faded.opacity, 0.55);
     c.pendingFiles.add(PendingFile('a.pdf', 1, _pdf));
     c.refresh();
     await tester.pump();
     final ready = tester.widget<Opacity>(
-      find.descendant(of: find.byType(RadialSendButton), matching: find.byType(Opacity)).first,
+      find
+          .descendant(
+            of: find.byType(RadialSendButton),
+            matching: find.byType(Opacity),
+          )
+          .first,
     );
     expect(ready.opacity, 1);
     expect(find.text('a.pdf'), findsOneWidget);

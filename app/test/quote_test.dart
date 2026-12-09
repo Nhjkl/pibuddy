@@ -1,9 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
@@ -11,18 +9,12 @@ import 'package:pibuddy_app/widgets/input_bar.dart';
 import 'package:pibuddy_app/widgets/quotes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _json(HttpRequest req, Object body) async {
-  req.response.headers.contentType = ContentType.json;
-  req.response.write(jsonEncode(body));
-  await req.response.close();
-}
+import 'support/fake_server.dart';
 
-/// 选区引用:线格式往返、发送拼接、三条还原路径、草稿持久化、气泡渲染、
-/// 代码块与外层选区互不干扰。服务端只当普通文本,这里全程不碰真实服务端。
+// 选区引用:线格式往返、发送拼接、三条还原路径、草稿持久化、气泡渲染、
+// 代码块与外层选区互不干扰。服务端只当普通文本,这里全程不碰真实服务端。
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  HttpOverrides.global = null;
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
 
   group('线格式', () {
     test('splitQuotes / serializeQuotes 往返', () {
@@ -56,7 +48,9 @@ void main() {
 
     test('queueLabel 去掉引用块与 skill 前缀', () {
       expect(
-        queueLabel('/skill:review ${serializeQuotes([Quote('abc', 'assistant')])}看看这个'),
+        queueLabel(
+          '/skill:review ${serializeQuotes([Quote('abc', 'assistant')])}看看这个',
+        ),
         '看看这个',
       );
       expect(queueLabel(serializeQuotes([Quote('abc', 'assistant')])), '(仅引用)');
@@ -76,61 +70,30 @@ void main() {
   });
 
   group('发送与还原', () {
-    /// 进程内 stub:只认懒创建 + 发消息 + SSE 立断
-    Future<({ChatController c, List<Map<String, dynamic>> bodies})> sendEnv() async {
-      final bodies = <Map<String, dynamic>>[];
-      final server = await HttpServer.bind('127.0.0.1', 0);
-      addTearDown(server.close);
-      server.listen((req) async {
-        final path = req.uri.path;
-        Future<Map<String, dynamic>> body() async {
-          final s = await utf8.decoder.bind(req).join();
-          return s.isEmpty
-              ? <String, dynamic>{}
-              : (jsonDecode(s) as Map).cast<String, dynamic>();
-        }
-
-        if (req.method == 'POST' && path == '/api/sessions') {
-          await body();
-          await _json(req, {'id': 's1'});
-        } else if (req.method == 'POST' &&
-            path == '/api/sessions/s1/message') {
-          bodies.add(await body());
-          await _json(req, {'queued': false});
-        } else if (path == '/api/sessions/s1/events') {
-          req.response.statusCode = 401;
-          await req.response.close();
-        } else {
-          await _json(req, <String, dynamic>{});
-        }
-      });
-      final c = ChatController();
-      addTearDown(c.dispose);
-      c.settings.serverUrl = 'http://127.0.0.1:${server.port}';
-      c.settings.token = 't';
-      c.api = Api(c.settings);
-      return (c: c, bodies: bodies);
-    }
-
+    // 进程内 stub:只认懒创建 + 发消息 + SSE 立断(FakeServer 默认行为)
     test('发送:引用块序列化在正文前,气泡存原文,发完清 chip', () async {
-      final env = await sendEnv();
-      final c = env.c;
+      final server = await FakeServer.start();
+      addTearDown(server.close);
+      final c = ctrlFor(server);
+      addTearDown(c.dispose);
       c.addQuote(Quote('a\nb', 'assistant'));
       c.input.text = '问一下';
       expect(await c.send(), isTrue);
       const wire = '> [Quoted text · assistant]\n> a\n> b\n\n问一下';
-      expect(env.bodies.single['text'], wire);
+      expect(server.bodiesFor('/api/sessions/s1/message').single['text'], wire);
       expect(c.pendingQuotes, isEmpty);
       expect(c.items.whereType<UserMsg>().single.text, wire);
     });
 
     test('发送:只有引用没有正文也放行,尾部不留空行', () async {
-      final env = await sendEnv();
-      final c = env.c;
+      final server = await FakeServer.start();
+      addTearDown(server.close);
+      final c = ctrlFor(server);
+      addTearDown(c.dispose);
       c.addQuote(Quote('就这一段', 'assistant'));
       expect(await c.send(), isTrue);
       expect(
-        env.bodies.single['text'],
+        server.bodiesFor('/api/sessions/s1/message').single['text'],
         '> [Quoted text · assistant]\n> 就这一段',
       );
     });
@@ -150,8 +113,10 @@ void main() {
     });
 
     test('撤回排队:skill 前缀回 tag,引用块回 chip', () async {
-      final env = await sendEnv();
-      final c = env.c;
+      final server = await FakeServer.start();
+      addTearDown(server.close);
+      final c = ctrlFor(server);
+      addTearDown(c.dispose);
       c.sessionId = 's1';
       final raw =
           '/skill:review ${serializeQuotes([Quote('abc', 'assistant')])}看看';
@@ -227,9 +192,7 @@ void main() {
       expect(find.text('引用 · 助手回复'), findsOneWidget);
     });
 
-    testWidgets('chip:手机宽度 + 长引用不溢出(预览省略,✕ 留在 chip 内)', (
-      tester,
-    ) async {
+    testWidgets('chip:手机宽度 + 长引用不溢出(预览省略,✕ 留在 chip 内)', (tester) async {
       // 回归:Row 的非 flex 子项宽度无上限,内层 Flexible 省略号曾失效,
       // 长引用把 ✕ 顶出 chip(溢出 381px)
       tester.view.physicalSize = const Size(360, 760);
@@ -242,10 +205,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final strip = find.byType(PendingQuoteStrip);
-      final chip = find.ancestor(
-        of: find.byIcon(Icons.format_quote_rounded),
-        matching: find.byType(Container),
-      ).first;
+      final chip = find
+          .ancestor(
+            of: find.byIcon(Icons.format_quote_rounded),
+            matching: find.byType(Container),
+          )
+          .first;
       expect(tester.getSize(chip).width, lessThanOrEqualTo(240));
       // ✕ 在 chip 右缘之内
       expect(
@@ -257,9 +222,7 @@ void main() {
     testWidgets('编辑重发:引用拆回 chip,正文回输入框', (tester) async {
       final c = ChatController();
       addTearDown(c.dispose);
-      c.items.add(
-        UserMsg('${serializeQuotes([Quote('片段', 'assistant')])}问一下'),
-      );
+      c.items.add(UserMsg('${serializeQuotes([Quote('片段', 'assistant')])}问一下'));
       await pump(tester, c);
       await tester.longPress(find.textContaining('问一下'));
       await tester.pumpAndSettle();
@@ -270,9 +233,7 @@ void main() {
       expect(find.byType(PendingQuoteStrip), findsOneWidget);
     });
 
-    testWidgets('代码块:横向拖动仍滚动;长按工具条有「引用」,不撞外层选区', (
-      tester,
-    ) async {
+    testWidgets('代码块:横向拖动仍滚动;长按工具条有「引用」,不撞外层选区', (tester) async {
       final c = ChatController();
       addTearDown(c.dispose);
       final long = 'x' * 300;
