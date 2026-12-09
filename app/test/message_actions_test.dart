@@ -27,10 +27,7 @@ void main() {
             children: [
               Expanded(child: TranscriptView(c)),
               // 真实页面由 ChatScreen 监听 c 重建 InputBar;这里自己监听
-              ListenableBuilder(
-                listenable: c,
-                builder: (_, __) => InputBar(c),
-              ),
+              ListenableBuilder(listenable: c, builder: (_, _) => InputBar(c)),
             ],
           ),
         ),
@@ -48,9 +45,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('长按答案正文:弹出选区工具条(复制选中/引用/复制全文/再问一次)', (
-    tester,
-  ) async {
+  testWidgets('长按答案正文:弹出选区工具条(复制选中/引用/复制全文/再问一次)', (tester) async {
     await pumpChat(tester);
     await openToolbar(tester);
     expect(find.text('复制选中'), findsOneWidget);

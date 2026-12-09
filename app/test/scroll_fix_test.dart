@@ -219,11 +219,7 @@ void main() {
     await _tapFab(tester); // 长列表大间隙 → 追逐需要多帧推进
     final chasing = st.scroll.offset;
     await tester.pump(const Duration(milliseconds: 16));
-    expect(
-      st.scroll.offset,
-      greaterThan(chasing),
-      reason: '前提:追逐确实在推进',
-    );
+    expect(st.scroll.offset, greaterThan(chasing), reason: '前提:追逐确实在推进');
 
     final g = await tester.startGesture(
       tester.getCenter(find.byType(ListView).first),

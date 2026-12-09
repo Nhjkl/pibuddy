@@ -18,9 +18,7 @@ void main() {
         ..text = '找到问题了,validator 缺失。',
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: TranscriptView(c)),
-      ),
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
     await tester.pump();
     return c;
@@ -32,9 +30,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('长按用户气泡:出现中文菜单(复制全文/编辑重发),无英文 Copy', (
-    tester,
-  ) async {
+  testWidgets('长按用户气泡:出现中文菜单(复制全文/编辑重发),无英文 Copy', (tester) async {
     await pumpChat(tester);
     await longPressUser(tester);
     expect(find.text('复制全文'), findsOneWidget);

@@ -81,7 +81,7 @@ void main() {
             children: [
               ValueListenableBuilder<bool>(
                 valueListenable: empty,
-                builder: (_, e, __) => e
+                builder: (_, e, _) => e
                     ? const SizedBox.shrink() // 空态:无滚动视图
                     : ListView(
                         controller: scroll,

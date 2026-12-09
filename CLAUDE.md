@@ -13,7 +13,7 @@ PiBuddy:Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 
 
 ```bash
 cd app
-flutter analyze --no-fatal-warnings --no-fatal-infos   # 必须 0 error
+flutter analyze --fatal-warnings   # 0 error/warning;info 只剩 material_ui 弃用提示
 flutter test                                            # 测试须全绿
 flutter build web && flutter build apk --release --target-platform android-arm64   # 只打 arm64,约 9.5MB;release.sh 同样参数
 ```

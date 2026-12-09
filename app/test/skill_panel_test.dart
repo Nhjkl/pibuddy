@@ -152,7 +152,7 @@ void main() {
           home: Scaffold(
             body: ListenableBuilder(
               listenable: c,
-              builder: (_, __) => InputBar(c),
+              builder: (_, _) => InputBar(c),
             ),
           ),
         ),

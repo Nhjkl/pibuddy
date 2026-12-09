@@ -114,8 +114,9 @@ class ServerProfile {
       ];
     }
     var active = await p.getString(kActive);
-    if (active == null || !list.any((s) => s.id == active))
+    if (active == null || !list.any((s) => s.id == active)) {
       active = list.first.id;
+    }
     return (list, active);
   }
 

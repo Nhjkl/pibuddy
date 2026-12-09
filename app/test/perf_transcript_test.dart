@@ -20,12 +20,15 @@ void main() {
           ..text = '回答 $i ${'内容' * 200}'
           ..thinking = '思' * 120
           ..tools.add(
-            ToolItem(id: 't$i', title: 'ls -la', name: 'bash')..result = 'out ' * 80,
+            ToolItem(id: 't$i', title: 'ls -la', name: 'bash')
+              ..result = 'out ' * 80,
           ),
       );
     }
     final sw = Stopwatch()..start();
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: TranscriptView(c))));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
     await tester.pump();
     sw.stop();
     final firstMs = sw.elapsedMilliseconds;
@@ -52,6 +55,10 @@ void main() {
     // ignore: avoid_print
     print('PERF firstMs=$firstMs avgDeltaMs=${avgDelta.toStringAsFixed(2)}');
     expect(firstMs, lessThan(2000), reason: '2000 条历史首帧 ${firstMs}ms 超预算');
-    expect(avgDelta, lessThan(10), reason: '流式增量重建均值 ${avgDelta}ms 超预算(2000 条历史)');
+    expect(
+      avgDelta,
+      lessThan(10),
+      reason: '流式增量重建均值 ${avgDelta}ms 超预算(2000 条历史)',
+    );
   });
 }

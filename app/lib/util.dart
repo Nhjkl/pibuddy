@@ -19,7 +19,7 @@ String relTime(String iso) {
 String fmtTs(int? ts) {
   if (ts == null) return '';
   final d = DateTime.fromMillisecondsSinceEpoch(ts);
-  final two = (int v) => v.toString().padLeft(2, '0');
+  String two(int v) => v.toString().padLeft(2, '0');
   final now = DateTime.now();
   final sameDay =
       d.year == now.year && d.month == now.month && d.day == now.day;
@@ -53,8 +53,9 @@ bool isNewer(String a, String b) {
   final x = a.split('.').map((s) => int.tryParse(s) ?? 0).toList();
   final y = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();
   for (var i = 0; i < 3; i++) {
-    if ((x.length > i ? x[i] : 0) != (y.length > i ? y[i] : 0))
+    if ((x.length > i ? x[i] : 0) != (y.length > i ? y[i] : 0)) {
       return (x.length > i ? x[i] : 0) > (y.length > i ? y[i] : 0);
+    }
   }
   return false;
 }
@@ -124,13 +125,23 @@ final ValueNotifier<double> inputCardHeight = ValueNotifier(120);
 
 /// 统一 SnackBar 入口:浮在输入卡上方,高度随条件行(图片/排队/skill)自动让位;
 /// small:无输入卡的页面(设置、弹层、全屏页)用固定小偏移
-void toast(BuildContext context, String text, {bool error = false, bool small = false}) {
+void toast(
+  BuildContext context,
+  String text, {
+  bool error = false,
+  bool small = false,
+}) {
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(text),
       behavior: SnackBarBehavior.floating,
-      margin: EdgeInsets.fromLTRB(16, 0, 16, small ? 24 : inputCardHeight.value + 10),
+      margin: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        small ? 24 : inputCardHeight.value + 10,
+      ),
       duration: Duration(milliseconds: error ? 3500 : 1800),
     ),
   );

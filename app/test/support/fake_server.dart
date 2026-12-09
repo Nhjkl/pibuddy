@@ -86,7 +86,8 @@ class FakeServer {
   bool queued = false; // POST …/message 回复
   int messageCode = 200;
   Map<String, dynamic>? snapshot; // GET …/messages;null = 空快照
-  int msgFailUntilEventsHits = -1; // >-1 时:/messages 在会话流命中数 ≤ 该值前回 500(默认关:/messages 可能先于 /events 到达)
+  int msgFailUntilEventsHits =
+      -1; // >-1 时:/messages 在会话流命中数 ≤ 该值前回 500(默认关:/messages 可能先于 /events 到达)
   /// true = SSE 保持打开并登记到流列表;false = 401 立断
   bool holdEvents = false;
   Map<String, dynamic> Function(String id)?
@@ -218,8 +219,9 @@ class FakeServer {
       final fail =
           (eventsFailFor == null || eventsFailFor == id) &&
           eventsAt.length <= eventsFailCount;
-      if (fail)
+      if (fail) {
         return json(req, {'error': 'session not loaded'}, status: eventsStatus);
+      }
       if (holdEvents) return _sse(req, id);
       req.response.statusCode = 401;
       return req.response.close();

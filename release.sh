@@ -28,7 +28,7 @@ echo "== 发版 $CUR -> $NEW (+$N) =="
 # PIBUDDY_SKIP_CHECKS=1 供 .agents/scripts/release.sh 包装器复用:质量门它自己跑过一遍
 if [ "${PIBUDDY_SKIP_CHECKS:-0}" != "1" ]; then
 cd app
-flutter analyze --no-fatal-warnings --no-fatal-infos || { echo "analyze 有 error"; exit 1; }
+flutter analyze --fatal-warnings || { echo "analyze 有 error/warning(info 只剩 material_ui 弃用提示)"; exit 1; }
 flutter test 2>&1 | tail -20 || { echo "测试未全过"; exit 1; } # pipefail 保非零穿透,不 grep 措辞
 cd ..
 fi

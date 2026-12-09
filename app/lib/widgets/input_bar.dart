@@ -329,7 +329,7 @@ class InputBar extends StatelessWidget {
         // 不依赖底层聊天页的 setState(弹层是独立路由,收不到)
         builder: (ctx) => ListenableBuilder(
           listenable: c,
-          builder: (_, __) => SafeArea(
+          builder: (_, _) => SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: _modelSheetBody(ctx),
@@ -506,7 +506,7 @@ class InputBar extends StatelessWidget {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: c.pendingImages.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
                     itemBuilder: (bc, i) {
                       final img = c.pendingImages[i];
                       return Stack(
@@ -668,7 +668,7 @@ class InputBar extends StatelessWidget {
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               itemCount: c.pendingQ.length,
-                              separatorBuilder: (_, __) =>
+                              separatorBuilder: (_, _) =>
                                   const SizedBox(width: 8),
                               itemBuilder: (_, i) {
                                 // 引用块 / skill 前缀不进标签,只留正文
@@ -828,7 +828,7 @@ class InputBar extends StatelessWidget {
                         tween: Tween(end: ctxPct),
                         duration: T.durBase,
                         curve: T.curve,
-                        builder: (_, v, __) => Align(
+                        builder: (_, v, _) => Align(
                           alignment: Alignment.centerLeft,
                           child: FractionallySizedBox(
                             widthFactor: v,

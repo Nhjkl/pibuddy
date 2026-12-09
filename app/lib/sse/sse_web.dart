@@ -1,7 +1,10 @@
 import 'dart:async';
 
 import 'sse_error.dart';
+
 import 'dart:convert';
+// 浏览器实现本就是 web-only:由 sse.dart 按平台条件导入,原生端不会编进来
+// ignore_for_file: avoid_web_libraries_in_flutter
 import 'dart:html' show EventSource;
 
 /// SSE over browser EventSource (H5). Auth token goes in the query string —

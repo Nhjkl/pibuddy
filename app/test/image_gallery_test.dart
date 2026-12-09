@@ -56,63 +56,58 @@ void main() {
     await tester.pump();
   }
 
-  test(
-    'sessionGallery:按时间顺序收集用户图(去上传前缀的文件名)与工具图(工具名 · 标题),按类型走对应接口',
-    () async {
-      final api = _FakeApi(png);
-      final c = ChatController();
-      addTearDown(c.dispose);
-      c.api = api;
-      c.sessionId = 's1';
-      c.items.add(
-        UserMsg(
-          '<skill name="html-proto">…</skill>\n看这两张\n'
-          '/tmp/pibuddy/mfn3k2x1a2b3cz-IMG.jpg\n/tmp/pibuddy/b.png',
-          ts: 1,
-        ),
-      );
-      c.items.add(UserMsg('没有图的消息', ts: 2));
-      c.items.add(ErrorMsg('出错了'));
-      final a = AssistantMsg()..streaming = false;
-      a.tools.add(ToolItem(id: '9', name: 'screenshot', title: '截图')..imgs = 2);
-      a.tools.add(ToolItem(id: '10', name: 'bash', title: 'ls')..imgs = 0);
-      a.tools.add(
-        ToolItem(id: '11', name: 'mcp__chrome_devtools__take_screenshot')
-          ..imgs = 1,
-      );
-      c.items.add(a);
+  test('sessionGallery:按时间顺序收集用户图(去上传前缀的文件名)与工具图(工具名 · 标题),按类型走对应接口', () async {
+    final api = _FakeApi(png);
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.api = api;
+    c.sessionId = 's1';
+    c.items.add(
+      UserMsg(
+        '<skill name="html-proto">…</skill>\n看这两张\n'
+        '/tmp/pibuddy/mfn3k2x1a2b3cz-IMG.jpg\n/tmp/pibuddy/b.png',
+        ts: 1,
+      ),
+    );
+    c.items.add(UserMsg('没有图的消息', ts: 2));
+    c.items.add(ErrorMsg('出错了'));
+    final a = AssistantMsg()..streaming = false;
+    a.tools.add(ToolItem(id: '9', name: 'screenshot', title: '截图')..imgs = 2);
+    a.tools.add(ToolItem(id: '10', name: 'bash', title: 'ls')..imgs = 0);
+    a.tools.add(
+      ToolItem(id: '11', name: 'mcp__chrome_devtools__take_screenshot')
+        ..imgs = 1,
+    );
+    c.items.add(a);
 
-      final g = sessionGallery(c);
-      expect(g.map((e) => e.key), [
-        'u:/tmp/pibuddy/mfn3k2x1a2b3cz-IMG.jpg#0',
-        'u:/tmp/pibuddy/b.png#1',
-        't9#0',
-        't9#1',
-        't11#0',
-      ]);
-      expect(g.map((e) => e.caption), [
-        'IMG.jpg',
-        'b.png',
-        'screenshot · 截图',
-        'screenshot · 截图',
-        'chrome_devtools · take_screenshot',
-      ]);
+    final g = sessionGallery(c);
+    expect(g.map((e) => e.key), [
+      'u:/tmp/pibuddy/mfn3k2x1a2b3cz-IMG.jpg#0',
+      'u:/tmp/pibuddy/b.png#1',
+      't9#0',
+      't9#1',
+      't11#0',
+    ]);
+    expect(g.map((e) => e.caption), [
+      'IMG.jpg',
+      'b.png',
+      'screenshot · 截图',
+      'screenshot · 截图',
+      'chrome_devtools · take_screenshot',
+    ]);
 
-      await g[0].load();
-      await g[1].load();
-      expect(api.fileCalls, [
-        '/tmp/pibuddy/mfn3k2x1a2b3cz-IMG.jpg',
-        '/tmp/pibuddy/b.png',
-      ]);
-      await g[2].load();
-      await g[4].load();
-      expect(api.toolCalls, ['s1/9/0', 's1/11/0']);
-    },
-  );
+    await g[0].load();
+    await g[1].load();
+    expect(api.fileCalls, [
+      '/tmp/pibuddy/mfn3k2x1a2b3cz-IMG.jpg',
+      '/tmp/pibuddy/b.png',
+    ]);
+    await g[2].load();
+    await g[4].load();
+    expect(api.toolCalls, ['s1/9/0', 's1/11/0']);
+  });
 
-  testWidgets('点第 2 张用户图 → 从它开始看(2 / 4),左滑到工具图;点工具图也从它开始', (
-    tester,
-  ) async {
+  testWidgets('点第 2 张用户图 → 从它开始看(2 / 4),左滑到工具图;点工具图也从它开始', (tester) async {
     final api = _FakeApi(png);
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(fourImages(api)))),
@@ -152,9 +147,7 @@ void main() {
     expect(find.text('3 / 4'), findsOneWidget);
   });
 
-  testWidgets('放大时翻页手势让给平移:捏合放大后左右滑不切图,双击缩回恢复翻页', (
-    tester,
-  ) async {
+  testWidgets('放大时翻页手势让给平移:捏合放大后左右滑不切图,双击缩回恢复翻页', (tester) async {
     final api = _FakeApi(png);
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(fourImages(api)))),
@@ -175,8 +168,14 @@ void main() {
 
     // 双指向外捏合(间距 80 → 260)→ 放大
     final center = tester.getCenter(find.byType(InteractiveViewer).first);
-    final f1 = await tester.startGesture(center - const Offset(40, 0), pointer: 1);
-    final f2 = await tester.startGesture(center + const Offset(40, 0), pointer: 2);
+    final f1 = await tester.startGesture(
+      center - const Offset(40, 0),
+      pointer: 1,
+    );
+    final f2 = await tester.startGesture(
+      center + const Offset(40, 0),
+      pointer: 2,
+    );
     await f1.moveBy(const Offset(-90, 0));
     await f2.moveBy(const Offset(90, 0));
     await tester.pump();
@@ -201,9 +200,7 @@ void main() {
     expect(find.text('2 / 4'), findsOneWidget);
   });
 
-  testWidgets('图集里的图拉不到 → 该页显示(图片加载失败)不转圈;单张无小字时不显示计数', (
-    tester,
-  ) async {
+  testWidgets('图集里的图拉不到 → 该页显示(图片加载失败)不转圈;单张无小字时不显示计数', (tester) async {
     final api = _FakeApi(png);
     await tester.pumpWidget(
       MaterialApp(
@@ -239,9 +236,7 @@ void main() {
     c.pendingImages.add(PendingImage('/tmp/pibuddy/b.jpg', png));
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: Column(children: [const Spacer(), InputBar(c)]),
-        ),
+        home: Scaffold(body: Column(children: [const Spacer(), InputBar(c)])),
       ),
     );
     await decodeThumbs(tester);
@@ -261,7 +256,12 @@ class _FakeApi extends Api {
   final Uint8List bytes;
   final fileCalls = <String>[];
   final toolCalls = <String>[];
-  _FakeApi(this.bytes) : super(Settings()..serverUrl = 'srv'..token = 't');
+  _FakeApi(this.bytes)
+    : super(
+        Settings()
+          ..serverUrl = 'srv'
+          ..token = 't',
+      );
 
   @override
   Future<Uint8List> getFile(String path) async {

@@ -20,7 +20,10 @@ class _FakeApi extends Api {
   bool fail = false; // /messages 直接抛错,模拟服务端不可达
 
   @override
-  Future<Map<String, dynamic>> get(String path, [Map<String, String>? q]) async {
+  Future<Map<String, dynamic>> get(
+    String path, [
+    Map<String, String>? q,
+  ]) async {
     if (path.endsWith('/messages')) {
       if (fail) throw Exception('网络不可达');
       return gate?.future ?? {'messages': []};
@@ -29,13 +32,15 @@ class _FakeApi extends Api {
   }
 
   @override
-  Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async => {};
+  Future<Map<String, dynamic>> post(
+    String path, [
+    Map<String, dynamic>? body,
+  ]) async => {};
 
   @override
-  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel}) events(String sessionId) => (
-        events: const Stream<Map<String, dynamic>>.empty(),
-        cancel: () async {},
-      );
+  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
+  events(String sessionId) =>
+      (events: const Stream<Map<String, dynamic>>.empty(), cancel: () async {});
 }
 
 const _twoTurns = {
@@ -48,12 +53,20 @@ const _twoTurns = {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<(ChatController, _FakeApi)> host(WidgetTester tester, {bool reduceMotion = false}) async {
+  Future<(ChatController, _FakeApi)> host(
+    WidgetTester tester, {
+    bool reduceMotion = false,
+  }) async {
     // 预置一台服务器:否则 load() 判定 needsSetup 并把设置页推到聊天页上面
     SharedPreferences.setMockInitialValues({
       ServerProfile.kList: jsonEncode([
-        ServerProfile(id: 'a', name: '测试', serverUrl: 'http://127.0.0.1:1', token: 'x', cwd: '/')
-            .toJson(),
+        ServerProfile(
+          id: 'a',
+          name: '测试',
+          serverUrl: 'http://127.0.0.1:1',
+          token: 'x',
+          cwd: '/',
+        ).toJson(),
       ]),
       ServerProfile.kActive: 'a',
     });
@@ -63,7 +76,8 @@ void main() {
         home: Builder(
           // 只改 disableAnimations,保留真实视口尺寸(骨架按屏宽算假气泡宽度)
           builder: (context) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+            data: MediaQuery.of(context)
+                .copyWith(disableAnimations: reduceMotion),
             child: const ChatScreen(),
           ),
         ),
@@ -94,11 +108,18 @@ void main() {
     expect(c.loadingHistory, isTrue);
     expect(find.byType(HistorySkeleton), findsOneWidget);
     expect(
-      find.descendant(of: find.byType(HistorySkeleton), matching: find.byType(ShaderMask)),
+      find.descendant(
+        of: find.byType(HistorySkeleton),
+        matching: find.byType(ShaderMask),
+      ),
       findsWidgets,
       reason: '微光动画在跑',
     );
-    expect(find.textContaining('你的 AI 编程助手'), findsNothing, reason: '不该停在新会话空态');
+    expect(
+      find.textContaining('你的 AI 编程助手'),
+      findsNothing,
+      reason: '不该停在新会话空态',
+    );
 
     fake.gate!.complete(_twoTurns);
     await opening;
@@ -118,7 +139,11 @@ void main() {
     fake.gate!.complete({'messages': []});
     await opening;
     await tester.pumpAndSettle();
-    expect(find.byType(HistorySkeleton), findsNothing, reason: 'loadingHistory 翻 false 要触发整页重建');
+    expect(
+      find.byType(HistorySkeleton),
+      findsNothing,
+      reason: 'loadingHistory 翻 false 要触发整页重建',
+    );
     expect(find.textContaining('你的 AI 编程助手'), findsOneWidget);
   });
 
@@ -129,7 +154,10 @@ void main() {
     await twoPumps(tester);
     expect(find.byType(HistorySkeleton), findsOneWidget);
     expect(
-      find.descendant(of: find.byType(HistorySkeleton), matching: find.byType(ShaderMask)),
+      find.descendant(
+        of: find.byType(HistorySkeleton),
+        matching: find.byType(ShaderMask),
+      ),
       findsNothing,
     );
     fake.gate!.complete(_twoTurns);

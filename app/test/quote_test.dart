@@ -165,7 +165,7 @@ void main() {
                 if (withInput)
                   ListenableBuilder(
                     listenable: c,
-                    builder: (_, __) => InputBar(c),
+                    builder: (_, _) => InputBar(c),
                   ),
               ],
             ),

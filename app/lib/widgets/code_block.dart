@@ -139,7 +139,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
               1 -
               ('\n'.allMatches(shown).length + 1)
         : 0;
-    TextStyle _mono() => TextStyle(
+    TextStyle mono() => TextStyle(
       fontSize: widget.fontSize,
       height: 1.4,
       color: widget.color ?? cs.onSurface,
@@ -149,8 +149,8 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.fromLTRB(12, 10, 40, truncated ? 2 : 10),
       child: SelectableText.rich(
-        codeSpan(context, shown, widget.language, base: _mono()),
-        style: _mono(),
+        codeSpan(context, shown, widget.language, base: mono()),
+        style: mono(),
         contextMenuBuilder: (ctx, e) =>
             codeContextMenu(ctx, e, full: widget.code),
       ),

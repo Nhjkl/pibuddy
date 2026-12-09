@@ -148,20 +148,21 @@ class Api {
     List<int> bytes, {
     void Function(int sent)? onProgress,
   }) async {
-    final req = _ProgressRequest(
-      uri('/api/upload', {'name': name}),
-      bytes,
-      onProgress,
-    )..headers.addAll({
-      'authorization': 'Bearer ${s.token}',
-      'content-type': 'application/octet-stream',
-    });
+    final req =
+        _ProgressRequest(uri('/api/upload', {'name': name}), bytes, onProgress)
+          ..headers.addAll({
+            'authorization': 'Bearer ${s.token}',
+            'content-type': 'application/octet-stream',
+          });
     final res = await req.send().timeout(const Duration(seconds: 120));
-    final body = await res.stream
-        .toBytes()
-        .timeout(const Duration(seconds: 30));
+    final body = await res.stream.toBytes().timeout(
+      const Duration(seconds: 30),
+    );
     if (res.statusCode >= 400) {
-      throw ApiException(res.statusCode, utf8.decode(body, allowMalformed: true));
+      throw ApiException(
+        res.statusCode,
+        utf8.decode(body, allowMalformed: true),
+      );
     }
     final data = _decode(http.Response.bytes(body, res.statusCode));
     return Uploaded(
@@ -205,7 +206,8 @@ class Api {
       connectSse(uri('/api/sessions/$sessionId/events').toString(), s.token);
 
   /// 全局事件流(后台会话完成通知等,与具体会话无关)
-  SseHandle globalEvents() => connectSse(uri('/api/events').toString(), s.token);
+  SseHandle globalEvents() =>
+      connectSse(uri('/api/events').toString(), s.token);
 
   /// 项目脚本运行流:先补快照再直播
   SseHandle runEvents(String runId) =>

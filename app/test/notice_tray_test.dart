@@ -138,9 +138,7 @@ void main() {
     c1.markNoticeRead('s9', c1.notices.where((n) => n.sid == 's9').first.ts);
     expect(c1.notices.length, 1);
     expect(
-      await until(
-        () => decodeNotices(p[K.notices(fake.baseUrl)]).length == 1,
-      ),
+      await until(() => decodeNotices(p[K.notices(fake.baseUrl)]).length == 1),
       isTrue,
     );
   });
@@ -284,10 +282,7 @@ void main() {
     addTearDown(c.dispose);
     await c.applySettings(); // 基线:两个都写 seen,不报
     final p = Store.instance as MemStore;
-    expect(
-      await until(() => p[K.seen(fake.baseUrl)] != null),
-      isTrue,
-    );
+    expect(await until(() => p[K.seen(fake.baseUrl)] != null), isTrue);
     expect(c.notices, isEmpty);
 
     fake.sessions[0]

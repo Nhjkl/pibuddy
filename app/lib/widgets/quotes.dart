@@ -18,9 +18,8 @@ class QuoteScope extends InheritedWidget {
   final QuoteCallback onQuote;
   const QuoteScope({super.key, required this.onQuote, required super.child});
 
-  static QuoteCallback? maybeOf(BuildContext context) => context
-      .getInheritedWidgetOfExactType<QuoteScope>()
-      ?.onQuote;
+  static QuoteCallback? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<QuoteScope>()?.onQuote;
 
   @override
   bool updateShouldNotify(QuoteScope old) => onQuote != old.onQuote;
@@ -104,7 +103,7 @@ class PendingQuoteStrip extends StatelessWidget {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: c.pendingQuotes.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder: (bc, i) {
             final q = c.pendingQuotes[i];
             return Container(
@@ -199,7 +198,10 @@ Future<void> showQuotePreview(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     '过长已截断(保留前 $quoteMaxLen 字)',
-                    style: TextStyle(fontSize: T.fsMicro, color: ctx.palette.microInk),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      color: ctx.palette.microInk,
+                    ),
                   ),
                 ),
               const SizedBox(height: 8),

@@ -14,9 +14,7 @@ class _RmWrapper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(disableAnimations: true),
+      data: MediaQuery.of(context).copyWith(disableAnimations: true),
       child: child,
     );
   }

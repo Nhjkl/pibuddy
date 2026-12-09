@@ -11,12 +11,10 @@ void main() {
   ToolItem askTool({
     bool running = false,
     String result = '',
-    String preview =
-        '{"question":"部署到哪个环境?","options":["staging","production"],"hint":"选错要回滚"}',
-  }) =>
-      ToolItem(id: 'ask0', name: 'ask_user', preview: preview)
-        ..running = running
-        ..result = result;
+    String preview = '{"question":"部署到哪个环境?","options":["staging","production"],"hint":"选错要回滚"}',
+  }) => ToolItem(id: 'ask0', name: 'ask_user', preview: preview)
+    ..running = running
+    ..result = result;
 
   ChatController build({
     required List<ToolItem> tools,
@@ -25,7 +23,9 @@ void main() {
   }) {
     final c = ChatController();
     addTearDown(c.dispose);
-    final u = UserMsg('run')..ts = 1000..runOpen = open;
+    final u = UserMsg('run')
+      ..ts = 1000
+      ..runOpen = open;
     c.items.add(u);
     final a = AssistantMsg()
       ..streaming = false
@@ -37,8 +37,11 @@ void main() {
     return c;
   }
 
-  Future<ChatController> pump(WidgetTester tester, ChatController c,
-      {bool settle = true}) async {
+  Future<ChatController> pump(
+    WidgetTester tester,
+    ChatController c, {
+    bool settle = true,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -59,10 +62,12 @@ void main() {
     return c;
   }
 
-  Finder strip() => find.ancestor(
+  Finder strip() => find
+      .ancestor(
         of: find.byIcon(Icons.expand_more),
         matching: find.byType(Material),
-      ).first;
+      )
+      .first;
 
   Set<IconData?> breathing(WidgetTester tester) => tester
       .widgetList(
@@ -80,12 +85,14 @@ void main() {
   testWidgets('折叠条:决策独立 ❓ chip 计数,不混进工具 ×N;挂起中 ❓ 呼吸', (tester) async {
     final c = await pump(
       tester,
-      build(tools: [
-        ToolItem(id: 'b0', name: 'bash', title: 'ls')..running = false,
-        ToolItem(id: 'b1', name: 'bash', title: 'pwd')..running = false,
-        askTool(running: false, result: '用户选择了：staging'),
-        askTool(running: true),
-      ]),
+      build(
+        tools: [
+          ToolItem(id: 'b0', name: 'bash', title: 'ls')..running = false,
+          ToolItem(id: 'b1', name: 'bash', title: 'pwd')..running = false,
+          askTool(running: false, result: '用户选择了：staging'),
+          askTool(running: true),
+        ],
+      ),
       settle: false,
     );
 
@@ -97,11 +104,7 @@ void main() {
     expect(find.text('部署到哪个环境?'), findsNothing); // 收着,不泄漏到条上
 
     // 答完:❓ 结算静止,呼吸退场
-    c.items
-        .whereType<AssistantMsg>()
-        .first
-        .tools
-        .last
+    c.items.whereType<AssistantMsg>().first.tools.last
       ..running = false
       ..result = '用户选择了：staging';
     c.refresh();
@@ -132,14 +135,16 @@ void main() {
     // 选中样式 = thinkingBg 浅底;未选 = 无底色线框。
     // 胶囊容器 = Wrap 内、勾/文字的最近 Container(时间轴外层容器的底色不参与)
     Container pillOf(Finder inner) => tester.widget<Container>(
-          find.ancestor(
+      find
+          .ancestor(
             of: inner,
             matching: find.descendant(
               of: find.byType(Wrap),
               matching: find.byType(Container),
             ),
-          ).first,
-        );
+          )
+          .first,
+    );
     final chosenFill =
         (pillOf(find.byIcon(Icons.check).last).decoration as BoxDecoration)
             .color;
@@ -161,10 +166,13 @@ void main() {
   testWidgets('时间轴问答行:取消=灰态+已取消;挂起=转圈+线框胶囊', (tester) async {
     final c = await pump(
       tester,
-      build(open: true, tools: [
-        askTool(result: '用户取消了这次选择，没有给出答案。'),
-        askTool(running: true),
-      ]),
+      build(
+        open: true,
+        tools: [
+          askTool(result: '用户取消了这次选择，没有给出答案。'),
+          askTool(running: true),
+        ],
+      ),
       settle: false,
     );
     expect(find.text('已取消'), findsOneWidget);
@@ -181,28 +189,34 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
-  testWidgets('时间轴问答行:挂起中推荐项线框高亮(无勾);自动应答=「自动」小标+推荐项选中', (
-    tester,
-  ) async {
-    const rec = '{"question":"部署到哪个环境?","options":["staging","production"],"recommended":1}';
+  testWidgets('时间轴问答行:挂起中推荐项线框高亮(无勾);自动应答=「自动」小标+推荐项选中', (tester) async {
+    const rec =
+        '{"question":"部署到哪个环境?","options":["staging","production"],"recommended":1}';
     final c = await pump(
       tester,
       build(open: true, tools: [askTool(running: true, preview: rec)]),
       settle: false,
     );
     // 挂起:推荐项 production 线框高亮但没勾(免得像已选);staging 普通线框
-    BoxDecoration pillOf(String label) => (tester.widget<Container>(
-          find
-              .ancestor(
-                of: find.text(label),
-                matching: find.descendant(
-                  of: find.byType(Wrap),
-                  matching: find.byType(Container),
-                ),
-              )
-              .first,
-        ).decoration as BoxDecoration);
-    expect((pillOf('production').border as Border).top.color, isNot((pillOf('staging').border as Border).top.color));
+    BoxDecoration pillOf(String label) =>
+        (tester
+                .widget<Container>(
+                  find
+                      .ancestor(
+                        of: find.text(label),
+                        matching: find.descendant(
+                          of: find.byType(Wrap),
+                          matching: find.byType(Container),
+                        ),
+                      )
+                      .first,
+                )
+                .decoration
+            as BoxDecoration);
+    expect(
+      (pillOf('production').border as Border).top.color,
+      isNot((pillOf('staging').border as Border).top.color),
+    );
     expect(find.byIcon(Icons.check), findsNothing);
     expect(find.text('自动'), findsNothing);
 
@@ -270,40 +284,51 @@ void main() {
     // 自定义回答
     expect(AskStep.of(askTool(result: '用户选择了：都行'))!.answer, '都行');
     // 取消 / 中止
+    expect(AskStep.of(askTool(result: '用户取消了这次选择，没有给出答案。'))!.cancelled, isTrue);
     expect(
-        AskStep.of(askTool(result: '用户取消了这次选择，没有给出答案。'))!.cancelled, isTrue);
-    expect(AskStep.of(askTool(result: 'ask_user cancelled: aborted'))!
-        .cancelled, isTrue);
+      AskStep.of(askTool(result: 'ask_user cancelled: aborted'))!.cancelled,
+      isTrue,
+    );
     // 挂起
     expect(AskStep.of(askTool(running: true))!.pending, isTrue);
     // 自动应答(倒计时到点按推荐项):answer 取推荐项,auto 标记;recommended 从 preview 解析
-    final auto = AskStep.of(askTool(
-      preview: '{"question":"q","options":["a","b"],"recommended":1}',
-      result: '用户未操作，已按推荐自动选择：b',
-    ))!;
+    final auto = AskStep.of(
+      askTool(
+        preview: '{"question":"q","options":["a","b"],"recommended":1}',
+        result: '用户未操作，已按推荐自动选择：b',
+      ),
+    )!;
     expect(auto.answer, 'b');
     expect(auto.auto, isTrue);
     expect(auto.cancelled, isFalse);
     expect(ok.auto, isFalse);
-    final pending = AskStep.of(askTool(
-      running: true,
-      preview: '{"question":"q","options":["a","b"],"recommended":1}',
-    ))!;
+    final pending = AskStep.of(
+      askTool(
+        running: true,
+        preview: '{"question":"q","options":["a","b"],"recommended":1}',
+      ),
+    )!;
     expect(pending.recommended, 1);
-    expect(AskStep.of(askTool(running: true))!.recommended, -1); // 没给 recommended:不标
-    final oob = AskStep.of(askTool(
-      running: true,
-      preview: '{"question":"q","options":["a"],"recommended":3}',
-    ))!;
+    expect(
+      AskStep.of(askTool(running: true))!.recommended,
+      -1,
+    ); // 没给 recommended:不标
+    final oob = AskStep.of(
+      askTool(
+        running: true,
+        preview: '{"question":"q","options":["a"],"recommended":3}',
+      ),
+    )!;
     expect(oob.recommended, -1); // 越界:不标
     // 无结果且未跑(历史截断):按未答收场
     expect(AskStep.of(askTool())!.cancelled, isTrue);
     // preview 坏 JSON:标题回退,不抛
-    final bad = AskStep.of(ToolItem(id: 'a', name: 'ask_user', preview: '{oops'));
+    final bad = AskStep.of(
+      ToolItem(id: 'a', name: 'ask_user', preview: '{oops'),
+    );
     expect(bad, isNotNull);
     expect(bad!.question, '决策询问');
     // 未知结果文案:整段当答案
-    expect(
-        AskStep.of(askTool(result: '未来格式:xxx'))!.answer, '未来格式:xxx');
+    expect(AskStep.of(askTool(result: '未来格式:xxx'))!.answer, '未来格式:xxx');
   });
 }

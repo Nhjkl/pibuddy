@@ -151,7 +151,9 @@ class _AttachButtonState extends State<AttachButton> {
         name,
         bytes,
         onProgress: (sent) {
-          if (mounted) c.uploading.value = UploadProgress(name, sent, bytes.length);
+          if (mounted) {
+            c.uploading.value = UploadProgress(name, sent, bytes.length);
+          }
         },
       );
     } finally {
@@ -175,7 +177,11 @@ class _AttachButtonState extends State<AttachButton> {
             constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Icon(Icons.add_rounded, size: 28, color: cs.onSurfaceVariant),
+              child: Icon(
+                Icons.add_rounded,
+                size: 28,
+                color: cs.onSurfaceVariant,
+              ),
             ),
           ),
         ),
@@ -204,7 +210,7 @@ class PendingFileStrip extends StatelessWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: files.length + (up == null ? 0 : 1),
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (bc, i) {
                 if (up != null && i == 0) {
                   return _ProgressChip(
@@ -217,9 +223,7 @@ class PendingFileStrip extends StatelessWidget {
                 return _PendingFileChip(
                   name: f.name,
                   size: f.size,
-                  onRemove: () => c.removePendingFile(
-                    i - (up == null ? 0 : 1),
-                  ),
+                  onRemove: () => c.removePendingFile(i - (up == null ? 0 : 1)),
                 );
               },
             ),
@@ -460,7 +464,14 @@ class FileCard extends StatelessWidget {
                                   path,
                                   name,
                                 ).catchError((_) => false);
-                                if (!ok && ctx.mounted) toast(ctx, '无法打开下载链接', error: true, small: true);
+                                if (!ok && ctx.mounted) {
+                                  toast(
+                                    ctx,
+                                    '无法打开下载链接',
+                                    error: true,
+                                    small: true,
+                                  );
+                                }
                               },
                         icon: const Icon(Icons.download_outlined, size: 18),
                         label: Text(kIsWeb ? '下载' : '下载 / 打开'),

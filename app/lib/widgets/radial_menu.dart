@@ -11,9 +11,11 @@ class RadialAction {
   final Color color;
   final VoidCallback? onTap;
   final bool dividedAbove;
+
   /// true = 不占栈里一根胶囊,收进栈底一行紧凑图标条(菜单信息架构:脚本胶囊
   /// 是主要视觉,管理类固定项全部降级到图标条);[label] 仍用于长按提示与读屏。
   final bool compact;
+
   /// 测试锚点(图标条没有文字,用 key 找)。
   final Key? key;
   const RadialAction({
@@ -107,14 +109,14 @@ RadialMenu openRadialMenu({
   final cs = Theme.of(context).colorScheme;
   late final RadialMenu menu;
   Widget view() => _RadialMenuView(
-        cs: cs,
-        center: center,
-        actions: actionsBuilder?.call() ?? actions ?? const <RadialAction>[],
-        centerIcon: centerIcon,
-        centerTooltip: centerTooltip,
-        alignLeft: left,
-        onDismiss: menu.close,
-      );
+    cs: cs,
+    center: center,
+    actions: actionsBuilder?.call() ?? actions ?? const <RadialAction>[],
+    centerIcon: centerIcon,
+    centerTooltip: centerTooltip,
+    alignLeft: left,
+    onDismiss: menu.close,
+  );
   final entry = OverlayEntry(
     builder: (_) => listenable == null
         ? view()
@@ -152,8 +154,14 @@ class _RadialMenuView extends StatelessWidget {
     const chipW = 40.0;
     const chipGap = 6.0;
     // compact 项收进栈底图标条,不占胶囊;普通项(脚本/停止/主行动)竖排
-    final pills = [for (final a in actions) if (!a.compact) a];
-    final footer = [for (final a in actions) if (a.compact) a];
+    final pills = [
+      for (final a in actions)
+        if (!a.compact) a,
+    ];
+    final footer = [
+      for (final a in actions)
+        if (a.compact) a,
+    ];
     final footerW = footer.length * chipW + (footer.length - 1) * chipGap;
     // 栈高 = 胶囊 + 普通间隔;分组处用 dividerH 替代普通间隔
     var stackH = 0.0;
@@ -199,13 +207,17 @@ class _RadialMenuView extends StatelessWidget {
                 offset: Offset(0, (1 - v) * 24),
                 child: Transform.scale(
                   scale: 0.72 + 0.28 * v,
-                  alignment: alignLeft ? Alignment.bottomLeft : Alignment.bottomRight,
+                  alignment: alignLeft
+                      ? Alignment.bottomLeft
+                      : Alignment.bottomRight,
                   child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
                 ),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: alignLeft ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+                crossAxisAlignment: alignLeft
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.end,
                 children: [
                   for (var i = 0; i < pills.length; i++) ...[
                     if (i > 0 && pills[i].dividedAbove)
@@ -262,7 +274,11 @@ class _RadialMenuView extends StatelessWidget {
   }
 
   /// 动作可点壳:禁用淡显 + Material/InkWell,点按先收菜单再执行
-  Widget _actionTap({required RadialAction a, Key? key, required Widget child}) {
+  Widget _actionTap({
+    required RadialAction a,
+    Key? key,
+    required Widget child,
+  }) {
     final disabled = a.onTap == null;
     final r = BorderRadius.circular(12);
     return Opacity(
@@ -278,9 +294,9 @@ class _RadialMenuView extends StatelessWidget {
           onTap: disabled
               ? null
               : () {
-                onDismiss();
-                a.onTap!();
-              },
+                  onDismiss();
+                  a.onTap!();
+                },
           child: child,
         ),
       ),
@@ -306,9 +322,7 @@ class _RadialMenuView extends StatelessWidget {
                 style: TextStyle(
                   fontSize: T.fsLabel,
                   fontWeight: FontWeight.w600,
-                  color: cs.onSurface.withValues(
-                    alpha: disabled ? 0.5 : 0.9,
-                  ),
+                  color: cs.onSurface.withValues(alpha: disabled ? 0.5 : 0.9),
                 ),
               ),
             ],

@@ -30,9 +30,7 @@ void main() {
     // markdown 输出多为 Text.rich/RichText:遍历 span 树按纯文本匹配,
     // 返回该 span 的 style(比 Text.style 更贴近真实渲染)
     TextStyle? hit;
-    for (final rt in tester.widgetList<RichText>(
-      find.byType(RichText),
-    )) {
+    for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
       // 取"最深"的匹配 span:flutter_markdown 的块级 root(正文样式)也 contains 文本,
       // 真正的标题/行内 code 样式在叶子 span 上
       void walk(TextSpan span) {
@@ -56,10 +54,7 @@ void main() {
   }
 
   testWidgets('h1/h2/h3 标题加粗且字号递减', (tester) async {
-    await pumpAnswer(
-      tester,
-      '# 一级标题\n## 二级标题\n### 三级标题\n正文内容',
-    );
+    await pumpAnswer(tester, '# 一级标题\n## 二级标题\n### 三级标题\n正文内容');
     final h1 = textStyleOf(tester, '一级标题');
     final h2 = textStyleOf(tester, '二级标题');
     final h3 = textStyleOf(tester, '三级标题');
@@ -75,7 +70,8 @@ void main() {
 
   testWidgets('行内 code 不用链接青色', (tester) async {
     await pumpAnswer(tester, '调用 `foo_bar` 函数即可');
-    final cs = Theme.of(tester.element(find.byType(TranscriptView))).colorScheme;
+    final cs = Theme.of(tester.element(find.byType(TranscriptView)))
+        .colorScheme;
     final code = textStyleOf(tester, 'foo_bar');
     expect(code, isNotNull);
     expect(code!.color, isNot(cs.primary));

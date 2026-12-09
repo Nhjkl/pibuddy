@@ -101,10 +101,11 @@ class _FakeApi extends Api {
         'workspaces': visible,
       };
     }
-    if (path == '/api/sessions')
+    if (path == '/api/sessions') {
       return {
         'sessions': [...?byCwd[q?['cwd']]],
       };
+    }
     return {};
   }
 

@@ -40,10 +40,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
-    Finder strip() => find.ancestor(
-      of: find.byIcon(Icons.expand_more),
-      matching: find.byType(Material),
-    ).first;
+    Finder strip() => find
+        .ancestor(
+          of: find.byIcon(Icons.expand_more),
+          matching: find.byType(Material),
+        )
+        .first;
 
     // 尾部:仅耗时贴右;没有字数/分类/轮数文字
     expect(find.text('16s'), findsOneWidget);
@@ -90,10 +92,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
-    Finder strip() => find.ancestor(
-      of: find.byIcon(Icons.expand_more),
-      matching: find.byType(Material),
-    ).first;
+    Finder strip() => find
+        .ancestor(
+          of: find.byIcon(Icons.expand_more),
+          matching: find.byType(Material),
+        )
+        .first;
     Finder breaths() => find.descendant(
       of: strip(),
       matching: find.byWidgetPredicate(
@@ -172,7 +176,8 @@ void main() {
     c.items.add(u);
     final a = AssistantMsg()
       ..thinking = '第一段'
-      ..thinkSegs = 1 // 真实流式里首个 thinking delta 就会计段
+      ..thinkSegs =
+          1 // 真实流式里首个 thinking delta 就会计段
       ..thinkOpen = true
       ..streaming = true
       ..ts = 9000;
@@ -196,10 +201,12 @@ void main() {
     }
 
     // 折叠条 = chevron 所在的 Material 面;弹跳中的图标 = active 的 _Breath
-    Finder strip() => find.ancestor(
-      of: find.byIcon(Icons.expand_more),
-      matching: find.byType(Material),
-    ).first;
+    Finder strip() => find
+        .ancestor(
+          of: find.byIcon(Icons.expand_more),
+          matching: find.byType(Material),
+        )
+        .first;
     // 条内弹跳中的图标:工作中 _Breath active=true(实心+弹跳压扁,已无 Opacity),静止时裸 Icon
     Set<IconData?> breathing() => tester
         .widgetList(
@@ -231,7 +238,7 @@ void main() {
     expect(breathing(), {Icons.psychology_alt});
 
     // 工具开跑:🧠 结算静止,⌨ 呼吸
-    a..thinkOpen = false;
+    a.thinkOpen = false;
     a.tools.add(ToolItem(id: 'b0', name: 'bash')..running = true);
     c.refresh();
     await tester.pump();
@@ -253,7 +260,9 @@ void main() {
         ),
       ))
         tester.widget<Icon>(
-          find.descendant(of: find.byWidget(b), matching: find.byType(Icon)).first,
+          find
+              .descendant(of: find.byWidget(b), matching: find.byType(Icon))
+              .first,
         ),
     };
     final tops = <double>[];
@@ -311,10 +320,12 @@ void main() {
         ),
       ),
     );
-    Finder strip() => find.ancestor(
-      of: find.byIcon(Icons.expand_more),
-      matching: find.byType(Material),
-    ).first;
+    Finder strip() => find
+        .ancestor(
+          of: find.byIcon(Icons.expand_more),
+          matching: find.byType(Material),
+        )
+        .first;
     // 条内弹跳中的图标:工作中 _Breath active=true(实心+弹跳压扁,已无 Opacity),静止时裸 Icon
     Set<IconData?> breathing() => tester
         .widgetList(
@@ -391,10 +402,12 @@ void main() {
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
     await tester.pumpAndSettle();
-    Finder strip() => find.ancestor(
-      of: find.byIcon(Icons.expand_more),
-      matching: find.byType(Material),
-    ).first;
+    Finder strip() => find
+        .ancestor(
+          of: find.byIcon(Icons.expand_more),
+          matching: find.byType(Material),
+        )
+        .first;
 
     // 结构上没有 Wrap(换行已绝迹),走 FittedBox 超宽整体缩小
     expect(
@@ -407,7 +420,9 @@ void main() {
     );
     // 单行:所有 chip 图标同一顶线(缩放也按比例,顶线仍对齐)
     final tops = tester
-        .widgetList<Icon>(find.descendant(of: strip(), matching: find.byType(Icon)))
+        .widgetList<Icon>(
+          find.descendant(of: strip(), matching: find.byType(Icon)),
+        )
         .map((i) => tester.getRect(find.byWidget(i)).top)
         .toList();
     expect(tops.length, greaterThan(4)); // ☁🧠曦✕💬+chevron 都在

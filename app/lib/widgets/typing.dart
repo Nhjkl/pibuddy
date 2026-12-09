@@ -20,6 +20,7 @@ class Typewriter extends StatefulWidget {
   final VoidCallback? onGrow;
   final Widget Function(String shown) builder;
   const Typewriter({
+    super.key,
     required this.text,
     required this.streaming,
     required this.builder,

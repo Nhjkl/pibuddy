@@ -230,14 +230,14 @@ class _GalleryPageState extends State<_GalleryPage>
     final end = zoomed
         ? Matrix4.identity()
         : (Matrix4.identity()
-              // 以点击处为中心放大:该点缩放前后不动(位移 = -(s-1)·p)
-              ..translateByDouble(
-                -d.localPosition.dx * (s - 1),
-                -d.localPosition.dy * (s - 1),
-                0,
-                1,
-              )
-              ..scaleByDouble(s, s, s, 1));
+            // 以点击处为中心放大:该点缩放前后不动(位移 = -(s-1)·p)
+            ..translateByDouble(
+              -d.localPosition.dx * (s - 1),
+              -d.localPosition.dy * (s - 1),
+              0,
+              1,
+            )
+            ..scaleByDouble(s, s, s, 1));
     _tween = Matrix4Tween(begin: _tc.value.clone(), end: end);
     _anim.forward(from: 0);
   }
@@ -288,4 +288,3 @@ class _GalleryPageState extends State<_GalleryPage>
     );
   }
 }
-

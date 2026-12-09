@@ -137,7 +137,14 @@ class RunOutput {
   final int size;
   final bool fresh; // 本次运行新产出
   final bool exists; // 文件现在还在吗(产物历史索引现查,后续构建清掉后 false)
-  const RunOutput(this.path, this.name, this.rel, this.size, this.fresh, [this.exists = true]);
+  const RunOutput(
+    this.path,
+    this.name,
+    this.rel,
+    this.size,
+    this.fresh, [
+    this.exists = true,
+  ]);
 
   factory RunOutput.fromMap(Map<String, dynamic> m) => RunOutput(
     '${m['path'] ?? ''}',
@@ -160,7 +167,16 @@ class OutputRec {
   final int endedAt;
   final String cwd;
   final List<RunOutput> outputs;
-  const OutputRec(this.runId, this.scriptId, this.title, this.state, this.startedAt, this.endedAt, this.cwd, this.outputs);
+  const OutputRec(
+    this.runId,
+    this.scriptId,
+    this.title,
+    this.state,
+    this.startedAt,
+    this.endedAt,
+    this.cwd,
+    this.outputs,
+  );
 
   factory OutputRec.fromMap(Map<String, dynamic> m) => OutputRec(
     '${m['runId'] ?? ''}',
@@ -170,7 +186,9 @@ class OutputRec {
     (m['startedAt'] as num?)?.toInt() ?? 0,
     (m['endedAt'] as num?)?.toInt() ?? 0,
     '${m['cwd'] ?? ''}',
-    ((m['outputs'] as List?) ?? []).map((e) => RunOutput.fromMap(e as Map<String, dynamic>)).toList(),
+    ((m['outputs'] as List?) ?? [])
+        .map((e) => RunOutput.fromMap(e as Map<String, dynamic>))
+        .toList(),
   );
 }
 
@@ -258,7 +276,9 @@ class ScriptRun {
             )
             .toList(),
         dropped: (m['dropped'] as num?)?.toInt() ?? 0,
-        outputs: ((m['outputs'] as List?) ?? []).map((e) => RunOutput.fromMap(e as Map<String, dynamic>)).toList(),
+        outputs: ((m['outputs'] as List?) ?? [])
+            .map((e) => RunOutput.fromMap(e as Map<String, dynamic>))
+            .toList(),
         logFile: '${m['logFile'] ?? ''}',
         long: m['long'] == true || (script?.long ?? false),
         port: (m['port'] as num?)?.toInt() ?? script?.port ?? 0,
@@ -276,16 +296,19 @@ class ScriptRun {
     timedOut = n.timedOut;
     aborted = n.aborted;
     error = n.error;
-    if (n.steps.isNotEmpty)
+    if (n.steps.isNotEmpty) {
       steps
         ..clear()
         ..addAll(n.steps);
-    if (n.lines.isNotEmpty)
+    }
+    if (n.lines.isNotEmpty) {
       lines
         ..clear()
         ..addAll(n.lines);
-    if (m['dropped'] != null)
+    }
+    if (m['dropped'] != null) {
       dropped = n.dropped; // done 事件不带 dropped,别把「省略 N 行」徽标清零
+    }
     if (n.outputs.isNotEmpty) outputs = n.outputs;
     if (n.logFile.isNotEmpty) logFile = n.logFile;
   }
@@ -481,7 +504,10 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       m = await api.post(
         '/api/scripts/run?cwd=${Uri.encodeQueryComponent(cwd)}&id=${Uri.encodeQueryComponent(s.id)}',
-        {'params': args, 'confirm': s.confirm.isNotEmpty}, // 带 @confirm 的脚本调用方必先弹过确认框
+        {
+          'params': args,
+          'confirm': s.confirm.isNotEmpty,
+        }, // 带 @confirm 的脚本调用方必先弹过确认框
       );
     } on ApiException catch (e) {
       String code = '', msg = e.body;
@@ -571,8 +597,11 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     Future.delayed(Duration(seconds: seconds), () {
       if (_disposed) return; // dispose 不清 runs,回调会看到 run 还在跑而错误 attach
       final r = runs[runId];
-      if (r == null || !r.running || (_subs.containsKey(runId) && !r.detached))
+      if (r == null ||
+          !r.running ||
+          (_subs.containsKey(runId) && !r.detached)) {
         return;
+      }
       attach(api, r); // 连上会清零计数;再断会再排(直到 n>8 放弃,只剩手动重连)
     });
   }

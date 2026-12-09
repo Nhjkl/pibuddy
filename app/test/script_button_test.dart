@@ -20,21 +20,36 @@ class _SpyApi extends Api {
   Map<String, dynamic> reply = const {'runId': 'r-x'};
   Map<String, dynamic> getMap = const {}; // get 桶:refresh 解析 disabled 用
   @override
-  Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
+  Future<Map<String, dynamic>> post(
+    String path, [
+    Map<String, dynamic>? body,
+  ]) async {
     posts.add(path);
     return reply;
   }
 
   @override
-  Future<Map<String, dynamic>> get(String path, [Map<String, String>? q]) async => getMap;
+  Future<Map<String, dynamic>> get(
+    String path, [
+    Map<String, String>? q,
+  ]) async => getMap;
 
   @override
-  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel}) runEvents(String runId) {
+  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
+  runEvents(String runId) {
     // 直接给终态 hello 快照:真连 SSE 在测试里必然失败 → 退避重连 timer 会让测试炸 pending timer
     final ctrl = StreamController<Map<String, dynamic>>();
     ctrl.add({
       't': 'hello',
-      'run': {'id': runId, 'scriptId': 'hi', 'title': '打招呼', 'state': 'done', 'code': 0, 'startedAt': 1, 'ms': 5},
+      'run': {
+        'id': runId,
+        'scriptId': 'hi',
+        'title': '打招呼',
+        'state': 'done',
+        'code': 0,
+        'startedAt': 1,
+        'ms': 5,
+      },
     });
     ctrl.close();
     return (events: ctrl.stream, cancel: () async => ctrl.close());
@@ -46,7 +61,10 @@ class _ReplyApi extends Api {
   _ReplyApi(super.s);
   Map<String, dynamic> reply = {'ok': true};
   @override
-  Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async => reply;
+  Future<Map<String, dynamic>> post(
+    String path, [
+    Map<String, dynamic>? body,
+  ]) async => reply;
 }
 
 /// 只记录发送内容的控制器(不发网络请求)
@@ -68,20 +86,27 @@ Map<String, dynamic> _script(
   String group = '',
   List<Object> params = const [],
 }) => {
-      'id': id,
-      'file': '/p/.agents/scripts/$id.sh',
-      'root': '/p',
-      'title': title,
-      'group': group,
-      'type': type,
-      'confirm': confirm,
-      'prompt': prompt,
-      'params': params,
-      'outputs': <Object>[],
-    };
+  'id': id,
+  'file': '/p/.agents/scripts/$id.sh',
+  'root': '/p',
+  'title': title,
+  'group': group,
+  'type': type,
+  'confirm': confirm,
+  'prompt': prompt,
+  'params': params,
+  'outputs': <Object>[],
+};
 
-Widget _host(ChatController c) =>
-    MaterialApp(home: Scaffold(body: Column(children: [Align(alignment: Alignment.centerLeft, child: ScriptButton(c))])));
+Widget _host(ChatController c) => MaterialApp(
+  home: Scaffold(
+    body: Column(
+      children: [
+        Align(alignment: Alignment.centerLeft, child: ScriptButton(c)),
+      ],
+    ),
+  ),
+);
 
 final _btn = find.byKey(const ValueKey('script-button'));
 
@@ -95,12 +120,24 @@ void main() {
 
   group('模型', () {
     test('PbScript 三类判定与默认 title', () {
-      final s = PbScript.fromMap({'id': 'build', 'file': '/p/.agents/scripts/build.sh'});
+      final s = PbScript.fromMap({
+        'id': 'build',
+        'file': '/p/.agents/scripts/build.sh',
+      });
       expect(s.title, 'build');
       expect(s.isRun, isTrue);
-      final md = PbScript.fromMap({'id': '部署.md', 'file': '/p/.agents/scripts/部署.md', 'type': 'send', 'prompt': '部署到测试环境'});
+      final md = PbScript.fromMap({
+        'id': '部署.md',
+        'file': '/p/.agents/scripts/部署.md',
+        'type': 'send',
+        'prompt': '部署到测试环境',
+      });
       expect(md.isSend, isTrue);
-      expect(PbScript.fromMap({'id': 'doc', 'type': 'open', 'open': 'https://a.b'}).isOpen, isTrue);
+      expect(
+        PbScript.fromMap({'id': 'doc', 'type': 'open', 'open': 'https://a.b'})
+            .isOpen,
+        isTrue,
+      );
     });
 
     test('ScriptRun 状态:running/ok 与 done 事件合并', () {
@@ -119,7 +156,12 @@ void main() {
         'ms': 1234,
         'code': 0,
         'outputs': [
-          {'path': '/p/app-release.apk', 'name': 'app-release.apk', 'size': 2048, 'fresh': true}
+          {
+            'path': '/p/app-release.apk',
+            'name': 'app-release.apk',
+            'size': 2048,
+            'fresh': true,
+          },
         ],
       });
       expect(r.running, isFalse);
@@ -142,7 +184,10 @@ void main() {
     c.scripts.generatePrompt = '请按 project-scripts 规范为本项目生成按钮';
     c.scripts.loading = false;
     await tester.pumpWidget(_host(c));
-    expect(find.byTooltip('项目快捷按钮(还没生成,点开让 AI 生成)'), findsOneWidget); // 空项目:钮变淡但仍在
+    expect(
+      find.byTooltip('项目快捷按钮(还没生成,点开让 AI 生成)'),
+      findsOneWidget,
+    ); // 空项目:钮变淡但仍在
 
     await _openMenu(tester);
     expect(find.text('让 AI 生成项目按钮'), findsOneWidget);
@@ -168,16 +213,26 @@ void main() {
     addTearDown(c.dispose);
     c.api = Api(c.settings);
     c.scripts.scripts = [
-      PbScript.fromMap(_script('check', '检查', confirm: '会跑 analyze+test,大约 2 分钟')),
-      PbScript.fromMap(_script('deploy', '部署到测试', type: 'send', prompt: '把当前版本部署到测试环境')),
+      PbScript.fromMap(
+        _script('check', '检查', confirm: '会跑 analyze+test,大约 2 分钟'),
+      ),
+      PbScript.fromMap(
+        _script('deploy', '部署到测试', type: 'send', prompt: '把当前版本部署到测试环境'),
+      ),
     ];
     await tester.pumpWidget(_host(c));
     expect(find.text('检查'), findsNothing, reason: '没点开菜单时输入区不该铺一排按钮');
     await _openMenu(tester);
     expect(find.text('检查'), findsOneWidget);
     expect(find.text('部署到测试'), findsOneWidget);
-    expect(find.byKey(const ValueKey('menu-管理按钮')), findsOneWidget); // 图标条:无文字,按键找
-    expect(find.byKey(const ValueKey('menu-让 AI 补齐')), findsOneWidget); // 图标条:无文字,按键找
+    expect(
+      find.byKey(const ValueKey('menu-管理按钮')),
+      findsOneWidget,
+    ); // 图标条:无文字,按键找
+    expect(
+      find.byKey(const ValueKey('menu-让 AI 补齐')),
+      findsOneWidget,
+    ); // 图标条:无文字,按键找
 
     await tester.tap(find.text('部署到测试'));
     await tester.pumpAndSettle();
@@ -191,7 +246,9 @@ void main() {
     addTearDown(c.dispose);
     final api = _SpyApi(c.settings);
     c.api = api;
-    c.scripts.scripts = [PbScript.fromMap(_script('release', '发版', confirm: '会打 tag 并上传 APK'))];
+    c.scripts.scripts = [
+      PbScript.fromMap(_script('release', '发版', confirm: '会打 tag 并上传 APK')),
+    ];
     await tester.pumpWidget(_host(c));
 
     await _openMenu(tester);
@@ -221,7 +278,13 @@ void main() {
     expect(find.text('管理按钮'), findsNothing);
     expect(find.text('产物下载'), findsNothing);
     expect(find.text('刷新'), findsNothing);
-    for (final k in ['menu-管理按钮', 'menu-让 AI 补齐', 'menu-自定义', 'menu-产物下载', 'menu-刷新']) {
+    for (final k in [
+      'menu-管理按钮',
+      'menu-让 AI 补齐',
+      'menu-自定义',
+      'menu-产物下载',
+      'menu-刷新',
+    ]) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
   });
@@ -277,9 +340,15 @@ void main() {
     addTearDown(c.dispose);
     c.api = Api(c.settings);
     c.scripts.scripts = [
-      PbScript.fromMap(_script('release', '发版', params: [
-        {'name': 'version', 'default': '', 'hasDefault': true},
-      ])),
+      PbScript.fromMap(
+        _script(
+          'release',
+          '发版',
+          params: [
+            {'name': 'version', 'default': '', 'hasDefault': true},
+          ],
+        ),
+      ),
     ];
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
@@ -302,10 +371,17 @@ void main() {
     c.api = Api(c.settings);
     final now = DateTime.now().millisecondsSinceEpoch;
     c.scripts.scripts = [PbScript.fromMap(_script('check', '检查'))];
-    c.scripts.runs['r0'] = ScriptRun(
-      id: 'r0', scriptId: 'check', title: '检查', startedAt: now - 65000, endedAt: now - 2000, ms: 63000,
-    )..state = 'done'
-    ..logFile = '/tmp/pbs/r0.log'; // 「日志路径」钮只在 logFile 非空时出现
+    c.scripts.runs['r0'] =
+        ScriptRun(
+            id: 'r0',
+            scriptId: 'check',
+            title: '检查',
+            startedAt: now - 65000,
+            endedAt: now - 2000,
+            ms: 63000,
+          )
+          ..state = 'done'
+          ..logFile = '/tmp/pbs/r0.log'; // 「日志路径」钮只在 logFile 非空时出现
     c.scripts.lastRun['check'] = 'r0'; // lastRunOf 走 lastRun 索引,只塞 runs 不够
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
@@ -323,7 +399,9 @@ void main() {
     final c = _Fake();
     addTearDown(c.dispose);
     c.api = Api(c.settings);
-    c.scripts.scripts = [for (var i = 0; i < 8; i++) PbScript.fromMap(_script('s$i', '按钮$i'))];
+    c.scripts.scripts = [
+      for (var i = 0; i < 8; i++) PbScript.fromMap(_script('s$i', '按钮$i')),
+    ];
     await tester.pumpWidget(_host(c));
     await _openMenu(tester);
     await tester.tap(find.byKey(const ValueKey('menu-管理按钮')));
@@ -332,7 +410,10 @@ void main() {
     expect(find.text('其它'), findsNothing); // 单一未命名组不显组头
     await tester.enterText(find.byType(TextField), '按钮7');
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(InkWell, '按钮7'), findsOneWidget); // 卡片标题;搜索框输入内容也算 Text,用卡片 InkWell 限定
+    expect(
+      find.widgetWithText(InkWell, '按钮7'),
+      findsOneWidget,
+    ); // 卡片标题;搜索框输入内容也算 Text,用卡片 InkWell 限定
     expect(find.widgetWithText(InkWell, '按钮0'), findsNothing);
   });
 
@@ -346,9 +427,19 @@ void main() {
       PbScript.fromMap(_script('release', '发版')..['running'] = 'r1'),
       PbScript.fromMap(_script('check', '检查')),
     ];
-    c.scripts.runs['r1'] = ScriptRun(id: 'r1', scriptId: 'release', title: '发版', startedAt: now);
+    c.scripts.runs['r1'] = ScriptRun(
+      id: 'r1',
+      scriptId: 'release',
+      title: '发版',
+      startedAt: now,
+    );
     c.scripts.runs['r0'] = ScriptRun(
-      id: 'r0', scriptId: 'check', title: '检查', startedAt: now - 65000, endedAt: now - 2000, ms: 63000,
+      id: 'r0',
+      scriptId: 'check',
+      title: '检查',
+      startedAt: now - 65000,
+      endedAt: now - 2000,
+      ms: 63000,
     )..state = 'done';
     c.scripts.lastRun['check'] = 'r0'; // 卡底状态走 lastRunOf,只塞 runs 不够
     await tester.pumpWidget(_host(c));
@@ -370,7 +461,10 @@ void main() {
     c.api = Api(c.settings);
     c.scripts.generatePrompt = '请按规范生成按钮';
     await tester.pumpWidget(_host(c));
-    showManageSheet(tester.element(find.byType(Scaffold)), c); // 空项目菜单无「管理按钮」入口,直接开
+    showManageSheet(
+      tester.element(find.byType(Scaffold)),
+      c,
+    ); // 空项目菜单无「管理按钮」入口,直接开
     await tester.pumpAndSettle();
     expect(find.text('本项目还没有快捷按钮'), findsOneWidget);
     await tester.tap(find.text('让 AI 按规范生成'));
@@ -385,11 +479,31 @@ void main() {
     c.scripts.scripts = [s.copyWithRunning('r1')];
     c.scripts.lastRun['check'] = 'r1'; // 真实流程里由 start() 记下
     final now = DateTime.now().millisecondsSinceEpoch;
-    final run = ScriptRun(id: 'r1', scriptId: 'check', title: '检查', startedAt: now, long: false, port: 0, cwd: '/p')..detached = true;
+    final run = ScriptRun(
+      id: 'r1',
+      scriptId: 'check',
+      title: '检查',
+      startedAt: now,
+      long: false,
+      port: 0,
+      cwd: '/p',
+    )..detached = true;
     c.scripts.runs['r1'] = run;
     api.reply = {
       'ok': true,
-      'run': {'id': 'r1', 'scriptId': 'check', 'state': 'done', 'code': 0, 'ms': 32466, 'startedAt': now, 'endedAt': now + 32466, 'outputs': <Object>[], 'steps': <String>[], 'lines': <Object>[], 'logFile': '/tmp/x.log'},
+      'run': {
+        'id': 'r1',
+        'scriptId': 'check',
+        'state': 'done',
+        'code': 0,
+        'ms': 32466,
+        'startedAt': now,
+        'endedAt': now + 32466,
+        'outputs': <Object>[],
+        'steps': <String>[],
+        'lines': <Object>[],
+        'logFile': '/tmp/x.log',
+      },
     };
     await c.scripts.stop(api, 'r1');
     expect(run.running, isFalse);
@@ -408,7 +522,10 @@ void main() {
     final s = PbScript.fromMap({
       ..._script('deploy', '部署'),
       'params': [
-        {'name': 'env', 'choices': ['dev', 'prod']}, // 无默认
+        {
+          'name': 'env',
+          'choices': ['dev', 'prod'],
+        }, // 无默认
         {'name': 'dir', 'desc': '目录'},
       ],
     });
@@ -429,16 +546,27 @@ void main() {
     c.api = Api(c.settings);
     final now = DateTime.now().millisecondsSinceEpoch;
     c.scripts.runs['r9'] = ScriptRun(
-      id: 'r9', scriptId: 'check', title: '检查', startedAt: now - 60000, endedAt: now - 1000, ms: 59000,
+      id: 'r9',
+      scriptId: 'check',
+      title: '检查',
+      startedAt: now - 60000,
+      endedAt: now - 1000,
+      ms: 59000,
       steps: ['步骤一', '步骤二'],
-      lines: [RunLine('out', 'a1', 0), RunLine('out', 'b1', 1), RunLine('out', 'b2', 1)],
+      lines: [
+        RunLine('out', 'a1', 0),
+        RunLine('out', 'b1', 1),
+        RunLine('out', 'b2', 1),
+      ],
     )..state = 'done';
     await tester.pumpWidget(_host(c));
     showScriptRunSheet(tester.element(find.byType(Scaffold)), c, 'r9');
     await tester.pumpAndSettle();
     expect(find.text('b1'), findsOneWidget); // 最后一段默认展开
     // 「步骤二」在头部步骤 chip 里也有一份,用段头所在的 InkWell 限定
-    await tester.tap(find.ancestor(of: find.text('步骤二'), matching: find.byType(InkWell)).last);
+    await tester.tap(
+      find.ancestor(of: find.text('步骤二'), matching: find.byType(InkWell)).last,
+    );
     await tester.pumpAndSettle();
     expect(find.text('b1'), findsNothing); // 收起且不被 build 里的默认展开弹回
     expect(find.text('a1'), findsNothing); // 第一段保持收起
@@ -518,8 +646,12 @@ void main() {
       final sc = c.scripts;
       expect(sc.anyRunning, isFalse);
       sc.runs['rx'] = ScriptRun.fromMap({
-        'id': 'rx', 'scriptId': 'other-ws-btn', 'title': '远端构建',
-        'state': 'running', 'startedAt': 1000, 'cwd': '/other',
+        'id': 'rx',
+        'scriptId': 'other-ws-btn',
+        'title': '远端构建',
+        'state': 'running',
+        'startedAt': 1000,
+        'cwd': '/other',
       });
       expect(sc.anyRunning, isTrue, reason: '切走工作区后运行还在续,▷ 不能停转(review #9)');
     });
@@ -533,11 +665,20 @@ void main() {
       // abort 带回终态快照,stop() 才不会安排轮询 timer(测试结束还有 pending timer 会炸)
       api.reply = {
         'ok': true,
-        'run': {'id': 'rx', 'scriptId': 'other-ws-btn', 'state': 'aborted', 'startedAt': 1000},
+        'run': {
+          'id': 'rx',
+          'scriptId': 'other-ws-btn',
+          'state': 'aborted',
+          'startedAt': 1000,
+        },
       };
       c.scripts.runs['rx'] = ScriptRun.fromMap({
-        'id': 'rx', 'scriptId': 'other-ws-btn', 'title': '远端构建',
-        'state': 'running', 'startedAt': 1000, 'cwd': '/other',
+        'id': 'rx',
+        'scriptId': 'other-ws-btn',
+        'title': '远端构建',
+        'state': 'running',
+        'startedAt': 1000,
+        'cwd': '/other',
       });
       await tester.pumpWidget(_host(c));
       // 运行中每秒出帧,pumpAndSettle 不收敛,定步 pump
@@ -560,7 +701,11 @@ void main() {
         ..._script('deploy', '部署'),
         'confirm': '确认执行部署?',
         'params': [
-          {'name': 'env', 'default': 'prod', 'hasDefault': true}, // hasDefault 是服务端快照的显式标志位,不从 default 值推导
+          {
+            'name': 'env',
+            'default': 'prod',
+            'hasDefault': true,
+          }, // hasDefault 是服务端快照的显式标志位,不从 default 值推导
           {'name': 'dir', 'default': '/tmp', 'hasDefault': true},
         ],
       });
@@ -636,7 +781,10 @@ void main() {
   });
 
   group('管理页双列卡片(原型拍板 b)', () {
-    Future<ChatController> openManage(WidgetTester tester, ChatController c) async {
+    Future<ChatController> openManage(
+      WidgetTester tester,
+      ChatController c,
+    ) async {
       SharedPreferences.setMockInitialValues({});
       addTearDown(c.dispose);
       c.api = Api(c.settings);
@@ -650,10 +798,19 @@ void main() {
     testWidgets('双列卡片:标题/标签/状态;点卡体还是进操作菜单', (tester) async {
       final c = _Fake();
       c.scripts.scripts = [
-        PbScript.fromMap(_script('check', '检查', confirm: '会跑 analyze+test', params: [
-          {'name': 'target', 'hasDefault': true, 'default': 'web'},
-        ])),
-        PbScript.fromMap(_script('deploy', '部署到测试', type: 'send', prompt: '部署')),
+        PbScript.fromMap(
+          _script(
+            'check',
+            '检查',
+            confirm: '会跑 analyze+test',
+            params: [
+              {'name': 'target', 'hasDefault': true, 'default': 'web'},
+            ],
+          ),
+        ),
+        PbScript.fromMap(
+          _script('deploy', '部署到测试', type: 'send', prompt: '部署'),
+        ),
       ];
       await openManage(tester, c);
       expect(find.text('检查'), findsOneWidget);
@@ -670,7 +827,9 @@ void main() {
     testWidgets('行内快捷钮:跑走 tapScript(带确认先弹框),改/删只预填给 AI', (tester) async {
       final c = _Fake();
       c.scripts.scripts = [
-        PbScript.fromMap(_script('check', '检查', confirm: '会跑 analyze+test,大约 2 分钟')),
+        PbScript.fromMap(
+          _script('check', '检查', confirm: '会跑 analyze+test,大约 2 分钟'),
+        ),
       ];
       await openManage(tester, c);
       await tester.tap(find.bySemanticsLabel('修改按钮 检查'));
@@ -727,7 +886,9 @@ void main() {
         'startedAt': now - 30000,
         'endedAt': now - 2000,
       });
-      c.scripts.scripts[0] = c.scripts.scripts.single.copyWithRunning(null); // 真实流程:收尾时清掉按钮上的运行态
+      c.scripts.scripts[0] = c.scripts.scripts.single.copyWithRunning(
+        null,
+      ); // 真实流程:收尾时清掉按钮上的运行态
       c.notifyListeners();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('运行中'), findsNothing);
@@ -738,11 +899,29 @@ void main() {
   group('产物面板(评审:产物列全部历史)', () {
     test('OutputRec/RunOutput 解析:exists 缺省 true,显式 false 保留;cwd 带出', () {
       final rec = OutputRec.fromMap({
-        'runId': 'r1', 'scriptId': 'mk', 'title': '造产物', 'state': 'done',
-        'startedAt': 1000, 'endedAt': 2000, 'cwd': '/w',
+        'runId': 'r1',
+        'scriptId': 'mk',
+        'title': '造产物',
+        'state': 'done',
+        'startedAt': 1000,
+        'endedAt': 2000,
+        'cwd': '/w',
         'outputs': [
-          {'path': '/w/out/a.apk', 'name': 'a.apk', 'rel': 'out/a.apk', 'size': 21000000, 'fresh': true},
-          {'path': '/w/out/old.apk', 'name': 'old.apk', 'rel': 'out/old.apk', 'size': 5, 'fresh': false, 'exists': false},
+          {
+            'path': '/w/out/a.apk',
+            'name': 'a.apk',
+            'rel': 'out/a.apk',
+            'size': 21000000,
+            'fresh': true,
+          },
+          {
+            'path': '/w/out/old.apk',
+            'name': 'old.apk',
+            'rel': 'out/old.apk',
+            'size': 5,
+            'fresh': false,
+            'exists': false,
+          },
         ],
       });
       expect(rec.cwd, '/w');
@@ -750,8 +929,20 @@ void main() {
       expect(rec.outputs[1].exists, isFalse, reason: '历史索引现查,清掉的标 false');
       // 运行快照里也没有 exists 字段:ScriptRun 解析同源默认
       final r = ScriptRun.fromMap({
-        'id': 'r2', 'scriptId': 'mk', 'title': '造产物', 'state': 'done', 'startedAt': 1000,
-        'outputs': [{'path': '/w/out/a.apk', 'name': 'a.apk', 'rel': 'out/a.apk', 'size': 1, 'fresh': true}],
+        'id': 'r2',
+        'scriptId': 'mk',
+        'title': '造产物',
+        'state': 'done',
+        'startedAt': 1000,
+        'outputs': [
+          {
+            'path': '/w/out/a.apk',
+            'name': 'a.apk',
+            'rel': 'out/a.apk',
+            'size': 1,
+            'fresh': true,
+          },
+        ],
       });
       expect(r.outputs.single.exists, isTrue);
     });
@@ -764,20 +955,42 @@ void main() {
       c.api = api;
       api.getMap = {
         'scripts': [
-          {'id': 'mk', 'title': '造产物', 'file': '.agents/scripts/mk.sh', 'type': 'run'},
+          {
+            'id': 'mk',
+            'title': '造产物',
+            'file': '.agents/scripts/mk.sh',
+            'type': 'run',
+          },
         ],
       };
       await c.scripts.refresh(api, '/w');
       api.getMap = {
         'outputs': [
           {
-            'runId': 'r1', 'scriptId': 'mk', 'title': '造产物', 'state': 'done',
+            'runId': 'r1',
+            'scriptId': 'mk',
+            'title': '造产物',
+            'state': 'done',
             'startedAt': DateTime.now().millisecondsSinceEpoch - 65000,
             'endedAt': DateTime.now().millisecondsSinceEpoch - 2000,
             'cwd': '/w',
             'outputs': [
-              {'path': '/w/out/a.apk', 'name': 'a.apk', 'rel': 'out/a.apk', 'size': 21000000, 'fresh': true, 'exists': true},
-              {'path': '/w/out/old.apk', 'name': 'old.apk', 'rel': 'out/old.apk', 'size': 5, 'fresh': false, 'exists': false},
+              {
+                'path': '/w/out/a.apk',
+                'name': 'a.apk',
+                'rel': 'out/a.apk',
+                'size': 21000000,
+                'fresh': true,
+                'exists': true,
+              },
+              {
+                'path': '/w/out/old.apk',
+                'name': 'old.apk',
+                'rel': 'out/old.apk',
+                'size': 5,
+                'fresh': false,
+                'exists': false,
+              },
             ],
           },
         ],
@@ -821,13 +1034,25 @@ void main() {
   });
 }
 
-ScriptRun _run(String id, {String state = 'done', String title = '检查', String scriptId = 'check'}) {
+ScriptRun _run(
+  String id, {
+  String state = 'done',
+  String title = '检查',
+  String scriptId = 'check',
+}) {
   final now = DateTime.now().millisecondsSinceEpoch;
   return ScriptRun(
-    id: id, scriptId: scriptId, title: title,
-    startedAt: now - 65000, endedAt: now - 2000, ms: 63000,
-  )..state = state..logFile = '/tmp/pbs/$id.log';
+      id: id,
+      scriptId: scriptId,
+      title: title,
+      startedAt: now - 65000,
+      endedAt: now - 2000,
+      ms: 63000,
+    )
+    ..state = state
+    ..logFile = '/tmp/pbs/$id.log';
 }
 
-Widget _pillHost(ChatController c) =>
-    MaterialApp(home: Scaffold(body: Stack(children: [ScriptRunsPill(c)])));
+Widget _pillHost(ChatController c) => MaterialApp(
+  home: Scaffold(body: Stack(children: [ScriptRunsPill(c)])),
+);

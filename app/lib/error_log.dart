@@ -18,7 +18,7 @@ class ErrorLog {
   static Future<void> add(String text) async {
     await (_ready ??= _doInit()); // 保证历史已加载,再追加
     final n = DateTime.now();
-    final two = (int v) => v.toString().padLeft(2, '0');
+    String two(int v) => v.toString().padLeft(2, '0');
     entries.add(
       '${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}:${two(n.second)} $text',
     );

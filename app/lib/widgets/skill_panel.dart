@@ -21,7 +21,9 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
     widget.c.input.addListener(_onChange);
     widget.c.addListener(_onChange);
     // 首次出现拉列表(60s TTL,重复出现走缓存;cwd 变化靠 TTL 过期刷新)
-    WidgetsBinding.instance.addPostFrameCallback((_) => widget.c.ensureSkills());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => widget.c.ensureSkills(),
+    );
   }
 
   @override
@@ -36,8 +38,7 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
     setState(() {});
     // 面板可显时做 TTL 检查(ensureSkills 自守卫:60s 内/拉取中直接返回):
     // 面板常驻树上,initState 只触发一次,TTL 刷新靠这里捡起
-    if (widget.c.selectedSkill == null &&
-        widget.c.input.text.startsWith('/')) {
+    if (widget.c.selectedSkill == null && widget.c.input.text.startsWith('/')) {
       widget.c.ensureSkills();
     }
   }
@@ -102,8 +103,10 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
       transitionBuilder: (child, anim) => FadeTransition(
         opacity: anim,
         child: SlideTransition(
-          position: Tween(begin: const Offset(0, .08), end: Offset.zero)
-              .animate(anim),
+          position: Tween(
+            begin: const Offset(0, .08),
+            end: Offset.zero,
+          ).animate(anim),
           child: child,
         ),
       ),

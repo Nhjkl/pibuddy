@@ -14,7 +14,8 @@ class _Shimmer extends StatefulWidget {
   State<_Shimmer> createState() => _ShimmerState();
 }
 
-class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin {
+class _ShimmerState extends State<_Shimmer>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _ac = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
@@ -70,13 +71,18 @@ class HistorySkeleton extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final dark = cs.brightness == Brightness.dark;
     final barColor = cs.onSurfaceVariant.withValues(alpha: dark ? 0.16 : 0.13);
-    final bubbleColor = dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest;
+    final bubbleColor = dark
+        ? cs.surfaceContainerHigh
+        : cs.surfaceContainerLowest;
     final maxW = MediaQuery.sizeOf(context).width - 24;
 
     Widget bar(double h, {double? w}) => Container(
       height: h,
       width: w,
-      decoration: BoxDecoration(color: barColor, borderRadius: BorderRadius.circular(6)),
+      decoration: BoxDecoration(
+        color: barColor,
+        borderRadius: BorderRadius.circular(6),
+      ),
     );
 
     // 假的一轮:右侧用户短气泡 + 左侧助手多行卡;行数/宽度带点变化,不像网格
@@ -91,7 +97,10 @@ class HistorySkeleton extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             alignment: Alignment.centerRight,
-            decoration: BoxDecoration(color: barColor, borderRadius: userRadius),
+            decoration: BoxDecoration(
+              color: barColor,
+              borderRadius: userRadius,
+            ),
             child: bar(12, w: userW * 0.55),
           ),
         ),
@@ -112,7 +121,9 @@ class HistorySkeleton extends StatelessWidget {
                 for (var j = 0; j < lines; j++) ...[
                   if (j > 0) const SizedBox(height: 9),
                   FractionallySizedBox(
-                    widthFactor: j == lines - 1 ? 0.55 : (j % 2 == 0 ? 0.97 : 0.9),
+                    widthFactor: j == lines - 1
+                        ? 0.55
+                        : (j % 2 == 0 ? 0.97 : 0.9),
                     alignment: Alignment.centerLeft,
                     child: bar(12),
                   ),
@@ -138,7 +149,11 @@ class HistorySkeleton extends StatelessWidget {
                 child: Center(
                   child: Text(
                     '正在载入历史消息…',
-                    style: TextStyle(fontSize: T.fsMicro, height: 1.2, color: cs.onSurfaceVariant),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.2,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

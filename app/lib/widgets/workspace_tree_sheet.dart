@@ -605,7 +605,9 @@ class _TreeSheetState extends State<_TreeSheet> {
       if (!mounted) return;
       setState(() {
         _sessions.updateAll(
-          (_, v) => [for (final x in v) x.id == s.id ? x.copyWith(name: name) : x],
+          (_, v) => [
+            for (final x in v) x.id == s.id ? x.copyWith(name: name) : x,
+          ],
         );
       });
       if (s.id == c.sessionId) {

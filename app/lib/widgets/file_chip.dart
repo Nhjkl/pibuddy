@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart' show IconData, Icons;
 import 'package:url_launcher/url_launcher.dart';
 
-
 /// 文件扩展名 → 类型图标(待发送 chip / 气泡文件卡片 / 附件弹层共用)
 IconData fileIcon(String ext) => switch (ext) {
   'pdf' => Icons.picture_as_pdf_outlined,

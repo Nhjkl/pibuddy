@@ -617,10 +617,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                   mode: LaunchMode.externalApplication,
                                 ),
-                                child: const Text('下载'),
                                 style: FilledButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
                                 ),
+                                child: const Text('下载'),
                               ),
                           ],
                         );
@@ -998,8 +998,9 @@ class _AssetListPageState extends State<_AssetListPage> {
       body: FutureBuilder<List<(String, String)>>(
         future: _future,
         builder: (_, snap) {
-          if (snap.connectionState != ConnectionState.done)
+          if (snap.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
+          }
           if (snap.hasError) {
             return Center(
               child: Padding(
@@ -1041,7 +1042,7 @@ class _AssetListPageState extends State<_AssetListPage> {
             );
           }
           final items = snap.data ?? const [];
-          if (items.isEmpty)
+          if (items.isEmpty) {
             return Center(
               child: Text(
                 '暂无${widget.title}配置',
@@ -1051,6 +1052,7 @@ class _AssetListPageState extends State<_AssetListPage> {
                 ),
               ),
             );
+          }
           final isSkill = widget.title.contains('Skill');
           return ListView.builder(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
@@ -1144,7 +1146,8 @@ class _CwdPickerState extends State<CwdPicker> {
   }
 
   Future<void> _loadRecents() async {
-    final recents = await Store.instance.getStringList(K.recentCwds) ?? const [];
+    final recents =
+        await Store.instance.getStringList(K.recentCwds) ?? const [];
     if (mounted) setState(() => this.recents = recents);
   }
 
@@ -1320,8 +1323,7 @@ class _CwdPickerState extends State<CwdPicker> {
                               size: 18,
                               color: cs.onSurfaceVariant,
                             ),
-                            onTap: () =>
-                                _load('$cur/${d}'.replaceAll('/+', '/')),
+                            onTap: () => _load('$cur/$d'.replaceAll('/+', '/')),
                           ),
                         ),
                       );

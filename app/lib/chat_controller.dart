@@ -91,10 +91,10 @@ class ChatController extends ChangeNotifier {
   static const _skewLimitMs = 3600 * 1000;
 
   void _estimateSkew(int serverTs) {
-    final skew =
-        serverTs - DateTime.now().millisecondsSinceEpoch;
+    final skew = serverTs - DateTime.now().millisecondsSinceEpoch;
     if (skew.abs() <= _skewLimitMs) serverSkewMs = skew;
   }
+
   int queueN = 0; // followUp 排队中的消息数(忙时可继续发)
   final List<String> pendingQ = []; // 排队消息原文:不进气泡,轮到开跑才落盘 UI
   final Map<UserMsg, RunStripAnchor> strips = {}; // 折叠条定位:缓存列表坐标,滑远卸载后仍可判断
@@ -119,8 +119,13 @@ class ChatController extends ChangeNotifier {
     onSnapshot: _applySnapshot,
     onGone: _onSessionGone,
     onRevived: (nr, path) => unawaited(
-      useSession(nr['id'] as String, sessionName,
-          running: nr['running'] == true, cwd: _cwd, path: path),
+      useSession(
+        nr['id'] as String,
+        sessionName,
+        running: nr['running'] == true,
+        cwd: _cwd,
+        path: path,
+      ),
     ),
   );
   bool get connected => link.connected;
@@ -144,10 +149,7 @@ class ChatController extends ChangeNotifier {
     api: () => api!,
     sessionId: () => sessionId,
     cwd: () => _cwd,
-    sweepCwds: () => [
-      if (settings.cwd.isNotEmpty) settings.cwd,
-      ...recentCwds,
-    ],
+    sweepCwds: () => [if (settings.cwd.isNotEmpty) settings.cwd, ...recentCwds],
     serverUrl: () => settings.serverUrl,
     gen: () => _sessGen,
     onScriptsChanged: () => _refreshScripts(force: true),
@@ -163,8 +165,10 @@ class ChatController extends ChangeNotifier {
   bool pendingReqLive = false;
   // true = 服务端已撤掉这张卡的倒计时(本机或另一端碰了卡):所有端一起停表转手动
   bool pendingReqHeld = false;
-  Map<String, String> get bgAsks => ledger.bgAsks; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
-  Map<String, Map<String, String>> get bgAskMeta => ledger.bgAskMeta; // 回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
+  Map<String, String> get bgAsks =>
+      ledger.bgAsks; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
+  Map<String, Map<String, String>> get bgAskMeta =>
+      ledger.bgAskMeta; // 回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
   bool get gConnected => ledger.gConnected; // 全局事件流在线:reconnectNow 据此立即重连
 
   // ---- 工作区切换 ----
@@ -323,7 +327,9 @@ class ChatController extends ChangeNotifier {
   /// 文字留在输入框,配置好后手动发即可
   Future<void> dispatchPrompt(String text, {String? cwd}) async {
     if (_disposed || text.isEmpty) return;
-    if (cwd != null && cwd.isNotEmpty && cwd != (openCwd ?? (temp ? tempCwd : settings.cwd))) {
+    if (cwd != null &&
+        cwd.isNotEmpty &&
+        cwd != (openCwd ?? (temp ? tempCwd : settings.cwd))) {
       try {
         await switchWorkspace(cwd);
       } catch (_) {
@@ -409,8 +415,9 @@ class ChatController extends ChangeNotifier {
     if (switched) {
       // 切换服务器:旧 sessionId 在新后端不存在;顺手让旧服务器停掉正在跑的任务
       try {
-        if (busy && sessionId != null)
+        if (busy && sessionId != null) {
           unawaited(api!.post('/api/sessions/$sessionId/abort'));
+        }
       } catch (_) {}
       await newSession();
     }
@@ -578,7 +585,11 @@ TextFormField(
   }
 
   /// 从消息体补建工具胶囊;live 收尾时去重(toolcall_end 可能已建)
-  void _toolsFromMsg(AssistantMsg a, Map<String, dynamic> m, {bool dedupe = false}) {
+  void _toolsFromMsg(
+    AssistantMsg a,
+    Map<String, dynamic> m, {
+    bool dedupe = false,
+  }) {
     for (final tc in ((m['toolCalls'] ?? []) as List)) {
       final c = tc as Map<String, dynamic>;
       if (dedupe && findTool(c['id'] as String) != null) continue;
@@ -604,7 +615,10 @@ TextFormField(
   }
 
   /// 落一条 toolResult:找到(或补建)工具胶囊并填结果;hostOf 决定新胶囊挂哪轮
-  void _applyToolResult(Map<String, dynamic> m, {AssistantMsg Function()? hostOf}) {
+  void _applyToolResult(
+    Map<String, dynamic> m, {
+    AssistantMsg Function()? hostOf,
+  }) {
     var tool = findTool(m['toolCallId'] as String);
     if (tool == null) {
       tool = ToolItem(
@@ -792,7 +806,9 @@ TextFormField(
       skillsAt = DateTime.now();
     } catch (_) {
       // 失败保留旧列表;从未成功过才提示,下次输入 / 自动重试
-      if (skills.isEmpty && !_disposed) notice = AppNotice('技能列表加载失败,再输一次 / 可重试');
+      if (skills.isEmpty && !_disposed) {
+        notice = AppNotice('技能列表加载失败,再输一次 / 可重试');
+      }
     } finally {
       if (!_disposed) {
         skillsLoading = false;

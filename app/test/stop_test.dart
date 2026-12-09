@@ -26,14 +26,14 @@ void main() {
     return server;
   }
 
-  ChatController _c(FakeServer server) => ctrlFor(server)
+  ChatController ctrl(FakeServer server) => ctrlFor(server)
     ..sessionId = 's1'
     ..busy = true;
 
   test('stop:服务端 requeued=1 → 保持运行态并对齐队列数', () async {
     final server = await stub(1);
     addTearDown(server.close);
-    final c = _c(server);
+    final c = ctrl(server);
     addTearDown(c.dispose);
 
     await c.stop();
@@ -47,7 +47,7 @@ void main() {
   test('stop:requeued=0 → 收敛运行态', () async {
     final server = await stub(0);
     addTearDown(server.close);
-    final c = _c(server);
+    final c = ctrl(server);
     addTearDown(c.dispose);
 
     await c.stop();
@@ -59,7 +59,7 @@ void main() {
   test('stop:请求失败只报错,busy 不动', () async {
     final server = await stub(0, failStatus: 500);
     addTearDown(server.close);
-    final c = _c(server);
+    final c = ctrl(server);
     addTearDown(c.dispose);
 
     await c.stop();

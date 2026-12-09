@@ -60,7 +60,9 @@ void main() {
 
   testWidgets('铃铛角标:显示未读数,超 99 截断为 99+', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: Center(child: NoticeBell(count: 3)))),
+      const MaterialApp(
+        home: Scaffold(body: Center(child: NoticeBell(count: 3))),
+      ),
     );
     expect(find.text('3'), findsOneWidget);
 
@@ -83,11 +85,8 @@ void main() {
           body: Builder(
             builder: (context) => Center(
               child: TextButton(
-                onPressed: () => showNoticeSheet(
-                  context,
-                  controller: c,
-                  onOpen: opened.add,
-                ),
+                onPressed: () =>
+                    showNoticeSheet(context, controller: c, onOpen: opened.add),
                 child: const Text('open'),
               ),
             ),

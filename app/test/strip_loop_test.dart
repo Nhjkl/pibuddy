@@ -49,10 +49,12 @@ void main() {
         ),
       );
 
-  Finder strip() => find.ancestor(
-    of: find.byIcon(Icons.expand_more),
-    matching: find.byType(Material),
-  ).first;
+  Finder strip() => find
+      .ancestor(
+        of: find.byIcon(Icons.expand_more),
+        matching: find.byType(Material),
+      )
+      .first;
   Finder phaseRow() => find.descendant(
     of: strip(),
     matching: find.byWidgetPredicate(
@@ -60,12 +62,16 @@ void main() {
     ),
   );
   // chip = _actChip 的 Row;呼吸中图标会变实,所以按 _Breath.icon(恒为空心版)找
-  Finder chipOf(IconData icon) => find.ancestor(
-    of: find.byWidgetPredicate(
-      (w) => w.runtimeType.toString() == '_Breath' && (w as dynamic).icon == icon,
-    ),
-    matching: find.byType(Row),
-  ).first;
+  Finder chipOf(IconData icon) => find
+      .ancestor(
+        of: find.byWidgetPredicate(
+          (w) =>
+              w.runtimeType.toString() == '_Breath' &&
+              (w as dynamic).icon == icon,
+        ),
+        matching: find.byType(Row),
+      )
+      .first;
 
   testWidgets('胶囊:阶段前进滑动、回绕原位淡出再淡入、收敛淡出', (tester) async {
     final c = buildRun();
@@ -81,7 +87,10 @@ void main() {
     await tester.pump();
     final reqL = tester.getRect(chipOf(Icons.cloud_outlined)).left;
     expect(ro.debugTickerActive, isTrue);
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(reqL - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(reqL - 1, .01),
+    );
     await tester.pump(const Duration(milliseconds: 200));
     expect(ro.debugAlpha, closeTo(1, .01));
     expect(ro.debugTickerActive, isFalse);
@@ -98,7 +107,10 @@ void main() {
     expect(capL, greaterThan(reqL)); // 已经离开 ☁
     expect(capL, lessThan(thinkL - 1)); // 还没到 🧠:中途
     await tester.pump(const Duration(milliseconds: 150));
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(thinkL - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(thinkL - 1, .01),
+    );
     expect(ro.debugTickerActive, isFalse);
 
     // 工具开跑:滑到 ⚧(思考 chip 在前,前进方向)
@@ -111,7 +123,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     final toolL = tester.getRect(chipOf(Icons.build_outlined)).left;
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(toolL - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(toolL - 1, .01),
+    );
 
     // 工具跑完、末轮结束 = 回到 ☁ 等接口:回绕 → ⚧ 原位淡出
     t.running = false;
@@ -121,13 +136,22 @@ void main() {
     final toolL2 = tester.getRect(chipOf(Icons.build_outlined)).left;
     final reqL2 = tester.getRect(chipOf(Icons.cloud_outlined)).left;
     expect(ro.debugTickerActive, isTrue);
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(toolL2 - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(toolL2 - 1, .01),
+    );
     await tester.pump(const Duration(milliseconds: 75));
     expect(ro.debugAlpha, closeTo(0.5, .05)); // 还在 ⚧ 上变淡,没有滑回去
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(toolL2 - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(toolL2 - 1, .01),
+    );
     await tester.pump(const Duration(milliseconds: 80)); // 淡出完 → 跳到 ☁ 开始淡入
     expect(ro.debugAlpha, closeTo(0, .05));
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(reqL2 - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(reqL2 - 1, .01),
+    );
     await tester.pump(const Duration(milliseconds: 90));
     expect(ro.debugAlpha, closeTo(0.5, .05));
     await tester.pump(const Duration(milliseconds: 120));
@@ -167,7 +191,10 @@ void main() {
     await tester.pump();
     final reqL = tester.getRect(chipOf(Icons.cloud_outlined)).left;
     expect(ro.debugAlpha, 1);
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(reqL - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(reqL - 1, .01),
+    );
     expect(ro.debugTickerActive, isFalse);
 
     final a2 = AssistantMsg()..thinkOpen = true;
@@ -176,7 +203,10 @@ void main() {
     await tester.pump();
     final thinkL = tester.getRect(chipOf(Icons.psychology_alt)).left;
     expect(ro.debugAlpha, 1);
-    expect(ro.debugCap!.left + tester.getRect(phaseRow()).left, closeTo(thinkL - 1, .01));
+    expect(
+      ro.debugCap!.left + tester.getRect(phaseRow()).left,
+      closeTo(thinkL - 1, .01),
+    );
     expect(ro.debugTickerActive, isFalse);
   });
 
@@ -185,8 +215,7 @@ void main() {
     final u = c.items.first as UserMsg;
     final a1 = c.items[1] as AssistantMsg;
     // 服务端时间轴上已跑 2.2s:用钟差把本机钟对到服务端(用户消息 ts=1000)
-    c.serverSkewMs =
-        1000 + 2200 - DateTime.now().millisecondsSinceEpoch;
+    c.serverSkewMs = 1000 + 2200 - DateTime.now().millisecondsSinceEpoch;
     a1
       ..streaming = true
       ..thinkOpen = true

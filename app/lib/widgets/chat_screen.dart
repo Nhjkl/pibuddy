@@ -74,8 +74,9 @@ class _ChatScreenState extends State<ChatScreen>
     if (c.items.length != _lastItemCount) {
       _lastItemCount = c.items.length;
       if (c.items.isNotEmpty && c.items.last is UserMsg) {
-        if (!stick)
+        if (!stick) {
           setState(() {}); // FAB/TranscriptView 参数跟随,平时 stick 已是 true 不用重建
+        }
         stick = true;
       }
     }
@@ -172,8 +173,9 @@ class _ChatScreenState extends State<ChatScreen>
           !scroll.hasClients ||
           !stick ||
           _dragging ||
-          _chase != null)
+          _chase != null) {
         return;
+      }
       final max = scroll.position.maxScrollExtent;
       final delta = max - scroll.offset;
       if (delta <= 0) return;
@@ -192,8 +194,9 @@ class _ChatScreenState extends State<ChatScreen>
   /// 所以落底后再检查一次,仍有余量就直接贴平;最多追 6 帧,避免与用户手动滚动打架。
   void _settleBottom([int tries = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !scroll.hasClients || !stick || _dragging || tries >= 6)
+      if (!mounted || !scroll.hasClients || !stick || _dragging || tries >= 6) {
         return;
+      }
       final max = scroll.position.maxScrollExtent;
       if (max - scroll.offset <= 0.5) return;
       scroll.jumpTo(max);
@@ -1282,7 +1285,11 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
     final ok = r.ok;
     final stopped = r.state == 'aborted';
     return _runChip(
-      '「${r.title}」${stopped ? '已停止' : ok ? '完成' : '失败'},耗时 ${fmtMs(r.ms)},点按查看',
+      '「${r.title}」${stopped
+          ? '已停止'
+          : ok
+          ? '完成'
+          : '失败'},耗时 ${fmtMs(r.ms)},点按查看',
       r.id,
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),

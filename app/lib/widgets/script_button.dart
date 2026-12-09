@@ -195,7 +195,9 @@ class _ScriptButtonState extends State<ScriptButton> {
       listenable: widget.c, // 列表/运行态变化经 ChatController 通知
       builder: (context, _) {
         final sc = widget.c.scripts;
-        if (sc.disabled) return const SizedBox.shrink(); // 服务端 PIBUDDY_DISABLE_SCRIPTS:整个入口藏起来
+        if (sc.disabled) {
+          return const SizedBox.shrink(); // 服务端 PIBUDDY_DISABLE_SCRIPTS:整个入口藏起来
+        }
         final running = sc.anyRunning;
         final failed = sc.scripts.any((s) {
           final r = sc.lastRunOf(s);
@@ -508,15 +510,19 @@ class _ManageSheetState extends State<_ManageSheet> {
     }
 
     Widget act(IconData i, String sem, Color c, VoidCallback on) => Semantics(
-          button: true,
-          label: sem,
-          excludeSemantics: true,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: on,
-            child: SizedBox(width: 30, height: 30, child: Icon(i, size: 15, color: c)),
-          ),
-        );
+      button: true,
+      label: sem,
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: on,
+        child: SizedBox(
+          width: 30,
+          height: 30,
+          child: Icon(i, size: 15, color: c),
+        ),
+      ),
+    );
 
     return SizedBox(
       width: w,
@@ -596,21 +602,27 @@ class _ManageSheetState extends State<_ManageSheet> {
   List<Widget> _tags(PbScript s) {
     final p = context.palette;
     Widget tag(String t, {Color? c, Color? bc, bool info = false}) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: bc ?? p.hairline),
-          ),
-          child: Text(
-            t,
-            style: TextStyle(
-              fontSize: info ? T.fsMicro : T.fsMicroDecor,
-              color: c ?? p.microInk,
-            ),
-          ),
-        );
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: bc ?? p.hairline),
+      ),
+      child: Text(
+        t,
+        style: TextStyle(
+          fontSize: info ? T.fsMicro : T.fsMicroDecor,
+          color: c ?? p.microInk,
+        ),
+      ),
+    );
     return [
-      tag(s.isRun ? '运行' : s.isSend ? '发送' : '打开'),
+      tag(
+        s.isRun
+            ? '运行'
+            : s.isSend
+            ? '发送'
+            : '打开',
+      ),
       if (s.confirm.isNotEmpty)
         tag('需确认', c: p.warn, bc: p.warn.withValues(alpha: .4), info: true),
       if (s.params.isNotEmpty) tag('${s.params.length} 参数'),
@@ -643,9 +655,11 @@ class _ManageSheetState extends State<_ManageSheet> {
       final icon = ok
           ? Icons.check_rounded
           : last.state == 'aborted'
-              ? Icons.stop_circle_outlined
-              : Icons.error_outline_rounded;
-      final c = ok ? p.success : (last.state == 'aborted' ? p.thinking : p.danger);
+          ? Icons.stop_circle_outlined
+          : Icons.error_outline_rounded;
+      final c = ok
+          ? p.success
+          : (last.state == 'aborted' ? p.thinking : p.danger);
       final t = last.endedAt > 0 ? last.endedAt : last.startedAt;
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -663,7 +677,10 @@ class _ManageSheetState extends State<_ManageSheet> {
         ],
       );
     }
-    return Text('—', style: TextStyle(fontSize: T.fsMicro, color: p.microInk));
+    return Text(
+      '—',
+      style: TextStyle(fontSize: T.fsMicro, color: p.microInk),
+    );
   }
 }
 
@@ -818,7 +835,9 @@ class _ParamSheetState extends State<_ParamSheet> {
     super.initState();
     final last = widget.last;
     String lastOf(int i, String fallback) {
-      if (last == null || i >= last.length || last[i].trim().isEmpty) return fallback;
+      if (last == null || i >= last.length || last[i].trim().isEmpty) {
+        return fallback;
+      }
       return last[i].trim();
     }
 
@@ -1146,11 +1165,7 @@ Future<void> _downloadOutput(
 /// 产物历史面板:服务端跑完落盘的索引(跨重启在),按运行分组、点文件走浏览器下载。
 /// 运行卡上的产物 chips 只属于当次运行;这里解决「重启/切走后产物找不到了」。
 Future<void> showOutputsSheet(BuildContext context, ChatController c) {
-  return showSheet(
-    context,
-    maxH: .78,
-    builder: (_) => _OutputsSheet(c: c),
-  );
+  return showSheet(context, maxH: .78, builder: (_) => _OutputsSheet(c: c));
 }
 
 class _OutputsSheet extends StatefulWidget {

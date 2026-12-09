@@ -35,10 +35,13 @@ SseHandle connectSse(
       }
       if (!cancelled) ctrl.add({'t': '_open'});
       var buf = '';
-      await for (final chunk in res.transform(utf8.decoder).timeout(
-        idleTimeout,
-        onTimeout: (sink) => sink.addError(StateError('SSE 心跳超时')),
-      )) {
+      await for (final chunk
+          in res
+              .transform(utf8.decoder)
+              .timeout(
+                idleTimeout,
+                onTimeout: (sink) => sink.addError(StateError('SSE 心跳超时')),
+              )) {
         if (cancelled) break;
         buf += chunk;
         while (true) {
@@ -62,7 +65,8 @@ SseHandle connectSse(
         ctrl.addError(
           e is SocketException ||
                   e is TimeoutException ||
-                  e is HttpException // 连接被对端掐断/半开等协议层失败:同样不可达
+                  e
+                      is HttpException // 连接被对端掐断/半开等协议层失败:同样不可达
               ? SseUnreachable('$e')
               : e,
         );

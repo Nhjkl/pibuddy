@@ -57,24 +57,16 @@ Future<Uint8List> loadImageBytes(
   if (hit != null) return Future.value(hit);
   final key = _cacheKey(api, path, toolImg: toolImg);
   // 回调用块体:箭头函数会把 remove 返回的「这个 future 自己」交给 whenComplete 等待 → 自锁死
-  return _inflight[key] ??= _fetch(
-    api,
-    path,
-    toolImg: toolImg,
-  ).whenComplete(() {
-    _inflight.remove(key);
-  });
+  return _inflight[key] ??= _fetch(api, path, toolImg: toolImg).whenComplete(
+    () {
+      _inflight.remove(key);
+    },
+  );
 }
 
-Future<Uint8List> _fetch(
-  Api? api,
-  String path, {
-  required bool toolImg,
-}) async {
+Future<Uint8List> _fetch(Api? api, String path, {required bool toolImg}) async {
   if (api == null) throw StateError('api 未就绪');
-  final b = toolImg
-      ? await api.getToolImgSpec(path)
-      : await api.getFile(path);
+  final b = toolImg ? await api.getToolImgSpec(path) : await api.getFile(path);
   final key = _cacheKey(api, path, toolImg: toolImg);
   final old = _cache.remove(key);
   if (old != null) _bytesTotal -= old.length;
@@ -152,7 +144,8 @@ class _RemoteImageState extends State<RemoteImage> {
       );
     }
     return GestureDetector(
-      onTap: widget.onTap ??
+      onTap:
+          widget.onTap ??
           () => showGalleryViewer(
             context,
             items: [GalleryItem(key: widget.path, load: () => bytes)],

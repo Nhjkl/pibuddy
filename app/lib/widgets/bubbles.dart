@@ -34,9 +34,10 @@ void _openLink(BuildContext context, String? href) async {
   if (href == null) return;
   final u = Uri.tryParse(href);
   if (u == null || !u.hasScheme || !await canLaunchUrl(u)) {
-    if (context.mounted)
+    if (context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('无法打开链接: $href')));
+    }
     return;
   }
   await launchUrl(u, mode: LaunchMode.externalApplication);
@@ -266,35 +267,42 @@ IconData toolIcon(String n) {
   if (s.contains('bash') ||
       s.contains('shell') ||
       s.contains('terminal') ||
-      s.contains('exec'))
+      s.contains('exec')) {
     return Icons.terminal;
+  }
   if (s.contains('web') ||
       s.contains('browser') ||
       s.contains('http') ||
-      s.contains('url'))
+      s.contains('url')) {
     return Icons.public;
+  }
   if (s.contains('figma') || s.contains('design')) return Icons.design_services;
   if (s.contains('screenshot') ||
       s.contains('image') ||
       s.contains('photo') ||
-      s.contains('vision'))
+      s.contains('vision')) {
     return Icons.image_outlined;
+  }
   if (s.contains('delegate') || s.contains('agent')) return Icons.groups;
-  if (s.contains('edit') || s.contains('patch') || s.contains('modify'))
+  if (s.contains('edit') || s.contains('patch') || s.contains('modify')) {
     return Icons.edit_outlined;
-  if (s.contains('write') || s.contains('save') || s.contains('create'))
+  }
+  if (s.contains('write') || s.contains('save') || s.contains('create')) {
     return Icons.save_outlined;
+  }
   if (s.contains('compress')) return Icons.compress;
-  if (s.contains('read') || s.contains('view') || s.contains('cat'))
+  if (s.contains('read') || s.contains('view') || s.contains('cat')) {
     return Icons.description_outlined;
+  }
   if (s.contains('grep') || s.contains('search') || s == 'rg') {
     return Icons.search;
   }
   if (s == 'fd' ||
       s.contains('find') ||
       s.contains('glob') ||
-      s.contains('folder'))
+      s.contains('folder')) {
     return Icons.folder_open;
+  }
   return Icons.build_circle_outlined;
 }
 
@@ -553,7 +561,7 @@ class _TranscriptViewState extends State<TranscriptView> {
   Widget _buildBlock(BuildContext context, _Block b) {
     if (b is _UserBlock) return _userBubble(context, b.m);
     if (b is _ErrorBlock) return _errorBubble(context, b.m);
-    if (b is _StripBlock)
+    if (b is _StripBlock) {
       return _runStrip(
         context,
         b.user,
@@ -562,8 +570,10 @@ class _TranscriptViewState extends State<TranscriptView> {
         waiting: b.waiting,
         live: b.live,
       );
-    if (b is _TimelineBlock)
+    }
+    if (b is _TimelineBlock) {
       return _timeline(context, b.turns, skipLastText: b.skipText);
+    }
     if (b is _TurnBlock) return _assistantTurn(context, b.m);
     if (b is _DotsBlock) return _compactDotsBubble(context);
     if (b is _DateBlock) return _dateDivider(context, b.label);
@@ -700,7 +710,11 @@ class _TranscriptViewState extends State<TranscriptView> {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final Widget? tail = live && user?.ts != null
-        ? _RunClock(startTs: user!.ts!, skewMs: c.serverSkewMs, style: tailStyle)
+        ? _RunClock(
+            startTs: user!.ts!,
+            skewMs: c.serverSkewMs,
+            style: tailStyle,
+          )
         : dur != null
         ? Text(dur, style: tailStyle)
         : null;
@@ -757,8 +771,7 @@ class _TranscriptViewState extends State<TranscriptView> {
           'fail',
           _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
         ),
-      if (imgs > 0)
-        ('img', _actChip(cs, Icons.photo_outlined, p.violet, imgs)),
+      if (imgs > 0) ('img', _actChip(cs, Icons.photo_outlined, p.violet, imgs)),
       if (replies > 0)
         (
           'reply',
@@ -835,10 +848,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                   ),
                 ),
                 // 尾注(耗时)独立于 FittedBox:贴右,窄屏时 chips 缩、时间不缩
-                if (tail != null) ...[
-                  const SizedBox(width: 6),
-                  tail,
-                ],
+                if (tail != null) ...[const SizedBox(width: 6), tail],
               ],
             ),
             onTap: () => user != null ? c.toggleRun(user) : null,
@@ -921,11 +931,8 @@ class _TranscriptViewState extends State<TranscriptView> {
                       c.api,
                       imgs[i],
                       key: ValueKey(imgs[i]),
-                      onTap: () => _openGallery(
-                        context,
-                        c,
-                        _fileImage(c, imgs[i], i),
-                      ),
+                      onTap: () =>
+                          _openGallery(context, c, _fileImage(c, imgs[i], i)),
                     ),
                   ),
                 for (final p in files)
@@ -1071,7 +1078,11 @@ class _TranscriptViewState extends State<TranscriptView> {
           color: cs.onSurfaceVariant,
         ),
         h6Padding: const EdgeInsets.only(top: 8, bottom: 2),
-        tableHead: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.onSurface),
+        tableHead: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.bold,
+          color: cs.onSurface,
+        ),
         tableBody: TextStyle(fontSize: 13, height: 1.4, color: cs.onSurface),
       );
 
@@ -1110,7 +1121,10 @@ class _TranscriptViewState extends State<TranscriptView> {
     ColorScheme cs, {
     required double fontSize,
     required double codeSize,
-    EdgeInsets codePadding = const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    EdgeInsets codePadding = const EdgeInsets.symmetric(
+      horizontal: 14,
+      vertical: 12,
+    ),
   }) {
     final p = context.palette;
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
@@ -1135,12 +1149,19 @@ class _TranscriptViewState extends State<TranscriptView> {
       blockquoteDecoration: BoxDecoration(
         border: Border(left: BorderSide(color: p.stroke, width: 3)),
       ),
-      listBullet: TextStyle(fontSize: fontSize, height: T.lhRead, color: cs.onSurface),
+      listBullet: TextStyle(
+        fontSize: fontSize,
+        height: T.lhRead,
+        color: cs.onSurface,
+      ),
     );
   }
 
   /// 答案气泡壳:宽度上限 + 表面分层(深色高一级表面,浅色纯白卡浮底)
-  Container _answerBubble({EdgeInsetsGeometry? padding, required Widget child}) {
+  Container _answerBubble({
+    EdgeInsetsGeometry? padding,
+    required Widget child,
+  }) {
     final cs = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -1303,11 +1324,12 @@ class _TranscriptViewState extends State<TranscriptView> {
         }
       }
       final isLast = ti == turns.length - 1;
-      if (m.text.isNotEmpty && !(isLast && skipLastText))
+      if (m.text.isNotEmpty && !(isLast && skipLastText)) {
         rows.add((
           _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
           _tlText(context, m),
         ));
+      }
     }
     if (rows.isEmpty) return const SizedBox.shrink();
     return Align(
@@ -1554,7 +1576,8 @@ class _TranscriptViewState extends State<TranscriptView> {
                       '${c.sessionId}/${t.id}/$i',
                       toolImg: true,
                       key: ValueKey('${t.id}/$i'),
-                      onTap: () => _openGallery(context, c, _toolImage(c, t, i)),
+                      onTap: () =>
+                          _openGallery(context, c, _toolImage(c, t, i)),
                     ),
                 ],
               ),
@@ -1814,7 +1837,7 @@ class _MemoMarkdownState extends State<_MemoMarkdown> {
           // selectable 会抢占长按弹系统选择菜单;这里关掉,交给外层气泡的长按操作菜单
           // (复制全文 / 重新生成)。需要选词复制的场景用菜单里的“复制全文”。
           selectable: false,
-          onTapLink: (_, href, __) => widget.onTapLink?.call(href),
+          onTapLink: (_, href, _) => widget.onTapLink?.call(href),
           builders: {'pre': CodeBlockBuilder()},
           styleSheet: widget.sheet,
         ),
@@ -1937,8 +1960,14 @@ int _toolsFp(List<ToolItem> tools) => tools.fold(
   ),
 );
 
-int _userFp(UserMsg u) =>
-    Object.hash(identityHashCode(u.text), u.runOpen, u.failed, u.steered, u.ts, u.echoed);
+int _userFp(UserMsg u) => Object.hash(
+  identityHashCode(u.text),
+  u.runOpen,
+  u.failed,
+  u.steered,
+  u.ts,
+  u.echoed,
+);
 
 /// 折叠条/时间轴摘要视角的轮指纹:不含 text——流式出字只改文本,
 /// 折叠条只画图标/计数/状态,不该跟着重建
@@ -2237,11 +2266,12 @@ class _CompactDotsState extends State<_CompactDots>
       ],
     );
     // 无障碍:减少动画时三点静态等亮,仍是“等待中”信号
-    if (!reduceMotion(context))
+    if (!reduceMotion(context)) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: dots,
       );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Opacity(opacity: 0.85, child: dots),
@@ -2612,10 +2642,8 @@ class _RunClockState extends State<_RunClock>
   late int _t0 = DateTime.now().millisecondsSinceEpoch; // 起跑时的本机钟
   late String _text = fmtDur(_elapsedAt(0));
 
-  int _elapsedAt(int frameMs) => math.max(
-    0,
-    _t0 + frameMs + widget.skewMs - widget.startTs,
-  );
+  int _elapsedAt(int frameMs) =>
+      math.max(0, _t0 + frameMs + widget.skewMs - widget.startTs);
 
   void _tick(Duration elapsed) {
     final t = fmtDur(_elapsedAt(elapsed.inMilliseconds));
@@ -2896,7 +2924,7 @@ class _UserFoldTextState extends State<_UserFoldText> {
   }
 }
 
-/// 用户消息开头的 <skill …>注入块 → 一颗芯片,点开滚动区里看源文
+/// 用户消息开头的 `<skill …>` 注入块 → 一颗芯片,点开滚动区里看源文
 class _SkillChip extends StatefulWidget {
   const _SkillChip({required this.name, required this.full});
 

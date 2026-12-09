@@ -4,8 +4,10 @@ import 'dart:async';
 /// 单独成文件:`chat_controller` 不能 import `dart:io`(web 构建),而复用
 /// `api.dart` 的 `ApiException` 会让 api ↔ sse 互相 import。
 /// SSE 连接句柄:事件流 + 取消函数(connectSse 三平台实现共用签名)
-typedef SseHandle =
-    ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel});
+typedef SseHandle = ({
+  Stream<Map<String, dynamic>> events,
+  Future<void> Function() cancel,
+});
 
 class SseHttpException implements Exception {
   const SseHttpException(this.status, this.body);

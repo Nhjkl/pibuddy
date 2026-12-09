@@ -27,8 +27,11 @@ class NoticeBell extends StatelessWidget {
             tween: Tween(begin: reduce ? 1 : 0.4, end: 1),
             duration: reduce ? Duration.zero : T.durBase,
             curve: T.curveSpring,
-            builder: (_, s, child) =>
-                Transform.scale(scale: s, alignment: Alignment.center, child: child),
+            builder: (_, s, child) => Transform.scale(
+              scale: s,
+              alignment: Alignment.center,
+              child: child,
+            ),
             child: Container(
               constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
               padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -143,10 +146,7 @@ class _NoticeSheetState extends State<_NoticeSheet> {
                       ),
                       child: Text(
                         '没有未读',
-                        style: TextStyle(
-                          color: p.microInk,
-                          fontSize: T.fsBody,
-                        ),
+                        style: TextStyle(color: p.microInk, fontSize: T.fsBody),
                       ),
                     )
                   : ListView.builder(
@@ -189,7 +189,8 @@ class _NoticeSheetState extends State<_NoticeSheet> {
           ),
           child: Icon(Icons.delete_outline, color: cs.onError),
         ),
-        onDismissed: (_) => c.markNoticeRead(e.sid, e.ts), // 左滑=单条已读(推 seen,扫描不重报)
+        onDismissed: (_) =>
+            c.markNoticeRead(e.sid, e.ts), // 左滑=单条已读(推 seen,扫描不重报)
         child: Material(
           color: p.fillSubtle,
           borderRadius: BorderRadius.circular(T.rBubble),
