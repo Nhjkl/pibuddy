@@ -13,6 +13,7 @@ import '../util.dart';
 import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
+import 'notice_sheet.dart';
 import 'script_button.dart';
 import 'workspace_tree_sheet.dart';
 import 'settings_screen.dart';
@@ -86,7 +87,9 @@ class _ChatScreenState extends State<ChatScreen>
         '|${c.items.isEmpty}|${c.loadingHistory}|${c.historyFailed}'
         '|${c.updateAvail}|${c.temp}|${c.settings.compact}'
         // 决策卡与后台待答进签名:卡 id/数量变化才整页重建(reqId 变化驱动警示点/输入区层叠)
-        '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}';
+        '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}'
+        // 未读任务完成通知:总数变化驱动铃铛显隐与角标数字
+        '|${c.noticeTotal}';
     if (sig != _lastSig) {
       _lastSig = sig;
       setState(() {});
@@ -128,6 +131,23 @@ class _ChatScreenState extends State<ChatScreen>
     c.dispose();
     scroll.dispose();
     super.dispose();
+  }
+
+  /// 通知面板:点开即清空托盘(铃铛消失),快照交面板展示;
+  /// 条目点击回跳对应会话(误关面板后不可找回,是已确认的取舍)
+  Future<void> _openNotices() async {
+    if (!LayerGuard.begin('notices')) return; // 连点防重:面板已在栈顶时忽略
+    try {
+      final entries = c.takeNotices();
+      if (!mounted || entries.isEmpty) return;
+      await showNoticeSheet(
+        context,
+        entries: entries,
+        onOpen: (e) => c.openSession(sid: e.sid, cwd: e.cwd, path: e.path),
+      );
+    } finally {
+      LayerGuard.end('notices');
+    }
   }
 
   Future<void> _openSettings() async {
@@ -382,7 +402,13 @@ class _ChatScreenState extends State<ChatScreen>
           ),
           actions: [
             // 简洁模式 / 临时会话 / 新会话已收归输入栏底部 + 菜单(会话组);
-            // 顶栏只留设置(带更新角标)
+            // 顶栏只留铃铛(有未读任务完成通知才出现)+ 设置(带更新角标)
+            if (c.noticeTotal > 0)
+              IconButton(
+                icon: NoticeBell(count: c.noticeTotal),
+                tooltip: c.noticeTotal > 1 ? '通知(${c.noticeTotal} 条)' : '通知',
+                onPressed: _openNotices,
+              ),
             IconButton(
               icon: Stack(
                 clipBehavior: Clip.none,

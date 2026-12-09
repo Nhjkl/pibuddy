@@ -3,13 +3,19 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
-    show TextSelection, TextEditingController, GlobalKey;
+    show
+        AppLifecycleState,
+        TextSelection,
+        TextEditingController,
+        GlobalKey,
+        WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'error_log.dart';
 import 'models.dart';
+import 'notices.dart';
 import 'notify.dart';
 import 'scripts.dart';
 import 'sse/sse_error.dart';
@@ -141,7 +147,17 @@ class ChatController extends ChangeNotifier {
   StreamSubscription? gSub;
   void Function()? gCancel;
   Timer? gRetry;
-  AppNotice? notice; // 站内通知(轻提示/任务完成可跳转),由 ChatScreen 消费后置 null
+  AppNotice? notice; // 站内轻提示(技能加载失败/引用上限等),由 ChatScreen 消费后置 null
+
+  // ---- 任务完成通知托盘(未读,点开即清,详见 notices.dart) ----
+  /// 未读任务完成通知(最新在前):铃铛数据源;打开面板 takeNotices() 全部取走
+  final List<NoticeEntry> notices = [];
+  String? _noticesServer; // 托盘当前对应的服务器(切服时换载各自的通知)
+
+  /// 未读完成总数(同会话多次跑完合并,角标按次数累加)
+  int get noticeTotal => notices.fold(0, (a, n) => a + n.count);
+
+  String? curPath; // 当前会话文件路径(useSession 收到时记录),_safeCurPath 判可信
 
   // ---- 决策卡(ask_user)状态 ----
   UiRequest? pendingReq; // 当前会话挂起的决策卡(服务端 sequential,至多一张)
@@ -385,6 +401,7 @@ class ChatController extends ChangeNotifier {
       await newSession();
     }
     api = Api(settings);
+    unawaited(_ensureNoticesLoaded());
     _watchGlobal();
     _refreshScripts();
     if (cwdChanged) {
@@ -778,6 +795,7 @@ TextFormField(
     sseSub?.cancel();
     cancelSse?.call();
     sessionId = null;
+    curPath = null; // 回到未创建态:旧会话的文件路径不得再被 _safeCurPath 采信
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
     openCwd = null;
@@ -994,6 +1012,13 @@ TextFormField(
     cancelSse?.call();
     sessionId = id;
     sessionName = name;
+    if (path != null && path.isNotEmpty) curPath = path;
+    if (notices.any((n) => n.sid == id)) {
+      // 人已经点进这个会话:它的未读完成通知就地清掉(看着的会话不用再提醒)
+      notices.removeWhere((n) => n.sid == id);
+      _notify();
+      unawaited(_persistNotices());
+    }
     if (!keepLocal) {
       // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
       pendingModel = null;
@@ -1100,11 +1125,12 @@ TextFormField(
         if (ev['t'] == 'task_done' && gid is String && gid != sessionId) {
           bgAsks.remove(gid); // 任务收尾时卡必然已解决(模型不答不继续),警示点同步摘除
           if (bgAskMeta.remove(gid) != null) Notifier.cancelAsk(gid);
-          _notifyBgDone(
+          _recordTaskDone(
             gid,
             name: ev['name'] as String?,
             cwd: ev['cwd'] as String?,
             path: ev['path'] as String?,
+            aborted: ev['aborted'] == true,
           );
         }
       },
@@ -1161,11 +1187,12 @@ TextFormField(
     if (changed) _notify();
   }
 
-  Future<void> _notifyBgDone(String id,
-      {String? name, String? cwd, String? path}) async {
+  /// 后台(或其他工作区)会话收尾:记入通知托盘(铃铛),不再弹 SnackBar
+  Future<void> _recordTaskDone(String id,
+      {String? name, String? cwd, String? path, bool aborted = false}) async {
     var n = (name != null && name.isNotEmpty) ? name : '';
     if (n.isEmpty) {
-      // 老服务端不带 name:按会话列表反查(仅打开中的会话拿得到)
+      // 老服务端不带 name:按会话列表反查(仅打开过的会话拿得到)
       try {
         final r = await api!.get('/api/sessions', {'cwd': cwd ?? _cwd});
         final hit = ((r['sessions'] ?? []) as List)
@@ -1175,9 +1202,97 @@ TextFormField(
       } catch (_) {}
     }
     if (_disposed) return;
-    // 站内通知:带跳转凭据,SnackBar 附「查看」回跳到该会话
-    notice = AppNotice('「${n.isEmpty ? '后台会话' : n}」已完成',
-        sid: id, cwd: cwd ?? _cwd, path: path);
+    _addNotice(NoticeEntry(
+      sid: id,
+      cwd: (cwd != null && cwd.isNotEmpty) ? cwd : _cwd,
+      path: path,
+      name: n,
+      ts: DateTime.now().millisecondsSinceEpoch,
+      aborted: aborted,
+    ));
+  }
+
+  /// 当前会话自然收尾:人不在前台也记进托盘(前台时用户全程看着,无需提醒)
+  void _recordSelfDone() {
+    final lc = WidgetsBinding.instance.lifecycleState;
+    if (lc == null || lc == AppLifecycleState.resumed) return;
+    final sid = sessionId;
+    if (sid == null) return;
+    _addNotice(NoticeEntry(
+      sid: sid,
+      cwd: _cwd,
+      path: _safeCurPath,
+      name: sessionName,
+      ts: DateTime.now().millisecondsSinceEpoch,
+    ));
+  }
+
+  /// 当前会话文件路径:仅当与 lastSession 一致(= 该 cwd 的恢复现场)才可信;
+  /// 不一致说明 curPath 已过期,宁缺勿错(跳转退化为按 id 匹配)
+  String? get _safeCurPath {
+    final p = curPath;
+    if (p == null || p.isEmpty) return null;
+    return lastSession[_cwd] == p ? p : null;
+  }
+
+  /// 记一条(或合并到同会话条目):置顶、计数累加、持久化
+  void _addNotice(NoticeEntry e) {
+    final i = notices.indexWhere((n) => n.sid == e.sid);
+    if (i >= 0) {
+      final old = notices[i];
+      notices[i] = NoticeEntry(
+        sid: e.sid,
+        cwd: e.cwd.isNotEmpty ? e.cwd : old.cwd,
+        path: (e.path != null && e.path!.isNotEmpty) ? e.path : old.path,
+        name: e.name.isNotEmpty ? e.name : old.name,
+        count: old.count + e.count,
+        ts: e.ts,
+        aborted: e.aborted,
+      );
+      final bump = notices.removeAt(i);
+      notices.insert(0, bump); // 置顶:最近完成的排最上
+    } else {
+      notices.insert(0, e);
+      if (notices.length > noticeMax) {
+        notices.removeRange(noticeMax, notices.length); // 丢最旧
+      }
+    }
+    _notify();
+    unawaited(_persistNotices());
+  }
+
+  /// 打开面板时取走全部(点开即清空,铃铛随之消失;面板展示的是快照)
+  List<NoticeEntry> takeNotices() {
+    if (notices.isEmpty) return const [];
+    final out = List<NoticeEntry>.of(notices);
+    notices.clear();
+    _notify();
+    unawaited(_persistNotices());
+    return out;
+  }
+
+  Future<void> _persistNotices() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('notices.${settings.serverUrl}', encodeNotices(notices));
+  }
+
+  /// 启动/切服务器后换载该服务器的托盘;加载途中已收到的内存条目按 sid 保留(较新)
+  Future<void> _ensureNoticesLoaded() async {
+    final url = settings.serverUrl;
+    if (url.isEmpty || _noticesServer == url) return;
+    _noticesServer = url;
+    final p = await SharedPreferences.getInstance();
+    final stored = decodeNotices(p.getString('notices.$url'));
+    if (_disposed) return;
+    final mem = List<NoticeEntry>.of(notices);
+    final sids = {for (final n in mem) n.sid};
+    notices
+      ..clear()
+      ..addAll(mem)
+      ..addAll([for (final n in stored) if (!sids.contains(n.sid)) n]);
+    if (notices.length > noticeMax) {
+      notices.removeRange(noticeMax, notices.length);
+    }
     _notify();
   }
 
@@ -1617,6 +1732,7 @@ TextFormField(
         _notify();
       }
     } else if (t == 'done') {
+      _recordSelfDone(); // 不在前台时也记入通知托盘
       _finishTurn();
     } else if (t == 'error') {
       // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不再粗暴 busy=false

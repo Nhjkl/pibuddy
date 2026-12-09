@@ -132,8 +132,9 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
       } else if (event.type === "agent_settled") {
         broadcast(id, { t: "done" });
         // 全局通道:让不在看这个会话的客户端也知道;带 cwd/name 免客户端反查(打开中/已回收的会话拿不到名字),
-        // path 供客户端站内通知「查看」回跳(服务器重启后旧 id 失效,path 是可靠凭据)
-        gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "", path: entry.s.sessionFile });
+        // path 供客户端站内通知回跳(服务器重启后旧 id 失效,path 是可靠凭据),
+        // aborted 供客户端把被中止的轮次标为「已中止」(旧客户端忽略)
+        gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "", path: entry.s.sessionFile, aborted: event.aborted === true });
         hooks.onSettled?.(entry, id); // AI 可能刚写了 .agents/scripts:签名变了才广播
         autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
       }
