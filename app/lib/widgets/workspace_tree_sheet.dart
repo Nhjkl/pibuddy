@@ -10,6 +10,7 @@ import '../error_log.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import 'dialogs.dart';
 import 'settings_screen.dart' show CwdPicker;
 
 /// 工作区树几何(逻辑 px),2026-12 原型 ws-style「紧凑」拍板:
@@ -159,17 +160,8 @@ class _TreeSheetState extends State<_TreeSheet> {
     ...list.where((s) => !_pinned.contains(s.id)),
   ];
 
-  SessionInfo _mk(Map j, {bool temp = false}) => SessionInfo(
-    (j['id'] ?? '') as String,
-    (j['name'] ?? '') as String,
-    (j['path'] ?? '') as String,
-    (j['modified'] ?? '') as String,
-    ((j['messageCount'] ?? 0) as num).toInt(),
-    running: j['running'] == true,
-    cwd: (j['cwd'] ?? '') as String,
-    isTemp: temp,
-    preview: (j['preview'] ?? '') as String,
-  );
+  SessionInfo _mk(Map j, {bool temp = false}) =>
+      SessionInfo.fromMap(j, temp: temp);
 
   static List<String> _strs(Map r, String k) =>
       ((r[k] as List?) ?? const []).cast<String>();
@@ -484,28 +476,11 @@ class _TreeSheetState extends State<_TreeSheet> {
 
   /// 「已隐藏」里的彻底删除:删光会话 + 抹掉客户端记忆 + 移除隐藏记录
   Future<void> _purgeHidden(String cwd) async {
-    final cs = Theme.of(context).colorScheme;
     final name = _basename(cwd);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: Text('彻底删除「$name」?'),
-        content: const Text('删除该目录下所有会话文件(运行中的保留),并抹掉客户端对它的记忆。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.error,
-              foregroundColor: cs.onError,
-            ),
-            onPressed: () => Navigator.pop(dctx, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      title: '彻底删除「$name」?',
+      content: '删除该目录下所有会话文件(运行中的保留),并抹掉客户端对它的记忆。',
     );
     if (ok != true || !mounted) return;
     final res = await _clearSessions([cwd]);
@@ -598,18 +573,6 @@ class _TreeSheetState extends State<_TreeSheet> {
     _savePins();
   }
 
-  SessionInfo _renamed(SessionInfo x, String name) => SessionInfo(
-    x.id,
-    name,
-    x.path,
-    x.modified,
-    x.messageCount,
-    running: x.running,
-    cwd: x.cwd,
-    isTemp: x.isTemp,
-    preview: x.preview,
-  );
-
   Future<void> _rename(SessionInfo s) async {
     final v = await showDialog<String>(
       context: context,
@@ -625,7 +588,7 @@ class _TreeSheetState extends State<_TreeSheet> {
       if (!mounted) return;
       setState(() {
         _sessions.updateAll(
-          (_, v) => [for (final x in v) x.id == s.id ? _renamed(x, name) : x],
+          (_, v) => [for (final x in v) x.id == s.id ? x.copyWith(name: name) : x],
         );
       });
       if (s.id == c.sessionId) {
@@ -640,27 +603,10 @@ class _TreeSheetState extends State<_TreeSheet> {
   }
 
   Future<void> _deleteOne(SessionInfo s) async {
-    final cs = Theme.of(context).colorScheme;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('删除会话'),
-        content: Text('删除「${s.name}」?此操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.error,
-              foregroundColor: cs.onError,
-            ),
-            onPressed: () => Navigator.pop(dctx, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      title: '删除会话',
+      content: '删除「${s.name}」?此操作不可恢复。',
     );
     if (ok != true || !mounted) return;
     Haptics.alert();
@@ -749,27 +695,10 @@ class _TreeSheetState extends State<_TreeSheet> {
           if (_sel.contains(s.id)) s,
     ];
     if (list.isEmpty) return;
-    final cs = Theme.of(context).colorScheme;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: Text('删除 ${list.length} 个会话?'),
-        content: const Text('将删除所选会话的全部记录,此操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.error,
-              foregroundColor: cs.onError,
-            ),
-            onPressed: () => Navigator.pop(dctx, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      title: '删除 ${list.length} 个会话?',
+      content: '将删除所选会话的全部记录,此操作不可恢复。',
     );
     if (ok != true || !mounted) return;
     Haptics.alert();

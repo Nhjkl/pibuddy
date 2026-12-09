@@ -9,6 +9,7 @@ import '../error_log.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import 'dialogs.dart';
 import 'log_screen.dart';
 
 // ---------------- 设置页(两个页面共用的小部件) ----------------
@@ -326,27 +327,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _delete(ServerProfile s) async {
-    final cs = Theme.of(context).colorScheme;
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('删除服务器「${s.name.isEmpty ? s.serverUrl : s.name}」?'),
-        content: const Text('仅删除本机保存的配置,不影响服务器本身。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.error,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final sure = await confirmDialog(
+      context,
+      title: '删除服务器「${s.name.isEmpty ? s.serverUrl : s.name}」?',
+      content: '仅删除本机保存的配置,不影响服务器本身。',
     );
     if (sure != true || !mounted) return;
     setState(() {

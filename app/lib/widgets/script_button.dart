@@ -10,23 +10,8 @@ import '../chat_controller.dart';
 import '../scripts.dart';
 import '../tokens.dart';
 
+import 'dialogs.dart';
 import 'radial_menu.dart';
-
-/// 弹层遮罩：统一 60% 黑（默认 black54 偏浅，压深一层更有模态感；评审 2026-12-08）
-const Color kModalBarrier = Color(0x99000000);
-
-/// 本文件底部弹层的公共参数:可滚动 + 拖把 + 统一遮罩;maxH 为屏高占比限高
-Future<R?> showSheet<R>(BuildContext context, {double? maxH, required WidgetBuilder builder}) =>
-    showModalBottomSheet<R>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      barrierColor: kModalBarrier,
-      constraints: maxH == null
-          ? null
-          : BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * maxH),
-      builder: builder,
-    );
 
 /// 底行 + 键左侧的 ▷ 钮(.agents/scripts 项目快捷按钮的唯一入口):
 /// 点开在上方弹出纵向栈菜单(与底行 + 键同一套浮动菜单),列出本项目的按钮,
@@ -42,30 +27,21 @@ class ScriptButton extends StatefulWidget {
 }
 
 class _ScriptButtonState extends State<ScriptButton> {
-  RadialMenu? _menu;
-
-  void _close() {
-    _menu?.close();
-    _menu = null;
-  }
+  final _host = RadialMenuHost();
 
   @override
   void dispose() {
-    _close();
+    _host.dispose();
     super.dispose();
   }
 
   void _open() {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
     final c = widget.c;
     final sc = c.scripts;
-    _menu = openRadialMenu(
-      context: context,
-      center: box.localToGlobal(box.size.center(Offset.zero)),
+    _host.open(
+      context,
       centerIcon: Icons.close,
       centerTooltip: '关闭菜单',
-      onClosed: () => _menu = null,
       listenable: sc, // 菜单活状态:运行耗时/状态/按钮列表变化实时重建
       actionsBuilder: () => _actions(context, c),
     );
@@ -85,7 +61,6 @@ class _ScriptButtonState extends State<ScriptButton> {
           label: _menuLabel(sc, s, c.serverSkewMs),
           color: s.isOpen ? p.tool : (s.isSend ? p.thinking : p.accent),
           onTap: () {
-            _close();
             tapScript(context, c, s);
           },
         ),
@@ -96,7 +71,6 @@ class _ScriptButtonState extends State<ScriptButton> {
             label: '停止「${s.title}」',
             color: p.danger,
             onTap: () {
-              _close();
               final api = c.api;
               final run = sc.runningOf(s);
               if (api != null && run != null) sc.stop(api, run.id);
@@ -112,7 +86,6 @@ class _ScriptButtonState extends State<ScriptButton> {
             label: '停止「${r.title}」',
             color: p.danger,
             onTap: () {
-              _close();
               final api = c.api;
               if (api != null) sc.stop(api, r.id);
             },
@@ -127,7 +100,6 @@ class _ScriptButtonState extends State<ScriptButton> {
           compact: true,
           key: const ValueKey('menu-管理按钮'),
           onTap: () {
-            _close();
             showManageSheet(context, c);
           },
         ),
@@ -141,7 +113,6 @@ class _ScriptButtonState extends State<ScriptButton> {
           onTap: c.busy
               ? null
               : () {
-                  _close();
                   _generate(regenerate: true);
                 },
         ),
@@ -152,7 +123,6 @@ class _ScriptButtonState extends State<ScriptButton> {
           compact: true,
           key: const ValueKey('menu-自定义'),
           onTap: () {
-            _close();
             _prefill(c, '加一个项目按钮:');
           },
         ),
@@ -164,7 +134,6 @@ class _ScriptButtonState extends State<ScriptButton> {
           onTap: c.busy
               ? null
               : () {
-                  _close();
                   _generate();
                 },
         ),
@@ -176,7 +145,6 @@ class _ScriptButtonState extends State<ScriptButton> {
         compact: true,
         key: const ValueKey('menu-产物下载'),
         onTap: () {
-          _close();
           showOutputsSheet(context, c);
         },
       ),
@@ -187,7 +155,6 @@ class _ScriptButtonState extends State<ScriptButton> {
         compact: true,
         key: const ValueKey('menu-刷新'),
         onTap: () {
-          _close();
           sc.refresh(c.api, c.cwdPath, force: true);
         },
       ),
@@ -749,36 +716,26 @@ Future<void> tapScript(
   }
   if (s.confirm.isNotEmpty) {
     if (!context.mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await confirmDialog(
+      context,
+      title: '执行「${s.title}」',
+      action: '执行',
+      destructive: false,
       barrierColor: kModalBarrier,
-      builder: (ctx) => AlertDialog(
-        title: Text('执行「${s.title}」'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(s.confirm),
-            // 将用的参数一并亮出来：跑什么心里有数（评审：确认框只显示命令名）
-            if (s.params.isNotEmpty) ..._confirmParamRows(ctx, s, args),
-            const SizedBox(height: 8),
-            Text(
-              s.file,
-              style: TextStyle(
-                fontSize: T.fsMicro,
-                color: ctx.palette.thinking,
-              ),
+      contentWidget: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s.confirm),
+          // 将用的参数一并亮出来：跑什么心里有数（评审：确认框只显示命令名）
+          if (s.params.isNotEmpty) ..._confirmParamRows(context, s, args),
+          const SizedBox(height: 8),
+          Text(
+            s.file,
+            style: TextStyle(
+              fontSize: T.fsMicro,
+              color: context.palette.thinking,
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('执行'),
           ),
         ],
       ),

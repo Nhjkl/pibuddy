@@ -42,6 +42,46 @@ class RadialMenu {
   }
 }
 
+/// 径向菜单宿主(发送/附件/项目底行按钮三处共用):持有菜单句柄的生命周期。
+/// [open] 以宿主自身(context 的 RenderObject)中心为锚点;任意原因收起(点遮罩/
+/// 中心钮/点动作)都会把句柄清空。点动作时菜单先收起、动作后执行 —— 由
+/// openRadialMenu 统一做,调用方不用再在每个 onTap 首行手写关闭。
+class RadialMenuHost {
+  RadialMenu? _menu;
+
+  bool get isOpen => _menu != null;
+
+  void close() {
+    _menu?.close();
+    _menu = null;
+  }
+
+  void dispose() => close();
+
+  void open(
+    BuildContext context, {
+    required IconData centerIcon,
+    required String centerTooltip,
+    List<RadialAction> actions = const [],
+    List<RadialAction> Function()? actionsBuilder,
+    Listenable? listenable,
+  }) {
+    close();
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    _menu = openRadialMenu(
+      context: context,
+      center: box.localToGlobal(box.size.center(Offset.zero)),
+      centerIcon: centerIcon,
+      centerTooltip: centerTooltip,
+      onClosed: () => _menu = null,
+      actions: actions,
+      actionsBuilder: actionsBuilder,
+      listenable: listenable,
+    );
+  }
+}
+
 /// 以 [center](全局坐标)为锚点弹出纵向栈浮动菜单:动作以「图标+文字」胶囊
 /// 右对齐竖排悬在锚点上方(input-bottom 原型 C 方案),可读性优先、后续加子项不挤;
 /// 锚点贴屏幕左缘时传 [alignLeft],胶囊改为左对齐(栈从锚点左下角长出),否则会被
@@ -233,7 +273,13 @@ class _RadialMenuView extends StatelessWidget {
         elevation: 4,
         child: InkWell(
           borderRadius: r,
-          onTap: a.onTap,
+          // 点动作:先收菜单再执行(三个宿主的 onTap 首行原本都是手动关闭)
+          onTap: disabled
+              ? null
+              : () {
+                onDismiss();
+                a.onTap!();
+              },
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 38, minWidth: 116),
             child: Padding(
@@ -283,7 +329,12 @@ class _RadialMenuView extends StatelessWidget {
             elevation: 4,
             child: InkWell(
               borderRadius: r,
-              onTap: a.onTap,
+              onTap: disabled
+                  ? null
+                  : () {
+                    onDismiss();
+                    a.onTap!();
+                  },
               child: SizedBox(
                 width: 40,
                 height: 38,

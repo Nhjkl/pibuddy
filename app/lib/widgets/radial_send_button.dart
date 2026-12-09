@@ -15,41 +15,33 @@ class RadialSendButton extends StatefulWidget {
 }
 
 class _RadialSendButtonState extends State<RadialSendButton> {
-  RadialMenu? _menu;
-
-  void _close() {
-    _menu?.close();
-    _menu = null;
-  }
+  final _host = RadialMenuHost();
 
   @override
   void didUpdateWidget(covariant RadialSendButton old) {
     super.didUpdateWidget(old);
-    if (!widget.c.busy && _menu != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _close());
+    // 任务结束若还挂着「发送选项」菜单(含终止项),下帧收起
+    if (!widget.c.busy && _host.isOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _host.close());
     }
   }
 
   @override
   void dispose() {
-    _close();
+    _host.dispose();
     super.dispose();
   }
 
   void _open() {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
     final c = widget.c;
     final cs = Theme.of(context).colorScheme;
     final hasText =
         c.input.text.trim().isNotEmpty ||
         c.selectedSkill != null; // skill 本身就是内容,空参数也可发
-    _menu = openRadialMenu(
-      context: context,
-      center: box.localToGlobal(box.size.center(Offset.zero)),
+    _host.open(
+      context,
       centerIcon: Icons.close,
       centerTooltip: '关闭发送选项',
-      onClosed: () => _menu = null, // 点遮罩/中心钮收起时同步句柄(didUpdateWidget 收尾用)
       actions: [
         RadialAction(
           icon: Icons.schedule,
@@ -57,7 +49,6 @@ class _RadialSendButtonState extends State<RadialSendButton> {
           color: cs.primary,
           onTap: hasText
               ? () {
-                  _close();
                   Haptics.send();
                   c.send();
                 }
@@ -69,7 +60,6 @@ class _RadialSendButtonState extends State<RadialSendButton> {
           color: cs.tertiary,
           onTap: hasText
               ? () {
-                  _close();
                   Haptics.send();
                   c.send(steer: true);
                 }
@@ -80,7 +70,6 @@ class _RadialSendButtonState extends State<RadialSendButton> {
           label: '终止任务',
           color: cs.error,
           onTap: () {
-            _close();
             Haptics.alert();
             c.stop();
           },

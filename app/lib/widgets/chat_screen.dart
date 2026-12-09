@@ -688,15 +688,7 @@ class _EmptyStateState extends State<_EmptyState>
       final list = ((r['sessions'] as List?) ?? const [])
           .take(3)
           .map(
-            (s) => SessionInfo(
-              (s['id'] ?? '') as String,
-              (s['name'] ?? '') as String,
-              (s['path'] ?? '') as String,
-              (s['modified'] ?? '') as String,
-              ((s['messageCount'] ?? 0) as num).toInt(),
-              running: s['running'] == true,
-              cwd: (s['cwd'] ?? widget.c.settings.cwd) as String,
-            ),
+            (s) => SessionInfo.fromMap(s, cwdFallback: widget.c.settings.cwd),
           )
           .toList();
       if (mounted) setState(() => _recent = list);

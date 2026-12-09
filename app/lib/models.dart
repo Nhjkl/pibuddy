@@ -350,6 +350,36 @@ class SessionInfo {
     this.isTemp = false,
     this.preview = '',
   });
+
+  /// 服务端 /api/sessions 行 → 实体(缺字段给安全默认值;cwd 缺省退回 [cwdFallback])
+  factory SessionInfo.fromMap(
+    Map j, {
+    String cwdFallback = '',
+    bool temp = false,
+  }) => SessionInfo(
+    (j['id'] ?? '') as String,
+    (j['name'] ?? '') as String,
+    (j['path'] ?? '') as String,
+    (j['modified'] ?? '') as String,
+    ((j['messageCount'] ?? 0) as num).toInt(),
+    running: j['running'] == true,
+    cwd: (j['cwd'] ?? cwdFallback) as String,
+    isTemp: temp,
+    preview: (j['preview'] ?? '') as String,
+  );
+
+  /// 不可变实体:改字段用 copyWith
+  SessionInfo copyWith({String? name}) => SessionInfo(
+    id,
+    name ?? this.name,
+    path,
+    modified,
+    messageCount,
+    running: running,
+    cwd: cwd,
+    isTemp: isTemp,
+    preview: preview,
+  );
 }
 
 /// 决策卡(ask_user):SSE ui_request 的 req 载荷 → 输入区上方的单选卡片。

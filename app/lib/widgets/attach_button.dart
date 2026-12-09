@@ -26,30 +26,21 @@ class AttachButton extends StatefulWidget {
 }
 
 class _AttachButtonState extends State<AttachButton> {
-  RadialMenu? _menu;
-
-  void _close() {
-    _menu?.close();
-    _menu = null;
-  }
+  final _host = RadialMenuHost();
 
   @override
   void dispose() {
-    _close();
+    _host.dispose();
     super.dispose();
   }
 
   void _open() {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
     final cs = Theme.of(context).colorScheme;
     final c = widget.c;
-    _menu = openRadialMenu(
-      context: context,
-      center: box.localToGlobal(box.size.center(Offset.zero)),
+    _host.open(
+      context,
       centerIcon: Icons.close,
       centerTooltip: '关闭菜单',
-      onClosed: () => _menu = null,
       actions: [
         // 会话组:原顶栏三入口收归于此(简洁开关/临时会话带状态高亮)
         RadialAction(
@@ -57,7 +48,6 @@ class _AttachButtonState extends State<AttachButton> {
           label: '简洁模式',
           color: c.settings.compact ? cs.primary : cs.onSurfaceVariant,
           onTap: () {
-            _close();
             c.toggleCompact();
           },
         ),
@@ -66,7 +56,6 @@ class _AttachButtonState extends State<AttachButton> {
           label: '临时会话',
           color: c.temp ? cs.primary : cs.onSurfaceVariant,
           onTap: () {
-            _close();
             c.newSession(temp: true);
           },
         ),
@@ -75,7 +64,6 @@ class _AttachButtonState extends State<AttachButton> {
           label: '新会话',
           color: cs.onSurfaceVariant,
           onTap: () {
-            _close();
             c.newSession();
           },
         ),
@@ -86,7 +74,6 @@ class _AttachButtonState extends State<AttachButton> {
           color: cs.primary,
           dividedAbove: true,
           onTap: () {
-            _close();
             _pickImage(ImageSource.gallery);
           },
         ),
@@ -95,7 +82,6 @@ class _AttachButtonState extends State<AttachButton> {
           label: '拍照',
           color: cs.tertiary,
           onTap: () {
-            _close();
             _pickImage(ImageSource.camera);
           },
         ),
@@ -104,7 +90,6 @@ class _AttachButtonState extends State<AttachButton> {
           label: '文件',
           color: cs.secondary,
           onTap: () {
-            _close();
             _pickFile();
           },
         ),
