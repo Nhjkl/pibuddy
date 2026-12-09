@@ -19,7 +19,8 @@ import 'models.dart';
 import 'notices.dart';
 import 'notify.dart';
 import 'scripts.dart';
-import 'sse/sse_error.dart';
+import 'notice_ledger.dart';
+import 'session_link.dart';
 import 'util.dart';
 
 /// 聊天业务逻辑:会话生命周期 / SSE 流与重连 / 发送中止 / 草稿 / 模型与思考等级。
@@ -53,20 +54,6 @@ class SkillInfo {
     source: j['source'] as String? ?? 'global',
     disableModelInvocation: j['disableModelInvocation'] == true,
   );
-}
-
-/// 站内通知(前台轻提示):由 ChatScreen 消费后置 null。
-/// 带sid/cwd 的是可跳转的任务完成通知,SnackBar 附「查看」动作回跳到该会话
-/// (path 可空:旧服务端 task_done 不带,回跳时退化为按会话 id 匹配)
-class AppNotice {
-  final String text;
-  final String? sid; // 跳转目标会话 id
-  final String? cwd; // 目标会话所在工作区
-  final String? path; // 会话文件路径(可靠凭据,服务器重启后 id 会失效)
-  const AppNotice(this.text, {this.sid, this.cwd, this.path});
-
-  /// 可回跳:至少要有目标会话 id 与工作区
-  bool get canJump => sid != null && cwd != null;
 }
 
 class ChatController extends ChangeNotifier {
@@ -119,54 +106,53 @@ class ChatController extends ChangeNotifier {
   List<String> thinkLevels = []; // available thinking levels for current model
   String? curThink; // active session's thinking level
   String? pendingThink; // thinking chosen before a session exists
-  bool connected = false; // SSE 流是否存活
-  bool seenOpen = false; // 本次订阅是否已收到 _open(区分首连/重连)
-  bool _snapshotOk =
-      false; // 当前会话是否已有对齐过的快照(keepLocal 路径本地即真相):首连 _open 时仍为 false 就补拉
-  int _syncInFlight = 0; // 在途快照数:_open 触发补拉前确认没有在途的,免得每次进会话都拉两遍
-  bool historyFailed = false; // 历史快照重试耗尽(弱网/服务端不可达):UI 给出"载入失败·重试"而非骨架屏
+  bool needsSetup = false; // 缺服务器配置,UI 应弹出设置页
+  bool _disposed = false;
+  int _sessGen = 0; // 会话代际:useSession 的后续异步步骤只在仍是最新代际时生效,防切走后旧会话抢写 UI
+  // 会话事件流的生命周期(订阅/重连/找回/快照对齐)在 SessionLink;下面只留 UI 与测试要读写的量
+  late final SessionLink link = SessionLink(
+    api: () => api!,
+    cwd: () => _cwd,
+    onChange: _notify,
+    onEvent: onEvent,
+    onSnapshot: _applySnapshot,
+    onGone: _onSessionGone,
+    onRevived: (nr, path) => unawaited(
+      useSession(nr['id'] as String, sessionName,
+          running: nr['running'] == true, cwd: _cwd, path: path),
+    ),
+  );
+  bool get connected => link.connected;
+  set connected(bool v) => link.connected = v;
+  bool get historyFailed => link.historyFailed;
   // 进入已有会话/重连补拉时历史快照还没到:此时 transcript 为空,UI 用骨架屏占位,
   // 而不是停在"新会话"空态(新会话 sessionId 为空;懒创建首发 keepLocal 本地即真相,都为 false);
   // 重试已耗尽就不再"在载入",交给失败横幅
   bool get loadingHistory =>
-      sessionId != null && !_snapshotOk && !historyFailed;
-  int reconnectBackoffMs = 1000; // 阶梯秒数 × 该系数;测试压缩到 20 让重连几拍内走完
-  bool needsSetup = false; // 缺服务器配置,UI 应弹出设置页
-  StreamSubscription? sseSub;
-  void Function()? cancelSse;
-  Timer? rTimer; // 重连退避定时器
-  int rTries = 0;
-  bool _disposed = false;
-  int _sessGen = 0; // 会话代际:useSession 的后续异步步骤只在仍是最新代际时生效,防切走后旧会话抢写 UI
-  int _lastSeq = 0; // 会话事件序号(seq 协议):seq≤此值的事件已被快照覆盖,直接丢弃;重连重放免疫
-  bool _buffering = false; // 订阅→快照对齐之间的事件先暂存,对齐后按 seq 门统一应用
-  final List<Map<String, dynamic>> _buf = [];
-  int _syncGen = 0; // 快照同步代际:防新旧两次同步互踩
+      sessionId != null && !link.snapshotOk && !link.historyFailed;
+  int get reconnectBackoffMs => link.reconnectBackoffMs;
+  set reconnectBackoffMs(int v) => link.reconnectBackoffMs = v;
+  int get resyncBackoffMs => link.resyncBackoffMs;
+  set resyncBackoffMs(int v) => link.resyncBackoffMs = v;
   bool _creating = false; // 懒创建在途:窗口内的后续发送按排队处理,链轮到时才发
   Future<void> _cmdChain = Future.value(); // 会话命令链:发送/终止/撤回按调用顺序串行,前序失败不阻塞后续
-  // 全局事件流(后台会话完成通知)
-  StreamSubscription? gSub;
-  void Function()? gCancel;
-  Timer? gRetry;
   AppNotice? notice; // 站内轻提示(技能加载失败/引用上限等),由 ChatScreen 消费后置 null
 
-  // ---- 任务完成通知托盘(未读,点开即清,详见 notices.dart) ----
-  /// 未读任务完成通知(最新在前):铃铛数据源;进对应会话/单条已读/全部已读才消,面板只读不清
-  final List<NoticeEntry> notices = [];
-  String? _noticesServer; // 托盘当前对应的服务器(切服时换载各自的通知)
-
-  // ---- 未读账本(跨 App 关闭的「有结果没看过」判定,与托盘配套) ----
-  /// sid → 已看到的收尾时间(ms,服务端时钟)。SSE 收到 task_done / 进会话 / 扫描基线都会推进
-  final Map<String, int> _seen = {};
-  final Map<String, int> _settledAt = {}; // 最近一次列表扫描得到的各会话 settledAt 缓存
-  final Map<String, bool> _settledAborted = {}; // 同上,收尾是否被中止
-  bool _unreadReady = false; // seen 账本已从存储载入:扫描只能在载入后跑,否则空账本会被误判成首次基线
-  bool _sweeping = false; // 扫描去重(重连风暴时只留一个在飞)
-  int _lastSweepAt = 0; // 节流:hello 每次重连都触发,5s 内不重复扫
-  static const _sweepMinGapMs = 5000;
-
-  /// 未读完成总数(同会话多次跑完合并,角标按次数累加)
-  int get noticeTotal => notices.fold(0, (a, n) => a + n.count);
+  /// 通知托盘 + 未读账本 + 后台决策卡徽标 + 全局事件流(/api/events),详见 notice_ledger.dart
+  late final NoticeLedger ledger = NoticeLedger(
+    api: () => api!,
+    sessionId: () => sessionId,
+    cwd: () => _cwd,
+    sweepCwds: () => [
+      if (settings.cwd.isNotEmpty) settings.cwd,
+      ...recentCwds,
+    ],
+    serverUrl: () => settings.serverUrl,
+    gen: () => _sessGen,
+    onScriptsChanged: () => _refreshScripts(force: true),
+  );
+  List<NoticeEntry> get notices => ledger.notices;
+  int get noticeTotal => ledger.noticeTotal;
 
   String? curPath; // 当前会话文件路径(useSession 收到时记录),_safeCurPath 判可信
 
@@ -176,12 +162,9 @@ class ChatController extends ChangeNotifier {
   bool pendingReqLive = false;
   // true = 服务端已撤掉这张卡的倒计时(本机或另一端碰了卡):所有端一起停表转手动
   bool pendingReqHeld = false;
-  final Map<String, String> bgAsks = {}; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
-  final Map<String, Map<String, String>> bgAskMeta =
-      {}; // 同上会话的回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
-  bool gConnected =
-      false; // 全局事件流在线(hello 起、断开止):reconnectNow 据此立即重连,不等 10s 固定退避
-  bool _gSawHello = false; // 进程内收到过 hello:重连对齐补回的"新"卡才弹通知,首连只补徽标
+  Map<String, String> get bgAsks => ledger.bgAsks; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
+  Map<String, Map<String, String>> get bgAskMeta => ledger.bgAskMeta; // 回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
+  bool get gConnected => ledger.gConnected; // 全局事件流在线:reconnectNow 据此立即重连
 
   // ---- 工作区切换 ----
   /// 最近切换过的工作目录(最新在前):内存镜像启用的 ServerProfile.recentCwds
@@ -203,6 +186,7 @@ class ChatController extends ChangeNotifier {
   ChatController() {
     input.addListener(_onDraftChanged);
     scripts.addListener(_notify); // 项目快捷按钮:列表/运行态变化 → 整体重建
+    ledger.addListener(_notify);
   }
 
   /// 项目快捷按钮(.agents/scripts 规范):列表 + 运行流;UI 用 ScriptButton(底行 + 键左侧 ▷ 钮)
@@ -232,14 +216,9 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    rTimer?.cancel();
-    _resyncTimer?.cancel();
+    link.dispose();
     _draftTimer?.cancel();
-    sseSub?.cancel();
-    cancelSse?.call();
-    gSub?.cancel();
-    gCancel?.call();
-    gRetry?.cancel();
+    ledger.dispose();
     input.dispose();
     uploading.dispose();
     scripts.dispose();
@@ -437,8 +416,8 @@ class ChatController extends ChangeNotifier {
       await newSession();
     }
     api = Api(settings);
-    unawaited(_ensureNoticesLoaded());
-    _watchGlobal();
+    unawaited(ledger.ensureLoaded());
+    ledger.watch();
     _refreshScripts();
     if (cwdChanged) {
       // 只改了工作目录:当前会话还属于旧目录,按新目录恢复现场(设置页已保存)
@@ -643,16 +622,6 @@ TextFormField(
       ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
   }
 
-  /// 序号空间复位:作废在途快照同步与 SSE 缓冲(切会话/重订阅共用)
-  void _resetStreamState() {
-    _lastSeq = 0; // 新会话 = 新序号空间
-    _resyncTimer?.cancel();
-    _resyncTries = 0;
-    _buf.clear();
-    _buffering = false;
-    _syncGen++; // 作废在途的旧快照同步
-  }
-
   /// 清空当前会话内容(消息/队列/锚点/工具索引/决策卡),换会话/重置统一走这里
   void _clearTranscript() {
     items.clear();
@@ -854,18 +823,14 @@ TextFormField(
   Future<void> newSession({bool temp = false}) async {
     if (api == null) return;
     // 不预创建服务端会话:回到空态即可,首条消息发送时才懒创建,避免空会话污染历史列表
-    _sessGen++; // 使在途的 useSession 后续步骤失效(否则其 _subscribeSse 会踩到 sessionId==null)
-    rTimer?.cancel();
-    rTimer = null;
-    sseSub?.cancel();
-    cancelSse?.call();
+    _sessGen++; // 使在途的 useSession 后续步骤失效
+    link.detach();
     sessionId = null;
     curPath = null; // 回到未创建态:旧会话的文件路径不得再被 _safeCurPath 采信
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
     openCwd = null;
     _refreshScripts(); // 临时/常规会话 cwd 不同,按钮跟着换
-    _resetStreamState();
     // 会话态的模型/思考随会话结束;最近选择暂存到 pending,否则残留的 curModel
     // 会遮住新选择(chip 与弹层高亮都读 curModel ?? pending),看起来像点了没反应
     pendingModel ??= curModel;
@@ -878,9 +843,6 @@ TextFormField(
     pendingFiles.clear();
     pendingQuotes.clear();
     busy = false;
-    connected = false;
-    seenOpen = false;
-    _snapshotOk = false;
     _notify();
     await restoreDraft(); // 新会话草稿键为 draft.new;临时会话为 draft.temp
   }
@@ -907,16 +869,10 @@ TextFormField(
     }
     // 让在途 useSession 的后续步骤失效,断开旧会话流(不 abort)
     _sessGen++;
-    rTimer?.cancel();
-    rTimer = null;
-    sseSub?.cancel();
-    cancelSse?.call();
+    link.detach();
     settings.cwd = cwd;
     temp = false;
     openCwd = null;
-    connected = false;
-    seenOpen = false;
-    _snapshotOk = false;
     busy = false;
     _appliedCwd = cwd;
     _touchCwd(cwd);
@@ -1068,21 +1024,11 @@ TextFormField(
       profileDirty = true;
     }
     if (profileDirty) unawaited(_persistProfile());
-    rTimer?.cancel();
-    rTimer = null;
-    rTries = 0;
-    sseSub?.cancel();
-    cancelSse?.call();
     sessionId = id;
     sessionName = name;
+    link.attach(id); // 订阅即开始暂存事件:hello 与快照之间不丢事件
     if (path != null && path.isNotEmpty) curPath = path;
-    if (_markSeen(id, settledAt: settledAt)) unawaited(_persistSeen());
-    if (notices.any((n) => n.sid == id)) {
-      // 人已经点进这个会话:它的未读完成通知就地清掉(看着的会话不用再提醒)
-      notices.removeWhere((n) => n.sid == id);
-      _notify();
-      unawaited(_persistNotices());
-    }
+    ledger.enterSession(id, settledAt: settledAt); // 人已点进来:它的未读通知就地清掉
     if (!keepLocal) {
       // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
       pendingModel = null;
@@ -1090,22 +1036,14 @@ TextFormField(
       _clearTranscript();
     }
     busy = running; // 进入即对齐真实运行状态,不赌 hello 时序
-    connected = false;
-    seenOpen = false;
-    _snapshotOk = false;
-    historyFailed = false;
-    _resetStreamState();
     _notify();
-    // 先订阅(开始暂存事件)再拉快照,快照后按 seq 门统一应用:订阅→快照间隙不再丢事件
+    // 先订阅(attach 已开暂存)再拉快照,快照后按 seq 门统一应用:订阅→快照间隙不再丢事件
     if (!keepLocal) {
-      _subscribeSse();
-      await _syncSnapshot();
+      await link.sync();
     } else {
-      // 懒创建首发:本地 transcript 即真相,不拉快照;hello 的 lastSeq 作序号基线
-      _subscribeSse();
-      _drainBuffer();
+      // 懒创建首发:本地 transcript 即真相,不拉快照;hello 的 lastSeq 作序号基线。
       // 首个 _open 也不补拉:此刻服务端可能还没落盘刚发的用户消息,拉了反而抹掉气泡
-      _snapshotOk = true;
+      link.syncLocal();
     }
     if (_disposed || gen != _sessGen) return;
     if (!keepLocal) await restoreDraft();
@@ -1127,175 +1065,19 @@ TextFormField(
     } catch (_) {}
   }
 
-  /// 全局事件流:别的会话完成任务时提醒(当前会话由自身 done 事件处理);
-  /// 附带决策卡提醒:后台会话挂起提问时记入 bgAsks(AppBar 警示点),resolve/task_done 摘除
-  void _watchGlobal() {
-    gSub?.cancel();
-    gCancel?.call();
-    gRetry?.cancel();
-    gConnected = false;
-    final g = api!.globalEvents();
-    gCancel = g.cancel;
-    gSub = g.events.listen(
-      (ev) {
-        if (ev['t'] == 'hello') {
-          gConnected = true;
-          // 重连/首连对齐:hello 带各会话仍待答的决策卡快照(旧服务端不带 asks → 跳过)
-          if (ev.containsKey('asks')) _reconcileBgAsks(ev['asks'] as List);
-          unawaited(_sweepUnread()); // 重连扫描:补出断线(App 关着/后台被杀)期间收尾的任务
-          return;
-        }
-        // AI 刚写了 / 用户改了 .agents/scripts:按钮菜单自动刷新(服务端已按签名去重)
-        if (ev['t'] == 'scripts_changed') {
-          _refreshScripts(force: true);
-          return;
-        }
-        final gid = ev['id'];
-        if (ev['t'] == 'ui_request' && gid is String && gid != sessionId) {
-          final title = (ev['title'] ?? '') as String;
-          if (bgAsks[gid] != title) {
-            bgAsks[gid] = title;
-            final meta = bgAskMeta[gid] = {
-              'reqId': (ev['reqId'] ?? '') as String,
-              'cwd': (ev['cwd'] ?? '') as String,
-              'path': (ev['path'] ?? '') as String,
-            };
-            Notifier.showAsk(
-              sessionKey: gid,
-              title: title,
-              payload: [
-                gid,
-                meta['reqId'],
-                meta['cwd'],
-                meta['path'],
-              ].join('|'),
-            );
-            _notify();
-          }
-          return;
-        }
-        if (ev['t'] == 'ui_resolve' && gid is String) {
-          if (bgAsks.remove(gid) != null) {
-            bgAskMeta.remove(gid);
-            Notifier.cancelAsk(gid);
-            _notify();
-          }
-          return;
-        }
-        if (ev['t'] == 'task_done' && gid is String && gid != sessionId) {
-          bgAsks.remove(gid); // 任务收尾时卡必然已解决(模型不答不继续),警示点同步摘除
-          if (bgAskMeta.remove(gid) != null) Notifier.cancelAsk(gid);
-          final at = (ev['at'] ?? 0) as num;
-          _recordTaskDone(
-            gid,
-            name: ev['name'] as String?,
-            cwd: ev['cwd'] as String?,
-            path: ev['path'] as String?,
-            aborted: ev['aborted'] == true,
-            at: at > 0 ? at.toInt() : null,
-          );
-        }
-      },
-      onError: (_) => _retryGlobal(),
-      onDone: _retryGlobal,
-    );
-  }
-
-  void _retryGlobal() {
-    if (_disposed) return;
-    gConnected = false;
-    gSub?.cancel();
-    gCancel?.call();
-    gRetry?.cancel();
-    gRetry = Timer(const Duration(seconds: 10), _watchGlobal);
-  }
-
-  /// 全局流(重)连后按服务端快照对齐后台决策卡:断线期间错过的 ui_request 补上、
-  /// 错过的 ui_resolve/task_done 摘掉。当前会话的卡走自身事件流,不计入徽标
-  void _reconcileBgAsks(List asks) {
-    final seen = <String>{};
-    var changed = false;
-    for (final a in asks.cast<Map<String, dynamic>>()) {
-      final id = a['id'];
-      if (id is! String || id == sessionId) continue;
-      seen.add(id);
-      final title = (a['title'] ?? '') as String;
-      if (bgAsks[id] == title && bgAskMeta.containsKey(id)) continue;
-      final isNew = !bgAsks.containsKey(id);
-      bgAsks[id] = title;
-      final meta = bgAskMeta[id] = {
-        'reqId': (a['reqId'] ?? '') as String,
-        'cwd': (a['cwd'] ?? '') as String,
-        'path': (a['path'] ?? '') as String,
-      };
-      if (isNew && _gSawHello) {
-        // 重连补回的卡才弹通知;首连 hello 只补徽标(启动时静默)
-        Notifier.showAsk(
-          sessionKey: id,
-          title: title,
-          payload: [id, meta['reqId'], meta['cwd'], meta['path']].join('|'),
-        );
-      }
-      changed = true;
-    }
-    for (final id in bgAsks.keys.toList()) {
-      if (seen.contains(id)) continue;
-      bgAsks.remove(id);
-      bgAskMeta.remove(id);
-      Notifier.cancelAsk(id);
-      changed = true;
-    }
-    _gSawHello = true;
-    if (changed) _notify();
-  }
-
-  /// 后台(或其他工作区)会话收尾:记入通知托盘(铃铛),不弹 SnackBar。
-  /// [at] 为服务端收尾时钟(与 jsonl 标记行同源):入托盘并推 seen,冷启动扫描才不会重复报同一条
-  Future<void> _recordTaskDone(String id,
-      {String? name, String? cwd, String? path, bool aborted = false, int? at}) async {
-    var n = (name != null && name.isNotEmpty) ? name : '';
-    if (n.isEmpty) {
-      // 老服务端不带 name:按会话列表反查(仅打开过的会话拿得到)
-      try {
-        final r = await api!.get('/api/sessions', {'cwd': cwd ?? _cwd});
-        final hit = ((r['sessions'] ?? []) as List)
-            .where((s) => s['id'] == id)
-            .firstOrNull;
-        if (hit?['name'] != null) n = hit!['name'] as String;
-      } catch (_) {}
-    }
-    if (_disposed) return;
-    final ts = at ?? DateTime.now().millisecondsSinceEpoch;
-    _addNotice(NoticeEntry(
-      sid: id,
-      cwd: (cwd != null && cwd.isNotEmpty) ? cwd : _cwd,
-      path: path,
-      name: n,
-      ts: ts,
-      aborted: aborted,
-    ));
-    _settledAt[id] = ts;
-    _settledAborted[id] = aborted;
-    if (_markSeen(id, settledAt: ts)) unawaited(_persistSeen());
-  }
-
   /// 当前会话自然收尾:人不在前台也记进托盘(前台时用户全程看着,无需提醒)
   void _recordSelfDone() {
     final lc = WidgetsBinding.instance.lifecycleState;
     if (lc == null || lc == AppLifecycleState.resumed) return;
     final sid = sessionId;
     if (sid == null) return;
-    final ts = DateTime.now().millisecondsSinceEpoch;
-    _addNotice(NoticeEntry(
+    ledger.recordDone(
       sid: sid,
       cwd: _cwd,
       path: _safeCurPath,
       name: sessionName,
-      ts: ts,
-    ));
-    _settledAt[sid] = ts;
-    _settledAborted[sid] = false;
-    if (_markSeen(sid, settledAt: ts)) unawaited(_persistSeen());
+      ts: DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   /// 当前会话文件路径:仅当与 lastSession 一致(= 该 cwd 的恢复现场)才可信;
@@ -1306,392 +1088,29 @@ TextFormField(
     return lastSession[_cwd] == p ? p : null;
   }
 
-  /// 记一条(或合并到同会话条目):置顶、计数累加、持久化
-  void _addNotice(NoticeEntry e) {
-    final i = notices.indexWhere((n) => n.sid == e.sid);
-    if (i >= 0) {
-      final old = notices[i];
-      notices[i] = NoticeEntry(
-        sid: e.sid,
-        cwd: e.cwd.isNotEmpty ? e.cwd : old.cwd,
-        path: (e.path != null && e.path!.isNotEmpty) ? e.path : old.path,
-        name: e.name.isNotEmpty ? e.name : old.name,
-        count: old.count + e.count,
-        ts: e.ts,
-        aborted: e.aborted,
-      );
-      final bump = notices.removeAt(i);
-      notices.insert(0, bump); // 置顶:最近完成的排最上
-    } else {
-      notices.insert(0, e);
-      if (notices.length > noticeMax) {
-        notices.removeRange(noticeMax, notices.length); // 丢最旧
-      }
-    }
-    _notify();
-    unawaited(_persistNotices());
-  }
-
-  /// 单条标记已读(面板左滑/后续交互):推进 seen(扫描不重报)+ 移出托盘
-  void markNoticeRead(String sid, int ts) {
-    if (_markSeen(sid, settledAt: ts)) unawaited(_persistSeen());
-    if (!notices.any((n) => n.sid == sid)) return;
-    notices.removeWhere((n) => n.sid == sid);
-    _notify();
-    unawaited(_persistNotices());
-  }
-
-  /// 全部已读:逐条推 seen 后清空托盘
-  void markAllNoticesRead() {
-    var dirty = false;
-    for (final n in List.of(notices)) {
-      if (_markSeen(n.sid, settledAt: n.ts)) dirty = true;
-    }
-    if (dirty) unawaited(_persistSeen());
-    if (notices.isEmpty) return;
-    notices.clear();
-    _notify();
-    unawaited(_persistNotices());
-  }
-
-  Future<void> _persistNotices() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('notices.${settings.serverUrl}', encodeNotices(notices));
-  }
-
-  /// 启动/切服务器后换载该服务器的托盘;加载途中已收到的内存条目按 sid 保留(较新);
-  /// 同时载入未读账本并触发一次冷启动扫描(补出 App 关着时完成的任务)
-  Future<void> _ensureNoticesLoaded() async {
-    final url = settings.serverUrl;
-    if (url.isEmpty || _noticesServer == url) return;
-    _noticesServer = url;
-    _unreadReady = false;
-    final p = await SharedPreferences.getInstance();
-    final stored = decodeNotices(p.getString('notices.$url'));
-    final hadSeenKey = p.containsKey('seen.$url'); // 键不存在 = 首次:本轮扫描只建基线不报未读
-    _seen
-      ..clear()
-      ..addAll(decodeSeen(p.getString('seen.$url')));
-    if (_disposed) return;
-    final mem = List<NoticeEntry>.of(notices);
-    final sids = {for (final n in mem) n.sid};
-    notices
-      ..clear()
-      ..addAll(mem)
-      ..addAll([for (final n in stored) if (!sids.contains(n.sid)) n]);
-    if (notices.length > noticeMax) {
-      notices.removeRange(noticeMax, notices.length);
-    }
-    _unreadReady = true; // 账本就绪,扫描可以跑了
-    _notify();
-    unawaited(_sweepUnread(baseline: !hadSeenKey));
-  }
-
-  /// 冷启动/全局重连扫描:拉各工作区会话列表,凡 settledAt > seen[sid] 的会话
-  /// 合并进托盘——这就是「App 关着时完成的任务」的唯一来源。
-  /// [baseline] 为真(首次换载该服务器)时只把当前各会话的 settledAt 写进 seen 建基线,
-  /// 不报未读:避免升级首日所有历史会话全部冒出来
-  Future<void> _sweepUnread({bool baseline = false, bool force = false}) async {
-    final api = this.api;
-    if (api == null || _disposed || !_unreadReady || _sweeping) return;
-    final gen = _sessGen;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    // 节流只拦常规重连扫描;基线(首次建账)和测试 force 不受限——
-    // 基线被节流掉会让空 seen 窗口把全部历史会话误报成未读
-    if (!baseline && !force && now - _lastSweepAt < _sweepMinGapMs) return;
-    _lastSweepAt = now;
-    _sweeping = true;
-    try {
-      final cwds = <String>{
-        if (settings.cwd.isNotEmpty) settings.cwd,
-        ...recentCwds,
-      };
-      var dirty = false;
-      for (final cwd in cwds.take(8)) {
-        final List list;
-        try {
-          final r = await api.get('/api/sessions', {'cwd': cwd});
-          list = (r['sessions'] ?? []) as List;
-        } catch (_) {
-          continue; // 单个工作区拉不到不影响其余
-        }
-        if (_disposed || gen != _sessGen) return;
-        for (final s in list.cast<Map>()) {
-          final sid = s['id'] as String?;
-          final at = (s['settledAt'] ?? 0) as num;
-          if (sid == null || sid.isEmpty || at <= 0) continue;
-          final atMs = at.toInt();
-          _settledAt[sid] = atMs;
-          _settledAborted[sid] = s['settledAborted'] == true;
-          if (baseline) {
-            if (atMs > (_seen[sid] ?? 0)) {
-              _seen[sid] = atMs;
-              dirty = true;
-            }
-            continue; // 基线轮不报未读
-          }
-          if (atMs <= (_seen[sid] ?? 0)) continue; // 看过了
-          if (s['running'] == true) continue; // 还在跑的不算「有结果没看过」(列表红点在管)
-          // 托盘里已有同会话且不旧于此收尾的条目 → 不重复计数
-          final old = notices.where((n) => n.sid == sid).firstOrNull;
-          if (old != null && old.ts >= atMs) continue;
-          _addNotice(NoticeEntry(
-            sid: sid,
-            cwd: (s['cwd'] ?? cwd) as String? ?? cwd,
-            path: (s['path'] ?? '') as String? ?? '',
-            name: (s['name'] ?? '') as String? ?? '',
-            ts: atMs,
-            aborted: _settledAborted[sid] ?? false,
-          )); // _addNotice 自行落盘托盘;seen 不动(看过与否由进会话/task_done 事件推进)
-        }
-      }
-      // 扫描尾部:当前会话若此刻在列表里查到了更晚的 settledAt,人正在里面看,直接推 seen
-      final cur = sessionId;
-      if (!baseline && cur != null) {
-        final at = _settledAt[cur] ?? 0;
-        if (at > (_seen[cur] ?? 0)) {
-          _seen[cur] = at;
-          dirty = true;
-        }
-      }
-      if (dirty) unawaited(_persistSeen());
-    } finally {
-      _sweeping = false;
-    }
-  }
-
-  /// 推进未读账本:settledAt 已知用服务端时钟;未知(如懒创建)不动,等扫描补齐。
-  /// 返回是否真的推进了(供调用方决定是否落盘)
-  bool _markSeen(String sid, {int? settledAt}) {
-    final at = settledAt ?? _settledAt[sid] ?? 0;
-    if (at <= 0 || at <= (_seen[sid] ?? 0)) return false;
-    _seen[sid] = at;
-    return true;
-  }
-
-  Future<void> _persistSeen() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('seen.${settings.serverUrl}', encodeSeen(_seen));
-  }
-
-  /// 测试入口:绕过节流立即扫描一次
+  /// 测试入口:绕过节流立即扫描一次未读
   @visibleForTesting
-  Future<void> debugSweepUnread() => _sweepUnread(force: true);
+  Future<void> debugSweepUnread() => ledger.debugSweepUnread();
 
-  void _subscribeSse() {
-    // 订阅即开始暂存事件:hello 与快照之间不丢事件,快照对齐后按 seq 门统一应用
-    _buffering = true;
-    final e = api!.events(sessionId!);
-    cancelSse = e.cancel;
-    sseSub = e.events.listen(
-      onEvent,
-      onError: _onSseDown,
-      onDone: () => _onSseDown(StateError('连接关闭')),
-    );
-  }
-
-  void _onSseDown(Object err) {
-    if (sessionId == null || _disposed) return;
-    if (!connected && rTimer != null) return; // 已在重连排队
-    ErrorLog.add('SSE 断开: $err');
-    connected = false;
-    _notify();
-    final gen = _sessGen;
-    // 404 = 服务端可达但内存里没这个会话(重启/TTL 回收/另一端删除):第一级就按文件找回,不必空转两级;
-    // 连接层失败 = 服务端不可达:探测也是白等(GET 最长 ~20s),直接退避重连
-    final gone = err is SseHttpException && err.status == 404;
-    final unreachable = err is SseUnreachable;
-    final d = [2, 3, 5, 8, 13, 21, 30][rTries < 6 ? rTries : 6];
-    rTimer = Timer(Duration(milliseconds: reconnectBackoffMs * d), () async {
-      rTimer = null;
-      if (_disposed || gen != _sessGen) return; // 排队期间切了会话:新会话自带订阅
-      // 连不上但服务端可达:多为服务重启丢了内存会话 → 按文件找回
-      if ((gone || (!unreachable && rTries >= 2)) && await _tryRevive()) return;
-      if (_disposed || gen != _sessGen)
-        return; // revive 期间切了会话:别给新会话 rTries++/重订阅
-      rTries++;
-      reconnect();
-    });
-  }
-
-  /// 服务端丢了内存会话(重启/TTL 回收/另一端删除)时按 cwd+path 找回并重开。
-  /// 进入时冻结代际与会话 id:每个 await 后检查,用户已切走就不再碰新会话的状态。
-  /// 返回 true 让阶梯停手(已恢复,或新会话有自己的订阅);false 继续退避重连
-  Future<bool> _tryRevive() async {
-    final gen = _sessGen, sid = sessionId, cwd = _cwd, name = sessionName;
-    if (sid == null) return false;
-    bool stale() => _disposed || gen != _sessGen || sessionId != sid;
-    try {
-      final r = await api!.get('/api/sessions', {'cwd': cwd});
-      if (stale()) return true;
-      Map<String, dynamic>? hit;
-      for (final s
-          in ((r['sessions'] ?? []) as List).cast<Map<String, dynamic>>()) {
-        if (s['id'] == sid) {
-          // 用冻结的 sid:此刻 sessionId 可能已是用户刚切过去的新会话
-          hit = s;
-          break;
-        }
-      }
-      if (hit == null) {
-        error('会话已不在服务端（已删除或服务端已重启），请新建会话');
-        sessionId = null;
-        sessionName = '新会话';
-        connected = false;
-        busy = false;
-        _clearTranscript();
-        _notify();
-        return true;
-      }
-      final nr = await api!.post('/api/sessions', {
-        'cwd': cwd,
-        'path': hit['path'],
-      });
-      if (stale()) return true;
-      ErrorLog.add('服务端重启，已按文件恢复会话');
-      await useSession(
-        nr['id'] as String,
-        name,
-        running: nr['running'] == true,
-        cwd: cwd,
-        path: hit['path'] as String?,
-      );
-      return true;
-    } catch (_) {
-      return stale(); // 服务端仍不可达 → false 继续退避;已切走 → true 停阶梯
-    }
-  }
-
-  void reconnect() {
-    if (sessionId == null || connected || _disposed) return;
-    sseSub?.cancel();
-    cancelSse?.call();
-    _subscribeSse();
-  }
+  /// 单条已读(面板左滑);全部已读(面板按钮)
+  void markNoticeRead(String sid, int ts) => ledger.markNoticeRead(sid, ts);
+  void markAllNoticesRead() => ledger.markAllNoticesRead();
 
   /// 切回前台时若已断线,立即重连不等退避(会话流与全局流各看各的在线标志)
   void reconnectNow() {
-    if (!connected && sessionId != null) {
-      rTimer?.cancel();
-      rTimer = null;
-      reconnect();
-    }
-    if (!gConnected && api != null && !_disposed) {
-      gRetry?.cancel();
-      gRetry = null;
-      _watchGlobal();
-    }
+    link.reconnectNow();
+    ledger.reconnectNow();
   }
 
   bool _queueJustSynced = false; // 重连对齐后:首个队列事件只裁剪不落气泡(消息已在拉回的历史里)
 
-  Timer? _resyncTimer; // 快照同步失败退避重试
-  int _resyncTries = 0;
-
-  /// 退避基值(毫秒):正式 2s 起步,测试可调小
-  int resyncBackoffMs = 2000;
-
-  /// 快照拉取失败后按 2/4/8/15s… 退避重拉,直到成功;代际门保证旧尝试自动作废。
-  /// 背景:恢复期遇到本机 CPU 饥饿(如跑 flutter test)或弱网,10s 超时×重试一次
-  /// 仍失败,历史会永远空白且无任何提示 —— 这里保证最终一致。
-  void _scheduleResync() {
-    _resyncTimer?.cancel();
-    if (_disposed || sessionId == null) return;
-    if (_resyncTries >= 6) {
-      ErrorLog.add('快照同步失败,已停止重试(重新进入会话可恢复)');
-      historyFailed = true;
-      _notify();
-      return;
-    }
-    final d = Duration(
-      milliseconds: resyncBackoffMs << (_resyncTries < 5 ? _resyncTries : 5),
-    );
-    _resyncTries++;
-    _resyncTimer = Timer(d, () {
-      if (_disposed || sessionId == null) return;
-      _buffering = true; // 重试拉取期间事件先暂存,拉到后按 seq 门统一应用,不丢窗口内事件
-      unawaited(_syncSnapshot());
-    });
-  }
-
   /// 历史载入失败后手动重试:清零退避计数,重新拉快照(期间事件照旧暂存)
-  void retryHistory() {
-    if (sessionId == null || _syncInFlight > 0) return;
-    historyFailed = false;
-    _resyncTries = 0;
-    _buffering = true;
-    _notify();
-    unawaited(_syncSnapshot());
-  }
-
-  void _drainBuffer() {
-    _buffering = false;
-    final buf = List<Map<String, dynamic>>.of(_buf);
-    _buf.clear();
-    for (final ev in buf) {
-      onEvent(ev); // 复用 seq 门:快照已含的旧事件在此被丢弃
-    }
-  }
-
-  /// 快照对齐(首次进入 + 重连共用):拉消息+lastSeq,暂存事件按 seq 门统一应用。
-  /// 服务端先取 messages 再取 lastSeq → seq>lastSeq 的事件都可安全重放;
-  /// 快照里正在流式的半截消息标回 streaming,后续 delta 续接不另起一条
-  Future<void> _syncSnapshot() async {
-    final gen = ++_syncGen;
-    final myGen = _sessGen;
-    final id = sessionId;
-    if (id == null || api == null) {
-      _drainBuffer();
-      return;
-    }
-    _syncInFlight++;
-    try {
-      final r = await api!.get('/api/sessions/$id/messages');
-      if (_disposed || myGen != _sessGen || gen != _syncGen) return; // 更新的同步接管
-      // 排队中的消息未落盘,快照里看不到:先留着,等首个 queue 事件对齐裁剪
-      final kept = List<String>.of(pendingQ);
-      _clearTranscript();
-      pendingQ.addAll(kept);
-      loadHistory(r['messages'] as List);
-      _lastSeq = ((r['lastSeq'] ?? 0) as num).toInt();
-      // 决策卡快照:断线重连/重进会话恢复挂起的提问;读序在 lastSeq 之后,窗口内
-      // 重复投递的 ui_request 由 SSE 重放路径按同 id 覆盖,内容一致不闪
-      final pu = (r['pendingUi'] ?? const []) as List;
-      pendingReq = pu.isNotEmpty && pu.first is Map
-          ? UiRequest.fromJson((pu.first as Map).cast<String, dynamic>())
-          : null;
-      pendingReqLive = false; // 快照里的卡不是现场来的:剩余时间按 deadline 折算
-      pendingReqHeld = false;
-      _resyncTimer?.cancel();
-      _resyncTries = 0;
-      _snapshotOk = true;
-      historyFailed = false;
-      if (r['running'] == true) {
-        for (final it in items.reversed) {
-          if (it is AssistantMsg) {
-            it.streaming = true; // 快照含当前轮半截消息:标回流式,delta 续接
-            break;
-          }
-        }
-      }
-      _queueJustSynced = true;
-      _notify();
-    } catch (e) {
-      // 快照拉不到(网络抖动/机器负载饿死事件循环):退化为按 hello 的 lastSeq
-      // 直接放行暂存事件,并安排退避重试 —— 否则恢复阶段会静默空 transcript 且永不自愈。
-      // 只给仍是当前代际的会话排重试:被更新一次同步接管的失败不该再排一次重建
-      if (!_disposed && myGen == _sessGen && gen == _syncGen) _scheduleResync();
-    } finally {
-      _syncInFlight--;
-    }
-    if (_disposed || myGen != _sessGen || gen != _syncGen) return;
-    _drainBuffer();
-  }
+  void retryHistory() => link.retryHistory();
 
   void onEvent(Map<String, dynamic> ev) {
     // 暂存窗口('_open' 除外,它要立即触发重连对齐):事件在快照后按 seq 门统一应用
-    if (_buffering && ev['t'] != '_open') {
-      _buf.add(ev);
+    if (link.buffering && ev['t'] != '_open') {
+      link.buffer(ev);
       return;
     }
     try {
@@ -1702,34 +1121,50 @@ TextFormField(
     }
   }
 
+  /// 快照对齐的内容部分(连接部分在 SessionLink.sync):历史入列、决策卡恢复、半截消息标回 streaming。
+  /// 排队中的消息未落盘,快照里看不到:先留着,等首个 queue 事件对齐裁剪
+  void _applySnapshot(Map<String, dynamic> r) {
+    final kept = List<String>.of(pendingQ);
+    _clearTranscript();
+    pendingQ.addAll(kept);
+    loadHistory(r['messages'] as List);
+    // 决策卡快照:断线重连/重进会话恢复挂起的提问;读序在 lastSeq 之后,窗口内
+    // 重复投递的 ui_request 由 SSE 重放路径按同 id 覆盖,内容一致不闪
+    final pu = (r['pendingUi'] ?? const []) as List;
+    pendingReq = pu.isNotEmpty && pu.first is Map
+        ? UiRequest.fromJson((pu.first as Map).cast<String, dynamic>())
+        : null;
+    pendingReqLive = false; // 快照里的卡不是现场来的:剩余时间按 deadline 折算
+    pendingReqHeld = false;
+    if (r['running'] == true) {
+      for (final it in items.reversed) {
+        if (it is AssistantMsg) {
+          it.streaming = true; // 快照含当前轮半截消息:标回流式,delta 续接
+          break;
+        }
+      }
+    }
+    _queueJustSynced = true;
+    _notify();
+  }
+
+  /// 服务端确认会话已不存在(删除/重启后文件没了):回到空态
+  void _onSessionGone() {
+    error('会话已不在服务端（已删除或服务端已重启），请新建会话');
+    sessionId = null;
+    curPath = null;
+    sessionName = '新会话';
+    busy = false;
+    _clearTranscript();
+    _notify();
+  }
+
   void _handleEvent(Map<String, dynamic> ev) {
     final t = ev['t'] as String;
     // seq 门:快照已含的旧事件(seq≤lastSeq)直接丢弃,重放/重复投递免疫
-    final sq = ev['seq'];
-    if (sq is num) {
-      final s = sq.toInt();
-      if (s <= _lastSeq) return;
-      _lastSeq = s;
-    }
+    if (!link.acceptSeq(ev['seq'])) return;
     if (t == '_open') {
-      final wasDown = !connected && seenOpen;
-      connected = true;
-      rTries = 0;
-      rTimer?.cancel();
-      rTimer = null;
-      _notify();
-      // 新连接 = 新的快照预算:之前离线期间耗尽的重试次数不该让这次对齐只剩一次机会
-      _resyncTries = 0;
-      if (wasDown) {
-        ErrorLog.add('已重连');
-        unawaited(_syncSnapshot()); // 订阅时已开暂存,对齐后统一应用
-      } else if (!_snapshotOk && _syncInFlight == 0) {
-        // 首连但快照还没对齐过(进会话时的快照预算已耗尽/仍在退避):借这次连接补拉,
-        // 否则显示已连接却永久空 transcript。订阅时可能已放行过暂存,这里重新开暂存
-        _buffering = true;
-        unawaited(_syncSnapshot());
-      }
-      seenOpen = true;
+      link.onOpen();
       return;
     }
     if (t == 'hello') {
@@ -1738,7 +1173,7 @@ TextFormField(
       _syncQueue(((ev['queued'] ?? 0) as num).toInt());
       // 本订阅起点即序号基线:keepLocal(无快照)路径靠它挡旧事件
       final ls = (ev['lastSeq'] ?? 0) as num;
-      if (ls.toInt() > _lastSeq) _lastSeq = ls.toInt();
+      link.bumpSeq(ls.toInt());
       if (b != busy) {
         busy = b;
         _notify();
@@ -2004,11 +1439,7 @@ TextFormField(
       notice = AppNotice('已按 ${sk.name} 的指令执行'); // 空参数发出有轻提示,消息不拦
     }
     // SSE 已断时先试探重连(HTTP 可能仍通,POST 会成功,流靠重连补回)
-    if (sessionId != null && !connected) {
-      rTimer?.cancel();
-      rTimer = null;
-      reconnect();
-    }
+    if (sessionId != null && !connected) link.reconnectNow();
     // 草稿键在清空前定格:懒创建期间回调跑的时候 sessionId 可能已变成新 id,
     // 否则 draft.new / draft.temp 删不掉,下次新会话又冒出来
     final draftKey = temp ? 'temp' : (sessionId ?? 'new');
@@ -2422,17 +1853,10 @@ TextFormField(
   /// 历史列表里删掉了当前会话 → 回到空态
   void clearAfterDelete() {
     _sessGen++;
-    _syncGen++;
-    _snapshotOk = false;
-    _lastSeq = 0;
-    _resyncTimer?.cancel();
-    _resyncTries = 0;
-    _buf.clear();
-    _buffering = false;
+    link.detach();
     sessionId = null;
     openCwd = null;
     sessionName = '新会话';
-    connected = false;
     busy = false;
     _clearTranscript();
     _notify();

@@ -44,7 +44,9 @@ class NoticeEntry {
       cwd: cwd,
       path: path is String && path.isNotEmpty ? path : null,
       name: name is String && name.isNotEmpty ? name : '后台会话',
-      count: o['count'] is int && (o['count'] as int) > 0 ? o['count'] as int : 1,
+      count: o['count'] is int && (o['count'] as int) > 0
+          ? o['count'] as int
+          : 1,
       ts: o['ts'] is int ? o['ts'] as int : 0,
       aborted: o['aborted'] == true,
     );
@@ -100,10 +102,25 @@ Map<String, int> decodeSeen(String? raw) {
 
 String encodeSeen(Map<String, int> m) {
   if (m.length > seenMax) {
-    final sorted = m.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
+    final sorted = m.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
     for (final e in sorted.take(m.length - seenMax)) {
       m.remove(e.key); // 丢最旧
     }
   }
   return jsonEncode(m);
+}
+
+/// 站内通知(前台轻提示):由 ChatScreen 消费后置 null。
+/// 带sid/cwd 的是可跳转的任务完成通知,SnackBar 附「查看」动作回跳到该会话
+/// (path 可空:旧服务端 task_done 不带,回跳时退化为按会话 id 匹配)
+class AppNotice {
+  final String text;
+  final String? sid; // 跳转目标会话 id
+  final String? cwd; // 目标会话所在工作区
+  final String? path; // 会话文件路径(可靠凭据,服务器重启后 id 会失效)
+  const AppNotice(this.text, {this.sid, this.cwd, this.path});
+
+  /// 可回跳:至少要有目标会话 id 与工作区
+  bool get canJump => sid != null && cwd != null;
 }
