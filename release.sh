@@ -29,7 +29,7 @@ echo "== 发版 $CUR -> $NEW (+$N) =="
 if [ "${PIBUDDY_SKIP_CHECKS:-0}" != "1" ]; then
 cd app
 flutter analyze --no-fatal-infos --fatal-warnings || { echo "analyze 有 error/warning(info 只剩 material_ui 弃用提示)"; exit 1; }
-flutter test 2>&1 | tail -20 || { echo "测试未全过"; exit 1; } # pipefail 保非零穿透,不 grep 措辞
+flutter test 2>&1 | tail -60 || { echo "测试未全过"; exit 1; } # pipefail 保非零穿透,不 grep 措辞
 cd ..
 fi
 

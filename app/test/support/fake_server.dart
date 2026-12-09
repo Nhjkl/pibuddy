@@ -26,8 +26,8 @@ ChatController ctrlFor(FakeServer s) {
   return c;
 }
 
-/// 轮询等待 [f] 为真,最多 [ms]。
-Future<bool> until(bool Function() f, {int ms = 3000}) async {
+/// 轮询等待 [f] 为真,最多 [ms](默认 10s:全量测试并行跑时本机偶有秒级停顿,3s 会误报)。
+Future<bool> until(bool Function() f, {int ms = 10000}) async {
   final end = DateTime.now().add(Duration(milliseconds: ms));
   while (true) {
     if (f()) return true;
