@@ -15,6 +15,7 @@ import '../settings.dart';
 part 'asset_list_page.dart';
 part 'cwd_picker.dart';
 part 'server_edit_page.dart';
+part 'settings_sections.dart';
 
 // ---------------- 设置页(两个页面共用的小部件) ----------------
 
@@ -419,25 +420,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// 「添加服务器」:以默认 token/cwd 起一张新档案直接进编辑页
+  void _addServer() => _edit(
+    ServerProfile(
+      id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
+      token: Settings.defToken,
+      cwd: Settings.defCwd,
+    ),
+    isNew: true,
+  );
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       // 保存按钮固定在底部:拇指热区稳定
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            height: 48,
-            child: FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.check_rounded, size: 19),
-              label: const Text('保存配置'),
-            ),
-          ),
-        ),
-      ),
+      bottomNavigationBar: _SaveBar(onSave: _save),
       body: Container(
         decoration: BoxDecoration(gradient: context.palette.bgGradient),
         child: SafeArea(
@@ -448,189 +446,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 context,
                 _loaded ? '服务器 · ${_servers.length} 台,启用 1 台' : '服务器',
               ),
-              _card(
-                context,
-                _loaded
-                    ? RadioGroup<String>(
-                        groupValue: _activeId,
-                        onChanged: (v) {
-                          if (v != null) setState(() => _activeId = v);
-                        },
-                        child: Column(
-                          children: [
-                            for (final s in _servers) ...[
-                              _serverTile(s),
-                              _hairline(context),
-                            ],
-                            _entryRow(
-                              context,
-                              Icons.add_circle_outline,
-                              cs.primary,
-                              '添加服务器',
-                              '配置一台新的 Pi 服务器',
-                              () {
-                                _edit(
-                                  ServerProfile(
-                                    id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
-                                    token: Settings.defToken,
-                                    cwd: Settings.defCwd,
-                                  ),
-                                  isNew: true,
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      )
-                    : const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 18),
-                        child: Center(
-                          child: SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-                      ),
+              _ServersCard(
+                loaded: _loaded,
+                servers: _servers,
+                activeId: _activeId,
+                tileBuilder: _serverTile,
+                onPick: (id) => setState(() => _activeId = id),
+                onAdd: _addServer,
               ),
               _section(context, '能力与诊断'),
-              _card(
-                context,
-                Column(
-                  children: [
-                    _entryRow(
-                      context,
-                      Icons.report_outlined,
-                      cs.error,
-                      '错误日志',
-                      '最近的连接与运行报错',
-                      () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const LogScreen()),
-                      ),
-                    ),
-                    _hairline(context),
-                    _entryRow(
-                      context,
-                      Icons.extension_outlined,
-                      cs.primary,
-                      'MCP 列表',
-                      '模型可调用的外部工具服务器',
-                      () => _openMcp(context),
-                    ),
-                    _hairline(context),
-                    _entryRow(
-                      context,
-                      Icons.auto_awesome_outlined,
-                      cs.secondary,
-                      'Skill 列表',
-                      '已安装的技能与说明',
-                      () => _openSkills(context),
-                    ),
-                  ],
+              _ToolsCard(
+                onOpenLog: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LogScreen()),
                 ),
+                onOpenMcp: () => _openMcp(context),
+                onOpenSkills: () => _openSkills(context),
               ),
               const SizedBox(height: 6),
               // 触感反馈:跟在外观行下面,同为体验类开关
-              _card(
-                context,
-                SwitchListTile(
-                  value: Haptics.enabled,
-                  onChanged: _toggleHaptics,
-                  secondary: Icon(
-                    Icons.vibration_outlined,
-                    size: 20,
-                    color: cs.primary,
-                  ),
-                  title: Text(
-                    '触感反馈',
-                    style: TextStyle(
-                      fontSize: T.fsBody,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '发送/删除等关键操作时轻微震动',
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
+              _HapticsCard(value: Haptics.enabled, onChanged: _toggleHaptics),
               const SizedBox(height: 18),
               _section(context, '外观'),
               _card(context, _themeRow(context)),
               const SizedBox(height: 4),
               // 版本与更新(Android):server /api/version 扫 dl 目录自动推导
               if (!kIsWeb)
-                _card(
-                  context,
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: FutureBuilder(
-                      future: _verFuture,
-                      builder: (_, snap) {
-                        if (!snap.hasData) {
-                          return const SizedBox(
-                            height: 20,
-                            child: Center(
-                              child: SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                        final cur = (snap.data![0] as PackageInfo).version;
-                        final r = snap.data![1] as Map<String, dynamic>;
-                        final lat = r['latest'] as String?;
-                        final apk = r['apk'] as String?;
-                        final newer = lat != null && isNewer(lat, cur);
-                        return Row(
-                          children: [
-                            Icon(
-                              Icons.system_update_alt_outlined,
-                              size: 18,
-                              color: cs.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                lat == null
-                                    ? '当前 v$cur · 无法获取最新版本'
-                                    : newer
-                                    ? '当前 v$cur · 最新 v$lat'
-                                    : 'v$cur · 已是最新',
-                                style: TextStyle(
-                                  fontSize: T.fsBody,
-                                  height: 1.3,
-                                  color: cs.onSurface,
-                                ),
-                              ),
-                            ),
-                            if (newer && apk != null)
-                              FilledButton.tonal(
-                                onPressed: () => launchUrl(
-                                  Uri.parse(
-                                    '${widget.settings.serverUrl}/dl/$apk',
-                                  ),
-                                  mode: LaunchMode.externalApplication,
-                                ),
-                                style: FilledButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                child: const Text('下载'),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
+                _VersionCard(
+                  future: _verFuture,
+                  serverUrl: widget.settings.serverUrl,
                 ),
               const SizedBox(height: 4),
               _footer(context, '配置仅存本机 · 服务端于 pibuddy/server 运行 npm start'),

@@ -8,6 +8,8 @@ import '../chat_controller.dart';
 import '../models.dart';
 import '../tokens.dart';
 
+part 'ask_card_parts.dart';
+
 /// 决策卡(ask_user):输入区上方自然长出的单选分岔,不是系统权限弹窗。
 /// 层序:决策卡 → 技能联想 → 主输入卡;显隐由 controller.pendingReq 驱动,
 /// AnimatedSwitcher(durFast) 按 reqId 换卡做淡入缩放,不闪整卡。
@@ -175,6 +177,8 @@ class _AskCardBodyState extends State<_AskCardBody>
     final p = context.palette;
     final req = widget.req;
     final canSend = _custom.text.trim().isNotEmpty;
+    // 推荐项下标(越界夹到最后一个选项):高亮 + 到点闪选中态
+    final rec = req.recommended.clamp(0, math.max(0, req.options.length - 1));
     return Container(
       margin: const EdgeInsets.only(top: 2, bottom: 8),
       constraints: BoxConstraints(
@@ -197,57 +201,27 @@ class _AskCardBodyState extends State<_AskCardBody>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 标题行:问号图标(品牌色)+ 问题本体 + 取消✕(热区≥40,无二次确认)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(Icons.call_split, size: 16, color: p.accent),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    req.title,
-                    style: TextStyle(
-                      fontSize: T.fsBody,
-                      height: 1.4,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: IconButton(
-                    padding: EdgeInsets.zero,
-                    iconSize: 16,
-                    tooltip: '取消,不回答(可稍后在对话里补充)',
-                    icon: Icon(Icons.close, color: cs.onSurfaceVariant),
-                    onPressed: _cancel,
-                  ),
-                ),
-              ],
-            ),
+            _AskHeader(title: req.title, onCancel: _cancel),
             // 背景说明(hint):解释语境,不是第二个问题
             if (req.message != null && req.message!.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 2, 0, 0),
-                child: Text(
-                  req.message!,
-                  style: TextStyle(
-                    fontSize: T.fsLabel,
-                    height: 1.45,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ),
+              _AskHint(req.message!),
             // 计时条:只有服务端给了倒计时的卡才有
-            if (_auto) _caption(cs, p),
+            if (_auto)
+              _AskCaption(
+                left: _left,
+                total: _total,
+                manual: _manual,
+                expired: _expired,
+              ),
             // 选项:整行竖排,文字换行不省略;推荐项高亮;视觉即热区(≥44)
-            for (var i = 0; i < req.options.length; i++) _option(i, cs, p),
+            for (var i = 0; i < req.options.length; i++)
+              _AskOption(
+                label: req.options[i],
+                recommended: i == rec,
+                flash: _expired && i == rec,
+                first: i == 0,
+                onTap: () => _answer(req.options[i]),
+              ),
             // 自定义回答:收起为入口胶囊,展开为输入行;返回选项时草稿保留(State 不销毁)
             AnimatedSwitcher(
               duration: T.durFast,
@@ -256,113 +230,20 @@ class _AskCardBodyState extends State<_AskCardBody>
               transitionBuilder: (child, anim) =>
                   FadeTransition(opacity: anim, child: child),
               child: _customOpen
-                  ? Padding(
+                  ? _AskCustomInput(
                       key: const ValueKey('customOpen'),
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _custom,
-                              focusNode: _focus,
-                              minLines: 1,
-                              maxLines: 4,
-                              maxLength: 1000,
-                              style: TextStyle(
-                                fontSize: T.fsBody,
-                                height: 1.4,
-                                color: cs.onSurface,
-                              ),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                counterText: '',
-                                hintText: '输入你自己的答案…',
-                                hintStyle: TextStyle(
-                                  fontSize: T.fsBody,
-                                  color: cs.onSurfaceVariant.withValues(
-                                    alpha: 0.6,
-                                  ),
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                filled: true,
-                                fillColor: p.fillSubtle,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(T.rCard),
-                                  borderSide: BorderSide.none,
-                                ),
-                              ),
-                              onChanged: (_) => setState(() {}),
-                              onSubmitted: canSend
-                                  ? (_) => _answer(_custom.text.trim())
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // 空白禁发送:按钮禁用态;防双击由 _sending 兜底
-                          SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: IconButton(
-                              padding: EdgeInsets.zero,
-                              icon: Icon(
-                                Icons.arrow_upward_rounded,
-                                size: 20,
-                                color: canSend
-                                    ? cs.onPrimary
-                                    : cs.onSurfaceVariant.withValues(
-                                        alpha: 0.5,
-                                      ),
-                              ),
-                              style: IconButton.styleFrom(
-                                backgroundColor: canSend
-                                    ? cs.primary
-                                    : p.fillSubtle,
-                              ),
-                              tooltip: '发送自定义回答',
-                              onPressed: canSend
-                                  ? () => _answer(_custom.text.trim())
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
+                      controller: _custom,
+                      focus: _focus,
+                      canSend: canSend,
+                      onChanged: () => setState(() {}),
+                      onSend: () => _answer(_custom.text.trim()),
                     )
-                  : Padding(
+                  : _AskCustomEntry(
                       key: const ValueKey('customClosed'),
-                      padding: const EdgeInsets.only(top: 8),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          _interacted();
-                          setState(() => _customOpen = true);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.edit_outlined,
-                                size: 14,
-                                color: cs.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '自定义回答',
-                                style: TextStyle(
-                                  fontSize: T.fsLabel,
-                                  fontWeight: FontWeight.w600,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                      onTap: () {
+                        _interacted();
+                        setState(() => _customOpen = true);
+                      },
                     ),
             ),
           ],
@@ -370,200 +251,4 @@ class _AskCardBodyState extends State<_AskCardBody>
       ),
     );
   }
-
-  /// 计时条:圆环+秒数 "N 秒后按推荐继续 · 点一下改手动";
-  /// 转手动后同一位置换成 "已改为手动,等你选择"(布局不跳);到点换 "已按推荐继续"
-  Widget _caption(ColorScheme cs, Palette p) {
-    final accent = cs.primary;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, left: 1, bottom: 2),
-      child: Semantics(
-        container: true,
-        button: !_manual && !_expired,
-        label: _manual
-            ? '已改为手动选择'
-            : _expired
-            ? '已按推荐继续'
-            : '倒计时,点按改为手动选择',
-        child: AnimatedBuilder(
-          animation: _left,
-          builder: (context, _) {
-            final sec = (_left.value / 1000).ceil().clamp(0, 99);
-            final muted = TextStyle(
-              fontSize: T.fsLabel,
-              height: 1.3,
-              color: cs.onSurfaceVariant,
-            );
-            final strong = TextStyle(
-              fontSize: T.fsLabel,
-              height: 1.3,
-              color: accent,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            );
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_expired)
-                  Icon(Icons.check_circle_outline, size: 14, color: accent)
-                else if (_manual)
-                  Icon(
-                    Icons.pause_circle_outline,
-                    size: 14,
-                    color: cs.onSurfaceVariant,
-                  )
-                else
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CustomPaint(
-                      painter: _RingPainter(
-                        progress: _left.value / _total,
-                        color: accent,
-                        track: p.hairline,
-                      ),
-                    ),
-                  ),
-                const SizedBox(width: 6),
-                if (_manual)
-                  Text('已改为手动，等你选择', style: muted)
-                else if (_expired)
-                  Text('已按推荐继续', style: strong)
-                else
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: '$sec 秒后按推荐继续', style: strong),
-                        const TextSpan(text: ' · 点一下改手动'),
-                      ],
-                      style: muted,
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  /// 选项整行:文字换行不省略;推荐项品牌色描边+淡底+「推荐」标;到点闪选中态(实底)
-  Widget _option(int i, ColorScheme cs, Palette p) {
-    final req = widget.req;
-    final label = req.options[i];
-    final rec =
-        i == req.recommended.clamp(0, math.max(0, req.options.length - 1));
-    final flash = rec && _expired;
-    final r = BorderRadius.circular(T.rCard);
-    final fill = flash
-        ? cs.primary
-        : rec
-        ? cs.primary.withValues(
-            alpha: cs.brightness == Brightness.dark ? 0.09 : 0.07,
-          )
-        : p.fillSubtle;
-    final border = flash
-        ? cs.primary
-        : rec
-        ? cs.primary.withValues(alpha: 0.55)
-        : p.hairline;
-    return Padding(
-      padding: EdgeInsets.only(top: i == 0 ? 10 : 6),
-      child: InkWell(
-        borderRadius: r,
-        onTap: () => _answer(label),
-        child: AnimatedContainer(
-          duration: T.durFast,
-          curve: T.curve,
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: r,
-            border: Border.all(color: border),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: T.fsBody,
-                    height: 1.35,
-                    fontWeight: rec ? FontWeight.w600 : FontWeight.w500,
-                    color: flash ? cs.onPrimary : cs.onSurface,
-                  ),
-                ),
-              ),
-              if (rec) ...[
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 2),
-                    decoration: BoxDecoration(
-                      color: flash
-                          ? cs.onPrimary.withValues(alpha: 0.22)
-                          : cs.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '推荐',
-                      style: TextStyle(
-                        fontSize: T.fsMicro,
-                        height: 1.2,
-                        fontWeight: FontWeight.w700,
-                        color: flash ? cs.onPrimary : cs.primary,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 倒计时圆环:底环 hairline,剩余弧品牌色,顺时针消耗
-class _RingPainter extends CustomPainter {
-  final double progress; // 剩余比例 0..1
-  final Color color;
-  final Color track;
-  const _RingPainter({
-    required this.progress,
-    required this.color,
-    required this.track,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromCircle(
-      center: size.center(Offset.zero),
-      radius: size.width / 2 - 1,
-    );
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(rect, 0, math.pi * 2, false, stroke..color = track);
-    final p = progress.clamp(0.0, 1.0);
-    if (p > 0) {
-      canvas.drawArc(
-        rect,
-        -math.pi / 2,
-        math.pi * 2 * p,
-        false,
-        stroke..color = color,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.progress != progress || old.color != color || old.track != track;
 }

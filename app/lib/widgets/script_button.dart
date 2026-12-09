@@ -17,6 +17,7 @@ part 'script_manage_sheet.dart';
 part 'script_outputs_sheet.dart';
 part 'script_param_sheet.dart';
 part 'script_run_sheet.dart';
+part 'script_run_sheet_parts.dart';
 part 'script_sheets.dart';
 part 'step_logs.dart';
 
