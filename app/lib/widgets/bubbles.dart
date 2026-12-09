@@ -21,20 +21,6 @@ import 'remote_image.dart';
 
 // ---------------- 消息气泡区 ----------------
 
-/// 气泡圆角语法:靠"尾巴"的一角收小,左右各一侧;其余三角同一半径
-const _botRadius = BorderRadius.only(
-  topLeft: Radius.circular(T.rBubble),
-  topRight: Radius.circular(T.rBubble),
-  bottomLeft: Radius.circular(6),
-  bottomRight: Radius.circular(T.rBubble),
-);
-const _userRadius = BorderRadius.only(
-  topLeft: Radius.circular(T.rBubble),
-  topRight: Radius.circular(T.rBubble),
-  bottomLeft: Radius.circular(T.rBubble),
-  bottomRight: Radius.circular(6),
-);
-
 /// 时间戳 / 计数等辅助小字(信息性文字,须达 4.5:1:
 /// 浅色不吃透明度 onSurfaceVariant 本身 6.8:1,深色仅轻度弱化)
 TextStyle _micro(ColorScheme cs, {double alpha = 0.75}) {
@@ -921,7 +907,7 @@ class _TranscriptViewState extends State<TranscriptView> {
             constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
             decoration: BoxDecoration(
               gradient: T.bubbleGradient,
-              borderRadius: _userRadius,
+              borderRadius: userRadius,
               boxShadow: context.palette.shadowBrand,
             ),
             child: Column(
@@ -1011,7 +997,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
         decoration: BoxDecoration(
           color: cs.error.withValues(alpha: 0.12),
-          borderRadius: _botRadius,
+          borderRadius: botRadius,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1168,16 +1154,8 @@ class _TranscriptViewState extends State<TranscriptView> {
           color: cs.brightness == Brightness.dark
               ? cs.surfaceContainerHigh
               : cs.surfaceContainerLowest,
-          borderRadius: _botRadius,
-          boxShadow: cs.brightness == Brightness.dark
-              ? null
-              : const [
-                  BoxShadow(
-                    color: Color(0x14000000),
-                    blurRadius: 16,
-                    offset: Offset(0, 4),
-                  ),
-                ],
+          borderRadius: botRadius,
+          boxShadow: cs.brightness == Brightness.dark ? null : cardLift,
         ),
         child: const _CompactDots(),
       ),
@@ -1219,17 +1197,8 @@ class _TranscriptViewState extends State<TranscriptView> {
                     color: cs.brightness == Brightness.dark
                         ? cs.surfaceContainerHigh
                         : cs.surfaceContainerLowest,
-                    borderRadius: _botRadius,
-                    // 浅色下白卡与冷灰底接近,靠一层很淡的投影分层;深色靠表面色阶
-                    boxShadow: cs.brightness == Brightness.dark
-                        ? null
-                        : const [
-                            BoxShadow(
-                              color: Color(0x14000000),
-                              blurRadius: 16,
-                              offset: Offset(0, 4),
-                            ),
-                          ],
+                    borderRadius: botRadius,
+                    boxShadow: cs.brightness == Brightness.dark ? null : cardLift,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1965,17 +1934,20 @@ int _assistantFp(AssistantMsg a) => Object.hash(
   a.textOpen,
   a.ts,
   identityHashCode(a.usage),
-  a.tools.fold(
-    a.tools.length,
-    (acc, t) => Object.hash(
-      acc,
-      identityHashCode(t.title),
-      identityHashCode(t.preview),
-      identityHashCode(t.result),
-      t.running,
-      t.isError,
-      t.open,
-    ),
+  _toolsFp(a.tools),
+);
+
+/// 工具胶囊列表的轮指纹(两条指纹函数共用的尾部)
+int _toolsFp(List<ToolItem> tools) => tools.fold(
+  tools.length,
+  (acc, t) => Object.hash(
+    acc,
+    identityHashCode(t.title),
+    identityHashCode(t.preview),
+    identityHashCode(t.result),
+    t.running,
+    t.isError,
+    t.open,
   ),
 );
 
@@ -1994,18 +1966,7 @@ int _stripTurnFp(AssistantMsg a) => Object.hash(
   a.metaOpen,
   a.ts,
   identityHashCode(a.usage),
-  a.tools.fold(
-    a.tools.length,
-    (acc, t) => Object.hash(
-      acc,
-      identityHashCode(t.title),
-      identityHashCode(t.preview),
-      identityHashCode(t.result),
-      t.running,
-      t.isError,
-      t.open,
-    ),
-  ),
+  _toolsFp(a.tools),
 );
 
 class _UserBlock extends _Block {
@@ -2966,70 +2927,43 @@ class _SkillChipState extends State<_SkillChip> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => setState(() => _open = !_open),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.bolt_rounded, size: 14, color: T.textOnGradient),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    '技能 · ${widget.name}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: T.fsLabel,
-                      fontWeight: FontWeight.w600,
-                      color: T.textOnGradient,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 5),
-                Icon(
-                  _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                  size: 15,
-                  color: T.textOnGradient.withValues(alpha: 0.8),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (_open)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                widget.full,
-                style: TextStyle(
-                  fontSize: T.fsMicroDecor,
-                  height: 1.45,
-                  color: T.textOnGradient.withValues(alpha: 0.9),
-                  fontFamily: cs.brightness == Brightness.dark
-                      ? null
-                      : 'monospace',
-                ),
+    return gradientChipShell(
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      header: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.bolt_rounded, size: 14, color: T.textOnGradient),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              '技能 · ${widget.name}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: T.fsLabel,
+                fontWeight: FontWeight.w600,
+                color: T.textOnGradient,
               ),
             ),
           ),
-      ],
+          const SizedBox(width: 5),
+          Icon(
+            _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            size: 15,
+            color: T.textOnGradient.withValues(alpha: 0.8),
+          ),
+        ],
+      ),
+      body: SelectableText(
+        widget.full,
+        style: TextStyle(
+          fontSize: T.fsMicroDecor,
+          height: 1.45,
+          color: T.textOnGradient.withValues(alpha: 0.9),
+          fontFamily: cs.brightness == Brightness.dark ? null : 'monospace',
+        ),
+      ),
     );
   }
 }

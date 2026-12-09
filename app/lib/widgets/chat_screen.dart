@@ -1185,81 +1185,58 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final r in runs)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: DecoratedBox(
-                      // 阴影走 palette.shadowLift:tokens 规定阴影不写死(review #10)
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(T.rChip),
-                        boxShadow: p.shadowLift,
+                  _runChip(
+                    // 显式 button + 描述,不靠 InkWell 默认(generic 会被读屏略过,review a11y)
+                    '「${r.title}」运行中${r.detached ? ',连接断开重连中' : ''},点按查看',
+                    r.id,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
                       ),
-                      child: Material(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(T.rChip),
-                        child: Semantics(
-                          // 显式 button + 描述,不靠 InkWell 默认(generic 会被读屏略过,review a11y)
-                          button: true,
-                          excludeSemantics: true,
-                          label:
-                              '「${r.title}」运行中${r.detached ? ',连接断开重连中' : ''},点按查看',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(T.rChip),
-                            onTap: () =>
-                                showScriptRunSheet(context, widget.c, r.id),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    width: 12,
-                                    height: 12,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 1.5,
-                                      color: p.accent,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      [
-                                        '「${r.title}」',
-                                        fmtMs(
-                                          DateTime.now()
-                                                  .millisecondsSinceEpoch -
-                                              r.startedAt +
-                                              widget.c.serverSkewMs,
-                                        ),
-                                        if (r.detached) '重连中',
-                                      ].join(' · '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: T.fsLabel,
-                                        fontWeight: FontWeight.w600,
-                                        color: cs.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 16,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              color: p.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              [
+                                '「${r.title}」',
+                                fmtMs(
+                                  DateTime.now().millisecondsSinceEpoch -
+                                      r.startedAt +
+                                      widget.c.serverSkewMs,
+                                ),
+                                if (r.detached) '重连中',
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: T.fsLabel,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSurfaceVariant,
                               ),
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                for (final r in fin) _recentRow(r, p, cs),
+                for (final r in fin) _recentRow(r),
               ],
             ),
           ),
@@ -1268,14 +1245,14 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
     );
   }
 
-  // 已完成条:状态图标 + 标题·耗时,点回运行卡;失败直达「交给 AI」,✕ 收走。
-  // 结束后不再自动消失——跑完回看不再抓 4 秒 SnackBar(review #1 跑完回看闭环)。
-  Widget _recentRow(ScriptRun r, Palette p, ColorScheme cs) {
-    final ok = r.ok;
-    final stopped = r.state == 'aborted';
+  // 运行中/已完成条公共外壳:胶囊底 + 语义按钮 + 点击回运行卡
+  Widget _runChip(String label, String runId, Widget child) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: DecoratedBox(
+        // 阴影走 palette.shadowLift:tokens 规定阴影不写死(review #10)
         decoration: BoxDecoration(
           color: cs.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(T.rChip),
@@ -1287,74 +1264,77 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
           child: Semantics(
             button: true,
             excludeSemantics: true,
-            label:
-                '「${r.title}」${stopped
-                    ? '已停止'
-                    : ok
-                    ? '完成'
-                    : '失败'},耗时 ${fmtMs(r.ms)},点按查看',
+            label: label,
             child: InkWell(
               borderRadius: BorderRadius.circular(T.rChip),
-              onTap: () => showScriptRunSheet(context, widget.c, r.id),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      stopped
-                          ? Icons.stop_circle_rounded
-                          : ok
-                          ? Icons.check_circle_rounded
-                          : Icons.error_rounded,
-                      size: 16,
-                      color: stopped
-                          ? cs.onSurfaceVariant
-                          : ok
-                          ? p.success
-                          : cs.error,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '「${r.title}」 · ${fmtMs(r.ms)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: T.fsLabel,
-                          fontWeight: FontWeight.w600,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    if (!ok && !stopped)
-                      IconButton(
-                        padding: const EdgeInsets.all(6),
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
-                        ),
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                        color: cs.onSurfaceVariant,
-                        tooltip: '交给 AI',
-                        onPressed: () => scriptHandToAi(widget.c, r),
-                      ),
-                    IconButton(
-                      padding: const EdgeInsets.all(6),
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      color: cs.onSurfaceVariant,
-                      tooltip: '关闭',
-                      onPressed: () => widget.c.scripts.dismissRecent(r.id),
-                    ),
-                  ],
+              onTap: () => showScriptRunSheet(context, widget.c, runId),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // 已完成条:状态图标 + 标题·耗时,点回运行卡;失败直达「交给 AI」,✕ 收走。
+  // 结束后不再自动消失——跑完回看不再抓 4 秒 SnackBar(review #1 跑完回看闭环)。
+  Widget _recentRow(ScriptRun r) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final ok = r.ok;
+    final stopped = r.state == 'aborted';
+    return _runChip(
+      '「${r.title}」${stopped ? '已停止' : ok ? '完成' : '失败'},耗时 ${fmtMs(r.ms)},点按查看',
+      r.id,
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              stopped
+                  ? Icons.stop_circle_rounded
+                  : ok
+                  ? Icons.check_circle_rounded
+                  : Icons.error_rounded,
+              size: 16,
+              color: stopped
+                  ? cs.onSurfaceVariant
+                  : ok
+                  ? p.success
+                  : cs.error,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                '「${r.title}」 · ${fmtMs(r.ms)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: T.fsLabel,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
             ),
-          ),
+            if (!ok && !stopped)
+              IconButton(
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                color: cs.onSurfaceVariant,
+                tooltip: '交给 AI',
+                onPressed: () => scriptHandToAi(widget.c, r),
+              ),
+            IconButton(
+              padding: const EdgeInsets.all(6),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              icon: const Icon(Icons.close_rounded, size: 16),
+              color: cs.onSurfaceVariant,
+              tooltip: '关闭',
+              onPressed: () => widget.c.scripts.dismissRecent(r.id),
+            ),
+          ],
         ),
       ),
     );

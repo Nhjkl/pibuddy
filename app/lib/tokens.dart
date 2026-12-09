@@ -297,3 +297,23 @@ abstract final class T {
   static const curve = Curves.easeOutCubic;
   static const curveSpring = Curves.easeOutBack; // 只用于小物件的过冲
 }
+
+/// 气泡圆角语法:靠「尾巴」的一角收小——用户气泡收右下,AI 气泡收左下
+const userRadius = BorderRadius.only(
+  topLeft: Radius.circular(T.rBubble),
+  topRight: Radius.circular(T.rBubble),
+  bottomLeft: Radius.circular(T.rBubble),
+  bottomRight: Radius.circular(6),
+);
+
+const botRadius = BorderRadius.only(
+  topLeft: Radius.circular(T.rBubble),
+  topRight: Radius.circular(T.rBubble),
+  bottomLeft: Radius.circular(6),
+  bottomRight: Radius.circular(T.rBubble),
+);
+
+/// 浅色白卡浮底的淡投影;深色表面色阶自带分层,传 null
+const cardLift = [
+  BoxShadow(color: Color(0x14000000), blurRadius: 16, offset: Offset(0, 4)),
+];

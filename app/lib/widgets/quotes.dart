@@ -248,6 +248,43 @@ class QuoteCard extends StatefulWidget {
   State<QuoteCard> createState() => _QuoteCardState();
 }
 
+/// 深色渐变底上的通用「玻璃片」外壳:白玻璃标题条 + 可展开的黑玻璃正文
+/// (引用卡与气泡里的技能片共用)
+Widget gradientChipShell({
+  required bool open,
+  required VoidCallback onToggle,
+  required Widget header,
+  Widget? body,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    InkWell(
+      onTap: onToggle,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+        ),
+        child: header,
+      ),
+    ),
+    if (body != null && open)
+      Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        constraints: const BoxConstraints(maxHeight: 280),
+        child: SingleChildScrollView(child: body),
+      ),
+  ],
+);
+
 class _QuoteCardState extends State<QuoteCard> {
   bool _open = false;
 
@@ -255,90 +292,65 @@ class _QuoteCardState extends State<QuoteCard> {
   Widget build(BuildContext context) {
     final bright = Theme.of(context).brightness == Brightness.dark;
     final q = widget.quote;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          onTap: () => setState(() => _open = !_open),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.format_quote_rounded,
-                      size: 14,
-                      color: T.textOnGradient,
-                    ),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        '引用 · ${quoteSourceZh(q.source)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: T.fsLabel,
-                          fontWeight: FontWeight.w600,
-                          color: T.textOnGradient,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Icon(
-                      _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                      size: 15,
-                      color: T.textOnGradient.withValues(alpha: 0.8),
-                    ),
-                  ],
-                ),
-                if (!_open && quotePreview(q.text).isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Text(
-                      quotePreview(q.text),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: T.fsMicro,
-                        color: T.textOnGradient.withValues(alpha: 0.85),
-                      ),
-                    ),
+    return gradientChipShell(
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.format_quote_rounded,
+                size: 14,
+                color: T.textOnGradient,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  '引用 · ${quoteSourceZh(q.source)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: T.fsLabel,
+                    fontWeight: FontWeight.w600,
+                    color: T.textOnGradient,
                   ),
-              ],
-            ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Icon(
+                _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                size: 15,
+                color: T.textOnGradient.withValues(alpha: 0.8),
+              ),
+            ],
           ),
-        ),
-        if (_open)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                q.text,
+          if (!_open && quotePreview(q.text).isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                quotePreview(q.text),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: T.fsMicro + 2,
-                  height: 1.45,
-                  color: T.textOnGradient.withValues(alpha: 0.9),
-                  fontFamily: bright ? null : 'monospace',
+                  fontSize: T.fsMicro,
+                  color: T.textOnGradient.withValues(alpha: 0.85),
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
+      body: SelectableText(
+        q.text,
+        style: TextStyle(
+          fontSize: T.fsMicro + 2,
+          height: 1.45,
+          color: T.textOnGradient.withValues(alpha: 0.9),
+          fontFamily: bright ? null : 'monospace',
+        ),
+      ),
     );
   }
 }

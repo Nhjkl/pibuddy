@@ -69,19 +69,6 @@ class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin 
 class HistorySkeleton extends StatelessWidget {
   const HistorySkeleton({super.key});
 
-  static const _userRadius = BorderRadius.only(
-    topLeft: Radius.circular(T.rBubble),
-    topRight: Radius.circular(T.rBubble),
-    bottomLeft: Radius.circular(T.rBubble),
-    bottomRight: Radius.circular(6),
-  );
-  static const _botRadius = BorderRadius.only(
-    topLeft: Radius.circular(T.rBubble),
-    topRight: Radius.circular(T.rBubble),
-    bottomLeft: Radius.circular(6),
-    bottomRight: Radius.circular(T.rBubble),
-  );
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -108,7 +95,7 @@ class HistorySkeleton extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             alignment: Alignment.centerRight,
-            decoration: BoxDecoration(color: barColor, borderRadius: _userRadius),
+            decoration: BoxDecoration(color: barColor, borderRadius: userRadius),
             child: bar(12, w: userW * 0.55),
           ),
         ),
@@ -120,16 +107,8 @@ class HistorySkeleton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
               color: bubbleColor,
-              borderRadius: _botRadius,
-              boxShadow: dark
-                  ? null
-                  : const [
-                      BoxShadow(
-                        color: Color(0x14000000),
-                        blurRadius: 16,
-                        offset: Offset(0, 4),
-                      ),
-                    ],
+              borderRadius: botRadius,
+              boxShadow: dark ? null : cardLift,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
