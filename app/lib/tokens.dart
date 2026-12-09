@@ -218,6 +218,134 @@ class Palette extends ThemeExtension<Palette> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// ColorScheme 各角色的深浅取值:主题文字/表面色的唯一出处。
+// 只给 main.dart 的 buildTheme 用;组件运行时仍从 colorScheme 读,不直接碰这里。
+// ---------------------------------------------------------------------------
+
+/// 色阶深浅两份;名字跟 ColorScheme 角色走,尾部几个是组件级覆盖(面板/snackbar 等)。
+class SchemeTones {
+  final Color ink; // 正文(onSurface)
+  final Color inkMuted; // 次要文字(onSurfaceVariant)
+  final Color inkFaint; // hint/未选中态(浅色从 2.6:1 提到 4.8:1,深色不动)
+  final Color onPrimary;
+  final Color primaryContainer;
+  final Color onPrimaryContainer;
+  final Color secondaryContainer;
+  final Color onSecondaryContainer;
+  final Color tertiary;
+  final Color surface;
+  final Color surfaceContainerLowest;
+  final Color surfaceContainerLow;
+  final Color surfaceContainer;
+  final Color surfaceContainerHigh;
+  final Color surfaceContainerHighest;
+  final Color outline;
+  final Color onError;
+  final Color errorContainer;
+  final Color onErrorContainer;
+  final Color shadow; // 全局阴影
+  final Color scrim;
+  final Color highlight; // 列表高亮/悬停
+  final Color splash; // 按压水波
+  final Color sheetBg; // 底部面板
+  final Color dragHandle; // 面板拖柄
+  final Color snackbarBg;
+  final Color onBrand; // 品牌渐变/主色实底上的文字
+
+  const SchemeTones({
+    required this.ink,
+    required this.inkMuted,
+    required this.inkFaint,
+    required this.onPrimary,
+    required this.primaryContainer,
+    required this.onPrimaryContainer,
+    required this.secondaryContainer,
+    required this.onSecondaryContainer,
+    required this.tertiary,
+    required this.surface,
+    required this.surfaceContainerLowest,
+    required this.surfaceContainerLow,
+    required this.surfaceContainer,
+    required this.surfaceContainerHigh,
+    required this.surfaceContainerHighest,
+    required this.outline,
+    required this.onError,
+    required this.errorContainer,
+    required this.onErrorContainer,
+    required this.shadow,
+    required this.scrim,
+    required this.highlight,
+    required this.splash,
+    required this.sheetBg,
+    required this.dragHandle,
+    required this.snackbarBg,
+    required this.onBrand,
+  });
+
+  static const dark = SchemeTones(
+    ink: Color(0xFFE6EAF6),
+    inkMuted: Color(0xFFA5B1CC),
+    inkFaint: Color(0xFF7484A8),
+    onPrimary: Color(0xFF06202B),
+    primaryContainer: Color(0x2422D3EE),
+    onPrimaryContainer: Color(0xFF22D3EE), // 同 Palette.accent
+    secondaryContainer: Color(0x248B5CF6),
+    onSecondaryContainer: Color(0xFFC4B5FD), // 同 Palette.accentPurpleLight
+    tertiary: Color(0xFF7DD3FC),
+    surface: Color(0xFF161E38),
+    surfaceContainerLowest: Color(0xFF0A0F1E),
+    surfaceContainerLow: Color(0xFF111830),
+    surfaceContainer: Color(0xFF161E38),
+    surfaceContainerHigh: Color(0xFF1D2743),
+    surfaceContainerHighest: Color(0xFF242F50),
+    outline: Color(0x33FFFFFF),
+    onError: Color(0xFF2A0A0A),
+    errorContainer: Color(0x26F87171),
+    onErrorContainer: Color(0xFFF87171), // 同 Palette.danger
+    shadow: Color(0x66000000),
+    scrim: Color(0x99000000),
+    highlight: Color(0x0FFFFFFF),
+    splash: Color(0x14FFFFFF),
+    sheetBg: Color(0xFF273252),
+    dragHandle: Color(0x47FFFFFF),
+    snackbarBg: Color(0xE61D2743),
+    onBrand: Color(0xFFE6EAF6),
+  );
+
+  static const light = SchemeTones(
+    ink: Color(0xFF0F172A),
+    inkMuted: Color(0xFF475569),
+    inkFaint: Color(0xFF64748B),
+    onPrimary: Colors.white,
+    primaryContainer: Color(0xFFCFFAFE),
+    onPrimaryContainer: Color(0xFF164E63),
+    secondaryContainer: Color(0xFFEDE9FE),
+    onSecondaryContainer: Color(0xFF4C1D95),
+    tertiary: Color(0xFF0284C7),
+    surface: Colors.white,
+    surfaceContainerLowest: Colors.white,
+    surfaceContainerLow: Color(0xFFF8FAFC),
+    surfaceContainer: Color(0xFFF1F5F9),
+    surfaceContainerHigh: Color(0xFFE9EEF6),
+    surfaceContainerHighest: Color(0xFFDDE4F0),
+    outline: Color(0x33000000),
+    onError: Colors.white,
+    errorContainer: Color(0xFFFEE2E2),
+    onErrorContainer: Color(0xFF7F1D1D),
+    shadow: Color(0x33000000),
+    scrim: Color(0x99000000),
+    highlight: Color(0x0F000000),
+    splash: Color(0x14000000),
+    sheetBg: Color(0xFF1E293B),
+    dragHandle: Color(0x33000000),
+    snackbarBg: Color(0xE61E293B),
+    onBrand: Colors.white,
+  );
+
+  static SchemeTones of(Brightness b) => b == Brightness.dark ? dark : light;
+}
+
 extension PaletteContext on BuildContext {
   /// 当前主题的调色板(ThemeData 未注册时退回深色,测试里也安全)
   Palette get palette =>

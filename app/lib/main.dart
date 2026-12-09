@@ -48,46 +48,35 @@ Future<void> main() async {
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final p = Palette.of(brightness);
-  final ink = dark ? const Color(0xFFE6EAF6) : const Color(0xFF0F172A);
-  final inkMuted = dark ? const Color(0xFFA5B1CC) : const Color(0xFF475569);
-  // 浅色 hint/未选中态从 2.6:1 提到 4.8:1;深色不动
-  final inkFaint = dark ? const Color(0xFF7484A8) : const Color(0xFF64748B);
+  final s = SchemeTones.of(brightness);
   final cs = ColorScheme(
     brightness: brightness,
     primary: p.accent,
-    onPrimary: dark ? const Color(0xFF06202B) : Colors.white,
-    primaryContainer: dark ? const Color(0x2422D3EE) : const Color(0xFFCFFAFE),
-    onPrimaryContainer: dark ? p.accent : const Color(0xFF164E63),
+    onPrimary: s.onPrimary,
+    primaryContainer: s.primaryContainer,
+    onPrimaryContainer: s.onPrimaryContainer,
     secondary: p.violet,
     onSecondary: Colors.white,
-    secondaryContainer: dark
-        ? const Color(0x248B5CF6)
-        : const Color(0xFFEDE9FE),
-    onSecondaryContainer: dark ? p.accentPurpleLight : const Color(0xFF4C1D95),
-    tertiary: dark ? const Color(0xFF7DD3FC) : const Color(0xFF0284C7),
-    surface: dark ? const Color(0xFF161E38) : Colors.white,
-    onSurface: ink,
-    onSurfaceVariant: inkMuted,
-    surfaceContainerLowest: dark ? const Color(0xFF0A0F1E) : Colors.white,
-    surfaceContainerLow: dark
-        ? const Color(0xFF111830)
-        : const Color(0xFFF8FAFC),
-    surfaceContainer: dark ? const Color(0xFF161E38) : const Color(0xFFF1F5F9),
-    surfaceContainerHigh: dark
-        ? const Color(0xFF1D2743)
-        : const Color(0xFFE9EEF6),
-    surfaceContainerHighest: dark
-        ? const Color(0xFF242F50)
-        : const Color(0xFFDDE4F0),
-    outline: dark ? const Color(0x33FFFFFF) : const Color(0x33000000),
+    secondaryContainer: s.secondaryContainer,
+    onSecondaryContainer: s.onSecondaryContainer,
+    tertiary: s.tertiary,
+    surface: s.surface,
+    onSurface: s.ink,
+    onSurfaceVariant: s.inkMuted,
+    surfaceContainerLowest: s.surfaceContainerLowest,
+    surfaceContainerLow: s.surfaceContainerLow,
+    surfaceContainer: s.surfaceContainer,
+    surfaceContainerHigh: s.surfaceContainerHigh,
+    surfaceContainerHighest: s.surfaceContainerHighest,
+    outline: s.outline,
     outlineVariant: p.hairline,
     error: p.danger,
-    onError: dark ? const Color(0xFF2A0A0A) : Colors.white,
-    errorContainer: dark ? const Color(0x26F87171) : const Color(0xFFFEE2E2),
-    onErrorContainer: dark ? p.danger : const Color(0xFF7F1D1D),
+    onError: s.onError,
+    errorContainer: s.errorContainer,
+    onErrorContainer: s.onErrorContainer,
     surfaceTint: Colors.transparent,
-    shadow: Color(dark ? 0x66000000 : 0x33000000),
-    scrim: const Color(0x99000000),
+    shadow: s.shadow,
+    scrim: s.scrim,
   );
 
   TextTheme text(ColorScheme c) => const TextTheme()
@@ -169,11 +158,7 @@ ThemeData buildTheme(Brightness brightness) {
         ? Brightness.light
         : Brightness.dark,
   );
-  final snackBarText = TextStyle(
-    fontSize: 13.5,
-    color: dark ? ink : Colors.white,
-    height: 1.3,
-  );
+  final snackBarText = TextStyle(fontSize: 13.5, color: s.onBrand, height: 1.3);
 
   return ThemeData(
     useMaterial3: true,
@@ -182,33 +167,33 @@ ThemeData buildTheme(Brightness brightness) {
     scaffoldBackgroundColor: p.bgGradient.colors.last,
     canvasColor: cs.surfaceContainerLow,
     splashFactory: InkRipple.splashFactory,
-    splashColor: Color(dark ? 0x14FFFFFF : 0x14000000),
-    highlightColor: Color(dark ? 0x0FFFFFFF : 0x0F000000),
-    hoverColor: Color(dark ? 0x0FFFFFFF : 0x0F000000),
+    splashColor: s.splash,
+    highlightColor: s.highlight,
+    hoverColor: s.highlight,
     textTheme: text(cs),
-    iconTheme: IconThemeData(color: inkMuted, size: 22),
+    iconTheme: IconThemeData(color: s.inkMuted, size: 22),
     dividerTheme: DividerThemeData(color: p.hairline, thickness: 1, space: 1),
     visualDensity: VisualDensity.standard,
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
-      foregroundColor: ink,
+      foregroundColor: s.ink,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
       systemOverlayStyle: overlay,
-      iconTheme: IconThemeData(color: inkMuted, size: 22),
+      iconTheme: IconThemeData(color: s.inkMuted, size: 22),
       titleTextStyle: TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.2,
-        color: ink,
+        color: s.ink,
       ),
       titleSpacing: 16,
     ),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
-        foregroundColor: inkMuted,
-        highlightColor: Color(dark ? 0x14FFFFFF : 0x14000000),
+        foregroundColor: s.inkMuted,
+        highlightColor: s.splash,
         minimumSize: const Size(40, 40),
         iconSize: 22,
       ),
@@ -251,7 +236,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: dark ? const Color(0xFF273252) : const Color(0xFF1E293B),
+      backgroundColor: s.sheetBg,
       contentTextStyle: snackBarText,
       actionTextColor: cs.primary,
       elevation: 2,
@@ -262,9 +247,9 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: cs.surfaceContainerLow,
-      modalBackgroundColor: dark ? const Color(0xFF111830) : Colors.white,
+      modalBackgroundColor: dark ? s.surfaceContainerLow : s.surface,
       surfaceTintColor: Colors.transparent,
-      dragHandleColor: Color(dark ? 0x47FFFFFF : 0x33000000),
+      dragHandleColor: s.dragHandle,
       dragHandleSize: const Size(32, 4),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(T.rSheet)),
@@ -279,17 +264,17 @@ ThemeData buildTheme(Brightness brightness) {
       titleTextStyle: TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.w600,
-        color: ink,
+        color: s.ink,
       ),
       contentTextStyle: TextStyle(
         fontSize: T.fsBody,
-        color: inkMuted,
+        color: s.inkMuted,
         height: 1.45,
       ),
     ),
     listTileTheme: ListTileThemeData(
-      iconColor: inkMuted,
-      textColor: ink,
+      iconColor: s.inkMuted,
+      textColor: s.ink,
       titleTextStyle: const TextStyle(
         fontSize: T.fsBody,
         fontWeight: FontWeight.w500,
@@ -297,7 +282,7 @@ ThemeData buildTheme(Brightness brightness) {
       ),
       subtitleTextStyle: TextStyle(
         fontSize: 11.5,
-        color: inkMuted,
+        color: s.inkMuted,
         height: 1.35,
       ),
     ),
@@ -305,9 +290,9 @@ ThemeData buildTheme(Brightness brightness) {
       filled: true,
       fillColor: p.fillSubtle,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      // hint 属信息性文字:两套主题都用 inkMuted 保证 ≥4.5:1
-      hintStyle: TextStyle(fontSize: T.fsBody, color: inkMuted),
-      labelStyle: TextStyle(fontSize: T.fsBody, color: inkMuted),
+      // hint 属信息性文字:两套主题都用 s.inkMuted 保证 ≥4.5:1
+      hintStyle: TextStyle(fontSize: T.fsBody, color: s.inkMuted),
+      labelStyle: TextStyle(fontSize: T.fsBody, color: s.inkMuted),
       floatingLabelStyle: TextStyle(fontSize: T.fsLabel, color: cs.primary),
       border: rField,
       enabledBorder: rField,
@@ -328,7 +313,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
-        color: Color(dark ? 0xE61D2743 : 0xE61E293B),
+        color: s.snackbarBg,
         borderRadius: BorderRadius.circular(8),
       ),
       textStyle: TextStyle(fontSize: T.fsLabel, color: Colors.white),
@@ -336,7 +321,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     radioTheme: RadioThemeData(
       fillColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? cs.primary : inkFaint,
+        (st) => st.contains(WidgetState.selected) ? cs.primary : s.inkFaint,
       ),
     ),
     extensions: [p],
