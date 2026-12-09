@@ -14,7 +14,9 @@ import '../settings.dart';
 
 part 'asset_list_page.dart';
 part 'cwd_picker.dart';
+part 'cwd_picker_parts.dart';
 part 'server_edit_page.dart';
+part 'server_edit_parts.dart';
 part 'settings_sections.dart';
 
 // ---------------- 设置页(两个页面共用的小部件) ----------------

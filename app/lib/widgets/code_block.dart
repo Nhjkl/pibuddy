@@ -196,67 +196,12 @@ class _CodeBlockViewState extends State<CodeBlockView> {
         ],
       );
     }
-    final card = Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: context.palette.codeBg,
-        borderRadius: BorderRadius.circular(T.rCode),
-      ),
-      constraints: BoxConstraints(
-        maxHeight: widget.maxHeight ?? double.infinity,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 语言标签条:markdown 带语言的代码块才有;工具结果等无语言保持纯净
-          if (widget.language != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.code_rounded,
-                    size: 13,
-                    color: cs.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    widget.language!,
-                    style: TextStyle(
-                      fontSize: T.fsMicro,
-                      height: 1.3,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.4,
-                      color: cs.onSurfaceVariant,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                  const Spacer(),
-                  _expandBtn(cs),
-                  _copyBtn(cs),
-                ],
-              ),
-            ),
-          Expanded(
-            flex: 0,
-            child: Stack(
-              children: [
-                content,
-                // 无语言时保留右上角浮动按钮
-                if (widget.language == null)
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [_expandBtn(cs), _copyBtn(cs)],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final card = _CodeCard(
+      content: content,
+      language: widget.language,
+      maxHeight: widget.maxHeight,
+      expandBtn: _expandBtn(cs),
+      copyBtn: _copyBtn(cs),
     );
     // 退出答案卡的 SelectionArea:代码块保留自己的 SelectableText 选区 + 横向拖动
     // 滚动(不被外层选区接管),工具条单独加「引用」
@@ -297,6 +242,88 @@ class _CodeBlockViewState extends State<CodeBlockView> {
     ),
     onPressed: _copy,
   );
+}
+
+/// 代码卡片外壳:语言标签条(markdown 带语言的代码块才有)+ 内容区;
+/// 全屏 / 复制按钮由 _CodeBlockViewState 构建后传入(复制成功的交叉淡入与计时器归它管)
+class _CodeCard extends StatelessWidget {
+  final Widget content; // 代码正文(已含省略脚注 / 纵向滚动条)
+  final String? language; // 语言标签;null = 无标签条,按钮浮动在右上角
+  final double? maxHeight; // 限高;null = 不限
+  final Widget expandBtn;
+  final Widget copyBtn;
+  const _CodeCard({
+    required this.content,
+    required this.language,
+    required this.maxHeight,
+    required this.expandBtn,
+    required this.copyBtn,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: context.palette.codeBg,
+        borderRadius: BorderRadius.circular(T.rCode),
+      ),
+      constraints: BoxConstraints(maxHeight: maxHeight ?? double.infinity),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 语言标签条:markdown 带语言的代码块才有;工具结果等无语言保持纯净
+          if (language != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.code_rounded,
+                    size: 13,
+                    color: cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    language!,
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.3,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                      color: cs.onSurfaceVariant,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                  const Spacer(),
+                  expandBtn,
+                  copyBtn,
+                ],
+              ),
+            ),
+          Expanded(
+            flex: 0,
+            child: Stack(
+              children: [
+                content,
+                // 无语言时保留右上角浮动按钮
+                if (language == null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [expandBtn, copyBtn],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 全屏代码页:纵向滚动 · 可切换自动换行 · 复制全部

@@ -135,21 +135,19 @@ class _ServerEditPageState extends State<ServerEditPage> {
     );
   }
 
+  /// 浏览服务端目录:以当前填写的地址/令牌起目录选择器,选中即回填
+  Future<void> _browseCwd() async {
+    final picked = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CwdPicker(settings: _tmp(), initial: cwd.text.trim()),
+      ),
+    );
+    if (picked != null) cwd.text = picked;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    InputDecoration deco(String label, {String? hint, Widget? suffix}) =>
-        InputDecoration(
-          labelText: label,
-          hintText: hint,
-          suffixIcon: suffix,
-          isDense: true,
-        );
-    final field = TextStyle(
-      fontSize: T.fsBody,
-      height: 1.4,
-      color: cs.onSurface,
-    );
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.isNew ? '添加服务器' : '编辑服务器'),
@@ -171,111 +169,22 @@ class _ServerEditPageState extends State<ServerEditPage> {
               _section(context, '基本信息'),
               _card(
                 context,
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Column(
-                    children: [
-                      TextField(
-                        controller: name,
-                        style: field,
-                        decoration: deco('名称', hint: '如:公司电脑 / 家里的 Pi'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: url,
-                        style: field,
-                        onChanged: (_) {
-                          if (urlErr != null) setState(() => urlErr = null);
-                        },
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        decoration: deco(
-                          '服务器地址',
-                          hint: 'http://192.168.1.5:8788',
-                        ).copyWith(errorText: urlErr, errorMaxLines: 2),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: token,
-                        obscureText: obscure,
-                        style: field,
-                        decoration: deco(
-                          '访问令牌 (Token)',
-                          suffix: IconButton(
-                            tooltip: obscure ? '显示' : '隐藏',
-                            icon: Icon(
-                              obscure
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              size: 19,
-                              color: cs.onSurfaceVariant,
-                            ),
-                            onPressed: () => setState(() => obscure = !obscure),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            onPressed: _test,
-                            icon: const Icon(
-                              Icons.wifi_tethering_rounded,
-                              size: 17,
-                            ),
-                            label: const Text('测试连接'),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _probeView(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                _ServerBasicFields(
+                  name: name,
+                  url: url,
+                  token: token,
+                  obscure: obscure,
+                  urlErr: urlErr,
+                  onUrlChanged: (_) {
+                    if (urlErr != null) setState(() => urlErr = null);
+                  },
+                  onToggleObscure: () => setState(() => obscure = !obscure),
+                  onTest: _test,
+                  probe: _probeView(context),
                 ),
               ),
               _section(context, '工作目录'),
-              _card(
-                context,
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: TextField(
-                    controller: cwd,
-                    style: field,
-                    decoration: deco(
-                      '服务器上的工作目录',
-                      hint: '/home/user/project',
-                      suffix: IconButton(
-                        tooltip: '浏览目录',
-                        icon: Icon(
-                          Icons.folder_open_rounded,
-                          size: 19,
-                          color: cs.primary,
-                        ),
-                        onPressed: () async {
-                          final picked = await Navigator.push<String>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => CwdPicker(
-                                settings: _tmp(),
-                                initial: cwd.text.trim(),
-                              ),
-                            ),
-                          );
-                          if (picked != null) cwd.text = picked;
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              _card(context, _ServerCwdField(cwd: cwd, onBrowse: _browseCwd)),
               const SizedBox(height: 4),
               _footer(context, '每台服务器独立保存令牌与工作目录'),
             ],

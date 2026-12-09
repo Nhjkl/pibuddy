@@ -79,86 +79,11 @@ class _OutputsSheetState extends State<_OutputsSheet> {
                   );
                 }
                 return Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final rec in recs) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(
-                            top: T.sp2,
-                            bottom: T.sp1,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  rec.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: T.fsLabel,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '${_ago(rec.startedAt, skew)} · ${_recStateLabel(rec.state)}',
-                                style: TextStyle(
-                                  color: p.thinking,
-                                  fontSize: T.fsMicro,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        for (final o in rec.outputs)
-                          ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              Icons.insert_drive_file_outlined,
-                              size: 20,
-                              color: o.fresh ? p.success : p.thinking,
-                            ),
-                            title: Text(
-                              '${o.name} · ${_fmtSize(o.size)}',
-                              style: const TextStyle(fontSize: T.fsLabel),
-                            ),
-                            subtitle: o.rel.contains('/')
-                                ? Text(
-                                    o.rel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: T.fsMicro,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  )
-                                : null,
-                            trailing: o.exists
-                                ? Icon(
-                                    Icons.download_rounded,
-                                    size: 20,
-                                    color: p.accent,
-                                  )
-                                : Text(
-                                    '已不在',
-                                    style: TextStyle(
-                                      color: p.thinking,
-                                      fontSize: T.fsMicro,
-                                    ),
-                                  ),
-                            onTap: o.exists
-                                ? () => _downloadOutput(
-                                    context,
-                                    widget.c.api,
-                                    rec.cwd,
-                                    o,
-                                  )
-                                : null,
-                          ),
-                      ],
-                    ],
+                  child: _OutputList(
+                    recs: recs,
+                    skew: skew,
+                    onDownload: (rec, o) =>
+                        _downloadOutput(context, widget.c.api, rec.cwd, o),
                   ),
                 );
               },

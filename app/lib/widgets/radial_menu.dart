@@ -127,6 +127,9 @@ RadialMenu openRadialMenu({
   return menu;
 }
 
+/// 胶囊间隔:_RadialMenuView 量栈高(定栈顶位置)与 _RadialStack 排版共用,两处必须同值
+const _pillGap = 4.0;
+
 class _RadialMenuView extends StatelessWidget {
   const _RadialMenuView({
     required this.cs,
@@ -149,10 +152,7 @@ class _RadialMenuView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const pillH = 38.0;
-    const pillGap = 4.0;
     const dividerH = 11.0; // 发丝线 + 上下各 5 呼吸
-    const chipW = 40.0;
-    const chipGap = 6.0;
     // compact 项收进栈底图标条,不占胶囊;普通项(脚本/停止/主行动)竖排
     final pills = [
       for (final a in actions)
@@ -162,12 +162,11 @@ class _RadialMenuView extends StatelessWidget {
       for (final a in actions)
         if (a.compact) a,
     ];
-    final footerW = footer.length * chipW + (footer.length - 1) * chipGap;
     // 栈高 = 胶囊 + 普通间隔;分组处用 dividerH 替代普通间隔
     var stackH = 0.0;
     for (var i = 0; i < pills.length; i++) {
       if (i > 0) {
-        stackH += pills[i].dividedAbove ? dividerH : pillGap;
+        stackH += pills[i].dividedAbove ? dividerH : _pillGap;
       }
       stackH += pillH;
     }
@@ -213,49 +212,12 @@ class _RadialMenuView extends StatelessWidget {
                   child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
                 ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: alignLeft
-                    ? CrossAxisAlignment.start
-                    : CrossAxisAlignment.end,
-                children: [
-                  for (var i = 0; i < pills.length; i++) ...[
-                    if (i > 0 && pills[i].dividedAbove)
-                      // 分组发丝线:右对齐短横线,宽同最小胶囊
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Container(
-                          width: 116,
-                          height: 1,
-                          color: context.palette.hairline,
-                        ),
-                      )
-                    else if (i > 0)
-                      const SizedBox(height: pillGap),
-                    _pill(pills[i]),
-                  ],
-                  if (footer.isNotEmpty) ...[
-                    // 图标条与胶囊之间的分组发丝线,宽随图标条
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Container(
-                        width: footerW,
-                        height: 1,
-                        color: context.palette.hairline,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < footer.length; i++) ...[
-                          if (i > 0) const SizedBox(width: chipGap),
-                          _compactChip(footer[i]),
-                        ],
-                      ],
-                    ),
-                  ],
-                ],
+              child: _RadialStack(
+                cs: cs,
+                alignLeft: alignLeft,
+                pills: pills,
+                footer: footer,
+                onDismiss: onDismiss,
               ),
             ),
           ),
@@ -270,6 +232,75 @@ class _RadialMenuView extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 栈的排版:胶囊按组竖排(分组处发丝线替代普通间隔),底行是紧凑图标条。
+/// 量栈高(定栈顶位置)在 _RadialMenuView;可点壳 / 胶囊 / 图标格的构建跟排版一起放这里
+class _RadialStack extends StatelessWidget {
+  const _RadialStack({
+    required this.cs,
+    required this.alignLeft,
+    required this.pills,
+    required this.footer,
+    required this.onDismiss,
+  });
+
+  final ColorScheme cs;
+  final bool alignLeft;
+  final List<RadialAction> pills; // 普通项,竖排胶囊
+  final List<RadialAction> footer; // compact 项,收进栈底图标条
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    const chipW = 40.0;
+    const chipGap = 6.0;
+    final footerW = footer.length * chipW + (footer.length - 1) * chipGap;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: alignLeft
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.end,
+      children: [
+        for (var i = 0; i < pills.length; i++) ...[
+          if (i > 0 && pills[i].dividedAbove)
+            // 分组发丝线:右对齐短横线,宽同最小胶囊
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Container(
+                width: 116,
+                height: 1,
+                color: context.palette.hairline,
+              ),
+            )
+          else if (i > 0)
+            const SizedBox(height: _pillGap),
+          _pill(pills[i]),
+        ],
+        if (footer.isNotEmpty) ...[
+          // 图标条与胶囊之间的分组发丝线,宽随图标条
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Container(
+              width: footerW,
+              height: 1,
+              color: context.palette.hairline,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < footer.length; i++) ...[
+                if (i > 0) const SizedBox(width: chipGap),
+                _compactChip(footer[i]),
+              ],
+            ],
+          ),
+        ],
+      ],
     );
   }
 

@@ -18,7 +18,6 @@ class _ManageSheetState extends State<_ManageSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final sc = widget.c.scripts;
     final all = sc.scripts;
     final q = _q.trim().toLowerCase();
@@ -55,136 +54,31 @@ class _ManageSheetState extends State<_ManageSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '管理按钮',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          all.isEmpty
-                              ? '还没有任何按钮'
-                              : '${all.length} 个 · 改 / 删交给 AI',
-                          style: TextStyle(
-                            fontSize: T.fsMicro,
-                            color: p.thinking,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (all.isNotEmpty)
-                    IconButton(
-                      tooltip: '重新扫描',
-                      icon: const Icon(Icons.refresh_rounded, size: 20),
-                      onPressed: () => sc.refresh(
-                        widget.c.api,
-                        widget.c.cwdPath,
-                        force: true,
-                      ),
-                    ),
-                ],
-              ),
+            _ManageHeader(
+              all: all,
+              onRefresh: () =>
+                  sc.refresh(widget.c.api, widget.c.cwdPath, force: true),
             ),
             if (all.length >= 8)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                child: TextField(
-                  onChanged: (v) => setState(() => _q = v),
-                  style: const TextStyle(fontSize: T.fsBody),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    hintText: '搜索按钮…',
-                    hintStyle: TextStyle(
-                      fontSize: T.fsMicro,
-                      color: p.thinking,
-                    ),
-                    filled: true,
-                    fillColor: p.codeBg,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(T.rInner),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
+              _ManageSearch(onChanged: (v) => setState(() => _q = v)),
             if (all.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                child: Column(
-                  children: [
-                    Icon(Icons.widgets_outlined, size: 32, color: p.thinking),
-                    const SizedBox(height: 8),
-                    Text(
-                      '本项目还没有快捷按钮',
-                      style: const TextStyle(fontSize: T.fsBody),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton.tonalIcon(
-                      onPressed: sc.generatePrompt.isEmpty
-                          ? null
-                          : () {
-                              Navigator.pop(context);
-                              widget.c.input.text = sc.generatePrompt;
-                              widget.c.send();
-                            },
-                      icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                      label: const Text('让 AI 按规范生成'),
-                    ),
-                  ],
-                ),
+              _ManageEmpty(
+                onGenerate: sc.generatePrompt.isEmpty
+                    ? null
+                    : () {
+                        Navigator.pop(context);
+                        widget.c.input.text = sc.generatePrompt;
+                        widget.c.send();
+                      },
               )
             else
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.only(bottom: 8),
-                  children: [
-                    for (final g in order) ...[
-                      if (showHeaders)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-                          child: Text(
-                            g,
-                            style: TextStyle(
-                              fontSize: T.fsMicro,
-                              fontWeight: FontWeight.w700,
-                              color: p.thinking,
-                            ),
-                          ),
-                        ),
-                      // 双列卡片:一屏看得下更多按钮(原型拍板 b);组头下方空 4 再排
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final s in byGroup[g]!) _card(s, cardW),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (list.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          '没有匹配「$_q」的按钮',
-                          style: TextStyle(
-                            fontSize: T.fsMicro,
-                            color: p.thinking,
-                          ),
-                        ),
-                      ),
-                  ],
+                child: _ManageList(
+                  order: order,
+                  byGroup: byGroup,
+                  showHeaders: showHeaders,
+                  emptyHint: list.isEmpty ? '没有匹配「$_q」的按钮' : null,
+                  cardBuilder: (s) => _card(s, cardW),
                 ),
               ),
           ],

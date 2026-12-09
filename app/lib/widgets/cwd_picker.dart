@@ -73,7 +73,6 @@ class _CwdPickerState extends State<CwdPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         title: const Text('选择工作目录'),
@@ -98,59 +97,11 @@ class _CwdPickerState extends State<CwdPicker> {
       body: Column(
         children: [
           // 面包屑:当前路径 + 返回上级(整条可点返回上一级) — 卡片样式对齐弹层
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-            child: Material(
-              color: context.palette.fillSubtle,
-              borderRadius: BorderRadius.circular(T.rBubble),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(T.rBubble),
-                onTap: parent != null ? () => _load(parent!) : null,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                  child: Row(
-                    children: [
-                      Icon(
-                        parent != null
-                            ? Icons.arrow_upward_rounded
-                            : Icons.folder_rounded,
-                        size: 16,
-                        color: parent != null
-                            ? cs.primary
-                            : cs.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Tooltip(
-                          message: cur,
-                          child: Text(
-                            _crumbLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: T.fsLabel,
-                              height: 1.3,
-                              color: cs.onSurface,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (parent != null)
-                        Text(
-                          '上一级',
-                          style: TextStyle(
-                            fontSize: T.fsMicro,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          _CwdCrumb(
+            cur: cur,
+            parent: parent,
+            label: _crumbLabel,
+            onUp: parent != null ? () => _load(parent!) : null,
           ),
           Expanded(
             child: err != null
@@ -163,106 +114,27 @@ class _CwdPickerState extends State<CwdPicker> {
                     Icons.folder_off_outlined,
                     '此目录下没有子目录\n可直接使用当前目录',
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                    itemCount: dirs!
-                        .where((d) => showHidden || !d.startsWith('.'))
-                        .length,
-                    itemBuilder: (_, i) {
-                      final visible = dirs!.where(
-                        (d) => showHidden || !d.startsWith('.'),
-                      );
-                      final d = visible.elementAt(i);
-                      final hidden = d.startsWith('.');
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Material(
-                          color: context.palette.fillSubtle,
-                          borderRadius: BorderRadius.circular(T.rBubble),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 2,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(T.rBubble),
-                            ),
-                            leading: Icon(
-                              hidden
-                                  ? Icons.folder_special_outlined
-                                  : Icons.folder_outlined,
-                              size: 20,
-                              color: hidden ? cs.onSurfaceVariant : cs.tertiary,
-                            ),
-                            title: Text(
-                              d,
-                              style: TextStyle(
-                                fontSize: T.fsBody,
-                                height: 1.3,
-                                color: cs.onSurface,
-                              ),
-                            ),
-                            trailing: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 18,
-                              color: cs.onSurfaceVariant,
-                            ),
-                            onTap: () => _load('$cur/$d'.replaceAll('/+', '/')),
-                          ),
-                        ),
-                      );
-                    },
+                : _CwdDirList(
+                    dirs: dirs!,
+                    showHidden: showHidden,
+                    cur: cur,
+                    onOpen: _load,
                   ),
           ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 最近使用:点击直接选用,省去重新导航
-              if (recents.isNotEmpty && cur == widget.initial)
-                Container(
-                  height: 44,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: recents.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final r = recents[i];
-                      final segs = r.split('/').where((s) => s.isNotEmpty);
-                      final label = segs.isEmpty ? r : segs.last;
-                      return ActionChip(
-                        label: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: T.fsMicro,
-                            color: cs.onSurface,
-                          ),
-                        ),
-                        tooltip: r,
-                        onPressed: () {
-                          _rememberRecent(r);
-                          Navigator.pop(context, r);
-                        },
-                      );
-                    },
-                  ),
-                ),
-              FilledButton.icon(
-                icon: const Icon(Icons.check_rounded, size: 19),
-                label: const Text('使用此目录'),
-                onPressed: () {
-                  _rememberRecent(cur);
-                  Navigator.pop(context, cur);
-                },
-              ),
-            ],
-          ),
-        ),
+      // 最近使用:点击直接选用,省去重新导航
+      bottomNavigationBar: _CwdPickerBottom(
+        recents: recents,
+        showRecents: recents.isNotEmpty && cur == widget.initial,
+        onPickRecent: (r) {
+          _rememberRecent(r);
+          Navigator.pop(context, r);
+        },
+        onUseCurrent: () {
+          _rememberRecent(cur);
+          Navigator.pop(context, cur);
+        },
       ),
     );
   }
