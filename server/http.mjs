@@ -1,7 +1,5 @@
-// http.mjs — HTTP 基础设施:JSON 响应 / 鉴权 / 请求体 / 会话 SSE 断流
-//
-// 从 index.mjs(send/authorized/readBody/readRaw)与 lib.mjs(closeClients)拆出。
-// 无状态、不持有会话表;token 由调用方显式传入(config 收拢前的最小改动)。
+// http.mjs — HTTP 基础设施:JSON 响应 / 鉴权 / 请求体 / SSE 附着样板 / 会话断流
+// 无状态、不持有会话表;token 由调用方显式传入。
 
 // 回 JSON 包;返回 true 让路由链能一行收尾:`if (path === x) return send(res, 200, {...})`
 export function send(res, code, obj) {
@@ -34,7 +32,7 @@ export function readBody(req, limit = 1024 * 1024) {
       try {
         resolve(data ? JSON.parse(data) : {});
       } catch {
-        // 坏 JSON 不再吞成 {}(会让缺参数误报成别的 4xx):拋带 code 的错误,由入口统一映射 400
+        // 坏 JSON 不吞成 {}(会把缺参数误报成别的 4xx):抛带 code 的错误,由入口统一映射 400
         const err = new Error("invalid json");
         err.code = "EBADJSON";
         reject(err);
@@ -44,7 +42,7 @@ export function readBody(req, limit = 1024 * 1024) {
   });
 }
 
-// SSE 附着样板:统一头/心跳/断开清理。hello 先写再 onAttach(与旧行为一致:客户端收到 hello 时
+// SSE 附着样板:统一头/心跳/断开清理。hello 先写再 onAttach(客户端收到 hello 时
 // 一定已登记,首个事件不丢);onHeartbeat 里做 touch 之类续命(会话流的心跳即活跃);heartbeatMs 0 = 不心跳(一次性快照流)
 export const SSE_HEADERS = {
   "content-type": "text/event-stream",

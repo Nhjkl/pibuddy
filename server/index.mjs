@@ -1,25 +1,8 @@
 #!/usr/bin/env node
 /**
- * PiBuddy server — minimal OhMyBuddy-style backend on the Pi SDK.
- *
- * 本文件只是组装根:读配置(config.mjs)→ 建 core(sessions.mjs)→ 逐域挂路由 → listen。
- * 完整 API 表见 README.md;各域实现:
- *   config.mjs          环境变量 → 运行配置(唯一读 process.env 的地方)
- *   sessions.mjs        会话核心态:live 表/命令锁/懒创建在途去重/runPrompt/TTL sweeper/unloadEntry
- *   session_routes.mjs  /api/sessions 域全部子路由(含无 /api 前缀旧别名)
- *   http.mjs            send/readBody/authorized/openSse(SSE 样板+心跳)
- *   messages.mjs        消息/工具结果纯函数 + 简化缓存
- *   ask_user.mjs        决策卡桥(ui_request/ui_hold/ui_resolve)
- *   naming.mjs          标题清洗/自动命名
- *   upload.mjs          /api/upload /api/file
- *   misc_routes.mjs     health/version/mcp/fs + /dl 静态
- *   skills.mjs          /api/skills(TTL 缓存)
- *   workspaces.mjs      工作区列表/置顶/隐藏/清空会话(clear-sessions:逐出空闲 live 会话后删文件)
- *   scripts_routes.mjs  /api/scripts(实现在 project_scripts.mjs)
- *   concurrency.mjs     createCmdLock/createInflight
- *
- * Env: PIBUDDY_HOST / PIBUDDY_PORT / PIBUDDY_TOKEN / PIBUDDY_HOME(config.mjs 里有默认值)
- * API (all /api/* need `Authorization: Bearer <token>`)
+ * PiBuddy server — Pi SDK 之上的最小后端。
+ * 本文件只是组装根:读配置 → 建 core → 逐域挂路由 → listen。各域一个 *.mjs,自带头注释;
+ * API 表在 README.md,机制在 PROJECT_MEMORY.md。所有 /api/* 要 `Authorization: Bearer <token>`。
  */
 import http from "node:http";
 import path from "node:path";

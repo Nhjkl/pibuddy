@@ -286,7 +286,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 简洁模式开关:隐藏中间过程只看最终回答;prefs 持久化
-  /// (入口在输入栏 + 菜单的会话组,顶栏不再单独占一键)
+  /// (入口在输入栏 + 菜单的会话组,不占顶栏键)
   Future<void> toggleCompact() async {
     settings.compact = !settings.compact;
     refresh();
@@ -1140,7 +1140,7 @@ TextFormField(
       (ev) {
         if (ev['t'] == 'hello') {
           gConnected = true;
-          // 重连/首连对齐:hello 带各会话仍待答的决策卡快照(旧服务端不带 asks → 跳过,维持旧行为)
+          // 重连/首连对齐:hello 带各会话仍待答的决策卡快照(旧服务端不带 asks → 跳过)
           if (ev.containsKey('asks')) _reconcileBgAsks(ev['asks'] as List);
           unawaited(_sweepUnread()); // 重连扫描:补出断线(App 关着/后台被杀)期间收尾的任务
           return;
@@ -1249,7 +1249,7 @@ TextFormField(
     if (changed) _notify();
   }
 
-  /// 后台(或其他工作区)会话收尾:记入通知托盘(铃铛),不再弹 SnackBar。
+  /// 后台(或其他工作区)会话收尾:记入通知托盘(铃铛),不弹 SnackBar。
   /// [at] 为服务端收尾时钟(与 jsonl 标记行同源):入托盘并推 seen,冷启动扫描才不会重复报同一条
   Future<void> _recordTaskDone(String id,
       {String? name, String? cwd, String? path, bool aborted = false, int? at}) async {
@@ -1859,7 +1859,7 @@ TextFormField(
         _notify();
       }
     } else if (t == 'ui_hold') {
-      // 服务端撤了这张卡的倒计时(本机/另一端碰卡):一起转手动,不再自己到期应答
+      // 服务端撤了这张卡的倒计时(本机/另一端碰卡):一起转手动,不自己到期应答
       if (pendingReq != null && ev['id'] == pendingReq!.id && !pendingReqHeld) {
         pendingReqHeld = true;
         _notify();
@@ -1885,7 +1885,7 @@ TextFormField(
       _recordSelfDone(); // 不在前台时也记入通知托盘
       _finishTurn();
     } else if (t == 'error') {
-      // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不再粗暴 busy=false
+      // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不粗暴置 busy=false
       items.add(ErrorMsg('${ev['message']}'));
       _finishTurn();
     }
@@ -2060,7 +2060,7 @@ TextFormField(
           final r = await api!.post('/api/sessions', {'cwd': cwdAtSend});
           final newId = r['id'] as String;
           if (_disposed) {
-            sessionId ??= newId; // 已切走:只保证消息进刚建的会话,不再抢写 UI
+            sessionId ??= newId; // 已切走:只保证消息进刚建的会话,不抢写 UI
           } else {
             // keepLocal:不清本地 transcript(刚加的用户气泡不闪没),不拉空历史,不 restoreDraft
             final label = text.isNotEmpty
@@ -2165,7 +2165,7 @@ TextFormField(
         _finishTurn(); // 队列还有活时它只换状态；真结束才收敛(done 再到也幂等)
       }
     } catch (e) {
-      commandError('终止失败： $e'); // 不再误置 busy=false
+      commandError('终止失败： $e');
     }
   }
 

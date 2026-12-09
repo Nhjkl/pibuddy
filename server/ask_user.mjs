@@ -9,7 +9,7 @@ import { Type } from "typebox"; // ask_user 参数 schema(与 SDK 同一 typebox
 
 // ---------- 决策卡桥:ask_user / ui.select → pending → 手机点选 → 原工具 Promise 解析 ----------
 // 纯逻辑无 IO 依赖,广播器由调用方注入(index.mjs 的 broadcast/gSend),定时器真实 setTimeout。
-// 语义(见 docs/prd-decision-card-detailed.md §9/§11):
+// 语义:
 //  - 一次提问恰好一个终态:选项/自定义 value、取消、24h 兕底、生命周期 dispose 全走同一 settle;
 //  - settle 幂等:先查 Map 再删,重入/迟到应答直接丢弃(客户端收 410);
 //  - 不设倒计时的卡永不业务超时:ttlMs 仅 24h 资源兕底,按取消解决,不向用户展示;

@@ -132,7 +132,7 @@ class _AskCardBodyState extends State<_AskCardBody>
   }
 
   /// 真实交互(点选项/展开输入框/聚焦输入框)才转手动;
-  /// 卡上随手一按或滚动不再撤倒计时(C9)——减少误触导致的倒计时损失
+  /// 卡上随手一按或滚动不撤倒计时——减少误触导致的倒计时损失
   void _interacted() {
     if (!_auto || _manual || _expired || _sending) return;
     _setManual();
@@ -190,7 +190,7 @@ class _AskCardBodyState extends State<_AskCardBody>
         border: Border.all(color: p.hairline),
         boxShadow: p.shadowLift,
       ),
-      // C9:不再整卡 Listener 旁听按下——滚动/碰一下标题不再撤倒计时,
+      // 不整卡 Listener 旁听按下——滚动/碰一下标题不撤倒计时,
       // 只有真交互(选项/输入入口/输入框聚焦)才转手动
       child: SingleChildScrollView(
         child: Column(

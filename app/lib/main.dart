@@ -22,7 +22,7 @@ Future<void> main() async {
     ),
   );
   if (!ChatController.demo) {
-    // 全局兜底:未捕获异常进持久化错误日志(设置页可查),不再静默丢失
+    // 全局兜底:未捕获异常进持久化错误日志(设置页可查)
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
       ErrorLog.add('Flutter: ${details.exception}');

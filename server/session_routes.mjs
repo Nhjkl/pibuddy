@@ -121,7 +121,7 @@ export function createSessionRoutes(deps) {
         if (!sub && req.method === "DELETE") {
           const delFile = url.searchParams.get("file") === "1";
           if (entry) {
-            await unloadEntry(id, entry, { swallowDispose: false }); // dispose 出错保持旧语义:500 且不摘表
+            await unloadEntry(id, entry, { swallowDispose: false }); // 不吞 dispose 错误:抛出 → 500 且不摘表
           } else if (!delFile) {
             return send(res, 404, { error: "session not loaded" });
           }

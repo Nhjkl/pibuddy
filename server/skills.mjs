@@ -1,6 +1,6 @@
 // skills.mjs — /api/skills:输入框技能联想
 // 与真实会话同源(DefaultResourceLoader 全量)优先,cwd 级 TTL 缓存 + 在途去重;
-// 失败退回旧的两目录纯文件扫描——联想是锦上添花,不能挂。prompt() 内部默认展开 /skill:name。
+// 失败退回两目录纯文件扫描——联想是锦上添花,不能挂。prompt() 内部默认展开 /skill:name。
 import path from "node:path";
 import { DefaultResourceLoader, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { send } from "./http.mjs";

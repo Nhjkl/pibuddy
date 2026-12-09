@@ -30,7 +30,7 @@ export function sanitizeTitle(raw) {
     .replace(/[\s"'\u201c\u201d\u00ab\u00bb\u300c\u300d\u300e\u300f:\uff1a\u3001,\uff0c\u3002.?!?\uff01\u2026]+$/, "")
     .trim()
     .slice(0, 24);
-  return t || "新会话"; // 全是标签/符号 → 兜底名,不再显示原始 XML
+  return t || "新会话"; // 全是标签/符号 → 兜底名,不显示原始 XML
 }
 
 // 读 jsonl 尾部(最多 bytes 字节)并逐行解析,返回 { size, entries }:entries 按文件顺序(旧→新)。

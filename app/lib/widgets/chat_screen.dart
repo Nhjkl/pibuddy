@@ -79,7 +79,7 @@ class _ChatScreenState extends State<ChatScreen>
         stick = true;
       }
     }
-    // 结构签名门控:每条 SSE 通知不再全页 setState(原来 AppBar/输入栏/整个 body 逐帧重建);
+    // 结构签名门控:每条 SSE 通知不全页 setState(否则 AppBar/输入栏/整个 body 逐帧重建);
     // 流式增量由 TranscriptView(自订阅)与 InputBar(ListenableBuilder)各自重建,
     // 这里只在离散状态(忙闲/连接/会话/空态/更新角标/简洁模式)变化时整页重建
     final sig =
@@ -1149,8 +1149,8 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
     super.dispose();
   }
 
-  // 结束后浮条转入「已完成」段(pushRecent),常驻顶部作回看入口,不再发 SnackBar
-  // (4 秒即逝、是唯一回看桥,review #1);失败直达「交给 AI」在浮条上。
+  // 结束后浮条转入「已完成」段(pushRecent),常驻顶部作回看入口,不发 SnackBar
+  // (4 秒即逝,而它是唯一回看桥);失败直达「交给 AI」在浮条上。
   // 已停止不打扰(刚点完停止,结果就在眼前)。app 在后台时 Notifier 同步弹本地通知。
   void _onFinished(ScriptRun r) {
     if (r.state == 'aborted') return;
@@ -1250,7 +1250,7 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: DecoratedBox(
-        // 阴影走 palette.shadowLift:tokens 规定阴影不写死(review #10)
+        // 阴影走 palette.shadowLift:tokens 规定阴影不写死
         decoration: BoxDecoration(
           color: cs.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(T.rChip),
@@ -1275,7 +1275,7 @@ class _ScriptRunsPillState extends State<ScriptRunsPill> {
   }
 
   // 已完成条:状态图标 + 标题·耗时,点回运行卡;失败直达「交给 AI」,✕ 收走。
-  // 结束后不再自动消失——跑完回看不再抓 4 秒 SnackBar(review #1 跑完回看闭环)。
+  // 结束后不自动消失——跑完要能回看,4 秒即逝的 SnackBar 抓不住。
   Widget _recentRow(ScriptRun r) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;

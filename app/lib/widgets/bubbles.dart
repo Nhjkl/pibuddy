@@ -80,7 +80,7 @@ typedef _ParsedUser = ({
 /// 用户消息拆解,气泡渲染与会话图集共用同一套解析:引用块(`> [Quoted text · …]`)
 /// 拆两段——带技能标签时引用块排在技能注入块之后,所以先拆裸露在开头的,剥掉技能块
 /// 后再拆一次;最后逐行提取附件(`[附件] 路径` / 裸图片路径),正文按行重组
-/// (保留用户消息里的换行,不再把多行输入拍平成一行——存量 bug,B3 折叠测试暴露)
+/// (保留用户消息里的换行,不把多行输入拍平成一行)
 _ParsedUser _parseUser(UserMsg m) {
   final quotes = <Quote>[];
   var sq = splitQuotes(m.text);
@@ -158,7 +158,7 @@ void _openGallery(BuildContext context, ChatController c, GalleryItem self) {
 }
 
 /// 完成的答案卡:套 SelectionArea,长按选词 → 工具条(复制选中 / 引用 / 复制全文 /
-/// 再问一次),替代原先整卡长按的操作面板:引用只对「选中的那一段」有意义。
+/// 再问一次):引用只对「选中的那一段」有意义。
 /// 流式中不套(每帧重建 + 不该引用半截答案),直接透传。
 class _SelectableAnswer extends StatefulWidget {
   final ChatController c;
@@ -304,7 +304,7 @@ class TranscriptView extends StatefulWidget {
   final ScrollController? scroll;
 
   /// 贴底开关与用户拖动标记(ChatScreen 传入):拖动中或已放弃贴底时,
-  /// 打字机增长不再程序化拉底,否则慢速拖动会被逐帧吞掉。
+  /// 打字机增长不程序化拉底,否则慢速拖动会被逐帧吞掉。
   final bool stick;
   final bool userDragging;
   const TranscriptView(
@@ -319,8 +319,8 @@ class TranscriptView extends StatefulWidget {
   State<TranscriptView> createState() => _TranscriptViewState();
 }
 
-/// 自订阅 controller:流式增量只重建本列表,不再连带整页
-/// (ChatScreen 已改结构签名门控,每条通知不再全页 setState)。
+/// 自订阅 controller:流式增量只重建本列表,不连带整页
+/// (ChatScreen 有结构签名门控,子树不变就不重建)。
 class _TranscriptViewState extends State<TranscriptView> {
   @override
   void initState() {
@@ -497,7 +497,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         return;
       }
       // 规则只有一条:全部轮次(含正在跑的末轮)都归折叠条,谁在工作谁的图标呼吸——
-      // 末轮不再单独出 meta 胶囊(生灭会带着整页跳);气泡只负责答案。
+      // 末轮不单独出 meta 胶囊(生灭会带着整页跳);气泡只负责答案。
       // 想看过程点折叠条开时间轴,收起即消失
       final live = run.last.streaming;
       final hasMeta = run.any(
@@ -765,7 +765,7 @@ class _TranscriptViewState extends State<TranscriptView> {
           _actChip(
             cs,
             Icons.chat_bubble_outline,
-            cs.onSurfaceVariant, // 已完成态用中性灰,不再和链接/选中色撞色
+            cs.onSurfaceVariant, // 已完成态用中性灰,不和链接/选中色撞色
             replies,
             running: breath == 'reply',
           ),
@@ -1168,7 +1168,7 @@ class _TranscriptViewState extends State<TranscriptView> {
     ),
   );
 
-  /// One assistant turn:只有答案气泡——过程(思考/工具)全部归折叠条,这里不再出胶囊
+  /// One assistant turn:只有答案气泡——过程(思考/工具)全部归折叠条,这里不出胶囊
   Widget _assistantTurn(BuildContext context, AssistantMsg m) {
     final cs = Theme.of(context).colorScheme;
     final compact = c.settings.compact;
@@ -1515,7 +1515,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                   ),
                 ),
                 trailing,
-                // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不再重复标)
+                // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不重复标)
                 if (t.imgs > 0 && !t.open) ...[
                   const SizedBox(width: 6),
                   Icon(Icons.photo_outlined, size: 13, color: p.violet),
@@ -2735,7 +2735,7 @@ class _BreathState extends State<_Breath> with SingleTickerProviderStateMixin {
         final t = _ctl.value;
         final hop = 4 * t * (1 - t); // 真抛物线:重力感,离地加速、顶点飘
         final squash = math.pow(1 - hop, 4).toDouble();
-        // 不再加 Opacity 脉动:明暗循环读起来是闪烁;跳动+压扁已足够表达工作态
+        // 不加 Opacity 脉动:明暗循环读起来是闪烁;跳动+压扁已足够表达工作态
         return Transform.translate(
           offset: Offset(0, -_hopHeight * hop),
           child: Transform(

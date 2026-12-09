@@ -1,7 +1,5 @@
-// messages.mjs — SDK 消息 → 客户端精简结构(纯逻辑,零依赖,可单测)
-//
-// 从 lib.mjs / index.mjs 拆出: extractText/toolPreview/toolTitle/simplifyMessage/
-// createSimplifyCache/pickToolImage。不懂 SSE、不懂会话生命周期。
+// messages.mjs — SDK 消息 → 客户端精简结构:extractText/toolPreview/toolTitle/simplifyMessage/
+// createSimplifyCache/pickToolImage。纯逻辑,零依赖;不懂 SSE、不懂会话生命周期。
 
 export function extractText(content) {
   if (typeof content === "string") return content;

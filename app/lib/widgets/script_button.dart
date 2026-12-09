@@ -78,7 +78,7 @@ class _ScriptButtonState extends State<ScriptButton> {
           ),
       ],
       // 跨工作区仍在跑的运行：▷ 已随 anyRunning 转圈（scripts.dart），这里补
-      // 停止入口，不然切走工作区后就没法停了（PROJECT_MEMORY review #9）
+      // 停止入口，不然切走工作区后就没法停了
       for (final r in sc.activeRuns)
         if (sc.byId(r.scriptId) == null)
           RadialAction(
@@ -103,7 +103,7 @@ class _ScriptButtonState extends State<ScriptButton> {
             showManageSheet(context, c);
           },
         ),
-        // AI 忙时禁用(整体变淡、点了无响应),不再点了才提示
+        // AI 忙时禁用(整体变淡、点了无响应)
         RadialAction(
           icon: Icons.auto_awesome_outlined,
           label: '让 AI 补齐缺失的按钮',
@@ -179,7 +179,7 @@ class _ScriptButtonState extends State<ScriptButton> {
       final ms =
           DateTime.now().millisecondsSinceEpoch -
           run.startedAt +
-          skewMs; // 与浮条/管理页同源钟差(review #8)
+          skewMs; // 与浮条/管理页同源钟差
       return '${s.title} · ${fmtMs(ms < 0 ? 0 : ms)}';
     }
     if (run.state == 'aborted') return s.title;
@@ -347,7 +347,7 @@ class _ManageSheetState extends State<_ManageSheet> {
     final cardW = (MediaQuery.sizeOf(context).width - 32 - 8) / 2;
     return SafeArea(
       child: ConstrainedBox(
-        // 按钮多时限高滚动,不再 Column 溢出
+        // 按钮多时限高滚动,防 Column 溢出
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.72,
         ),
@@ -894,7 +894,7 @@ class _ParamSheetState extends State<_ParamSheet> {
                 args.add(
                   prm.choices.isEmpty
                       ? _ctl[i].text.trim()
-                      // 与渲染一致(:624 选中态)和 skippable 同款 fallback:choices 无默认时提交第一项而不是空串(review #2)
+                      // 与渲染一致(:624 选中态)和 skippable 同款 fallback:choices 无默认时提交第一项而不是空串
                       : (_picked[i] ??
                             (prm.choices.contains(prm.defaultValue)
                                 ? prm.defaultValue
@@ -987,7 +987,7 @@ Future<void> showScriptMenu(
     context,
     maxH: .72,
     builder: (ctx) => SafeArea(
-      // 条目多/视口矮时（桌面 800×600、小屏）限高滚动，不再 Column 溢出
+      // 条目多/视口矮时（桌面 800×600、小屏）限高滚动，防 Column 溢出
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1112,7 +1112,7 @@ String _recStateLabel(String s) {
   }
 }
 
-/// 相对时间;服务端毫秒时间戳,加钟差再算(与浮条/管理页同源,review #8)
+/// 相对时间;服务端毫秒时间戳,加钟差再算(与浮条/管理页同源)
 String _ago(int serverMs, int skewMs) {
   final d = DateTime.now().millisecondsSinceEpoch + skewMs - serverMs;
   if (d < 60e3) {
@@ -1665,7 +1665,7 @@ class _StepLogs extends StatefulWidget {
 
 class _StepLogsState extends State<_StepLogs> {
   final _ctl = ScrollController();
-  // initState 里一次算死分组与默认展开:原来在 build 里 if(_expanded.isEmpty) 会把用户收起的最后一段又弹回(review #6)
+  // initState 里一次算死分组与默认展开:若在 build 里 if(_expanded.isEmpty) 兜底,会把用户收起的最后一段又弹回
   late final List<int> _order;
   late final Map<int, List<RunLine>> _groups;
   late final Set<int> _expanded;
@@ -1716,8 +1716,8 @@ class _StepLogsState extends State<_StepLogs> {
         ),
       );
     }
-    // builder 化 + 纯 Text:结束态日志可达 MAX_LINES=2000 行,一次性建全部 SelectableText 低端机明显卡
-    // (review #11);复制诉求由「复制尾部 50 行」动作承担
+    // builder 化 + 纯 Text:结束态日志可达 MAX_LINES=2000 行,一次性建全部 SelectableText 低端机明显卡;
+    // 复制诉求由「复制尾部 50 行」动作承担
     return ListView.builder(
       controller: _ctl,
       itemCount: _order.length,

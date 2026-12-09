@@ -424,7 +424,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
-      // 保存按钮固定在底部(C5):不再埋在页面中间,拇指热区稳定
+      // 保存按钮固定在底部:拇指热区稳定
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -700,7 +700,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
   static const _failPrefix = '❌ ';
   String probe = '';
   bool obscure = true; // 令牌默认打码,可切换明文
-  String? urlErr; // 内联字段错误(C5):不用 SnackBar 派错
+  String? urlErr; // 内联字段错误:不用 SnackBar 派错
 
   @override
   void dispose() {
@@ -966,7 +966,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
 // ---------------- 通用资源列表页(MCP/Skill) ----------------
 
 /// MCP/Skill 只读列表:Stateful 持有 future(避免重建重复请求),
-/// 失败给出内联错误 + 重试按钮(C5)
+/// 失败给出内联错误 + 重试按钮
 class _AssetListPage extends StatefulWidget {
   final Settings settings;
   final String title;
@@ -1137,7 +1137,7 @@ class _CwdPickerState extends State<CwdPicker> {
   String? parent;
   String? err;
   String selected = '';
-  bool showHidden = false; // 隐藏目录默认折叠(C6)
+  bool showHidden = false; // 隐藏目录默认折叠
   List<String> recents = []; // 最近使用过的工作目录
 
   @override
@@ -1342,7 +1342,7 @@ class _CwdPickerState extends State<CwdPicker> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // 最近使用:点击直接选用,省去重新导航(C6)
+              // 最近使用:点击直接选用,省去重新导航
               if (recents.isNotEmpty && cur == widget.initial)
                 Container(
                   height: 44,

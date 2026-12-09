@@ -770,8 +770,7 @@ class InputBar extends StatelessWidget {
                         ),
                       ),
                       // 底行高频动作(模型/快捷按钮/图片/发送):热区统一 44dp、6px 间距,
-                      // 与文字区之间加发丝线自成一层(input-bottom 原型 A+B 合体);
-                      // 历史 + 工作区入口已上移到顶部路径条,模型 chip 不再被挤压
+                      // 与文字区之间加发丝线自成一层;历史/工作区入口在顶部路径条,这里只放模型 chip
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Container(
@@ -848,7 +847,7 @@ class InputBar extends StatelessWidget {
                         ),
                       ),
                     ),
-                  // 右上角小数字:点按直开用量明细,不再绕模型弹层
+                  // 右上角小数字:点按直开用量明细
                   if (ctxPct != null)
                     Positioned(
                       key: const ValueKey('ctx-pct'),

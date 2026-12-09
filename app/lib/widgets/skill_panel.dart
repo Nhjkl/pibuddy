@@ -44,7 +44,7 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
 
   bool get _visible {
     final c = widget.c;
-    // 已选 skill 后 / 只是普通文本,面板不再出现(避免和参数输入打架)
+    // 已选 skill 后 / 只是普通文本,面板不出现(避免和参数输入打架)
     return c.selectedSkill == null &&
         c.input.text.startsWith('/') &&
         (c.skills.isNotEmpty || c.skillsLoading);

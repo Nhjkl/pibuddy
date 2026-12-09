@@ -285,7 +285,7 @@ class ScriptRun {
         ..clear()
         ..addAll(n.lines);
     if (m['dropped'] != null)
-      dropped = n.dropped; // done 事件不带 dropped,别把「省略 N 行」徽标清零(review #5)
+      dropped = n.dropped; // done 事件不带 dropped,别把「省略 N 行」徽标清零
     if (n.outputs.isNotEmpty) outputs = n.outputs;
     if (n.logFile.isNotEmpty) logFile = n.logFile;
   }
@@ -344,7 +344,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   String? _loadedCwd;
   String? _loadingCwd;
   int _gen = 0;
-  bool _disposed = false; // dispose 后 resync 定时器回调直接放弃,不许复活订阅/ticker(review #7)
+  bool _disposed = false; // dispose 后 resync 定时器回调直接放弃,不许复活订阅/ticker
   final Set<String> _reported = {}; // 已发过结束回执的 runId(重连/停止补快照不重复报)
   Timer? _ticker; // 有运行中的按钮时每秒一跳,驱动顶部浮条与菜单里的耗时
 
@@ -357,8 +357,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   bool get hasScripts => scripts.isNotEmpty;
 
   /// ▷ 转圈依据:本列表在跑 + 跨工作区仍在跑的运行——切走工作区后运行
-  /// 还在续(SSE/浮条都续),只看当前 scripts 会让 ▷ 停转、菜单丢停止项
-  /// (PROJECT_MEMORY review #9)
+  /// 还在续(SSE/浮条都续),只看当前 scripts 会让 ▷ 停转、菜单丢停止项。
   bool get anyRunning =>
       scripts.any((s) => s.running != null) ||
       runs.values.any((r) => r.running);

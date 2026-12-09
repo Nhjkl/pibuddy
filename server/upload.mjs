@@ -1,6 +1,4 @@
-// upload.mjs — 附件上传/回显:临时目录 + TTL 清理 + 白名单回显
-//
-// 从 lib.mjs(纯工具)与 index.mjs(/api/upload、/api/file 路由)拆出。
+// upload.mjs — 附件上传/回显(/api/upload、/api/file):临时目录 + TTL 清理 + 白名单回显
 // handleUploadApi 返回 true = 已处理(路由链终止),false = 不归它管。
 
 import fs from "node:fs";

@@ -242,7 +242,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
             child: Stack(
               children: [
                 content,
-                // 无语言时保留右上角浮动按钮(旧行为)
+                // 无语言时保留右上角浮动按钮
                 if (widget.language == null)
                   Positioned(
                     top: 0,

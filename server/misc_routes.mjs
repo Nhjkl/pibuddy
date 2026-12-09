@@ -1,8 +1,6 @@
 // misc_routes.mjs — 杂项接口:health / APK 下载(免鉴权)+ version / mcp / fs(鉴权后)
-//
-// 从 index.mjs 拆出。handleMiscPublic 在鉴权前调用(health、/dl/*);
-// handleMiscApi 在鉴权后调用(version、mcp、fs)。返回 true = 已处理。
-// DL_DIR 提为模块常量:不再每个请求拼一次。
+// handleMiscPublic 在鉴权前调用(health、/dl/*);handleMiscApi 在鉴权后调用(version、mcp、fs)。
+// 返回 true = 已处理。
 
 import fs from "node:fs";
 import path from "node:path";

@@ -20,7 +20,7 @@ const double _kListPadTop = 4; // + 搜索框下 6 = 搜索框到首卡 10
 const double _kGroupGap = 4;
 const double _kWsPadV = 4;
 const double _kSessPadV = 5;
-const double _kSessIndent = 40; // 只有工作区 → 会话两层,不再画树线
+const double _kSessIndent = 40; // 只有工作区 → 会话两层,不画树线
 
 /// 工作区 + 历史会话合并为一棵树(输入卡顶部路径条 / AppBar 标题的唯一入口):
 /// - 工作区 = 父节点:点行展开/收起;行尾箭头切换过去(恢复上次会话);
@@ -406,7 +406,7 @@ class _TreeSheetState extends State<_TreeSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 切换工作区不再单设入口:点开哪个会话,当前工作区就跟着切过去
+            // 切换工作区不单设入口:点开哪个会话,当前工作区就跟着切过去
             if (!cur && temp)
               ListTile(
                 leading: const Icon(Icons.arrow_forward_rounded),
