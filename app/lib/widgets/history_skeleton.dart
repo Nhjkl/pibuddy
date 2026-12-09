@@ -5,16 +5,16 @@ import '../util.dart';
 
 /// 骨架屏微光:一层高光带 1.4s 往复扫过子树。系统"减少动画"时直接静态呈现子树。
 /// 只包骨架占位(自身是纯色块),ShaderMask 的离屏代价可忽略。
-class Shimmer extends StatefulWidget {
-  const Shimmer({super.key, required this.child});
+class _Shimmer extends StatefulWidget {
+  const _Shimmer({required this.child});
 
   final Widget child;
 
   @override
-  State<Shimmer> createState() => _ShimmerState();
+  State<_Shimmer> createState() => _ShimmerState();
 }
 
-class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
+class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin {
   late final AnimationController _ac = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
@@ -153,7 +153,7 @@ class HistorySkeleton extends StatelessWidget {
     return Semantics(
       label: '正在载入历史消息',
       child: ExcludeSemantics(
-        child: Shimmer(
+        child: _Shimmer(
           child: ListView(
             physics: const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),

@@ -44,7 +44,7 @@ TextStyle _micro(ColorScheme cs, {double alpha = 0.75}) {
   return TextStyle(fontSize: T.fsMicro, height: 1.2, color: base);
 }
 
-void openLink(BuildContext context, String? href) async {
+void _openLink(BuildContext context, String? href) async {
   if (href == null) return;
   final u = Uri.tryParse(href);
   if (u == null || !u.hasScheme || !await canLaunchUrl(u)) {
@@ -1242,7 +1242,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                           builder: (shown) => _MemoMarkdown(
                             data: shown,
                             sheet: _answerSheet(context, cs),
-                            onTapLink: (href) => openLink(context, href),
+                            onTapLink: (href) => _openLink(context, href),
                           ),
                         ),
                       // 流式占位:尚未出字 → 三点呼吸(与简洁模式同一套);
@@ -1802,7 +1802,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                 child: _MemoMarkdown(
                   data: m.text,
                   sheet: _tlSheet(context, cs),
-                  onTapLink: (href) => openLink(context, href),
+                  onTapLink: (href) => _openLink(context, href),
                 ),
               ),
             ),

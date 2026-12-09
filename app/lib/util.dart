@@ -115,9 +115,6 @@ class Haptics {
   /// 轻交互:长按菜单、弹层到达
   static void light() => _go('light', HapticFeedback.lightImpact);
 
-  /// 重要到达:决策卡、删除确认
-  static void impact() => _go('medium', HapticFeedback.mediumImpact);
-
   /// 告警:决策卡倒计时结束
   static void alert() => _go('heavy', HapticFeedback.heavyImpact);
 }

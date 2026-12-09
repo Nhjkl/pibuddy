@@ -40,7 +40,7 @@ String _cacheKey(Api? api, String path, {bool toolImg = false}) =>
     '${api?.s.serverUrl ?? ''}|${toolImg ? 'tool|' : ''}|$path';
 
 /// 已缓存的字节(同步;命中即挪到队尾 = LRU touch),没缓存返回 null
-Uint8List? peekImageBytes(Api? api, String path, {bool toolImg = false}) {
+Uint8List? _peekImageBytes(Api? api, String path, {bool toolImg = false}) {
   final key = _cacheKey(api, path, toolImg: toolImg);
   final hit = _cache.remove(key);
   if (hit != null) _cache[key] = hit;
@@ -53,7 +53,7 @@ Future<Uint8List> loadImageBytes(
   String path, {
   bool toolImg = false,
 }) {
-  final hit = peekImageBytes(api, path, toolImg: toolImg);
+  final hit = _peekImageBytes(api, path, toolImg: toolImg);
   if (hit != null) return Future.value(hit);
   final key = _cacheKey(api, path, toolImg: toolImg);
   // 回调用块体:箭头函数会把 remove 返回的「这个 future 自己」交给 whenComplete 等待 → 自锁死
@@ -95,7 +95,7 @@ class _RemoteImageState extends State<RemoteImage> {
   void initState() {
     super.initState();
     // 同步命中缓存(别的气泡或看图器刚拉过)→ 直接出图,不闪占位
-    final hit = peekImageBytes(
+    final hit = _peekImageBytes(
       widget.api,
       widget.path,
       toolImg: widget.toolImg,

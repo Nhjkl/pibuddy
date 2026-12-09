@@ -81,7 +81,7 @@ String? _canonicalLang(String? lang) {
 }
 
 /// 生成高亮 TextSpan;语言未注册/解析失败返回 null(调用方回退纯文本)
-TextSpan? highlightCodeSpan(
+TextSpan? _highlightCodeSpan(
   String code,
   String? lang, {
   required TextStyle base,
@@ -113,6 +113,6 @@ TextSpan codeSpan(
   required TextStyle base,
 }) {
   final dark = Theme.of(context).brightness == Brightness.dark;
-  return highlightCodeSpan(code, language, base: base, dark: dark) ??
+  return _highlightCodeSpan(code, language, base: base, dark: dark) ??
       TextSpan(text: code, style: base);
 }
