@@ -13,13 +13,13 @@ const DL_DIR = path.join(import.meta.dirname, "dl");
 const APK_RE = /^PiBuddy-v(\d+\.\d+\.\d+)\.apk$/;
 
 export function handleMiscPublic(req, res, url) {
-  if (url.pathname === "/api/health") return send(res, 200, { ok: true }) ?? true;
+  if (url.pathname === "/api/health") return send(res, 200, { ok: true });
 
   // APK 下载:免 token(手机浏览器直接下),目录白名单防路径穿越
   if (url.pathname.startsWith("/dl/")) {
     const name = url.pathname.slice(4);
     const file = path.join(DL_DIR, path.basename(name));
-    if (!/^[-.A-Za-z0-9]+$/.test(name) || !fs.existsSync(file)) return send(res, 404, { error: "not found" }) ?? true;
+    if (!/^[-.A-Za-z0-9]+$/.test(name) || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
     res.writeHead(200, { "content-type": name.endsWith(".apk") ? "application/vnd.android.package-archive" : "application/octet-stream", "content-length": fs.statSync(file).size });
     fs.createReadStream(file).pipe(res);
     return true;
@@ -38,11 +38,11 @@ export async function handleMiscApi(req, res, url) {
         const v = f.match(APK_RE)[1].split(".").map(Number);
         if (!best || v[0] * 1e6 + v[1] * 1e3 + v[2] > best.k) best = { v, k: v[0] * 1e6 + v[1] * 1e3 + v[2], f };
       }
-      if (!best) return send(res, 200, { latest: null }) ?? true;
+      if (!best) return send(res, 200, { latest: null });
       const size = (await fsMod.stat(path.join(DL_DIR, best.f))).size;
-      return send(res, 200, { latest: best.v.join("."), apk: best.f, size }) ?? true;
+      return send(res, 200, { latest: best.v.join("."), apk: best.f, size });
     } catch {
-      return send(res, 200, { latest: null }) ?? true;
+      return send(res, 200, { latest: null });
     }
   }
 
@@ -59,7 +59,7 @@ export async function handleMiscApi(req, res, url) {
         });
       }
     } catch {}
-    return send(res, 200, { servers: list }) ?? true;
+    send(res, 200, { servers: list }); return true;
   }
 
   // 目录浏览(设置页选 cwd 用):只返回子目录列表
@@ -72,7 +72,7 @@ export async function handleMiscApi(req, res, url) {
     } catch (e) {
       out.error = String(e.code || e.message); // ENOENT / EACCES / ENOTDIR
     }
-    return send(res, 200, out) ?? true;
+    return send(res, 200, out);
   }
   return false;
 }

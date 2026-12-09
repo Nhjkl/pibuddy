@@ -170,12 +170,8 @@ async function route(req, res) {
     let deleted = 0;
     let skipped = 0;
     for (const c of list) {
-      let real = null;
-      try {
-        real = await fs.promises.realpath(c);
-      } catch {
-        real = path.resolve(c); // 目录已删:退回字面路径,仍试一次按 slug 找
-      }
+      // 目录已删时 realOf 退回字面路径,仍试一次按 slug 找会话文件
+      const real = await realOf(c);
       let sessions = [];
       try {
         sessions = await SessionManager.list(real);
@@ -200,16 +196,11 @@ async function route(req, res) {
   // /api/scripts:项目快捷按钮;实现收进 scripts_routes.mjs(运行器+目录监听在那边持有)
   if (await scriptRoutes.handle(req, res, url, parts)) return;
 
-  try {
-    // /api/sessions 域全部路由:实现在 session_routes.mjs(core.live 表/锁/broadcast 经 deps 注入;旧别名 /sessions/* 保留)
-    if (await sessionRoutes.handle(req, res, url, parts)) return;
+  // /api/sessions 域全部路由:实现在 session_routes.mjs(core.live 表/锁/broadcast 经 deps 注入);
+  // 抛错统一交给 createServer 的外层 catch(EBADJSON → 400,其余 500)
+  if (await sessionRoutes.handle(req, res, url, parts)) return;
 
-    send(res, 404, { error: "not found" });
-  } catch (err) {
-    // EBADJSON 优先于笼统 500:客户端请求体坏 JSON 是 4xx 语义(外层 catch 同样处理,这里先到)
-    if (err?.code === "EBADJSON") return send(res, 400, { error: "invalid json" });
-    send(res, 500, { error: String(err?.message || err) });
-  }
+  send(res, 404, { error: "not found" });
 }
 
 modelRuntime = await ModelRuntime.create().catch((e) => {

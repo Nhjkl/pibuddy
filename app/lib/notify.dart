@@ -45,31 +45,13 @@ class Notifier {
   }
 
   /// 后台会话挂起提问:弹通知。app 在前台时不打扰(AppBar 警示点已足够)
-  static void showAsk({
-    required String sessionKey,
-    required String title,
-    required String payload,
-  }) {
-    if (_p == null) return;
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      return;
-    }
-    _p?.show(
-      sessionKey.hashCode & _idMask,
-      'PiBuddy 等待你的选择',
-      title,
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'ask',
-          '决策卡提醒',
-          channelDescription: '其他会话的 ask_user 提问待回答时提醒',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-      ),
-      payload: payload,
-    );
-  }
+  static void showAsk({required String sessionKey, required String title, required String payload}) => _post(
+    sessionKey.hashCode & _idMask,
+    'PiBuddy 等待你的选择',
+    title,
+    ('ask', '决策卡提醒', '其他会话的 ask_user 提问待回答时提醒'),
+    payload: payload,
+  );
 
   /// 提问已解决(本端回答/另一端回答/任务收尾):撤掉对应通知
   static Future<void> cancelAsk(String sessionKey) async {
@@ -78,24 +60,25 @@ class Notifier {
 
   /// 项目快捷按钮运行结束的后台提醒(app 在前台时不打扰,由界面 toast 承担);
   /// payload 不路由,点开 app 后顶部浮条/会话内即是结果
-  static void showRunDone({required String title, required String body}) {
-    if (_p == null) return;
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      return;
-    }
+  static void showRunDone({required String title, required String body}) => _post(
+    title.hashCode & _idMask,
+    '项目快捷按钮',
+    body.isEmpty ? title : '$title\n$body',
+    ('runs', '快捷按钮结果', '项目快捷按钮(发版/构建等)运行结束的结果提醒'),
+  );
+
+  /// 两条提醒共用:app 在前台不打扰;通道一律高优先级。ch = (通道 id, 通道名, 通道说明)
+  static void _post(int id, String title, String body, (String, String, String) ch, {String? payload}) {
+    if (_p == null || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
+    final (chId, chName, chDesc) = ch;
     _p?.show(
-      title.hashCode & _idMask,
-      '项目快捷按钮',
-      body.isEmpty ? title : '$title\n$body',
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'runs',
-          '快捷按钮结果',
-          channelDescription: '项目快捷按钮(发版/构建等)运行结束的结果提醒',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
+      id,
+      title,
+      body,
+      NotificationDetails(
+        android: AndroidNotificationDetails(chId, chName, channelDescription: chDesc, importance: Importance.high, priority: Priority.high),
       ),
+      payload: payload,
     );
   }
 }

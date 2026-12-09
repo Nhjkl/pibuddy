@@ -15,6 +15,19 @@ import 'radial_menu.dart';
 /// 弹层遮罩：统一 60% 黑（默认 black54 偏浅，压深一层更有模态感；评审 2026-12-08）
 const Color kModalBarrier = Color(0x99000000);
 
+/// 本文件底部弹层的公共参数:可滚动 + 拖把 + 统一遮罩;maxH 为屏高占比限高
+Future<R?> showSheet<R>(BuildContext context, {double? maxH, required WidgetBuilder builder}) =>
+    showModalBottomSheet<R>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      barrierColor: kModalBarrier,
+      constraints: maxH == null
+          ? null
+          : BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * maxH),
+      builder: builder,
+    );
+
 /// 底行 + 键左侧的 ▷ 钮(.agents/scripts 项目快捷按钮的唯一入口):
 /// 点开在上方弹出纵向栈菜单(与底行 + 键同一套浮动菜单),列出本项目的按钮,
 /// 下面跟「管理 / 让 AI 补齐 / 自定义 / 刷新」;空项目也显示,菜单里只有「让 AI 生成」。
@@ -310,11 +323,8 @@ IconData _iconFor(PbScript s) {
 /// 管理页:列出本项目全部按钮,按 @group 分组,≥8 个出搜索框;
 /// 运行中实时耗时,跑过的显示上次结果;点卡片进「改 / 删 / 带参数运行」菜单。
 Future<void> showManageSheet(BuildContext context, ChatController c) {
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    barrierColor: kModalBarrier,
+  return showSheet(
+    context,
     builder: (ctx) => ListenableBuilder(
       // c:scripts_changed 重拉/切工作区;sc:运行中每秒刷耗时
       listenable: Listenable.merge([c, c.scripts]),
@@ -749,16 +759,6 @@ Future<void> tapScript(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(s.confirm),
-            if (!sc.trusted) ...[
-              const SizedBox(height: 8),
-              Text(
-                '此目录还没加入信任,首次运行请先确认脚本内容。',
-                style: TextStyle(
-                  fontSize: T.fsLabel,
-                  color: ctx.palette.thinking,
-                ),
-              ),
-            ],
             // 将用的参数一并亮出来：跑什么心里有数（评审：确认框只显示命令名）
             if (s.params.isNotEmpty) ..._confirmParamRows(ctx, s, args),
             const SizedBox(height: 8),
@@ -784,56 +784,9 @@ Future<void> tapScript(
       ),
     );
     if (ok != true) return;
-  } else if (!sc.trusted) {
-    // 信任门客户端侧:服务端对未信任目录一律要 confirm(硬门禁),这里把确认提前做到位——
-    // 没 @confirm 的按钮也不能点了就跑。「信任此项目」写 trust.json,以后不再问
-    if (!context.mounted) return;
-    final choice = await showDialog<String>(
-      context: context,
-      barrierColor: kModalBarrier,
-      builder: (ctx) => AlertDialog(
-        title: Text('执行「${s.title}」'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('此目录还没加入信任。运行前建议先看一眼脚本内容;信任后这个项目不再弹确认。'),
-            if (s.params.isNotEmpty) ..._confirmParamRows(ctx, s, args),
-            const SizedBox(height: 8),
-            Text(
-              s.file,
-              style: TextStyle(
-                fontSize: T.fsMicro,
-                color: ctx.palette.thinking,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'once'),
-            child: const Text('仅运行一次'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, 'trust'),
-            child: const Text('信任此项目'),
-          ),
-        ],
-      ),
-    );
-    if (choice == null) return;
-    if (choice == 'trust') {
-      try {
-        await sc.trustCurrent(api, c.cwdPath);
-      } catch (_) {} // 写失败也放行本次:服务端门禁还在,下次再问
-    }
   }
   try {
-    await sc.start(api, c.cwdPath, s, args, confirmed: true);
+    await sc.start(api, c.cwdPath, s, args);
   } on ScriptException catch (e) {
     if (!context.mounted) return;
     if (e.runId != null) return showScriptRunSheet(context, c, e.runId!);
@@ -842,7 +795,7 @@ Future<void> tapScript(
   }
 }
 
-/// 确认框/信任框共用的参数行(name: value,空值显示「(默认)」)
+/// 确认框的参数行(name: value,空值显示「(默认)」)
 List<Widget> _confirmParamRows(
   BuildContext ctx,
   PbScript s,
@@ -884,14 +837,9 @@ Future<List<String>?> showParamSheet(
   PbScript s, {
   List<String>? last,
 }) {
-  return showModalBottomSheet<List<String>>(
-    context: context,
-    showDragHandle: true,
-    barrierColor: kModalBarrier,
-    isScrollControlled: true,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * .7,
-    ),
+  return showSheet<List<String>>(
+    context,
+    maxH: .7,
     builder: (_) => _ParamSheet(s: s, last: last),
   );
 }
@@ -1078,14 +1026,9 @@ Future<void> showScriptMenu(
 ) async {
   final p = context.palette;
   final last = c.scripts.runningOf(s) ?? c.scripts.lastRunOf(s);
-  await showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    barrierColor: kModalBarrier,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * .72,
-    ),
+  await showSheet(
+    context,
+    maxH: .72,
     builder: (ctx) => SafeArea(
       // 条目多/视口矮时（桌面 800×600、小屏）限高滚动，不再 Column 溢出
       child: SingleChildScrollView(
@@ -1246,14 +1189,9 @@ Future<void> _downloadOutput(
 /// 产物历史面板:服务端跑完落盘的索引(跨重启在),按运行分组、点文件走浏览器下载。
 /// 运行卡上的产物 chips 只属于当次运行;这里解决「重启/切走后产物找不到了」。
 Future<void> showOutputsSheet(BuildContext context, ChatController c) {
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    barrierColor: kModalBarrier,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * .78,
-    ),
+  return showSheet(
+    context,
+    maxH: .78,
     builder: (_) => _OutputsSheet(c: c),
   );
 }
@@ -1433,14 +1371,9 @@ Future<void> showScriptRunSheet(
   ChatController c,
   String runId,
 ) {
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    barrierColor: kModalBarrier,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * .78,
-    ),
+  return showSheet(
+    context,
+    maxH: .78,
     builder: (_) => ListenableBuilder(
       listenable: c,
       builder: (_, _) => _RunSheet(c: c, runId: runId),

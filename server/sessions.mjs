@@ -183,9 +183,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
       for (const [id, e] of live) {
         // 有待答决策卡的会话不回收:用户可能挂着问题离开半天,卡没了 AI 就永远等不到答案
         if (e.s.isStreaming || e.askBridge?.pending.size || now - (e.used || 0) < idleTtlMs) continue;
-        live.delete(id);
-        closeClients(e);
-        e.s.dispose()?.catch(() => {}); // SDK dispose() 返回 undefined(非 promise),?. 防炸——此前曾把进程崩死
+        unloadEntry(id, e); // 不 await:回收在后台完成,错不吞在定时器里就成未捕获异常
       }
     }, sweepIntervalMs);
     t.unref?.();
@@ -202,7 +200,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
 
   return {
     live, cmdLock, gClients,
-    gSend, broadcast, sseSend, touch, simplifiedMessages, chatModels,
+    gSend, broadcast, touch, simplifiedMessages, chatModels,
     open: openSession, runPrompt, unloadEntry, startSweeper, settleAndDisposeAll,
   };
 }

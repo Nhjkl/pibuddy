@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { createScriptsRoutes } from "../scripts_routes.mjs";
 
-// 信任门:未信任目录首跑必确认(服务端硬门禁)+ disableScripts 总开关 + trust 写入
+// /api/scripts 路由:@confirm 门禁 + disableScripts 总开关 + 产物历史
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pbs-trust-"));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pbs-routes-"));
 const write = (f, s) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, s);
@@ -54,77 +54,48 @@ async function run(routes, { method = "GET", parts, url = new URL("http://x/"), 
   return res;
 }
 
-test("信任门:未信任目录 run 必须 confirm:true;信任后直接跑;trust.json 是平表", async () => {
+test("@confirm 门禁:带 @confirm 的脚本必须 confirm:true;无 @confirm 直接跑;trust 路由已下线", async () => {
   const dir = tmp();
-  write(path.join(dir, ".agents/scripts/hi.sh"), "#!/usr/bin/env bash\n# @title 打招呼\n\necho hi\n");
-  const trustFile = path.join(tmp(), "trust.json");
-  const routes = make({ defaultCwd: dir, trustFile });
+  write(path.join(dir, ".agents/scripts/hi.sh"), "#!/usr/bin/env bash\n# @title 打招呼\n# @confirm 真的要打招呼?\n\necho hi\n");
+  write(path.join(dir, ".agents/scripts/plain.sh"), "# @title 无确认\necho ok\n");
+  const routes = make({ defaultCwd: dir });
 
-  // 未信任 + 无 confirm → 400 confirm,标 trust:true
-  let res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=hi`), body: { params: [], confirm: false } });
+  // 有 @confirm 却没 confirm → 400 confirm,带 message;不带 trust 字段(信任门已删)
+  let res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=hi`), body: { params: [] } });
   assert.equal(res.code, 400);
   assert.equal(json(res).error, "confirm");
-  assert.equal(json(res).trust, true, "客户端靠这个区分信任确认与 @confirm");
+  assert.equal(json(res).message, "真的要打招呼?");
+  assert.equal(json(res).trust, undefined);
 
-  // 显式 confirm:true → 放行(runner 真会起进程;等子进程退净再走,免得 stdio 管道钉住事件循环)
+  // confirm:true → 放行(runner 真会起进程;等子进程退净再走,免得 stdio 管道钉住事件循环)
   res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=hi`), body: { params: [], confirm: true } });
   assert.equal(res.code, 200);
   const done1 = await waitDone(routes, json(res).runId);
   assert.equal(done1.state, "done", done1.error);
 
-  // GET 列表带 trusted/disabled 标志
-  res = await run(routes, { parts: ["api", "scripts"], url: new URL(`http://x/api/scripts?cwd=${encodeURIComponent(dir)}`) });
-  assert.equal(json(res).trusted, false);
-  assert.equal(json(res).disabled, false);
-
-  // 「信任此项目」写入平表;再查即信任,run 不再要求 confirm
-  res = await run(routes, { method: "POST", parts: ["api", "scripts", "trust"], url: new URL("http://x/api/scripts/trust"), body: { cwd: dir } });
+  // 无 @confirm 不需要 confirm
+  res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=plain`), body: { params: [] } });
   assert.equal(res.code, 200);
-  const t = JSON.parse(fs.readFileSync(trustFile, "utf8"));
-  assert.equal(t[path.resolve(dir)], true);
-  assert.deepEqual(Object.keys(t), [path.resolve(dir)], "平表格式,与 pi CLI 共用");
+  assert.equal((await waitDone(routes, json(res).runId)).state, "done");
 
+  // GET 列表只带 disabled 标志;trust 路由 404
   res = await run(routes, { parts: ["api", "scripts"], url: new URL(`http://x/api/scripts?cwd=${encodeURIComponent(dir)}`) });
-  assert.equal(json(res).trusted, true);
-  res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=hi`), body: { params: [] } });
-  assert.equal(res.code, 200, "信任后无 confirm 也放行");
-  const done2 = await waitDone(routes, json(res).runId);
-  assert.equal(done2.state, "done", done2.error);
+  assert.equal(json(res).disabled, false);
+  assert.equal(json(res).trusted, undefined);
+  res = await run(routes, { method: "POST", parts: ["api", "scripts", "trust"], url: new URL("http://x/api/scripts/trust"), body: { cwd: dir } });
+  assert.equal(res.code, 0, "trust 路由不再处理(交 index 404 兜底)");
   assert.equal(routes.runner.active().length, 0);
 });
 
-test("信任门:trust 拒绝相对路径/不存在的目录", async () => {
-  const trustFile = path.join(tmp(), "trust.json");
-  const routes = make({ defaultCwd: os.tmpdir(), trustFile });
-  let res = await run(routes, { method: "POST", parts: ["api", "scripts", "trust"], url: new URL("http://x/api/scripts/trust"), body: { cwd: "relative/path" } });
-  assert.equal(res.code, 400);
-  res = await run(routes, { method: "POST", parts: ["api", "scripts", "trust"], url: new URL("http://x/api/scripts/trust"), body: { cwd: "/no/such/dir-xyz" } });
-  assert.equal(res.code, 400);
-  assert.equal(fs.existsSync(trustFile), false, "拒绝时不应落盘");
-});
-
-test("信任门:trustFile 坏 JSON/缺失一律视为未信任,不崩", async () => {
-  const dir = tmp();
-  write(path.join(dir, ".agents/scripts/hi.sh"), "# @title 打招呼\necho hi\n");
-  const trustFile = path.join(tmp(), "trust.json");
-  fs.writeFileSync(trustFile, "{not json");
-  const routes = make({ defaultCwd: dir, trustFile });
-  const res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=hi`), body: { params: [] } });
-  assert.equal(res.code, 400);
-  assert.equal(json(res).error, "confirm");
-});
-
-test("disableScripts 总开关:run 与 trust 都 403,GET 列表标 disabled:true", async () => {
+test("disableScripts 总开关:run 403,GET 列表标 disabled:true", async () => {
   const dir = tmp();
   write(path.join(dir, ".agents/scripts/hi.sh"), "# @title 打招呼\necho hi\n");
   const routes = make({ defaultCwd: dir, disableScripts: true });
-  let res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=hi`), body: { params: [], confirm: true } });
+  const res = await run(routes, { method: "POST", parts: ["api", "scripts", "run"], url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=hi`), body: { params: [] } });
   assert.equal(res.code, 403);
   assert.equal(json(res).error, "disabled");
-  res = await run(routes, { method: "POST", parts: ["api", "scripts", "trust"], url: new URL("http://x/api/scripts/trust"), body: { cwd: dir } });
-  assert.equal(res.code, 403);
-  res = await run(routes, { parts: ["api", "scripts"], url: new URL(`http://x/api/scripts?cwd=${encodeURIComponent(dir)}`) });
-  assert.equal(json(res).disabled, true);
+  const list = await run(routes, { parts: ["api", "scripts"], url: new URL(`http://x/api/scripts?cwd=${encodeURIComponent(dir)}`) });
+  assert.equal(json(list).disabled, true);
 });
 
 test("产物历史:跑完落索引,GET /outputs 返回 exists 现查;别 cwd 不串;空索引不崩", async () => {
@@ -134,12 +105,12 @@ test("产物历史:跑完落索引,GET /outputs 返回 exists 现查;别 cwd 不
     "#!/usr/bin/env bash\n# @title 造产物\n# @output out/*.txt\n\nmkdir -p out && echo v1 > out/a.txt\n",
   );
   const runsDir = path.join(tmp(), "runs");
-  const routes = make({ defaultCwd: dir, trustFile: path.join(tmp(), "trust.json"), runsDir });
+  const routes = make({ defaultCwd: dir, runsDir });
   let res = await run(routes, {
     method: "POST",
     parts: ["api", "scripts", "run"],
     url: new URL(`http://x/api/scripts/run?cwd=${encodeURIComponent(dir)}&id=mk`),
-    body: { params: [], confirm: true }, // 测试目录不在 trust.json,显式确认过门禁
+    body: { params: [] },
   });
   assert.equal(res.code, 200);
   await waitDone(routes, json(res).runId);
@@ -160,7 +131,7 @@ test("产物历史:跑完落索引,GET /outputs 返回 exists 现查;别 cwd 不
   res = await run(routes, { parts: ["api", "scripts", "outputs"], url: new URL(`http://x/api/scripts/outputs?cwd=${encodeURIComponent(tmp())}`) });
   assert.deepEqual(json(res).outputs, []);
   // 全新 runsDir(没有索引文件)→ 空数组不崩
-  const routes2 = make({ defaultCwd: dir, trustFile: path.join(tmp(), "trust.json"), runsDir: path.join(tmp(), "runs-empty") });
+  const routes2 = make({ defaultCwd: dir, runsDir: path.join(tmp(), "runs-empty") });
   res = await run(routes2, { parts: ["api", "scripts", "outputs"], url: new URL(`http://x/api/scripts/outputs?cwd=${encodeURIComponent(dir)}`) });
   assert.deepEqual(json(res).outputs, []);
 });

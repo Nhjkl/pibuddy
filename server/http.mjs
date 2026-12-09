@@ -3,6 +3,7 @@
 // 从 index.mjs(send/authorized/readBody/readRaw)与 lib.mjs(closeClients)拆出。
 // 无状态、不持有会话表;token 由调用方显式传入(config 收拢前的最小改动)。
 
+// 回 JSON 包;返回 true 让路由链能一行收尾:`if (path === x) return send(res, 200, {...})`
 export function send(res, code, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(code, {
@@ -10,6 +11,7 @@ export function send(res, code, obj) {
     "access-control-allow-origin": "*",
   });
   res.end(body);
+  return true;
 }
 
 export function authorized(req, url, token) {
@@ -43,7 +45,7 @@ export function readBody(req, limit = 1024 * 1024) {
 }
 
 // SSE 附着样板:统一头/心跳/断开清理。hello 先写再 onAttach(与旧行为一致:客户端收到 hello 时
-// 一定已登记,首个事件不丢);onHeartbeat 里做 touch 之类续命(会话流的心跳即活跃)
+// 一定已登记,首个事件不丢);onHeartbeat 里做 touch 之类续命(会话流的心跳即活跃);heartbeatMs 0 = 不心跳(一次性快照流)
 export const SSE_HEADERS = {
   "content-type": "text/event-stream",
   "cache-control": "no-cache",
@@ -54,10 +56,10 @@ export const SSE_HEADERS = {
 export function openSse(req, res, { hello, onAttach, onHeartbeat, onDetach, heartbeatMs = 15000 }) {
   res.writeHead(200, SSE_HEADERS);
   if (hello !== undefined) res.write(`data: ${JSON.stringify(hello)}\n\n`);
-  const hb = setInterval(() => {
+  const hb = heartbeatMs > 0 ? setInterval(() => {
     onHeartbeat?.();
     res.write(": hb\n\n");
-  }, heartbeatMs);
+  }, heartbeatMs) : null;
   onAttach?.();
   req.on("close", () => {
     clearInterval(hb);

@@ -463,7 +463,7 @@ class FileCard extends StatelessWidget {
                         onPressed: () async {
                           await Clipboard.setData(ClipboardData(text: path));
                           if (!ctx.mounted) return;
-                          toastSmall(ctx, '路径已复制');
+                          toast(ctx, '路径已复制', small: true);
                         },
                         icon: const Icon(Icons.content_copy_outlined, size: 18),
                         label: const Text('复制路径'),
@@ -481,7 +481,7 @@ class FileCard extends StatelessWidget {
                                   path,
                                   name,
                                 ).catchError((_) => false);
-                                if (!ok && ctx.mounted) toastSmall(ctx, '无法打开下载链接', error: true);
+                                if (!ok && ctx.mounted) toast(ctx, '无法打开下载链接', error: true, small: true);
                               },
                         icon: const Icon(Icons.download_outlined, size: 18),
                         label: Text(kIsWeb ? '下载' : '下载 / 打开'),

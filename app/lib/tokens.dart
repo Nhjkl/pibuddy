@@ -274,9 +274,6 @@ abstract final class T {
   static const fsTitle = 24.0; // 空状态标题
   static const lhRead = 1.5; // 长阅读行高
 
-  // ---- touch:热区下限(视觉尺寸不变,用 Padding/ConstrainedBox 扩热区) ----
-  static const tapMin = 44.0;
-
   // ---- spacing scale ----
   static const sp1 = 4.0;
   static const sp2 = 8.0;
@@ -296,8 +293,7 @@ abstract final class T {
 
   // ---- motion:按动作选参数 ----
   static const durFast = Duration(milliseconds: 150); // 按下、选中
-  static const durBase = Duration(milliseconds: 220); // 展开、折叠、chip 切换
-  static const durSlow = Duration(milliseconds: 320); // 面板、弹层内容
+  static const durBase = Duration(milliseconds: 220); // 展开、折叠、chip 切换、面板弹层
   static const curve = Curves.easeOutCubic;
   static const curveSpring = Curves.easeOutBack; // 只用于小物件的过冲
 }

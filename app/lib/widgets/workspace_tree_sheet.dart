@@ -475,9 +475,9 @@ class _TreeSheetState extends State<_TreeSheet> {
     final skipped = res['skipped'] ?? 0;
     final deleted = res['deleted'] ?? 0;
     if (skipped > 0) {
-      toastSmall(context, '已删 $deleted 个会话,保留运行中 $skipped 个');
+      toast(context, '已删 $deleted 个会话,保留运行中 $skipped 个', small: true);
     } else {
-      toastSmall(context, '已删 $deleted 个会话,移除「${w.name}」');
+      toast(context, '已删 $deleted 个会话,移除「${w.name}」', small: true);
       c.forgetWorkspace(w.cwd);
     }
   }
@@ -512,10 +512,10 @@ class _TreeSheetState extends State<_TreeSheet> {
     if (res == null || !mounted) return;
     final skipped = res['skipped'] ?? 0;
     if (skipped > 0) {
-      toastSmall(context, '保留运行中 $skipped 个会话,未彻底删除');
+      toast(context, '保留运行中 $skipped 个会话,未彻底删除', small: true);
       return;
     }
-    toastSmall(context, '已删 ${res['deleted'] ?? 0} 个会话');
+    toast(context, '已删 ${res['deleted'] ?? 0} 个会话', small: true);
     c.forgetWorkspace(cwd);
     await _setHidden([cwd], value: false);
   }
@@ -632,7 +632,7 @@ class _TreeSheetState extends State<_TreeSheet> {
         c.sessionName = name;
         c.refresh();
       }
-      toastSmall(context, '已重命名');
+      toast(context, '已重命名', small: true);
     } catch (e) {
       ErrorLog.add('rename failed: $e');
       if (mounted) toast(context, '重命名失败: $e', error: true);
@@ -805,7 +805,7 @@ class _TreeSheetState extends State<_TreeSheet> {
       return;
     }
     if (failed > 0) toast(context, '$failed 个会话删除失败', error: true);
-    if (gone.isNotEmpty) toastSmall(context, '已删 ${gone.length} 个会话');
+    if (gone.isNotEmpty) toast(context, '已删 ${gone.length} 个会话', small: true);
   }
 
   void _resume(SessionInfo s) {

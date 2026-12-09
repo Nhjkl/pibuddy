@@ -4,6 +4,8 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
+import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { send, readBody } from "./http.mjs";
 
 // 目录可读可进(R_OK|X_OK):派生列表与 recent 补全都靠这个探测,探测失败即不展示
 async function dirReadable(real) {
@@ -16,8 +18,6 @@ export function cwdListFromBody(body) {
     (p) => typeof p === "string" && path.isAbsolute(p),
   );
 }
-import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { send, readBody } from "./http.mjs";
 
 export function createWorkspaces({ live, tempCwd }) {
   const WORKSPACE_PREFS = path.join(getAgentDir(), "pibuddy-workspaces.json");
@@ -184,5 +184,5 @@ export function createWorkspaces({ live, tempCwd }) {
     return false;
   }
 
-  return { readWorkspacePrefs, writeWorkspacePrefs, deriveWorkspaces, invalidate, handle };
+  return { invalidate, handle }; // 派生/偏好读写是内部步骤,不对外
 }

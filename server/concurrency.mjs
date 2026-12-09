@@ -45,6 +45,3 @@ export function createInflight() {
   };
 }
 
-// 结束一个会话上的全部 SSE 客户端流并清空登记。会话被卸载(删除/工作区清理/TTL 回收)时
-// 必须调:否则其他端对着只剩心跳的僵尸连接假在线,发消息 404、reconnectNow 也 no-op。
-// 单个 end 抛错(套接字已坏)不影响其他客户端

@@ -1,7 +1,6 @@
 // scripts_routes.mjs — /api/scripts:项目快捷按钮(.agents/scripts 规范)
-//   GET  /api/scripts?cwd=                    → {scripts, generatePrompt, regeneratePrompt, dir, root, trusted, disabled}
-//   POST /api/scripts/run?cwd=&id=           → {runId};body {params?: string[], confirm?: bool};4xx 为 confirm/disabled/running/缺参数
-//   POST /api/scripts/trust?cwd=             → body {cwd?};写入 ~/.pi/agent/trust.json,客户端「信任此项目」用
+//   GET  /api/scripts?cwd=                    → {scripts, generatePrompt, regeneratePrompt, dir, root, disabled}
+//   POST /api/scripts/run?cwd=&id=           → {runId};body {params?: string[], confirm?: bool};4xx 为 @confirm 确认/disabled/running/缺参数
 //   GET  /api/scripts/runs/:runId            → 附着到运行(SSE,先补快照)
 //   POST /api/scripts/runs/:runId/abort      → 停止
 //   GET  /api/scripts/outputs?cwd=          → {outputs:[…]} 产物历史(索引文件跨重启在,exists 现查)
@@ -14,31 +13,9 @@ import fs from "node:fs";
 import { describeScripts, scanScripts, resolveOutputFile, createScriptRunner, createScriptsWatcher } from "./project_scripts.mjs";
 import { send, readBody } from "./http.mjs";
 
-export function createScriptsRoutes({ gSend, defaultCwd, disableScripts = false, trustFile, runsDir }) {
+export function createScriptsRoutes({ gSend, defaultCwd, disableScripts = false, runsDir }) {
   const scriptRunner = createScriptRunner({ runsDir: runsDir || path.join(os.tmpdir(), "pibuddy", "runs") });
   const scriptsWatcher = createScriptsWatcher((cwd) => gSend({ t: "scripts_changed", cwd }));
-
-  // 信任门:与 pi CLI 共用 ~/.pi/agent/trust.json("<绝对路径>": true 的平表)。
-  // 未信任目录里任何运行类按钮都必须带 confirm:true 才能跑——首跑必确认从此是机制不是约定
-  // (客户端会提前弹确认框,这里只是服务端硬门禁;老客户端/伪造请求绕不过去)
-  trustFile ||= path.join(os.homedir(), ".pi", "agent", "trust.json");
-  function readTrust() {
-    try {
-      return JSON.parse(fs.readFileSync(trustFile, "utf8"));
-    } catch {
-      return {}; // 文件不存在/坏 JSON:一律视为未信任
-    }
-  }
-  const isTrusted = (cwd) => readTrust()[path.resolve(cwd)] === true;
-  function addTrust(cwd) {
-    const key = path.resolve(cwd);
-    if (!path.isAbsolute(key)) return false;
-    const t = readTrust();
-    t[key] = true;
-    fs.mkdirSync(path.dirname(trustFile), { recursive: true });
-    fs.writeFileSync(trustFile, JSON.stringify(t, null, 2) + "\n");
-    return true;
-  }
 
   function settled(cwd) {
     scriptsWatcher.settled(cwd); // AI 可能刚写了 .agents/scripts:签名变了才广播
@@ -74,9 +51,9 @@ export function createScriptsRoutes({ gSend, defaultCwd, disableScripts = false,
         send(res, 400, { error: "缺少必填参数", param: missing.name });
         return true;
       }
-      const trusted = isTrusted(cwd);
-      if ((script.confirm || !trusted) && body.confirm !== true) {
-        send(res, 400, { error: "confirm", message: script.confirm || "此目录未加入信任,运行前请确认脚本内容", trust: !trusted });
+      if (script.confirm && body.confirm !== true) {
+        // @confirm 指令:客户端弹确认框后带 confirm:true 回来;服务端只认这个硬标志
+        send(res, 400, { error: "confirm", message: script.confirm });
         return true;
       }
       const args = script.params.map((p, i) => params[i] ?? p.default ?? "");
@@ -116,26 +93,10 @@ export function createScriptsRoutes({ gSend, defaultCwd, disableScripts = false,
         return true;
       }
     }
-    if (parts[2] === "trust" && req.method === "POST") {
-      // 客户端「信任此项目」入口:用户在确认框里显式点过才写,不静默收编
-      if (disableScripts) {
-        send(res, 403, { error: "disabled" });
-        return true;
-      }
-      const body = await readBody(req).catch(() => ({}));
-      const t = path.resolve(String(body.cwd ?? cwd));
-      if (!path.isAbsolute(t) || !fs.existsSync(t) || !fs.statSync(t).isDirectory()) {
-        send(res, 400, { error: "cwd 必须是存在的绝对路径目录" });
-        return true;
-      }
-      addTrust(t);
-      send(res, 200, { ok: true, trusted: true, cwd: t });
-      return true;
-    }
     if (!parts[2] && req.method === "GET") {
       const d = describeScripts(cwd, scriptRunner);
       scriptsWatcher.watch(d.dirs.map((x) => x.dir));
-      send(res, 200, { ...d, trusted: isTrusted(cwd), disabled: !!disableScripts });
+      send(res, 200, { ...d, disabled: !!disableScripts });
       return true;
     }
     return false;

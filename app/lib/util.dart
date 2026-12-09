@@ -123,30 +123,17 @@ class Haptics {
 }
 
 /// 输入卡实测高度(逻辑像素);InputBar 每帧回报,toast 据此定位。
-/// 聊天页外的 SnackBar 用 [toastSmall]。
 final ValueNotifier<double> inputCardHeight = ValueNotifier(120);
 
-/// 统一 SnackBar 入口:浮在输入卡上方,高度随条件行(图片/排队/skill)自动让位
-void toast(BuildContext context, String text, {bool error = false}) {
+/// 统一 SnackBar 入口:浮在输入卡上方,高度随条件行(图片/排队/skill)自动让位;
+/// small:无输入卡的页面(设置、弹层、全屏页)用固定小偏移
+void toast(BuildContext context, String text, {bool error = false, bool small = false}) {
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(text),
       behavior: SnackBarBehavior.floating,
-      margin: EdgeInsets.fromLTRB(16, 0, 16, inputCardHeight.value + 10),
-      duration: Duration(milliseconds: error ? 3500 : 1800),
-    ),
-  );
-}
-
-/// 无输入卡的页面(设置、弹层、全屏页)用小偏移
-void toastSmall(BuildContext context, String text, {bool error = false}) {
-  ScaffoldMessenger.of(context).hideCurrentSnackBar();
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(text),
-      behavior: SnackBarBehavior.floating,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      margin: EdgeInsets.fromLTRB(16, 0, 16, small ? 24 : inputCardHeight.value + 10),
       duration: Duration(milliseconds: error ? 3500 : 1800),
     ),
   );

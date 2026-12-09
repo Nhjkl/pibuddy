@@ -73,21 +73,19 @@ export async function handleUploadApi(req, res, url) {
     const file = path.join(UPLOAD_DIR, `${id}-${name}`);
     await fs.promises.writeFile(file, buf, { flag: "wx" });
     return send(res, 200, { path: file, size: buf.length, name });
-    return true;
   }
 
-  // 回显已上传的附件(仅限上传目录内,防任意文件读取):图片内联,其它类型按下载处理
+  // 回显已上传的附件(只认 basename,天然锁在上传目录内):图片内联,其它类型按下载处理
   if (url.pathname === "/api/file" && req.method === "GET") {
     const base = path.basename(url.searchParams.get("path") || "");
     const file = path.resolve(UPLOAD_DIR, base);
+    const st = await fs.promises.stat(file).catch(() => null);
+    if (!st?.isFile()) return send(res, 404, { error: "not found" });
     const mime = uploadMime(file);
-    if (!file.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-      return send(res, 404, { error: "not found" });
-    }
     const inline = mime.startsWith("image/");
     res.writeHead(200, {
       "content-type": mime,
-      "content-length": fs.statSync(file).size,
+      "content-length": st.size,
       "content-disposition": inline ? "inline" : `attachment; filename*=UTF-8''${encodeURIComponent(base)}`,
     });
     fs.createReadStream(file).pipe(res);

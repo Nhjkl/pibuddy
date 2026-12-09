@@ -62,7 +62,7 @@ Widget codeContextMenu(
           onPressed: () {
             e.copySelection(SelectionChangedCause.toolbar);
             e.hideToolbar();
-            toastSmall(context, '已复制选中');
+            toast(context, '已复制选中', small: true);
           },
         ),
       if (inside && quote != null)
@@ -72,7 +72,7 @@ Widget codeContextMenu(
             final t = sel.textInside(e.textEditingValue.text).trim();
             e.hideToolbar();
             if (quote(t, 'assistant')) {
-              toastSmall(context, '已加入输入框,发送时附在正文前');
+              toast(context, '已加入输入框,发送时附在正文前', small: true);
             }
           },
         ),
@@ -81,7 +81,7 @@ Widget codeContextMenu(
         onPressed: () {
           Clipboard.setData(ClipboardData(text: full));
           e.hideToolbar();
-          toastSmall(context, '已复制全部');
+          toast(context, '已复制全部', small: true);
         },
       ),
     ],

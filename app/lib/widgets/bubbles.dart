@@ -199,11 +199,11 @@ class _SelectableAnswerState extends State<_SelectableAnswer> {
     final c = widget.c;
     final q = _questionBefore(c, widget.m);
     if (q == null) {
-      toastSmall(ctx, '找不到对应的提问');
+      toast(ctx, '找不到对应的提问', small: true);
       return;
     }
     if (c.busy) {
-      toastSmall(ctx, '任务进行中,先终止再重试');
+      toast(ctx, '任务进行中,先终止再重试', small: true);
       return;
     }
     c.restoreToInput(q.text);
@@ -237,7 +237,7 @@ class _SelectableAnswerState extends State<_SelectableAnswer> {
                 label: '复制选中',
                 onPressed: () {
                   state.copySelection(SelectionChangedCause.toolbar);
-                  toastSmall(ctx, '已复制选中');
+                  toast(ctx, '已复制选中', small: true);
                 },
               ),
             if (_sel.isNotEmpty && quote != null)
@@ -247,7 +247,7 @@ class _SelectableAnswerState extends State<_SelectableAnswer> {
                   final t = _sel;
                   close();
                   if (quote(t, 'assistant')) {
-                    toastSmall(ctx, '已加入输入框,发送时附在正文前');
+                    toast(ctx, '已加入输入框,发送时附在正文前', small: true);
                   }
                 },
               ),
@@ -256,7 +256,7 @@ class _SelectableAnswerState extends State<_SelectableAnswer> {
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: m.text));
                 close();
-                toastSmall(ctx, '已复制全文');
+                toast(ctx, '已复制全文', small: true);
               },
             ),
             ContextMenuButtonItem(
@@ -1040,73 +1040,108 @@ class _TranscriptViewState extends State<TranscriptView> {
   }
 
   /// 答案气泡的 markdown 样式(每次 build 重建 sheet 很便宜;markdown 解析由 _MemoMarkdown 挡)
-  MarkdownStyleSheet _answerSheet(BuildContext context, ColorScheme cs) {
+  MarkdownStyleSheet _answerSheet(BuildContext context, ColorScheme cs) =>
+      _mdSheet(context, cs, fontSize: T.fsRead, codeSize: 13).copyWith(
+        // 标题层级:MarkdownSheet.fromTheme 的 h1-h6 全是正文样式,没有层级感;逐级补上
+        h1: TextStyle(
+          fontSize: 22,
+          height: 1.3,
+          fontWeight: FontWeight.w700,
+          color: cs.onSurface,
+        ),
+        h1Padding: const EdgeInsets.only(top: 20, bottom: 8),
+        h2: TextStyle(
+          fontSize: 19,
+          height: 1.3,
+          fontWeight: FontWeight.w600,
+          color: cs.onSurface,
+        ),
+        h2Padding: const EdgeInsets.only(top: 18, bottom: 6),
+        h3: TextStyle(
+          fontSize: 16.5,
+          height: 1.3,
+          fontWeight: FontWeight.w600,
+          color: cs.onSurface,
+        ),
+        h3Padding: const EdgeInsets.only(top: 14, bottom: 4),
+        h4: TextStyle(
+          fontSize: 14.5,
+          height: 1.3,
+          fontWeight: FontWeight.w700,
+          color: cs.onSurface,
+        ),
+        h4Padding: const EdgeInsets.only(top: 10, bottom: 2),
+        h5: TextStyle(
+          fontSize: 13.5,
+          height: 1.3,
+          fontWeight: FontWeight.w700,
+          color: cs.onSurfaceVariant,
+        ),
+        h5Padding: const EdgeInsets.only(top: 8, bottom: 2),
+        h6: TextStyle(
+          fontSize: 12.5,
+          height: 1.3,
+          fontWeight: FontWeight.w700,
+          color: cs.onSurfaceVariant,
+        ),
+        h6Padding: const EdgeInsets.only(top: 8, bottom: 2),
+        tableHead: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.onSurface),
+        tableBody: TextStyle(fontSize: 13, height: 1.4, color: cs.onSurface),
+      );
+
+  /// 中间轮文本的 markdown 样式
+  MarkdownStyleSheet _tlSheet(BuildContext context, ColorScheme cs) =>
+      _mdSheet(
+        context,
+        cs,
+        fontSize: T.fsLabel,
+        codeSize: 12,
+        codePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      ).copyWith(
+        h2: TextStyle(
+          fontSize: 16,
+          height: 1.3,
+          fontWeight: FontWeight.w600,
+          color: cs.onSurface,
+        ),
+        h2Padding: const EdgeInsets.only(top: 10, bottom: 4),
+        h3: TextStyle(
+          fontSize: 14.5,
+          height: 1.3,
+          fontWeight: FontWeight.w600,
+          color: cs.onSurface,
+        ),
+        h3Padding: const EdgeInsets.only(top: 8, bottom: 2),
+      );
+
+  /// 答案气泡 / 中间轮共用的 markdown 底样(标题、表格由调用方按需 copyWith):
+  /// 主题色全部显式给定,不依赖 fromTheme 的默认色:
+  /// flutter_markdown 的 Text(richText) 合并 DefaultTextStyle 时,若样式缺失颜色,
+  /// 切主题动画(AnimatedTheme 300ms 插值)期间会烘出中间态颜色,之后默认样式不再通知,
+  /// 文字就永久停在中间色(用户可见:切主题后气泡不跟手)。显式色在解析时直接落在 span 上,根治。
+  MarkdownStyleSheet _mdSheet(
+    BuildContext context,
+    ColorScheme cs, {
+    required double fontSize,
+    required double codeSize,
+    EdgeInsets codePadding = const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+  }) {
     final p = context.palette;
-    // 主题色全部显式给定,不依赖 fromTheme 的默认色:
-    // flutter_markdown 的 Text(richText) 合并 DefaultTextStyle 时,若样式缺失颜色,
-    // 切主题动画(AnimatedTheme 300ms 插值)期间会烘出中间态颜色,之后默认样式不再通知,
-    // 文字就永久停在中间色(用户可见:切主题后气泡不跟手)。显式色在解析时直接落在 span 上,根治。
     return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-      p: TextStyle(fontSize: T.fsRead, height: T.lhRead, color: cs.onSurface),
-      // 标题层级:MarkdownSheet.fromTheme 的 h1-h6 全是正文样式,没有层级感;逐级补上
-      h1: TextStyle(
-        fontSize: 22,
-        height: 1.3,
-        fontWeight: FontWeight.w700,
-        color: cs.onSurface,
-      ),
-      h1Padding: const EdgeInsets.only(top: 20, bottom: 8),
-      h2: TextStyle(
-        fontSize: 19,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: cs.onSurface,
-      ),
-      h2Padding: const EdgeInsets.only(top: 18, bottom: 6),
-      h3: TextStyle(
-        fontSize: 16.5,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: cs.onSurface,
-      ),
-      h3Padding: const EdgeInsets.only(top: 14, bottom: 4),
-      h4: TextStyle(
-        fontSize: 14.5,
-        height: 1.3,
-        fontWeight: FontWeight.w700,
-        color: cs.onSurface,
-      ),
-      h4Padding: const EdgeInsets.only(top: 10, bottom: 2),
-      h5: TextStyle(
-        fontSize: 13.5,
-        height: 1.3,
-        fontWeight: FontWeight.w700,
-        color: cs.onSurfaceVariant,
-      ),
-      h5Padding: const EdgeInsets.only(top: 8, bottom: 2),
-      h6: TextStyle(
-        fontSize: 12.5,
-        height: 1.3,
-        fontWeight: FontWeight.w700,
-        color: cs.onSurfaceVariant,
-      ),
-      h6Padding: const EdgeInsets.only(top: 8, bottom: 2),
+      p: TextStyle(fontSize: fontSize, height: T.lhRead, color: cs.onSurface),
       a: TextStyle(
         color: cs.primary,
         decoration: TextDecoration.underline,
         decorationColor: cs.primary.withValues(alpha: 0.5),
       ),
       code: TextStyle(
-        fontSize: 13,
+        fontSize: codeSize,
         height: 1.4,
         // 行内代码与链接同色会被当成可点;改为正文色 + 代码底色
         color: cs.onSurface,
         backgroundColor: cs.onSurface.withValues(alpha: 0.08),
       ),
-      codeblockPadding: const EdgeInsets.symmetric(
-        horizontal: 14,
-        vertical: 12,
-      ),
+      codeblockPadding: codePadding,
       codeblockDecoration: BoxDecoration(
         color: p.codeBg,
         borderRadius: BorderRadius.circular(T.rCode),
@@ -1114,54 +1149,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       blockquoteDecoration: BoxDecoration(
         border: Border(left: BorderSide(color: p.stroke, width: 3)),
       ),
-      listBullet: TextStyle(fontSize: T.fsRead, height: T.lhRead, color: cs.onSurface),
-      tableHead: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.onSurface),
-      tableBody: TextStyle(fontSize: 13, height: 1.4, color: cs.onSurface),
-    );
-  }
-
-  /// 中间轮文本的 markdown 样式
-  MarkdownStyleSheet _tlSheet(BuildContext context, ColorScheme cs) {
-    final p = context.palette;
-    return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-      p: TextStyle(fontSize: T.fsLabel, height: T.lhRead, color: cs.onSurface),
-      h2: TextStyle(
-        fontSize: 16,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: cs.onSurface,
-      ),
-      h2Padding: const EdgeInsets.only(top: 10, bottom: 4),
-      h3: TextStyle(
-        fontSize: 14.5,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: cs.onSurface,
-      ),
-      h3Padding: const EdgeInsets.only(top: 8, bottom: 2),
-      a: TextStyle(
-        color: cs.primary,
-        decoration: TextDecoration.underline,
-        decorationColor: cs.primary.withValues(alpha: 0.5),
-      ),
-      code: TextStyle(
-        fontSize: 12,
-        height: 1.4,
-        color: cs.onSurface,
-        backgroundColor: cs.onSurface.withValues(alpha: 0.08),
-      ),
-      codeblockPadding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 10,
-      ),
-      codeblockDecoration: BoxDecoration(
-        color: p.codeBg,
-        borderRadius: BorderRadius.circular(T.rCode),
-      ),
-      blockquoteDecoration: BoxDecoration(
-        border: Border(left: BorderSide(color: p.stroke, width: 3)),
-      ),
-      listBullet: TextStyle(fontSize: T.fsLabel, height: T.lhRead, color: cs.onSurface),
+      listBullet: TextStyle(fontSize: fontSize, height: T.lhRead, color: cs.onSurface),
     );
   }
 
@@ -2871,7 +2859,7 @@ class _UserFoldTextState extends State<_UserFoldText> {
                 onPressed: () {
                   editable.copySelection(SelectionChangedCause.toolbar);
                   close(editable);
-                  toastSmall(ctx, '已复制选中');
+                  toast(ctx, '已复制选中', small: true);
                 },
               ),
               ContextMenuButtonItem(
@@ -2879,7 +2867,7 @@ class _UserFoldTextState extends State<_UserFoldText> {
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: widget.text));
                   close(editable);
-                  toastSmall(ctx, '已复制全文');
+                  toast(ctx, '已复制全文', small: true);
                 },
               ),
               if (widget.onEditResend != null)

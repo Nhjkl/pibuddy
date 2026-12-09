@@ -25,7 +25,10 @@ export function askAutoDelaySec(autoDelaySec, title, options) {
   return Math.min(60, Math.max(Math.round(autoDelaySec), floor));
 }
 
-export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 * 60 * 1000, genId, meta }) {
+// 不设倒计时的卡永不业务超时:24h 只是资源兕底(按取消解决),不向用户展示
+export const UI_ASK_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = UI_ASK_TTL_MS, genId, meta }) {
   const pending = new Map(); // reqId -> { req, settle, timer, autoTimer }
   const idOf = genId || (() => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   // requestAsk 解决为结果对象:{ value, auto? } | { cancelled: true };SDK select 契约(文本/undefined)由调用方映射
@@ -87,12 +90,9 @@ export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = 24 * 60 *
   };
 }
 
-export const UI_ASK_TTL_MS = 24 * 60 * 60 * 1000;
-
 export function makeUiContext(entry, id, io) {
   const bridge = createAskBridge({
     sessionId: id,
-    ttlMs: UI_ASK_TTL_MS,
     broadcast: (obj) => io.broadcast(id, obj),
     gSend: io.gSend,
     meta: () => ({ cwd: entry.cwd, path: entry.s.sessionFile }), // 通知回跳凭据,广播时才取(值在会话建后才完整)
@@ -130,41 +130,34 @@ export function makeAskUserExtension() {
         // 注意:guidelines 平铺进 <rules>,每条必须自带 ask_user 名字,不能写 "use this tool when..."
         promptGuidelines: [
           "Use ask_user only at a real fork: the choice changes architecture/data/product outcome, an action is irreversible or costly and the right choice is unclear, or required information cannot be inferred from context. Do not use ask_user for naming, formatting, or details you can decide yourself.",
-          "ask_user asks exactly ONE question with 2-4 short, mutually exclusive options (each within 12 Chinese characters / 40 chars). Never split one topic into multiple ask_user calls.",
-          "ask_user options must be written in full so each one is understandable on its own (the card wraps long text, never truncates). Put the option you recommend in `recommended` and explain why in one `hint` sentence.",
+          "ask_user asks exactly ONE question with 2-4 short, mutually exclusive options (aim within 12 Chinese characters / 40 chars; the hard limit is 120 — never exceed it). Never split one topic into multiple ask_user calls.",
+          "ask_user options are self-contained short labels (the card wraps, never truncates) — not full sentences; put background and trade-offs in `hint` instead. Put the option you recommend in `recommended`.",
           "Set ask_user `autoDelaySec` (about 3) ONLY when every option is cheap to undo or redo (picking an approach, a config value, whether to add a step). Leave it unset for anything irreversible or costly (deleting data, publishing, spending money, breaking changes) so the card waits for the user.",
           "Never use ask_user for tool approval or permission (allow/deny of bash/edit/write); such approval does not exist in PiBuddy.",
           "If ask_user returns no answer (user cancelled), do not immediately repeat the same question: adopt a safe default and state the assumption, or explain what is still missing. If it says the choice was auto-selected, the user did not respond yet, so keep going and mention the assumption.",
         ],
         parameters: Type.Object({
           question: Type.String({ minLength: 1, maxLength: 200, description: "The single question to answer. Self-contained, 1-200 chars." }),
-          options: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 2, maxItems: 4, description: "2-4 mutually exclusive options, each 1-40 chars, written in full." }),
+          options: Type.Array(Type.String({ minLength: 1, maxLength: 120 }), { minItems: 2, maxItems: 4, description: "2-4 mutually exclusive options, each 1-120 chars (aim ≤ 40 for a scannable card), written as short labels." }),
           hint: Type.Optional(Type.String({ maxLength: 300, description: "Optional background for the question (not a second question), max 300 chars. One sentence on why you lean to an option." })),
           recommended: Type.Optional(Type.Integer({ minimum: 0, maximum: 3, description: "0-based index of the option you advise. Defaults to 0." })),
           autoDelaySec: Type.Optional(Type.Integer({ minimum: 2, maximum: 60, description: "Countdown seconds before the recommended option is taken automatically. Only set when every option is cheap to undo; omit to wait indefinitely." })),
         }),
         executionMode: "sequential", // 一次只挂一张卡:并行调用会让用户同时面对多个分叉
         async execute(toolCallId, params, signal, onUpdate, ctx) {
-          // schema 已管类型/数量/长度;这里再防 trim 后空白与重复选项,不给半合法卡片
+          // 类型/长度/数量/范围 pi 已按 schema 校验(execute 前验证,不过直接报错不进这里);
+          // 这里只补 schema 表达不了的:trim 后空白、重复选项、recommended 越界
           const question = String(params.question ?? "").trim();
-          const options = (Array.isArray(params.options) ? params.options : []).map((o) => String(o ?? "").trim()).filter(Boolean);
+          const options = params.options.map((o) => String(o ?? "").trim()).filter(Boolean);
           const hint = params.hint ? String(params.hint).trim() : "";
-          if (!question || question.length > 200) throw new Error("ask_user: question must be 1-200 characters after trim");
-          if (options.length < 2 || options.length > 4) throw new Error("ask_user: options must contain 2-4 non-empty items");
-          if (options.some((o) => o.length > 40)) throw new Error("ask_user: each option must be at most 40 characters");
-          if (new Set(options).size !== options.length) throw new Error("ask_user: options must not repeat");
-          if (hint.length > 300) throw new Error("ask_user: hint must be at most 300 characters");
+          if (!question) throw new Error("ask_user: question is blank after trim");
+          if (options.length < 2 || new Set(options).size !== options.length) throw new Error("ask_user: options must be 2-4 non-empty distinct items");
           if (signal?.aborted) return { content: [{ type: "text", text: "ask_user cancelled: the task was stopped before the question was shown." }], details: { cancelled: true } };
           const recommended = params.recommended ?? 0;
-          if (!Number.isInteger(recommended) || recommended < 0 || recommended >= options.length) throw new Error(`ask_user: recommended must be an index into options (0-${options.length - 1})`);
+          if (recommended >= options.length) throw new Error(`ask_user: recommended must be an index into options (0-${options.length - 1})`);
           const autoDelaySec = params.autoDelaySec;
-          if (autoDelaySec !== undefined && (!Number.isInteger(autoDelaySec) || autoDelaySec < 2 || autoDelaySec > 60)) throw new Error("ask_user: autoDelaySec must be an integer between 2 and 60");
           const uiOpts = { ...(hint ? { hint } : {}), recommended, ...(autoDelaySec !== undefined ? { autoDelaySec } : {}) };
-          // selectAsk 拿完整结果(含 auto 标记);没有时(非本服务端的 uiContext)退回 SDK 契约 select
-          const pick =
-            typeof ctx.ui?.selectAsk === "function"
-              ? await ctx.ui.selectAsk(question, options, uiOpts)
-              : await ctx.ui.select(question, options, uiOpts).then((v) => (v === undefined ? { cancelled: true } : { value: v }));
+          const pick = await ctx.ui.selectAsk(question, options, uiOpts); // 完整结果(含 auto 标记)
           if (pick.cancelled)
             return {
               content: [{ type: "text", text: "用户取消了这次选择，没有给出答案。不要立即用 ask_user 重复同一问题；如有安全默认方案可自行采用并说明假设，或说明还缺什么信息。" }],

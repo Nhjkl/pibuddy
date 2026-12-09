@@ -3,13 +3,14 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
+import { openSse } from "./http.mjs";
 
 // 项目脚本(project-scripts 规范)的服务端实现:发现 → 解析头 → 执行 → 推流。
 // 规范本身(给 AI 看的版本)在 ~/.agents/skills/project-scripts/SKILL.md,字段语义以那份为准:
 //   <root>/.agents/scripts/<id>.{sh,py,js,mjs,cjs,rb,md}  文件名即 id;头部 `# @key value`(.md 还可用 front matter / <!-- @key -->)
 //   从 cwd 向上找 .agents/scripts(最近的优先,同名覆盖),最后追加全局 ~/.agents/scripts
 //   stdout 里 `## 名称` 行 = 步骤;退出码 = 成败;@long 长驻不判超时;@output glob 产物;日志落 runsDir/<runId>.log
-// 纯模块零 HTTP:路由在 index.mjs,这里可单测。
+// 不碰 HTTP 路由(在 scripts_routes.mjs),这里可单测;唯一借 http.mjs 的是 SSE 附着样板。
 
 export const EXTS = new Set(["sh", "bash", "zsh", "py", "js", "mjs", "cjs", "rb", "md"]);
 const INTERP = { sh: "bash", bash: "bash", zsh: "zsh", py: "python3", js: "node", mjs: "node", cjs: "node", rb: "ruby" };
@@ -62,7 +63,7 @@ function emptyHeader() {
   return {
     title: "", desc: "", group: "", order: 100, icon: "", params: [], confirm: "",
     long: false, port: 0, cwd: "", env: {}, shell: "", timeout: DEFAULT_TIMEOUT,
-    outputs: [], then: "", send: false, open: "", hidden: false,
+    outputs: [], then: "", open: "", hidden: false,
   };
 }
 
@@ -103,7 +104,6 @@ function applyDirective(h, body, bare) {
       h.timeout = intOr(val, DEFAULT_TIMEOUT);
       return;
     case "long":
-    case "send":
     case "hidden":
       h[key] = truthy(val);
       return;
@@ -236,13 +236,12 @@ export function loadScriptFile(file, root) {
   const type = h.open ? "open" : md ? "send" : "run";
   const prompt = type === "send" ? bodyOf(text, { md }) : "";
   if (type === "send" && !prompt) return null;
+  const { hidden, ...header } = h; // hidden 上面已拦截;其余头字段原样进脚本对象(新增指令不用再登记第二遍)
   return {
     id, file, dir: path.dirname(file), root, ext, executable, type,
+    ...header,
     title: h.title || (md ? id.replace(/\.md$/i, "") : id),
-    desc: h.desc, group: h.group, order: h.order, icon: h.icon,
-    params: h.params, confirm: h.confirm, long: h.long, port: h.port, cwd: h.cwd,
-    env: h.env, shell: h.shell, timeout: h.timeout, outputs: h.outputs, then: h.then,
-    open: h.open, prompt,
+    prompt,
     mtime: st.mtimeMs,
   };
 }
@@ -666,25 +665,18 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
   }
 
   // SSE:先补快照再直播;已结束的直接给快照后收尾
+  // 附着运行流:running 走统一 SSE 样板(心跳 + 断开摘除);已结束的 run 只回一帧快照就 end
   function attach(run, req, res) {
-    res.writeHead(200, {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-      "access-control-allow-origin": "*",
+    const running = run.state === "running";
+    openSse(req, res, {
+      hello: { t: "hello", run: snapshot(run) },
+      heartbeatMs: running ? 15000 : 0,
+      onAttach: () => {
+        if (running) run.clients.add(res);
+      },
+      onDetach: () => run.clients.delete(res),
     });
-    res.write(`data: ${JSON.stringify({ t: "hello", run: snapshot(run) })}\n\n`);
-    if (run.state !== "running") return res.end();
-    run.clients.add(res);
-    const hb = setInterval(() => {
-      try {
-        res.write(": hb\n\n");
-      } catch {}
-    }, 15000);
-    req.on("close", () => {
-      clearInterval(hb);
-      run.clients.delete(res);
-    });
+    if (!running) res.end();
   }
 
   function sweep() {

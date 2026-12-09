@@ -235,11 +235,11 @@ test("卸载路径(DELETE/clear-sessions/sweeper)统一走 sessions.unloadEntry/
   const idx = read("index.mjs");
   const sro = read("session_routes.mjs");
   const core = read("sessions.mjs");
-  // 断流统一走 closeClients:unloadEntry + sweeper 至少两处;任何文件不得手写 clients end 循环
+  // 断流统一走 closeClients:unloadEntry 一处(DELETE / clear-sessions / sweeper 都经它);任何文件不得手写 clients end 循环
   const cc = (core.match(/closeClients\(/g) || []).length;
-  assert.ok(cc >= 2, `sessions.mjs 里 closeClients( 调用应 ≥2 处(unloadEntry/sweeper),实际 ${cc}`);
+  assert.ok(cc >= 1, `sessions.mjs 里 closeClients( 调用应 ≥1 处(unloadEntry),实际 ${cc}`);
   assert.ok(!/for \(const res of \w+\.clients\) res\.end\(\)/.test(idx + sro + core), "手写循环已由 closeClients 取代");
-  // DELETE 与 clear-sessions 都经由 unloadEntry(sweeper 是轻量回收,保持原有不 settle 语义)
+  // DELETE / clear-sessions / sweeper 三条回收路径都经由 unloadEntry
   assert.ok(/unloadEntry\(/.test(sro), "session_routes DELETE 要走 unloadEntry");
   assert.ok(/unloadEntry\(/.test(idx), "clear-sessions 要走 unloadEntry");
   assert.ok(

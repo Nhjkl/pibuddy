@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { EventEmitter } from "node:events";
 import {
   parseParam, parseHeader, bodyOf, scanScripts, scriptsSignature, globToRegExp, expandGlob,
   resolveOutputFile, createScriptRunner, describeScripts, globalScriptsDir, userPathExtras,
@@ -39,9 +40,9 @@ test("parseHeader:.md front matter 与 <!-- @key -->,`# 标题` 是正文", () =
   assert.deepEqual(fm.params[0], { name: "n", required: false, desc: "数量", default: "10", choices: [], hasDefault: true });
   assert.equal(bodyOf("---\ntitle: x\n---\n# 造测试数据\n正文", { md: true }), "# 造测试数据\n正文");
 
-  const html = parseHeader("<!-- @title 发布体验版 -->\n<!-- @send -->\n# 标题\n\n正文内容", { md: true });
+  const html = parseHeader("<!-- @title 发布体验版 -->\n<!-- @long -->\n# 标题\n\n正文内容", { md: true });
   assert.equal(html.title, "发布体验版");
-  assert.equal(html.send, true);
+  assert.equal(html.long, true);
   assert.equal(bodyOf("<!-- @title x -->\n# 标题\n\n正文内容", { md: true }), "# 标题\n\n正文内容");
   // 没有 @ 指令的 .md 不是按钮
   const plain = parseHeader("# 只是文档\n正文", { md: true });
@@ -253,5 +254,38 @@ test("运行环境:PATH 自动补上用户级工具目录(mise shims 等),脚本
     assert.ok(dirs.indexOf(shims) < dirs.indexOf(dirs.find((d) => d === process.env.PATH.split(":")[0])), "用户目录应排在服务原 PATH 之前");
   } finally {
     process.env.HOME = old;
+  }
+});
+
+test("runner.attach:running 收 hello 后续行、断开摘除;已结束只回一帧快照即 end", async () => {
+  const root = tmp();
+  try {
+    write(path.join(root, ".agents", "scripts", "stream.sh"), "echo AAA_START\nsleep 1\necho ZZZ_END\n");
+    const runner = createScriptRunner({ runsDir: path.join(root, "runs") });
+    const run = runner.get(runner.start(scanScripts(root).scripts[0], [], root).id);
+    const until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)); assert.ok(ok(), "等待条件超时"); };
+    await until(() => run.lines.some((l) => l.line === "AAA_START"));
+
+    const mk = () => ({ chunks: [], ended: false, writeHead(code, headers) { this.code = code; this.headers = headers; }, write(s) { this.chunks.push(s); return true; }, end() { this.ended = true; } });
+    const req = new EventEmitter();
+    const res = mk();
+    runner.attach(run, req, res);
+    assert.equal(res.code, 200);
+    assert.equal(res.headers["content-type"], "text/event-stream");
+    const hello = JSON.parse(res.chunks[0].slice("data: ".length));
+    assert.equal(hello.t, "hello");
+    assert.equal(hello.run.state, "running");
+    assert.equal(run.clients.size, 1);
+    await until(() => res.chunks.join("").includes("ZZZ_END"));
+    req.emit("close");
+    assert.equal(run.clients.size, 0);
+    await waitDone(runner, run.id);
+
+    const done = mk();
+    runner.attach(runner.get(run.id), new EventEmitter(), done);
+    assert.equal(done.ended, true);
+    assert.equal(JSON.parse(done.chunks[0].slice("data: ".length)).run.state, "done");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

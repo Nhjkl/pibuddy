@@ -332,20 +332,10 @@ ThemeData buildTheme(Brightness brightness) {
       textStyle: TextStyle(fontSize: T.fsLabel, color: Colors.white),
       waitDuration: const Duration(milliseconds: 400),
     ),
-    checkboxTheme: CheckboxThemeData(
-      side: BorderSide(
-        color: Color(dark ? 0x47FFFFFF : 0x66000000),
-        width: 1.5,
-      ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-    ),
     radioTheme: RadioThemeData(
       fillColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected) ? cs.primary : inkFaint,
       ),
-    ),
-    bottomNavigationBarTheme: BottomNavigationBarThemeData(
-      backgroundColor: cs.surfaceContainerLow,
     ),
     extensions: [p],
   );

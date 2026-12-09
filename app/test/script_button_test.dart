@@ -18,7 +18,7 @@ class _SpyApi extends Api {
   _SpyApi(super.s);
   final posts = <String>[];
   Map<String, dynamic> reply = const {'runId': 'r-x'};
-  Map<String, dynamic> getMap = const {}; // get 桶:refresh 解析 trusted/disabled 用
+  Map<String, dynamic> getMap = const {}; // get 桶:refresh 解析 disabled 用
   @override
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
     posts.add(path);
@@ -602,50 +602,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('未信任目录:无 @confirm 也先弹信任确认;信任此项目写 trust 且照常运行', (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final c = _Fake();
-      addTearDown(c.dispose);
-      final api = _SpyApi(c.settings);
-      c.api = api;
-      c.scripts.trusted = false;
-      final s = PbScript.fromMap(_script('hi', '打招呼'));
-      await tester.pumpWidget(_host(c));
-      final done = tapScript(tester.element(_btn), c, s);
-      await tester.pump(const Duration(milliseconds: 400)); // 定量 pump:start 会附着运行卡,ticker 每秒一跳,pumpAndSettle 永不收敛
-      expect(find.text('执行「打招呼」'), findsOneWidget);
-      expect(find.text('此目录还没加入信任。运行前建议先看一眼脚本内容;信任后这个项目不再弹确认。'), findsOneWidget);
-      expect(find.text('仅运行一次'), findsOneWidget);
-      expect(find.text('信任此项目'), findsOneWidget);
-      await tester.tap(find.text('信任此项目'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await done;
-      expect(api.posts.any((p) => p.contains('/api/scripts/trust')), isTrue);
-      expect(api.posts.any((p) => p.contains('/run')), isTrue);
-      expect(c.scripts.trusted, isTrue);
-    });
-
-    testWidgets('未信任目录:「仅运行一次」不写 trust,下次还会问', (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final c = _Fake();
-      addTearDown(c.dispose);
-      final api = _SpyApi(c.settings);
-      c.api = api;
-      c.scripts.trusted = false;
-      final s = PbScript.fromMap(_script('hi', '打招呼'));
-      await tester.pumpWidget(_host(c));
-      final done = tapScript(tester.element(_btn), c, s);
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text('仅运行一次'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await done;
-      expect(api.posts.any((p) => p.contains('/api/scripts/trust')), isFalse);
-      expect(api.posts.any((p) => p.contains('/run')), isTrue);
-      expect(c.scripts.trusted, isFalse);
-    });
-
     testWidgets('服务端 PIBUDDY_DISABLE_SCRIPTS:▷ 整个藏起来', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final c = _Fake();
@@ -658,7 +614,7 @@ void main() {
       expect(_btn, findsNothing);
     });
 
-    test('refresh 解析 trusted/disabled(旧服务端缺字段 → 默认信任、不隐藏)', () async {
+    test('refresh 解析 disabled(旧服务端缺字段 → 不隐藏)', () async {
       SharedPreferences.setMockInitialValues({});
       final c = _Fake();
       addTearDown(c.dispose);
@@ -669,15 +625,12 @@ void main() {
         'root': '',
         'generatePrompt': '',
         'regeneratePrompt': '',
-        'trusted': false,
         'disabled': true,
       };
       await c.scripts.refresh(api, '/p', force: true);
-      expect(c.scripts.trusted, isFalse);
       expect(c.scripts.disabled, isTrue);
-      api.getMap = {'scripts': []}; // 旧服务端不带这两个字段
+      api.getMap = {'scripts': []}; // 旧服务端不带该字段
       await c.scripts.refresh(api, '/q', force: true);
-      expect(c.scripts.trusted, isTrue);
       expect(c.scripts.disabled, isFalse);
     });
   });
