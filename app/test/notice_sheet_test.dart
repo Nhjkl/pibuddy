@@ -127,6 +127,44 @@ void main() {
     expect(find.text('通知'), findsNothing, reason: '读空自动收起');
   });
 
+  testWidgets('点最后一条进会话:退场期间托盘被清空也不二次 pop 主页(黑屏回归)', (
+    tester,
+  ) async {
+    // 真实链路:onOpen → openSession → useSession → enterSession 就地清掉该会话未读;
+    // 面板退场动画期间 State 仍 mounted,若此时托盘空了再「自动收起」就会弹掉主页 = 黑屏
+    final c = mk()..notices.removeWhere((n) => n.sid == 'sa');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => showNoticeSheet(
+                  context,
+                  controller: c,
+                  onOpen: (_) {
+                    c.notices.clear(); // 进会话即消未读
+                    c.refresh();
+                  },
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('「编译修复」已完成'), findsOneWidget);
+
+    await tester.tap(find.text('「编译修复」已完成'));
+    await tester.pumpAndSettle();
+    expect(c.notices, isEmpty);
+    expect(find.text('「编译修复」已完成'), findsNothing, reason: '面板已关');
+    expect(find.text('open'), findsOneWidget, reason: '主页还在:没有被多 pop 一次');
+  });
+
   testWidgets('空托盘直达空态文案', (tester) async {
     final c = mk()..notices.clear();
     await tester.pumpWidget(

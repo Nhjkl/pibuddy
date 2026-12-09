@@ -85,6 +85,7 @@ class _NoticeSheet extends StatefulWidget {
 
 class _NoticeSheetState extends State<_NoticeSheet> {
   ChatController get c => widget.controller;
+  bool _closing = false; // 已发起退场:之后 controller 的通知不再触发第二次 pop
 
   @override
   void initState() {
@@ -99,9 +100,17 @@ class _NoticeSheetState extends State<_NoticeSheet> {
   }
 
   void _onChanged() {
-    if (!mounted) return;
+    if (!mounted || _closing) return;
     setState(() {});
-    if (c.notices.isEmpty) Navigator.of(context).pop(); // 读空了自动收起
+    if (c.notices.isEmpty) _close(); // 读空了自动收起
+  }
+
+  /// 收起面板,整个生命周期只发一次。退场动画期间本 State 仍 mounted、监听仍在:
+  /// 点条目进会话时 useSession → enterSession 会就地清掉该会话的未读,若它是最后一条,
+  /// 托盘空了会再触发「自动收起」——此时栈顶已是主页,被弹掉 = 黑屏(请求快于动画时必现)
+  void _close() {
+    _closing = true;
+    Navigator.of(context).pop();
   }
 
   @override
@@ -197,7 +206,7 @@ class _NoticeSheetState extends State<_NoticeSheet> {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () {
-              Navigator.of(context).pop();
+              _close();
               widget.onOpen(e);
             },
             child: Padding(

@@ -125,14 +125,14 @@ export function makeAskUserExtension() {
         name: "ask_user",
         label: "Ask user",
         description:
-          "Ask the user ONE decision question with 2-4 mutually exclusive options when the work reaches a real fork that changes the outcome. The user taps one option or types a custom answer in the PiBuddy app; the answer comes back as text. Set `recommended` to the option you advise; set `autoDelaySec` only when every option is cheap to undo so the user's silence means 'go with your recommendation' after a short countdown.",
+          "Ask the user ONE decision question with 2-4 mutually exclusive options when the work reaches a real fork that changes the outcome. The user taps one option or types a custom answer in the PiBuddy app; the answer comes back as text. Set `recommended` to the option you advise; set `autoDelaySec` (about 3) by default so the user's absence means 'go with your recommendation' after a short countdown — omit it only for irreversible/costly choices or when the answer is information only the user has.",
         promptSnippet: "ask_user: put a real decision fork in front of the user as tappable options",
         // 注意:guidelines 平铺进 <rules>,每条必须自带 ask_user 名字,不能写 "use this tool when..."
         promptGuidelines: [
           "Use ask_user only at a real fork: the choice changes architecture/data/product outcome, an action is irreversible or costly and the right choice is unclear, or required information cannot be inferred from context. Do not use ask_user for naming, formatting, or details you can decide yourself.",
           "ask_user asks exactly ONE question with 2-4 short, mutually exclusive options (aim within 12 Chinese characters / 40 chars; the hard limit is 120 — never exceed it). Never split one topic into multiple ask_user calls.",
           "ask_user options are self-contained short labels (the card wraps, never truncates) — not full sentences; put background and trade-offs in `hint` instead. Put the option you recommend in `recommended`.",
-          "Set ask_user `autoDelaySec` (about 3) ONLY when every option is cheap to undo or redo (picking an approach, a config value, whether to add a step). Leave it unset for anything irreversible or costly (deleting data, publishing, spending money, breaking changes) so the card waits for the user.",
+          "ask_user cards carry a countdown by default: set ask_user `autoDelaySec` (about 3) whenever every option is cheap to undo or redo (picking an approach, a scope, an order of steps, a config value, whether to add a step) — the user may be away, and any touch on the card switches it to manual, so the countdown costs nothing. Omit ask_user `autoDelaySec` ONLY for irreversible or costly choices (deleting data, publishing/releasing, spending money, breaking changes, external side effects) or when the question asks for information only the user has (a name, a path, which branch they meant) — auto-picking those would be a guess.",
           "Never use ask_user for tool approval or permission (allow/deny of bash/edit/write); such approval does not exist in PiBuddy.",
           "If ask_user returns no answer (user cancelled), do not immediately repeat the same question: adopt a safe default and state the assumption, or explain what is still missing. If it says the choice was auto-selected, the user did not respond yet, so keep going and mention the assumption.",
         ],
@@ -141,7 +141,7 @@ export function makeAskUserExtension() {
           options: Type.Array(Type.String({ minLength: 1, maxLength: 120 }), { minItems: 2, maxItems: 4, description: "2-4 mutually exclusive options, each 1-120 chars (aim ≤ 40 for a scannable card), written as short labels." }),
           hint: Type.Optional(Type.String({ maxLength: 300, description: "Optional background for the question (not a second question), max 300 chars. One sentence on why you lean to an option." })),
           recommended: Type.Optional(Type.Integer({ minimum: 0, maximum: 3, description: "0-based index of the option you advise. Defaults to 0." })),
-          autoDelaySec: Type.Optional(Type.Integer({ minimum: 2, maximum: 60, description: "Countdown seconds before the recommended option is taken automatically. Only set when every option is cheap to undo; omit to wait indefinitely." })),
+          autoDelaySec: Type.Optional(Type.Integer({ minimum: 2, maximum: 60, description: "Countdown seconds before the recommended option is taken automatically. Set it (about 3) by default when every option is cheap to undo; omit only for irreversible/costly choices or when the answer is information only the user has." })),
         }),
         executionMode: "sequential", // 一次只挂一张卡:并行调用会让用户同时面对多个分叉
         async execute(toolCallId, params, signal, onUpdate, ctx) {
