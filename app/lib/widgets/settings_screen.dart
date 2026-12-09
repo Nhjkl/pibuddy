@@ -44,6 +44,34 @@ Widget _hairline(BuildContext context) =>
     Divider(height: 1, color: context.palette.hairline);
 
 /// 图标 + 标题 + 副标题 + 箭头的入口行
+/// 设置行左段:标题/副标题两行(_entryRow 与外观行共用)
+Expanded _settingsLead(String title, String subtitle, ColorScheme cs) =>
+    Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.3,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: T.fsMicro,
+              height: 1.3,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+
 Widget _entryRow(
   BuildContext context,
   IconData icon,
@@ -70,31 +98,7 @@ Widget _entryRow(
             child: Icon(icon, size: 18, color: color),
           ),
           const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    height: 1.3,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _settingsLead(title, subtitle, cs),
           Icon(
             Icons.chevron_right_rounded,
             size: 18,
@@ -202,31 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Icon(cur.$2, size: 18, color: cs.primary),
               ),
               const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '外观',
-                      style: TextStyle(
-                        fontSize: 14,
-                        height: 1.3,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      cur.$4,
-                      style: TextStyle(
-                        fontSize: T.fsMicro,
-                        height: 1.3,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _settingsLead('外观', cur.$4, cs),
             ],
           ),
           const SizedBox(height: 12),

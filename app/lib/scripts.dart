@@ -433,15 +433,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
         lastRun[s.id] = rid;
         final r = runs[rid];
         if (r == null || !r.running) {
-          final nr = runs[rid] ??= ScriptRun(
-            id: rid,
-            scriptId: s.id,
-            title: s.title,
-            startedAt: DateTime.now().millisecondsSinceEpoch,
-            long: s.long,
-            port: s.port,
-            cwd: cwd,
-          );
+          final nr = runs[rid] ??= _newRun(rid, s, cwd);
           attach(api, nr);
         }
       }
@@ -464,6 +456,17 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
   }
+
+  /// 新建本地运行对象(三处构造点共用的字段组合)
+  ScriptRun _newRun(String id, PbScript s, String cwd) => ScriptRun(
+    id: id,
+    scriptId: s.id,
+    title: s.title,
+    startedAt: DateTime.now().millisecondsSinceEpoch,
+    long: s.long,
+    port: s.port,
+    cwd: cwd,
+  );
 
   /// 启动:服务端返回 runId 后立刻附着推流;被拒抛 ScriptException
   Future<ScriptRun> start(
@@ -492,15 +495,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
       } catch (_) {}
       if (code == 'running' && runId != null) {
         // 已在跑:直接附着到那次运行
-        final r = runs[runId] ??= ScriptRun(
-          id: runId,
-          scriptId: s.id,
-          title: s.title,
-          startedAt: DateTime.now().millisecondsSinceEpoch,
-          long: s.long,
-          port: s.port,
-          cwd: cwd,
-        );
+        final r = runs[runId] ??= _newRun(runId, s, cwd);
         if (r.running) attach(api, r);
         throw ScriptException('已在运行', code: code, runId: runId);
       }
@@ -508,15 +503,7 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final runId = '${m['runId'] ?? ''}';
     if (runId.isEmpty) throw const ScriptException('服务端没有返回 runId');
-    final r = ScriptRun(
-      id: runId,
-      scriptId: s.id,
-      title: s.title,
-      startedAt: DateTime.now().millisecondsSinceEpoch,
-      long: s.long,
-      port: s.port,
-      cwd: cwd,
-    );
+    final r = _newRun(runId, s, cwd);
     runs[runId] = r;
     _markRunning(s.id, runId);
     attach(api, r);

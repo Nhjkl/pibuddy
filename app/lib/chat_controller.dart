@@ -553,6 +553,70 @@ TextFormField(
     _toolIdx[t.id] = t;
   }
 
+  /// stopReason/errorMessage → 停止说明(历史加载与收尾事件共用)
+  void _applyStopNote(AssistantMsg a, Map<String, dynamic> m) {
+    final sr = (m['stopReason'] ?? '') as String;
+    if (sr == 'aborted') a.stopNote = '已中止';
+    if (sr == 'length') a.stopNote = '达到长度上限';
+    if ((m['errorMessage'] ?? '') != '') {
+      a.stopNote = (m['errorMessage'] as String);
+    }
+  }
+
+  /// 从消息体补建工具胶囊;live 收尾时去重(toolcall_end 可能已建)
+  void _toolsFromMsg(AssistantMsg a, Map<String, dynamic> m, {bool dedupe = false}) {
+    for (final tc in ((m['toolCalls'] ?? []) as List)) {
+      final c = tc as Map<String, dynamic>;
+      if (dedupe && findTool(c['id'] as String) != null) continue;
+      _addTool(
+        a,
+        ToolItem(
+          id: c['id'] as String,
+          name: c['name'] as String,
+          preview: (c['preview'] ?? '') as String,
+        ),
+      );
+    }
+  }
+
+  /// 缺宿主轮时补一个已收尾的历史轮(工具结果孤儿收容)
+  AssistantMsg _defaultToolHost() {
+    if (items.isNotEmpty && items.last is AssistantMsg) {
+      return items.last as AssistantMsg;
+    }
+    final h = AssistantMsg()..streaming = false;
+    items.add(h);
+    return h;
+  }
+
+  /// 落一条 toolResult:找到(或补建)工具胶囊并填结果;hostOf 决定新胶囊挂哪轮
+  void _applyToolResult(Map<String, dynamic> m, {AssistantMsg Function()? hostOf}) {
+    var tool = findTool(m['toolCallId'] as String);
+    if (tool == null) {
+      tool = ToolItem(
+        id: m['toolCallId'] as String,
+        name: (m['toolName'] ?? '') as String,
+      );
+      _addTool(hostOf?.call() ?? _defaultToolHost(), tool);
+    }
+    tool
+      ..result = (m['text'] ?? '') as String
+      ..imgs = ((m['imgs'] ?? 0) as num).toInt()
+      ..isError = m['isError'] == true
+      ..running = false
+      ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
+  }
+
+  /// 序号空间复位:作废在途快照同步与 SSE 缓冲(切会话/重订阅共用)
+  void _resetStreamState() {
+    _lastSeq = 0; // 新会话 = 新序号空间
+    _resyncTimer?.cancel();
+    _resyncTries = 0;
+    _buf.clear();
+    _buffering = false;
+    _syncGen++; // 作废在途的旧快照同步
+  }
+
   /// 清空当前会话内容(消息/队列/锚点/工具索引/决策卡),换会话/重置统一走这里
   void _clearTranscript() {
     items.clear();
@@ -588,23 +652,8 @@ TextFormField(
           a.endTs = a.ts! + (m['durationMs'] as num).toInt();
         }
         if (a.thinking.isNotEmpty) a.thinkSegs = 1; // 历史每条 assistant 消息即一段
-        final sr = (m['stopReason'] ?? '') as String;
-        if (sr == 'aborted') a.stopNote = '已中止';
-        if (sr == 'length') a.stopNote = '达到长度上限';
-        if ((m['errorMessage'] ?? '') != '') {
-          a.stopNote = (m['errorMessage'] as String);
-        }
-        for (final tc in ((m['toolCalls'] ?? []) as List)) {
-          final c = tc as Map<String, dynamic>;
-          _addTool(
-            a,
-            ToolItem(
-              id: c['id'] as String,
-              name: c['name'] as String,
-              preview: (c['preview'] ?? '') as String,
-            ),
-          );
-        }
+        _applyStopNote(a, m);
+        _toolsFromMsg(a, m);
         if (a.text.isNotEmpty ||
             a.thinking.isNotEmpty ||
             a.stopNote.isNotEmpty ||
@@ -612,27 +661,7 @@ TextFormField(
           items.add(a);
         }
       } else if (role == 'toolResult') {
-        var tool = findTool(m['toolCallId'] as String);
-        if (tool == null) {
-          tool = ToolItem(
-            id: m['toolCallId'] as String,
-            name: (m['toolName'] ?? '') as String,
-          );
-          final AssistantMsg host;
-          if (items.isNotEmpty && items.last is AssistantMsg) {
-            host = items.last as AssistantMsg;
-          } else {
-            host = AssistantMsg()..streaming = false;
-            items.add(host);
-          }
-          _addTool(host, tool);
-        }
-        tool
-          ..result = (m['text'] ?? '') as String
-          ..imgs = ((m['imgs'] ?? 0) as num).toInt()
-          ..isError = m['isError'] == true
-          ..running = false
-          ..open = m['isError'] == true;
+        _applyToolResult(m);
       }
     }
   }
@@ -800,12 +829,7 @@ TextFormField(
     this.temp = temp;
     openCwd = null;
     _refreshScripts(); // 临时/常规会话 cwd 不同,按钮跟着换
-    _lastSeq = 0; // 新会话 = 新序号空间,作废在途快照同步
-    _resyncTimer?.cancel();
-    _resyncTries = 0;
-    _buf.clear();
-    _buffering = false;
-    _syncGen++;
+    _resetStreamState();
     // 会话态的模型/思考随会话结束;最近选择暂存到 pending,否则残留的 curModel
     // 会遮住新选择(chip 与弹层高亮都读 curModel ?? pending),看起来像点了没反应
     pendingModel ??= curModel;
@@ -1030,12 +1054,7 @@ TextFormField(
     seenOpen = false;
     _snapshotOk = false;
     historyFailed = false;
-    _lastSeq = 0; // 新会话 = 新序号空间
-    _resyncTimer?.cancel();
-    _resyncTries = 0;
-    _buf.clear();
-    _buffering = false;
-    _syncGen++; // 作废在途的旧快照同步
+    _resetStreamState();
     _notify();
     // 先订阅(开始暂存事件)再拉快照,快照后按 seq 门统一应用:订阅→快照间隙不再丢事件
     if (!keepLocal) {
@@ -1637,26 +1656,9 @@ TextFormField(
         ..usage = (ev['usage'] ?? m['usage']) as Map<String, dynamic>?
         ..endTs = endTs
         ..streaming = false;
-      final sr = (m['stopReason'] ?? '') as String;
-      if (sr == 'aborted') a.stopNote = '已中止';
-      if (sr == 'length') a.stopNote = '达到长度上限';
-      if ((m['errorMessage'] ?? '') != '') {
-        a.stopNote = (m['errorMessage'] as String);
-      }
+      _applyStopNote(a, m);
       // tool calls from the final message (dedupe vs toolcall_end events)
-      for (final tc in ((m['toolCalls'] ?? []) as List)) {
-        final c = tc as Map<String, dynamic>;
-        if (findTool(c['id'] as String) == null) {
-          _addTool(
-            a,
-            ToolItem(
-              id: c['id'] as String,
-              name: c['name'] as String,
-              preview: (c['preview'] ?? '') as String,
-            ),
-          );
-        }
-      }
+      _toolsFromMsg(a, m, dedupe: true);
       // drop only if the turn carries nothing at all (no dot)
       if (a.text.isEmpty &&
           a.thinking.isEmpty &&
@@ -1667,29 +1669,14 @@ TextFormField(
       _notify();
     } else if (t == 'toolResult') {
       final m = ev['message'] as Map<String, dynamic>;
-      var tool = findTool(m['toolCallId'] as String);
-      if (tool == null) {
-        tool = ToolItem(
-          id: m['toolCallId'] as String,
-          name: (m['toolName'] ?? '') as String,
-        );
-        final AssistantMsg host =
+      _applyToolResult(
+        m,
+        hostOf: () =>
             _streamingTurn() ??
             (items.isNotEmpty && items.last is AssistantMsg
                 ? items.last as AssistantMsg
-                : () {
-                    final h = AssistantMsg()..streaming = false;
-                    items.add(h);
-                    return h;
-                  }());
-        _addTool(host, tool);
-      }
-      tool
-        ..result = (m['text'] ?? '') as String
-        ..imgs = ((m['imgs'] ?? 0) as num).toInt()
-        ..isError = m['isError'] == true
-        ..running = false
-        ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
+                : _defaultToolHost()),
+      );
       _notify();
     } else if (t == 'queue') {
       // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡

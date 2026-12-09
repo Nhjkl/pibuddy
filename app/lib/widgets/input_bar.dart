@@ -865,9 +865,12 @@ class InputBar extends StatelessWidget {
     );
   }
 
-  Widget _modelChip(BuildContext context, Map<String, String> m, bool on) {
-    final cs = Theme.of(context).colorScheme;
-    final cw = c.modelCw[m['id']]; // 与底部 token 用量同源同格式(fmtTok)
+  // 弹层选择 chip 公共外壳:透明 Material + 点击收弹层并应用
+  Widget _pickChip(
+    BuildContext context, {
+    required VoidCallback onPick,
+    required Widget child,
+  }) {
     final r = BorderRadius.circular(T.rChip);
     return Material(
       color: Colors.transparent,
@@ -876,62 +879,70 @@ class InputBar extends StatelessWidget {
         borderRadius: r,
         onTap: () {
           Navigator.pop(context); // 选完即收弹层,切换在后台生效
-          c.pickModel(m['id']!);
+          onPick();
         },
-        child: AnimatedContainer(
-          duration: T.durFast,
-          curve: T.curve,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: on
-                ? cs.primary.withValues(alpha: 0.14)
-                : context.palette.fillSubtle,
-            borderRadius: r,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 选中态:勾号 + 加粗,不靠描边
-              AnimatedSize(
-                duration: T.durFast,
-                curve: T.curve,
-                alignment: Alignment.centerRight,
-                child: on
-                    ? Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: Icon(Icons.check, size: 14, color: cs.primary),
-                      )
-                    : const SizedBox(width: 0, height: 14),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _modelChip(BuildContext context, Map<String, String> m, bool on) {
+    final cs = Theme.of(context).colorScheme;
+    final cw = c.modelCw[m['id']]; // 与底部 token 用量同源同格式(fmtTok)
+    return _pickChip(
+      context,
+      onPick: () => c.pickModel(m['id']!),
+      child: AnimatedContainer(
+        duration: T.durFast,
+        curve: T.curve,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: on
+              ? cs.primary.withValues(alpha: 0.14)
+              : context.palette.fillSubtle,
+          borderRadius: BorderRadius.circular(T.rChip),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 选中态:勾号 + 加粗,不靠描边
+            AnimatedSize(
+              duration: T.durFast,
+              curve: T.curve,
+              alignment: Alignment.centerRight,
+              child: on
+                  ? Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Icon(Icons.check, size: 14, color: cs.primary),
+                    )
+                  : const SizedBox(width: 0, height: 14),
+            ),
+            Text(
+              m['name']!.isEmpty ? m['id']! : m['name']!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.2,
+                color: on ? cs.onSurface : cs.onSurface.withValues(alpha: 0.85),
+                fontWeight: on ? FontWeight.w600 : FontWeight.w500,
               ),
+            ),
+            if (m['provider']!.isNotEmpty || cw != null) ...[
+              const SizedBox(width: 6),
               Text(
-                m['name']!.isEmpty ? m['id']! : m['name']!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                [
+                  if (m['provider']!.isNotEmpty) m['provider']!,
+                  if (cw != null) fmtTok(cw),
+                ].join(' · '),
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: T.fsMicro,
                   height: 1.2,
-                  color: on
-                      ? cs.onSurface
-                      : cs.onSurface.withValues(alpha: 0.85),
-                  fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
-              if (m['provider']!.isNotEmpty || cw != null) ...[
-                const SizedBox(width: 6),
-                Text(
-                  [
-                    if (m['provider']!.isNotEmpty) m['provider']!,
-                    if (cw != null) fmtTok(cw),
-                  ].join(' · '),
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    height: 1.2,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -939,36 +950,28 @@ class InputBar extends StatelessWidget {
 
   Widget _thinkChip(BuildContext context, String level, bool on) {
     final cs = Theme.of(context).colorScheme;
-    final r = BorderRadius.circular(T.rChip);
-    return Material(
-      color: Colors.transparent,
-      borderRadius: r,
-      child: InkWell(
-        borderRadius: r,
-        onTap: () {
-          Navigator.pop(context);
-          c.pickThink(level);
-        },
-        child: AnimatedContainer(
-          duration: T.durFast,
-          curve: T.curve,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: on
-                ? cs.secondary.withValues(alpha: 0.18)
-                : context.palette.fillSubtle,
-            borderRadius: r,
-          ),
-          child: Text(
-            thinkZh[level] ?? level,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: T.fsLabel,
-              height: 1.2,
-              color: on ? context.palette.accentPurpleLight : cs.onSurface,
-              fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-            ),
+    return _pickChip(
+      context,
+      onPick: () => c.pickThink(level),
+      child: AnimatedContainer(
+        duration: T.durFast,
+        curve: T.curve,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: on
+              ? cs.secondary.withValues(alpha: 0.18)
+              : context.palette.fillSubtle,
+          borderRadius: BorderRadius.circular(T.rChip),
+        ),
+        child: Text(
+          thinkZh[level] ?? level,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: T.fsLabel,
+            height: 1.2,
+            color: on ? context.palette.accentPurpleLight : cs.onSurface,
+            fontWeight: on ? FontWeight.w600 : FontWeight.w500,
           ),
         ),
       ),
