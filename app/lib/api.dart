@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'models.dart';
 import 'sse/sse.dart';
+import 'sse/sse_error.dart';
 
 // ---------------- API client ----------------
 
@@ -73,6 +74,9 @@ class Api {
     'content-type': 'application/json; charset=utf-8',
   };
 
+  /// 普通接口超时(GET/POST/DELETE 共用;上传/文件拉取另设更长超时)
+  static const _httpTimeout = Duration(seconds: 10);
+
   Map<String, dynamic> _decode(http.Response res) {
     if (res.body.isEmpty) return <String, dynamic>{};
     final Object v;
@@ -85,14 +89,18 @@ class Api {
   }
 
   // 先查状态码再解析:错误响应的 body 往往不是 JSON,先 decode 会把真错误吞成解析异常
+  Future<Map<String, dynamic>> _finish(http.Response res) {
+    if (res.statusCode >= 400) throw ApiException(res.statusCode, res.body);
+    return Future.value(_decode(res));
+  }
+
   /// GET 幂等可安全重试:局域网抖动(超时/连接中断)一次性失败太容易误报为“无会话/无模型”
   Future<Map<String, dynamic>> get(String path, [Map<String, String>? q]) =>
       _withRetry(() async {
         final res = await http
             .get(uri(path, q), headers: headers)
-            .timeout(const Duration(seconds: 10));
-        if (res.statusCode >= 400) throw ApiException(res.statusCode, res.body);
-        return _decode(res);
+            .timeout(_httpTimeout);
+        return _finish(res);
       });
 
   /// 只重试传输层错误一次;HTTP 状态错误(ApiException)不重试。
@@ -121,17 +129,15 @@ class Api {
           headers: headers,
           body: utf8.encode(jsonEncode(body ?? {})),
         )
-        .timeout(const Duration(seconds: 10));
-    if (res.statusCode >= 400) throw ApiException(res.statusCode, res.body);
-    return _decode(res);
+        .timeout(_httpTimeout);
+    return _finish(res);
   }
 
   Future<Map<String, dynamic>> delete(String path) async {
     final res = await http
         .delete(uri(path), headers: headers)
-        .timeout(const Duration(seconds: 10));
-    if (res.statusCode >= 400) throw ApiException(res.statusCode, res.body);
-    return _decode(res);
+        .timeout(_httpTimeout);
+    return _finish(res);
   }
 
   /// 上传附件(图片 / 任意文件)到服务器临时目录,返回服务器路径、大小与落地文件名
@@ -195,23 +201,13 @@ class Api {
   }
 
   /// SSE stream of session events. Returns a cancel function.
-  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
-  events(String sessionId) {
-    return connectSse(
-      uri('/api/sessions/$sessionId/events').toString(),
-      s.token,
-    );
-  }
+  SseHandle events(String sessionId) =>
+      connectSse(uri('/api/sessions/$sessionId/events').toString(), s.token);
 
   /// 全局事件流(后台会话完成通知等,与具体会话无关)
-  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
-  globalEvents() {
-    return connectSse(uri('/api/events').toString(), s.token);
-  }
+  SseHandle globalEvents() => connectSse(uri('/api/events').toString(), s.token);
 
   /// 项目脚本运行流:先补快照再直播
-  ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
-  runEvents(String runId) {
-    return connectSse(uri('/api/scripts/runs/$runId').toString(), s.token);
-  }
+  SseHandle runEvents(String runId) =>
+      connectSse(uri('/api/scripts/runs/$runId').toString(), s.token);
 }

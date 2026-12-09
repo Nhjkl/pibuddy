@@ -163,6 +163,24 @@ class _TreeSheetState extends State<_TreeSheet> {
   SessionInfo _mk(Map j, {bool temp = false}) =>
       SessionInfo.fromMap(j, temp: temp);
 
+  /// 会话行标题:选中态主色加粗,其余 onSurface(多选行/工作区行共用)
+  Expanded _sessionTitle(String name, bool picked) {
+    final cs = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 13,
+          height: 1.3,
+          fontWeight: picked ? FontWeight.w600 : FontWeight.w500,
+          color: picked ? cs.primary : cs.onSurface,
+        ),
+      ),
+    );
+  }
+
   static List<String> _strs(Map r, String k) =>
       ((r[k] as List?) ?? const []).cast<String>();
 
@@ -1257,19 +1275,7 @@ class _TreeSheetState extends State<_TreeSheet> {
                         : (pickable ? cs.onSurfaceVariant : dim),
                   ),
                   const SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      s.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.3,
-                        fontWeight: picked ? FontWeight.w600 : FontWeight.w500,
-                        color: picked ? cs.primary : cs.onSurface,
-                      ),
-                    ),
-                  ),
+                  _sessionTitle(s.name, picked),
                   const SizedBox(width: 8),
                   if (s.running) ...[
                     Icon(
@@ -1356,19 +1362,7 @@ class _TreeSheetState extends State<_TreeSheet> {
                     color: accent ? cs.primary : cs.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      s.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.3,
-                        fontWeight: cur ? FontWeight.w600 : FontWeight.w500,
-                        color: cur ? cs.primary : cs.onSurface,
-                      ),
-                    ),
-                  ),
+                  _sessionTitle(s.name, cur),
                   const SizedBox(width: 8),
                   Text(
                     relTime(s.modified),

@@ -317,3 +317,9 @@ const botRadius = BorderRadius.only(
 const cardLift = [
   BoxShadow(color: Color(0x14000000), blurRadius: 16, offset: Offset(0, 4)),
 ];
+
+/// 浅底胶囊装饰(引用/附件/上传进度 chip 共用)
+BoxDecoration chipDeco(BuildContext context) => BoxDecoration(
+  color: context.palette.fillSubtle,
+  borderRadius: BorderRadius.circular(T.rCard),
+);

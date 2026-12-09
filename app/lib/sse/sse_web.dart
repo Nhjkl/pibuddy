@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'sse_error.dart';
 import 'dart:convert';
 import 'dart:html' show EventSource;
 
@@ -7,8 +9,7 @@ import 'dart:html' show EventSource;
 /// Emits {'t':'_open'} on open. Native auto-retry is disabled (es.close on
 /// error) so the caller's backoff owns reconnection. [idleTimeout] is accepted
 /// for signature parity only: browsers surface dead EventSources via onError.
-({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
-connectSse(
+SseHandle connectSse(
   String url,
   String token, {
   Duration idleTimeout = const Duration(seconds: 45),

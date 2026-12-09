@@ -95,13 +95,16 @@ class _TypewriterState extends State<Typewriter>
     }
     _brightness = b;
     // 无障碍:系统开启“减少动画”时全文直接落位,不打字
-    if (reduceMotion(context)) {
-      if (_ticker.isActive) _ticker.stop();
-      _scan();
-      _wPos = _wTarget;
-      _wShown = _wTarget;
-      _len = widget.text.length;
-    }
+    if (reduceMotion(context)) _settle();
+  }
+
+  /// 减少动画:停帧并全文立即落位(不打字)
+  void _settle() {
+    if (_ticker.isActive) _ticker.stop();
+    _scan();
+    _wPos = _wTarget;
+    _wShown = _wTarget;
+    _len = widget.text.length;
   }
 
   @override
@@ -122,11 +125,7 @@ class _TypewriterState extends State<Typewriter>
     }
     // 减少动画模式下不做逐帧打字
     if (reduceMotion(context)) {
-      if (_ticker.isActive) _ticker.stop();
-      _scan();
-      _wPos = _wTarget;
-      _wShown = _wTarget;
-      _len = widget.text.length;
+      _settle();
       return;
     }
     _sync();

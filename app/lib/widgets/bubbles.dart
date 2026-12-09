@@ -1139,28 +1139,34 @@ class _TranscriptViewState extends State<TranscriptView> {
     );
   }
 
-  /// 简洁模式空档占位:与答案气泡同款卡片,内装呼吸三点
-  Widget _compactDotsBubble(BuildContext context) {
+  /// 答案气泡壳:宽度上限 + 表面分层(深色高一级表面,浅色纯白卡浮底)
+  Container _answerBubble({EdgeInsetsGeometry? padding, required Widget child}) {
     final cs = Theme.of(context).colorScheme;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width - 24,
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: cs.brightness == Brightness.dark
-              ? cs.surfaceContainerHigh
-              : cs.surfaceContainerLowest,
-          borderRadius: botRadius,
-          boxShadow: cs.brightness == Brightness.dark ? null : cardLift,
-        ),
-        child: const _CompactDots(),
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.of(context).size.width - 24,
       ),
+      padding: padding,
+      decoration: BoxDecoration(
+        color: cs.brightness == Brightness.dark
+            ? cs.surfaceContainerHigh
+            : cs.surfaceContainerLowest,
+        borderRadius: botRadius,
+        boxShadow: cs.brightness == Brightness.dark ? null : cardLift,
+      ),
+      child: child,
     );
   }
+
+  /// 简洁模式空档占位:与答案气泡同款卡片,内装呼吸三点
+  Widget _compactDotsBubble(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: _answerBubble(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: const _CompactDots(),
+    ),
+  );
 
   /// One assistant turn:只有答案气泡——过程(思考/工具)全部归折叠条,这里不再出胶囊
   Widget _assistantTurn(BuildContext context, AssistantMsg m) {
@@ -1187,18 +1193,10 @@ class _TranscriptViewState extends State<TranscriptView> {
                 // 流式中不套选区:每帧重建 + 不该引用半截答案;空卡(呼吸点 /
                 // 只有中止说明)同样透传
                 enabled: m.text.isNotEmpty && !m.streaming,
-                child: Container(
+                child: _answerBubble(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    // 深色:高一级表面;浅色:纯白卡片浮在冷灰底上
-                    color: cs.brightness == Brightness.dark
-                        ? cs.surfaceContainerHigh
-                        : cs.surfaceContainerLowest,
-                    borderRadius: botRadius,
-                    boxShadow: cs.brightness == Brightness.dark ? null : cardLift,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1401,58 +1399,75 @@ class _TranscriptViewState extends State<TranscriptView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => c.toggleMeta(m),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  m.streaming
-                      ? '思考中…'
-                      : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
-                  style: TextStyle(
-                    fontSize: T.fsLabel,
-                    height: 1.3,
-                    color: p.thinking,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Icon(
-                  m.metaOpen ? Icons.expand_less : Icons.expand_more,
-                  size: 15,
-                  color: cs.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
+        _foldBar(
+          label: m.streaming
+              ? '思考中…'
+              : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
+          open: m.metaOpen,
+          color: p.thinking,
+          onToggle: () => c.toggleMeta(m),
         ),
         if (m.metaOpen)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.all(12),
-            constraints: const BoxConstraints(maxHeight: 260),
-            decoration: BoxDecoration(
-              color: p.thinkingBg,
-              borderRadius: BorderRadius.circular(T.rInner),
-            ),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                m.thinking,
-                style: TextStyle(
-                  fontSize: T.fsLabel,
-                  height: T.lhRead,
-                  color: cs.onSurfaceVariant,
-                ),
+          _foldBody(
+            color: p.thinkingBg,
+            child: SelectableText(
+              m.thinking,
+              style: TextStyle(
+                fontSize: T.fsLabel,
+                height: T.lhRead,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ),
       ],
     );
   }
+
+  /// 折叠条:标题 + 展开箭头,点击切换(思考行/回复行共用)
+  Widget _foldBar({
+    required String label,
+    required bool open,
+    required Color color,
+    required VoidCallback onToggle,
+  }) => InkWell(
+    borderRadius: BorderRadius.circular(8),
+    onTap: onToggle,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              height: 1.3,
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Icon(
+            open ? Icons.expand_less : Icons.expand_more,
+            size: 15,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// 折叠正文:淡色底圆角容器,超高内滚(思考/回复正文共用)
+  Widget _foldBody({required Color color, required Widget child}) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 6),
+    padding: const EdgeInsets.all(12),
+    constraints: const BoxConstraints(maxHeight: 260),
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(T.rInner),
+    ),
+    child: SingleChildScrollView(child: child),
+  );
 
   /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果
   Widget _tlTool(BuildContext context, ToolItem t) {
@@ -1730,49 +1745,20 @@ class _TranscriptViewState extends State<TranscriptView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => c.toggleText(m),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    m.streaming ? '回复中…' : '回复 · ${fmtNum(m.text.length)}字',
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      height: 1.3,
-                      color: cs.tertiary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Icon(
-                    m.textOpen ? Icons.expand_less : Icons.expand_more,
-                    size: 15,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
+          _foldBar(
+            label: m.streaming ? '回复中…' : '回复 · ${fmtNum(m.text.length)}字',
+            open: m.textOpen,
+            color: cs.tertiary,
+            onToggle: () => c.toggleText(m),
           ),
           if (m.textOpen)
             // 与思考行同款气泡:淡色底+圆角包裹,超高内滚
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: 6),
-              padding: const EdgeInsets.all(12),
-              constraints: const BoxConstraints(maxHeight: 260),
-              decoration: BoxDecoration(
-                color: cs.tertiary.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(T.rInner),
-              ),
-              child: SingleChildScrollView(
-                child: _MemoMarkdown(
-                  data: m.text,
-                  sheet: _tlSheet(context, cs),
-                  onTapLink: (href) => _openLink(context, href),
-                ),
+            _foldBody(
+              color: cs.tertiary.withValues(alpha: 0.10),
+              child: _MemoMarkdown(
+                data: m.text,
+                sheet: _tlSheet(context, cs),
+                onTapLink: (href) => _openLink(context, href),
               ),
             ),
         ],
@@ -1869,20 +1855,27 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  /// 光标胶囊:3×18 主色圆点(shadow 非空时带呼吸光晕)
+  Container _cursorDot({List<BoxShadow>? shadow}) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: 3,
+      height: 18,
+      margin: const EdgeInsets.only(left: 1),
+      decoration: BoxDecoration(
+        color: cs.primary,
+        borderRadius: BorderRadius.circular(2),
+        boxShadow: shadow,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     // 无障碍:系统开启“减少动画”时,光标不闪烁只常显
     if (reduceMotion(context)) {
-      return Container(
-        width: 3,
-        height: 18,
-        margin: const EdgeInsets.only(left: 1),
-        decoration: BoxDecoration(
-          color: cs.primary,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      );
+      return _cursorDot();
     }
     return AnimatedBuilder(
       animation: _ac,
@@ -1890,20 +1883,13 @@ class _CaretState extends State<_Caret> with SingleTickerProviderStateMixin {
         final t = Curves.easeInOut.transform(_ac.value);
         return Opacity(
           opacity: 0.25 + 0.75 * t,
-          child: Container(
-            width: 3,
-            height: 18,
-            margin: const EdgeInsets.only(left: 1),
-            decoration: BoxDecoration(
-              color: cs.primary,
-              borderRadius: BorderRadius.circular(2),
-              boxShadow: [
-                BoxShadow(
-                  color: cs.primary.withValues(alpha: 0.45 * t),
-                  blurRadius: 6,
-                ),
-              ],
-            ),
+          child: _cursorDot(
+            shadow: [
+              BoxShadow(
+                color: cs.primary.withValues(alpha: 0.45 * t),
+                blurRadius: 6,
+              ),
+            ],
           ),
         );
       },

@@ -261,13 +261,14 @@ class _RadialMenuView extends StatelessWidget {
     );
   }
 
-  Widget _pill(RadialAction a) {
+  /// 动作可点壳:禁用淡显 + Material/InkWell,点按先收菜单再执行
+  Widget _actionTap({required RadialAction a, Key? key, required Widget child}) {
     final disabled = a.onTap == null;
     final r = BorderRadius.circular(12);
     return Opacity(
       opacity: disabled ? 0.35 : 1,
-      // 紧凑胶囊(38 高,浮层属于瞬时操作,按压目标略小于底行按钮可接受)
       child: Material(
+        key: key,
         color: cs.surfaceContainerHighest,
         borderRadius: r,
         elevation: 4,
@@ -280,28 +281,37 @@ class _RadialMenuView extends StatelessWidget {
                 onDismiss();
                 a.onTap!();
               },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 38, minWidth: 116),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(a.icon, size: 16, color: a.color),
-                  const SizedBox(width: 8),
-                  Text(
-                    a.label,
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurface.withValues(
-                        alpha: disabled ? 0.5 : 0.9,
-                      ),
-                    ),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(RadialAction a) {
+    final disabled = a.onTap == null;
+    return _actionTap(
+      a: a,
+      // 紧凑胶囊(38 高,浮层属于瞬时操作,按压目标略小于底行按钮可接受)
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 38, minWidth: 116),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(a.icon, size: 16, color: a.color),
+              const SizedBox(width: 8),
+              Text(
+                a.label,
+                style: TextStyle(
+                  fontSize: T.fsLabel,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface.withValues(
+                    alpha: disabled ? 0.5 : 0.9,
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -312,35 +322,20 @@ class _RadialMenuView extends StatelessWidget {
   /// 读屏显式 button + 完整文字(图标对读屏是匿名的)。
   Widget _compactChip(RadialAction a) {
     final disabled = a.onTap == null;
-    final r = BorderRadius.circular(12);
     return Semantics(
       button: true,
       enabled: !disabled,
       excludeSemantics: true,
       label: a.label,
-      child: Opacity(
-        opacity: disabled ? 0.35 : 1,
-        child: Tooltip(
-          message: a.label,
-          child: Material(
-            key: a.key,
-            color: cs.surfaceContainerHighest,
-            borderRadius: r,
-            elevation: 4,
-            child: InkWell(
-              borderRadius: r,
-              onTap: disabled
-                  ? null
-                  : () {
-                    onDismiss();
-                    a.onTap!();
-                  },
-              child: SizedBox(
-                width: 40,
-                height: 38,
-                child: Icon(a.icon, size: 18, color: a.color),
-              ),
-            ),
+      child: Tooltip(
+        message: a.label,
+        child: _actionTap(
+          a: a,
+          key: a.key,
+          child: SizedBox(
+            width: 40,
+            height: 38,
+            child: Icon(a.icon, size: 18, color: a.color),
           ),
         ),
       ),

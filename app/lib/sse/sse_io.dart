@@ -11,8 +11,7 @@ import 'sse_error.dart';
 /// become [SseUnreachable]. [idleTimeout] is the half-open guard: the server
 /// beats every 15s, so no bytes for 3 beats means the TCP link is dead even
 /// though no FIN/RST ever arrived (phone sleep, NAT timeout) → error → caller's ladder.
-({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
-connectSse(
+SseHandle connectSse(
   String url,
   String token, {
   Duration idleTimeout = const Duration(seconds: 45),

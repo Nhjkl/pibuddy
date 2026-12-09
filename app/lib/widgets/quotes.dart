@@ -111,10 +111,7 @@ class PendingQuoteStrip extends StatelessWidget {
               key: ValueKey('quote-$i-${q.hashCode}'),
               constraints: const BoxConstraints(maxWidth: 240),
               padding: const EdgeInsets.only(left: 10, right: 2),
-              decoration: BoxDecoration(
-                color: context.palette.fillSubtle,
-                borderRadius: BorderRadius.circular(T.rCard),
-              ),
+              decoration: chipDeco(context),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

@@ -247,10 +247,7 @@ class _PendingFileChip extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(maxWidth: 260),
       padding: const EdgeInsets.only(left: 10, right: 2),
-      decoration: BoxDecoration(
-        color: context.palette.fillSubtle,
-        borderRadius: BorderRadius.circular(T.rCard),
-      ),
+      decoration: chipDeco(context),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -313,10 +310,7 @@ class _ProgressChip extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(maxWidth: 260),
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: context.palette.fillSubtle,
-        borderRadius: BorderRadius.circular(T.rCard),
-      ),
+      decoration: chipDeco(context),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
