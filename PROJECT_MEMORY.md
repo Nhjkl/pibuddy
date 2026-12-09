@@ -9,7 +9,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 
 ## 目录
 - `server/*.mjs`:一域一文件,各自头注释说明职责;`index.mjs` 只是组装根。`project_scripts.mjs` 是快捷按钮的纯函数+runner。测试 `npm test`(源码守卫 + 行为 + 对运行中服务的契约快照 `test/contract_shapes.mjs`,`CONTRACT_UPDATE=1` 重生成)
-- `app/lib/`: `chat_controller.dart`(ChangeNotifier:SSE 解析/命令链/seq 门/通知账本)、`api.dart`、`models.dart`、`scripts.dart`、`tokens.dart`(T.* 设计令牌)、`widgets/`
+- `app/lib/`: `chat_controller.dart`(ChangeNotifier 门面:命令链/transcript reducer/决策卡)、`session_link.dart`(会话 SSE 生命周期)、`notice_ledger.dart`(通知托盘/未读账本/后台决策卡/全局流)、`api.dart`、`models.dart`、`scripts.dart`、`tokens.dart`(T.* 设计令牌)、`widgets/`
 - `app/test/`: widget/单元测试,`flutter test` 全绿才算完
 
 ## 核心机制(易忘)

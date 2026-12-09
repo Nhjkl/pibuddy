@@ -33,9 +33,9 @@ E2E 浏览器测试默认不做,只在用户明确要求时才做。
 
 ## 代码结构
 
-- `server/index.js`:全部服务端逻辑(REST+SSE+会话管理),无框架
+- `server/index.mjs`:组合根(装配 + 内联少量路由);服务端逻辑按域拆在同目录 `*.mjs`(sessions / session_routes / workspaces / skills / messages / misc_routes / http / upload / naming / concurrency),无框架
 - `app/lib/tokens.dart`:design token(`T.*`),改主题/圆角/配色只改这里,不要在 widget 里写死颜色
-- `app/lib/chat_controller.dart`:ChangeNotifier,SSE 解析、命令链、seq 门、通知账本;经构造直传(`widget.c`),widget 用 `ListenableBuilder` 订阅
+- `app/lib/chat_controller.dart`:ChangeNotifier 门面——会话命令链、消息组装(transcript reducer)、决策卡;经构造直传(`widget.c`),widget 用 `ListenableBuilder` 订阅。会话 SSE 生命周期在 `session_link.dart`(SessionLink:订阅/seq 门/快照对齐/重连),通知托盘+未读账本+后台决策卡+全局流在 `notice_ledger.dart`(NoticeLedger);两者自带状态与持久化,变化经门面转发通知
 - `app/lib/widgets/`:chat_screen / bubbles / input_bar / radial_send_button / sessions_sheet / settings 等
 - 无状态管理框架:ChangeNotifier + 构造直传 + ListenableBuilder,保持这个模式
 - 注释只写当前约束(为什么这样、不能怎样),不写变更史("不再/原先/review #N");变更史进 PROJECT_MEMORY.md
