@@ -3,6 +3,7 @@
 # 用法: ./release.sh <X.Y.Z> ["备注"]   (无参数时自动 patch +1)
 set -euo pipefail
 cd "$(dirname "$0")"
+ROOT=$PWD
 export PATH=/home/sean/.local/share/mise/installs/flutter/3.50.1/bin:$PATH
 # Android SDK/JDK 不在默认 PATH 里(裸 shell 跑脚本时 gradle 找不到),显式指到 mise 安装位
 export ANDROID_HOME=/home/sean/.local/share/mise/installs/android-sdk/23.0
@@ -30,14 +31,18 @@ flutter test 2>&1 | tail -20 || { echo "测试未全过"; exit 1; } # pipefail �
 cd ..
 fi
 
-# 先改版本号再构建:PackageInfo 在运行时读构建产物元数据,后改会打进旧版本
+# 先改版本号再构建:PackageInfo 在运行时读构建产物元数据,后改会打进旧版本。
+# 改之前留一份副本,失败时从副本还原。不能用 git checkout——发版前还没提交的 pubspec 改动(依赖/资源)会被一并冲掉
+PUBSPEC_BAK=$(mktemp)
+cp app/pubspec.yaml "$PUBSPEC_BAK"
 sed -i "s/^version: .*/version: $NEW+$N/" app/pubspec.yaml
 # 改完版本号后任何一步失败(构建挂/测试机没 SDK)都把 pubspec 还回去:否则工作树留着半截发版,
-# 下次 release 会算出「不比当前新」或 bump 后无变更可提交;trap 时 cwd 可能已在 app/,先回仓库根(review 顺带)
-trap 'rc=$?; if [ $rc -ne 0 ]; then cd "$(git rev-parse --show-toplevel)" && git checkout -q -- app/pubspec.yaml; fi; exit $rc' EXIT
+# 下次 release 会算出「不比当前新」或 bump 后无变更可提交;路径全用绝对值,trap 触发时 cwd 可能已在 app/
+trap 'rc=$?; if [ $rc -ne 0 ]; then cp "$PUBSPEC_BAK" "$ROOT/app/pubspec.yaml"; fi; rm -f "$PUBSPEC_BAK"; exit $rc' EXIT
 
-# ---- 第二阶段:构建(只打 arm64:现代手机全是 64 位,三架构 fat 包 52MB → 单 arm64 约 20MB;
-#      需要跑 x86_64 模拟器或装到 32 位老机器时,临时改成 --target-platform android-arm64,android-arm,android-x64) ----
+# ---- 第二阶段:构建(只打 arm64:现代手机全是 64 位,三架构 fat 包 52MB → 单 arm64 20MB → so 压缩后约 9.5MB,
+#      开关在 app/android/app/build.gradle.kts;需要跑 x86_64 模拟器或装到 32 位老机器时,临时改成
+#      --target-platform android-arm64,android-arm,android-x64,并同步放宽同文件里的 abiFilters) ----
 cd app
 flutter build web 2>&1 | tail -1
 flutter build apk --release --target-platform android-arm64 2>&1 | tail -1
@@ -50,7 +55,7 @@ if [ -n "$(git status --porcelain)" ]; then
 else
   echo "版本号 $NEW 已在仓库里(上次发版提交过),直接发布"
 fi
-trap - EXIT # 已提交,之后验证失败也不回滚版本号
+trap 'rm -f "$PUBSPEC_BAK"' EXIT # 已提交,之后验证失败也不回滚版本号,只清副本
 cp app/build/app/outputs/flutter-apk/app-release.apk "server/dl/PiBuddy-v$NEW.apk"
 
 # ---- 验证 ----

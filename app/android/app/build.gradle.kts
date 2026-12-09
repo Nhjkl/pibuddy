@@ -29,6 +29,10 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // 只打 arm64:Flutter Gradle 插件默认放行 armeabi-v7a/arm64-v8a/x86_64,第三方插件(jni/datastore)自带
+        // 的 so 会按这几个 ABI 全打进来(多 0.26MB)。插件已先填好列表,必须 clear()+add(),用 += 只会追加;
+        // 临时换多架构(--target-platform 带多值)时同步放宽这里。
+        ndk { abiFilters.clear(); abiFilters.add("arm64-v8a") }
     }
 
     buildTypes {
@@ -38,6 +42,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // so 压缩打包:libflutter.so + libapp.so 占包体 94%,默认原样 stored(便于直接 mmap),改成 deflate 后
+    // APK 20.2MB → 9.5MB。代价:安装时解压到 data 区,装机占用多约 10MB,首次安装略慢。
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {

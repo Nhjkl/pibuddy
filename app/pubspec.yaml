@@ -17,7 +17,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # 1.0.0 是旧包默认值；从 1.0.1 起让旧客户端也能检测到更新。
-version: 1.2.84+113
+version: 1.2.85+114
 
 environment:
   sdk: ^3.14.0
@@ -68,8 +68,8 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  assets:
-    - assets/pibuddy_icon.png
+  # 不声明 assets:pibuddy_icon*.png 只供 flutter_launcher_icons 生成启动图标(直接读文件,不走资源包),
+  # 写进 assets 会白占约 58KB。
 
 flutter_launcher_icons:
   android: true
