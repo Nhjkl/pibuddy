@@ -69,6 +69,13 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "widgetCount" -> {
+                        result.success(PiBuddyWidgetProvider.widgetCount(applicationContext))
+                    }
+                    "requestPin" -> {
+                        val (supported, requested) = PiBuddyWidgetProvider.requestPin(applicationContext)
+                        result.success(mapOf("supported" to supported, "requested" to requested))
+                    }
                     else -> result.notImplemented()
                 }
             }

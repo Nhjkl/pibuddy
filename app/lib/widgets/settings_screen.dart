@@ -11,6 +11,7 @@ import 'dialogs.dart';
 import 'log_screen.dart';
 import '../store.dart';
 import '../settings.dart';
+import '../widget_sync.dart';
 import 'package_manage_page.dart';
 import 'skill_manage_page.dart';
 
@@ -482,6 +483,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 18),
               _section(context, '外观'),
               _card(context, _themeRow(context)),
+              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                const _DesktopWidgetCard(),
               const SizedBox(height: 4),
               // 版本与更新(Android):server /api/version 扫 dl 目录自动推导
               if (!kIsWeb)

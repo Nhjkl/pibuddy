@@ -279,4 +279,28 @@ class WidgetSync {
           .catchError((Object _) {}),
     );
   }
+
+  /// 查询当前桌面已放置的小组件实例数(非 Android 或通道未注册返回 0)
+  static Future<int> widgetCount() async {
+    if (!_supported) return 0;
+    try {
+      return await _ch.invokeMethod<int>('widgetCount') ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 尝试请求桌面固定小组件(Android 8+;部分国产 ROM 对未上架应用会静默忽略)
+  static Future<({bool supported, bool requested})> requestPin() async {
+    if (!_supported) return (supported: false, requested: false);
+    try {
+      final m = await _ch.invokeMapMethod<String, dynamic>('requestPin');
+      return (
+        supported: m?['supported'] == true,
+        requested: m?['requested'] == true,
+      );
+    } catch (_) {
+      return (supported: false, requested: false);
+    }
+  }
 }

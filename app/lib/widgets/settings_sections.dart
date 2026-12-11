@@ -189,6 +189,85 @@ class _HapticsCard extends StatelessWidget {
   }
 }
 
+/// 桌面小组件入口(Android):尝试一键加桌,并提供 OriginOS / 国产桌面手动查找指引
+class _DesktopWidgetCard extends StatefulWidget {
+  const _DesktopWidgetCard();
+
+  @override
+  State<_DesktopWidgetCard> createState() => _DesktopWidgetCardState();
+}
+
+class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _reloadCount();
+  }
+
+  Future<void> _reloadCount() async {
+    final c = await WidgetSync.widgetCount();
+    if (mounted && c != _count) setState(() => _count = c);
+  }
+
+  Future<void> _onTap() async {
+    final before = await WidgetSync.widgetCount();
+    final res = await WidgetSync.requestPin();
+    // 稍等系统响应,检查是否已实际落桌(OriginOS 对未上架应用常静默吞掉 requestPin)
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final after = await WidgetSync.widgetCount();
+    if (!mounted) return;
+    if (after != _count) setState(() => _count = after);
+    if (after > before) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已添加 PiBuddy 桌面小组件')));
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('添加桌面小组件'),
+        content: Text(
+          res.requested
+              ? '已向桌面发送添加请求。如果桌面没有自动出现（iQOO / OriginOS 会拦截未上架应用的一键加桌），请手动添加：\n\n'
+                    '1. 在桌面空白处长按（或双指捏合）→ 点「组件 / 原子组件」\n'
+                    '2. 滑到页面最底部 → 点「应用挂件 / 更多组件 / 经典插件」\n'
+                    '3. 向下找到「PiBuddy」→ 拖动 4×2 卡片到桌面\n\n'
+                    '提示：长按桌面上的 PiBuddy 图标，部分系统也会直接出现「微件」入口。'
+              : '请从桌面手动添加 PiBuddy 小组件：\n\n'
+                    '1. 在桌面空白处长按（或双指捏合）→ 点「组件 / 原子组件」\n'
+                    '2. 滑到页面最底部 → 点「应用挂件 / 更多组件 / 经典插件」\n'
+                    '3. 找到「PiBuddy」并拖动 4×2 卡片到桌面',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return _card(
+      context,
+      _entryRow(
+        context,
+        Icons.dashboard_customize_outlined,
+        cs.primary,
+        '桌面小组件',
+        _count > 0 ? '已添加 $_count 个 · 4×2 运行态与决策卡' : '4×2 运行态与决策卡 · 添加到桌面',
+        _onTap,
+      ),
+    );
+  }
+}
+
 /// 版本与更新(Android):server /api/version 扫 dl 目录自动推导;有新版时给下载按钮
 class _VersionCard extends StatelessWidget {
   final Future<List<dynamic>> future;

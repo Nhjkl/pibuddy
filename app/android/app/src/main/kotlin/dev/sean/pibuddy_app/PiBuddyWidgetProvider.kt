@@ -153,11 +153,27 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
 
         private val executor = Executors.newSingleThreadExecutor()
 
-        /** 桌面上是否放置了至少一个本组件实例 */
-        fun hasWidgets(context: Context): Boolean {
+        /** 当前桌面上已放置的小组件数量 */
+        fun widgetCount(context: Context): Int {
             val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(ComponentName(context, PiBuddyWidgetProvider::class.java))
-            return ids.isNotEmpty()
+            return mgr.getAppWidgetIds(ComponentName(context, PiBuddyWidgetProvider::class.java)).size
+        }
+
+        /** 桌面上是否放置了至少一个本组件实例 */
+        fun hasWidgets(context: Context): Boolean = widgetCount(context) > 0
+
+        /** 请求系统将小组件固定到桌面(Android 8+;部分国产 ROM 对未上架应用会静默忽略) */
+        fun requestPin(context: Context): Pair<Boolean, Boolean> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false to false
+            val mgr = AppWidgetManager.getInstance(context)
+            if (!mgr.isRequestPinAppWidgetSupported) return false to false
+            val provider = ComponentName(context, PiBuddyWidgetProvider::class.java)
+            val ok = try {
+                mgr.requestPinAppWidget(provider, null, null)
+            } catch (_: Throwable) {
+                false
+            }
+            return true to ok
         }
 
         fun updateAll(context: Context) {
