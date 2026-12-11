@@ -85,15 +85,17 @@ class _ServersCard extends StatelessWidget {
   }
 }
 
-/// 能力与诊断组:错误日志 / MCP 列表 / Skill 列表三个入口
+/// 能力与诊断组:错误日志 / MCP 列表 / Skill 列表 / 插件列表四个入口
 class _ToolsCard extends StatelessWidget {
   final VoidCallback onOpenLog;
   final VoidCallback onOpenMcp;
   final VoidCallback onOpenSkills;
+  final VoidCallback onOpenExtensions;
   const _ToolsCard({
     required this.onOpenLog,
     required this.onOpenMcp,
     required this.onOpenSkills,
+    required this.onOpenExtensions,
   });
 
   @override
@@ -128,6 +130,15 @@ class _ToolsCard extends StatelessWidget {
             'Skill 列表',
             '已安装的技能与说明',
             onOpenSkills,
+          ),
+          _hairline(context),
+          _entryRow(
+            context,
+            Icons.widgets_outlined,
+            cs.tertiary,
+            '插件列表',
+            '已加载的扩展插件与加载报错',
+            onOpenExtensions,
           ),
         ],
       ),

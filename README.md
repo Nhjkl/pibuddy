@@ -35,6 +35,7 @@ systemctl --user status pibuddy              # 本机常驻方式:systemd 用户
 | GET | `/api/fs?path=...` | 列目录子文件夹(设置页选 cwd 用),返回 `{path,parent,dirs[],error}` |
 | GET | `/api/mcp` | MCP 服务器列表(读 `~/.pi/agent/mcp.json`),返回 `{servers:[{name,type,detail}]}` |
 | GET | `/api/skills?cwd=...` | Skill 列表(与真实会话同源:DefaultResourceLoader;失败退回 `~/.pi/agent/skills` + `<cwd>/.pi/skills` 两目录扫描;60s 缓存),返回 `{skills:[{name,description,source,path,disableModelInvocation}]}` |
+| GET | `/api/extensions?cwd=...` | 插件(扩展)列表(与真实会话同源:DefaultResourceLoader 加载后枚举,会执行扩展代码;失败退回 `~/.pi/agent/extensions` + `<cwd>/.pi/extensions` 纯扫描,发现规则对齐 SDK 一层深;60s 缓存),返回 `{extensions:[{name,scope,path,tools[],commands[]}],errors:[{path,error}]}` |
 | POST | `/api/upload?name=x.pdf` | 上传图片或任意文件到服务器临时目录 `os.tmpdir()/pibuddy/`(≤15M, 48h 自动清理；文件名去路径/控制字符、保留中文与扩展名，落盘为 `<14位id>-<文件名>`)，返回 `{path, size, name}`；消息里每个附件一行 `[附件] <绝对路径>` 发给 AI，read 工具可直接看图、其它文件由 AI 用 bash/read 处理 |
 | GET | `/api/file?path=/tmp/pibuddy/x.jpg` | 下载/回显已上传的图片或文件(仅限上传目录且不得越界,带 token；图片 inline，其它 `attachment` 并带 UTF-8 文件名) |
 | GET | `/api/toolimg/:sid/:callId/:idx` | 工具结果里的第 idx 张图(按 toolCallId 从内存消息现抽,`Cache-Control: private, max-age=86400`) |

@@ -464,6 +464,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 onOpenMcp: () => _openMcp(context),
                 onOpenSkills: () => _openSkills(context),
+                onOpenExtensions: () => _openExtensions(context),
               ),
               const SizedBox(height: 6),
               // 触感反馈:跟在外观行下面,同为体验类开关
@@ -503,6 +504,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // 与 /skill 联想面板共用同一端点(shape: name/description/source/path/...)
           for (final s in (r['skills'] ?? []) as List)
             (s['name'] as String, s['description'] as String? ?? ''),
+        ];
+      });
+
+  void _openExtensions(BuildContext context) =>
+      _openList(context, '插件', (api) async {
+        final r = await api.get('/api/extensions');
+        return [
+          // 行副标题:来源徽标 + 工具/命令计数;加载报错的插件单列一行(path + 错误)
+          for (final e in (r['extensions'] ?? []) as List)
+            (
+              e['name'] as String? ?? '(未名)',
+              [
+                e['scope'] == 'project' ? '项目' : '全局',
+                if ((e['tools'] as List? ?? const []).isNotEmpty)
+                  '${(e['tools'] as List).length} 工具',
+                if ((e['commands'] as List? ?? const []).isNotEmpty)
+                  '${(e['commands'] as List).length} 命令',
+              ].join(' · '),
+            ),
+          for (final e in (r['errors'] ?? []) as List)
+            (
+              e['path'] as String? ?? '(未知)',
+              '加载失败: ${e['error'] as String? ?? ''}',
+            ),
         ];
       });
   void _openList(

@@ -13,6 +13,7 @@ import { pickToolImage } from "./messages.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
 import { createSkills } from "./skills.mjs";
+import { createExtensions } from "./extensions.mjs";
 import { createWorkspaces } from "./workspaces.mjs";
 import { createScriptsRoutes } from "./scripts_routes.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
@@ -38,6 +39,7 @@ wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd, unloadEnt
 // 项目脚本(.agents/scripts 规范):运行器+目录监听收进 scripts_routes.mjs;变了走全局通道 scripts_changed
 scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd, disableScripts: config.disableScripts });
 const handleSkillsApi = createSkills({ defaultCwd: config.defaultCwd });
+const handleExtensionsApi = createExtensions({ defaultCwd: config.defaultCwd });
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({
   live: core.live, cmdLock: core.cmdLock, openSession: core.open, runPrompt: core.runPrompt,
@@ -101,6 +103,9 @@ async function route(req, res) {
 
   // skill 列表(输入框 / 联想用):实现在 skills.mjs
   if (await handleSkillsApi(req, res, url)) return;
+
+  // 插件(扩展)列表(设置页):实现在 extensions.mjs
+  if (await handleExtensionsApi(req, res, url)) return;
 
   if (await handleMiscApi(req, res, url)) return;
 
