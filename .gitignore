@@ -2,3 +2,5 @@ app/build/
 server/dl/
 *.apk
 server/node_modules/
+# Pi 项目级设置(手机端「本项目」视图的 skill 启停):记的是本机绝对路径,不进仓库
+.pi/

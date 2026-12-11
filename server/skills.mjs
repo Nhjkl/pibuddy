@@ -4,7 +4,10 @@
 // 失败退回两目录纯文件扫描——联想是锦上添花,不能挂。
 // 启停直接写 Pi 原生 settings(skills 数组的 !glob/+path/-path、packages[i].skills),规则与 `pi config` 同构:
 // 与 TUI 互通、真实会话 reload 即生效,不另存一套 PiBuddy 私有开关(两套状态会漂)。
+// 增删改(P1):改/建交给会话里的 AI(客户端只预填提示词),服务端只做两件确定性的事——
+// 「仅命令触发」原子改 frontmatter 的 disable-model-invocation;删除 = 整个目录移进 ~/.pi/agent/skills-trash(可手动恢复)。
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DefaultPackageManager, SettingsManager, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
@@ -152,7 +155,7 @@ function walkFiles(dir, base = dir, out = [], depth = 0) {
 
 function backup(file) {
   if (!fs.existsSync(file)) return;
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  const stamp = localStamp();
   const bak = `${file}.bak-${stamp}`;
   try {
     fs.copyFileSync(file, bak);
@@ -165,6 +168,38 @@ function backup(file) {
     for (const n of old) fs.rmSync(path.join(dir, n), { force: true });
   } catch {}
   return bak;
+}
+
+// 备份/回收站文件名里的时间戳:本地时间 YYYYMMDD-HHMMSS(与 ls -l 看到的一致,不用心算时区)
+export function localStamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+// 改写 SKILL.md frontmatter 的一个键:已有该键就替换/删除那一行,没有就追加;false 等价于删行(缺省即 false);
+// 正文与其余行原样保留。没有 frontmatter 且要删 → 不动文件(没什么可删)
+export function setFrontmatterFlag(src, key, value) {
+  const m = src.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  if (!m && value === false) return src;
+  const nl = m && m[0].includes("\r\n") ? "\r\n" : "\n";
+  const re = new RegExp(`^${key}\\s*:.*$`);
+  const lines = (m ? m[1].split(/\r?\n/) : []).filter((l) => !re.test(l));
+  if (value !== false) lines.push(`${key}: ${String(value)}`);
+  return `---${nl}${lines.join(nl)}${nl}---${nl}${m ? src.slice(m[0].length) : src}`;
+}
+
+// 移进回收站:同文件系统 rename;跨盘(EXDEV)退回 cp+rm
+function moveToTrash(src, trashDir) {
+  fs.mkdirSync(trashDir, { recursive: true });
+  const dest = path.join(trashDir, `${path.basename(src)}-${localStamp()}`);
+  try {
+    fs.renameSync(src, dest);
+  } catch (e) {
+    if (e?.code !== "EXDEV") throw e;
+    fs.cpSync(src, dest, { recursive: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  }
+  return dest;
 }
 
 // 返回 handle(req, res, url):命中 /api/skills* 回包并返回 true。缓存与在途表按实例持有(可测、可多实例)
@@ -295,8 +330,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     };
   }
 
-  async function toggle(cwd, body) {
-    const p = String(body?.path ?? "");
+  async function toggle(cwd, body) {    const p = String(body?.path ?? "");
     const scope = body?.scope === "project" ? "project" : "user";
     if (!p) return { code: 400, error: "path required" };
     const agentDir = getAgentDir();
@@ -340,11 +374,79 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     return { ok: true, ...(await listFull(cwd, { force: true })) };
   }
 
+  // 列表里找一项(先强制重扫,免得刚建的 skill 被 60s 缓存挡住);只认列表内路径,不做任意路径写/删
+  async function findItem(cwd, p) {
+    if (!p) return { code: 400, error: "path required" };
+    const payload = await listFull(cwd, { force: true });
+    const item = payload.skills.find((s) => pathKey(s.path) === pathKey(p));
+    return item ? { item } : { code: 404, error: "skill not found" };
+  }
+
+  // 「仅命令触发」:原子改 SKILL.md 的 disable-model-invocation(临时文件 + rename,保留原权限);包内 skill 不能改
+  async function invocation(cwd, body) {
+    if (typeof body?.disable !== "boolean") return { code: 400, error: "disable (boolean) required" };
+    const found = await findItem(cwd, String(body?.path ?? ""));
+    if (!found.item) return found;
+    const { item } = found;
+    if (item.origin === "package") return { code: 400, error: "包内 skill 不能改:升级包或联系作者;只想禁用请用开关" };
+    let src;
+    try {
+      src = fs.readFileSync(item.path, "utf8");
+    } catch (e) {
+      return { code: 500, error: `读取失败:${e?.message ?? e}` };
+    }
+    const next = setFrontmatterFlag(src, "disable-model-invocation", body.disable);
+    try {
+      const tmp = `${item.path}.pibuddy-tmp`;
+      fs.writeFileSync(tmp, next);
+      fs.chmodSync(tmp, fs.statSync(item.path).mode);
+      fs.renameSync(tmp, item.path);
+    } catch (e) {
+      return { code: 500, error: `写入失败:${e?.message ?? e}` };
+    }
+    cache.delete(cwd);
+    await onSkillsChanged(cwd);
+    gSend({ t: "skills_changed", cwd });
+    return { ok: true, ...(await listFull(cwd, { force: true })) };
+  }
+
+  // 自动发现根目录本身永远不是删除目标(根目录直接放 SKILL.md 时 item.dir 会等于根,整根进回收站就全没了)
+  function isSkillRoot(dir, cwd, agentDir) {
+    const roots = [path.join(agentDir, "skills"), path.join(cwd, ".pi", "skills"), path.join(os.homedir(), ".agents", "skills")];
+    for (let d = cwd; ; d = path.dirname(d)) {
+      roots.push(path.join(d, ".agents", "skills"));
+      if (d === path.dirname(d)) break;
+    }
+    return roots.some((r) => pathKey(r) === pathKey(dir));
+  }
+
+  // 删除:目录型 skill(<dir>/SKILL.md)整个目录进回收站;skills 根下的裸 .md 只动那个文件;包内 skill 不能删
+  async function removeSkill(cwd, p) {
+    const found = await findItem(cwd, p);
+    if (!found.item) return found;
+    const { item } = found;
+    if (item.origin === "package") return { code: 400, error: "包内 skill 不能删:用开关禁用,或 pi remove 卸载整个包" };
+    const isDirSkill = path.basename(item.path) === "SKILL.md";
+    if (isDirSkill && isSkillRoot(item.dir, cwd, getAgentDir())) return { code: 400, error: "这是发现根目录,不能删除" };
+    const target = isDirSkill ? item.dir : item.path;
+    let trash;
+    try {
+      trash = moveToTrash(target, path.join(getAgentDir(), "skills-trash"));
+    } catch (e) {
+      return { code: 500, error: `删除失败:${e?.message ?? e}` };
+    }
+    cache.delete(cwd);
+    await onSkillsChanged(cwd);
+    gSend({ t: "skills_changed", cwd });
+    return { ok: true, trash, ...(await listFull(cwd, { force: true })) };
+  }
+
   return async function handleSkillsApi(req, res, url) {
     if (!url.pathname.startsWith("/api/skill")) return false;
     const cwd = url.searchParams.get("cwd") || defaultCwd;
     if (url.pathname === "/api/skills" && req.method === "GET") {
-      send(res, 200, await listFull(cwd));
+      // fresh=1:管理页打开/刷新/诊断时绕过 60s 缓存(AI 刚建好 skill 就回来核对,不能等缓存过期)
+      send(res, 200, await listFull(cwd, { force: url.searchParams.get("fresh") === "1" }));
       return true;
     }
     if (url.pathname === "/api/skill" && req.method === "GET") {
@@ -353,8 +455,18 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
       send(res, 200, d);
       return true;
     }
+    if (url.pathname === "/api/skill" && req.method === "DELETE") {
+      const r = await removeSkill(cwd, url.searchParams.get("path") ?? "");
+      send(res, r.code ?? 200, r);
+      return true;
+    }
     if (url.pathname === "/api/skills/toggle" && req.method === "POST") {
       const r = await toggle(cwd, await readBody(req));
+      send(res, r.code ?? 200, r);
+      return true;
+    }
+    if (url.pathname === "/api/skill/invocation" && req.method === "POST") {
+      const r = await invocation(cwd, await readBody(req));
       send(res, r.code ?? 200, r);
       return true;
     }

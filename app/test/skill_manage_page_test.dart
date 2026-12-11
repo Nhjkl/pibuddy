@@ -53,15 +53,17 @@ void main() {
   late FakeApi api;
   late List<Map<String, dynamic>?> posts;
   late List<Map<String, dynamic>> skills;
+  late List<Map<String, dynamic>> diags;
   late void Function()? afterPost;
 
   setUp(() {
     posts = [];
     skills = [alpha, zeta, pkgtool, proj];
+    diags = [];
     afterPost = null;
     api = FakeApi();
     api.onGet = (p) => p == '/api/skills'
-        ? pack(skills)
+        ? {...pack(skills), 'diagnostics': diags}
         : p == '/api/skill'
         ? {
             'body': '# alpha\n正文内容',
@@ -79,10 +81,14 @@ void main() {
     };
   });
 
-  Future<void> pump(WidgetTester t) async {
+  Future<void> pump(WidgetTester t, {void Function(String prompt)? onPrefill}) async {
     await t.pumpWidget(
       MaterialApp(
-        home: SkillManagePage(settings: Settings()..cwd = '/w/proj', api: api),
+        home: SkillManagePage(
+          settings: Settings()..cwd = '/w/proj',
+          api: api,
+          onPrefill: onPrefill,
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -177,5 +183,107 @@ void main() {
     expect(find.text('SKILL.md 正文'), findsOneWidget);
     expect(find.textContaining('正文内容'), findsOneWidget);
     expect(find.text('全局 · 模型可自动匹配'), findsOneWidget);
+  });
+
+  testWidgets('新建:名字/用途校验;合法时交给 AI → onPrefill 收到含位置与规范的提示词,表单关闭', (t) async {
+    final got = <String>[];
+    await pump(t, onPrefill: got.add);
+    await t.tap(find.byIcon(Icons.add_rounded));
+    await t.pumpAndSettle();
+    expect(find.text('新建 skill'), findsOneWidget);
+    expect(find.text('全局'), findsWidgets); // 范围段(页面的范围条也有同名文字)
+    expect(find.textContaining('由当前会话的 AI'), findsOneWidget);
+    final name = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == '名称');
+    final purpose = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == '一句话用途');
+    final submit = find.ancestor(
+      of: find.text('交给 AI 创建'),
+      matching: find.byWidgetPredicate((w) => w is FilledButton),
+    );
+    // 非法名:错误提示 + 提交不可用
+    await t.enterText(name, 'Bad Name');
+    await t.pumpAndSettle();
+    expect(find.textContaining('只能用小写字母'), findsOneWidget);
+    expect(t.widget<FilledButton>(submit).onPressed, isNull);
+    // 重名
+    await t.enterText(name, 'alpha');
+    await t.enterText(purpose, 'x');
+    await t.pumpAndSettle();
+    expect(find.text('已经有同名的 skill'), findsOneWidget);
+    // 合法 → 提示词
+    await t.enterText(name, 'pdf-tools');
+    await t.enterText(purpose, '处理 PDF 文件');
+    await t.pumpAndSettle();
+    await t.tap(find.text('交给 AI 创建'));
+    await t.pumpAndSettle();
+    expect(got, hasLength(1));
+    expect(got.single, contains('~/.pi/agent/skills/pdf-tools/SKILL.md'));
+    expect(got.single, contains('处理 PDF 文件'));
+    expect(got.single, contains('description'));
+    expect(find.text('新建 skill'), findsNothing);
+  });
+
+  testWidgets('诊断每条带「交给 AI 修」:点它 → onPrefill 收到含诊断文本的修复提示词', (t) async {
+    diags = [
+      {'path': '/h/.pi/skills/broken/SKILL.md', 'message': 'missing description'},
+    ];
+    final got = <String>[];
+    await pump(t, onPrefill: got.add);
+    expect(find.text('1 个 skill 加载异常,已被忽略:'), findsOneWidget);
+    await t.tap(find.text('交给 AI 修'));
+    await t.pumpAndSettle();
+    expect(got, hasLength(1));
+    expect(got.single, contains('missing description'));
+    expect(got.single, contains('broken'));
+  });
+
+  testWidgets('详情动作:仅命令触发 → POST invocation 并更新头部;让 AI 修改 → onPrefill;删除确认 → DELETE 并重拉列表', (t) async {
+    final got = <String>[];
+    await pump(t, onPrefill: got.add);
+    await t.tap(find.text('alpha'));
+    await t.pumpAndSettle();
+    // 包内 skill 才是提示行;alpha 是自有 skill → 有三个动作
+    expect(find.text('让 AI 修改'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('skill-invocation-switch')));
+    await t.pumpAndSettle();
+    expect(api.posts.last, startsWith('/api/skill/invocation?cwd='));
+    expect(posts.last, {'path': '/h/alpha/SKILL.md', 'disable': true});
+    expect(find.text('全局 · 仅命令触发'), findsOneWidget);
+    // 让 AI 修改:空请求不可提交;填了 → 提示词,底单关闭
+    await t.tap(find.byKey(const ValueKey('skill-edit-tile')));
+    await t.pumpAndSettle();
+    final submit = find.byKey(const ValueKey('skill-edit-submit'));
+    expect(t.widget<FilledButton>(submit).onPressed, isNull);
+    await t.enterText(find.byKey(const ValueKey('skill-edit-request')), '加一条先备份的约束');
+    await t.pumpAndSettle();
+    await t.tap(submit);
+    await t.pumpAndSettle();
+    expect(got, hasLength(1));
+    expect(got.single, contains('请修改 Pi skill「alpha」'));
+    expect(got.single, contains('加一条先备份的约束'));
+    expect(find.text('SKILL.md 正文'), findsNothing);
+    // 删除:确认框 → DELETE → 底单关闭 + 列表重拉
+    await t.tap(find.text('alpha'));
+    await t.pumpAndSettle();
+    final loadsBefore = api.gets.where((g) => g == '/api/skills').length;
+    await t.tap(find.byKey(const ValueKey('skill-delete-tile')));
+    await t.pumpAndSettle();
+    expect(find.text('删除 skill「alpha」?'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('skill-delete-confirm')));
+    await t.pumpAndSettle();
+    expect(api.deletes, hasLength(1));
+    expect(api.deletes.single, contains('/api/skill?cwd=%2Fw%2Fproj'));
+    expect(api.deletes.single, contains('path=%2Fh%2Falpha%2FSKILL.md'));
+    expect(find.text('SKILL.md 正文'), findsNothing);
+    expect(api.gets.where((g) => g == '/api/skills').length, loadsBefore + 1);
+  });
+
+  testWidgets('包内 skill 详情:没有动作,只有升级/开关/pi remove 的提示', (t) async {
+    await pump(t);
+    await t.tap(find.text('pkgtool'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('skill-invocation-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('skill-delete-tile')), findsNothing);
+    expect(find.textContaining('pi remove'), findsOneWidget);
   });
 }

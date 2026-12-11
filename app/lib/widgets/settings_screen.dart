@@ -134,7 +134,8 @@ Widget _footer(BuildContext context, String text) => Center(
 
 class SettingsScreen extends StatefulWidget {
   final Settings settings;
-  const SettingsScreen({super.key, required this.settings});
+  final void Function(String prompt)? onPrefill; // Skill 管理「交给 AI」的落点(聊天输入框)
+  const SettingsScreen({super.key, required this.settings, this.onPrefill});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -498,10 +499,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ];
       });
 
-  // Skill 管理页自带启停/详情,不走通用只读列表;cwd 取设置页当前工作区(项目视图针对它)
+  // Skill 管理页自带启停/详情/新建,不走通用只读列表;cwd 取设置页当前工作区(项目视图针对它)
   void _openSkills(BuildContext context) => Navigator.push(
     context,
-    MaterialPageRoute(builder: (_) => SkillManagePage(settings: widget.settings)),
+    MaterialPageRoute(builder: (_) => SkillManagePage(settings: widget.settings, onPrefill: widget.onPrefill)),
   );
 
   void _openExtensions(BuildContext context) =>

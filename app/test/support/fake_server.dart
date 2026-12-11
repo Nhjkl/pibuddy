@@ -271,7 +271,9 @@ class FakeApi extends Api {
 
   final gets = <String>[];
   final posts = <String>[];
+  final deletes = <String>[];
   FutureOr<Map<String, dynamic>> Function(String path)? onGet;
+  FutureOr<Map<String, dynamic>> Function(String path)? onDelete;
   FutureOr<Map<String, dynamic>> Function(
     String path,
     Map<String, dynamic>? body,
@@ -294,5 +296,11 @@ class FakeApi extends Api {
   ]) async {
     posts.add(path);
     return await (onPost?.call(path, body) ?? {});
+  }
+
+  @override
+  Future<Map<String, dynamic>> delete(String path) async {
+    deletes.add(path);
+    return await (onDelete?.call(path) ?? {});
   }
 }

@@ -157,7 +157,16 @@ class _ChatScreenState extends State<ChatScreen>
     try {
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => SettingsScreen(settings: c.settings)),
+        MaterialPageRoute(
+          builder: (_) => SettingsScreen(
+            settings: c.settings,
+            // Skill 管理里的「交给 AI」:预填到输入框并回到会话页
+            onPrefill: (p) {
+              c.input.text = p;
+              c.input.selection = TextSelection.collapsed(offset: p.length);
+            },
+          ),
+        ),
       );
       // 服务器列表与启用项由设置页写入 prefs;这里只需让 controller 生效新配置
       await c.applySettings();

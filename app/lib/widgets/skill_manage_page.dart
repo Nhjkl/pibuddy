@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../settings.dart';
 import '../skill_info.dart';
+import '../skill_prompts.dart';
 import '../tokens.dart';
+import 'skill_create_sheet.dart';
 import 'skill_detail_sheet.dart';
 
 /// GET /api/skills 的整包:全量列表(含禁用项)+ 加载诊断 + 项目是否受信
@@ -47,7 +49,8 @@ class SkillCatalog {
 class SkillManagePage extends StatefulWidget {
   final Settings settings;
   final Api? api; // 测试注入;缺省按 settings 新建
-  const SkillManagePage({super.key, required this.settings, this.api});
+  final void Function(String prompt)? onPrefill; // 「交给 AI」的落点:预填到聊天输入框
+  const SkillManagePage({super.key, required this.settings, this.api, this.onPrefill});
 
   @override
   State<SkillManagePage> createState() => _SkillManagePageState();
@@ -70,13 +73,14 @@ class _SkillManagePageState extends State<SkillManagePage> {
     _reload();
   }
 
-  Future<void> _reload() async {
+  /// [fresh] = true 绕过服务端 60s 缓存:AI 刚建好的 skill 要立刻可见
+  Future<void> _reload({bool fresh = true}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      _adopt(await _api.get('/api/skills', {'cwd': widget.settings.cwd}));
+      _adopt(await _api.get('/api/skills', {'cwd': widget.settings.cwd, if (fresh) 'fresh': '1'}));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -161,6 +165,18 @@ class _SkillManagePageState extends State<SkillManagePage> {
     return list;
   }
 
+  /// 新建:表单收 名称 / 用途 / 范围 → 提示词交给会话里的 AI 写 SKILL.md
+  Future<void> _create() async {
+    final prompt = await showSkillCreateSheet(
+      context,
+      cwd: widget.settings.cwd,
+      trusted: _cat?.trusted ?? false,
+      existing: [for (final s in _cat?.skills ?? const <SkillInfo>[]) s.name],
+    );
+    if (prompt == null || !mounted) return;
+    handoffPrompt(context, widget.onPrefill, prompt);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cat = _cat;
@@ -168,6 +184,11 @@ class _SkillManagePageState extends State<SkillManagePage> {
       appBar: AppBar(
         title: const Text('Skill 管理'),
         actions: [
+          IconButton(
+            tooltip: '新建 skill',
+            onPressed: _loading ? null : _create,
+            icon: const Icon(Icons.add_rounded, size: 20),
+          ),
           IconButton(
             tooltip: '刷新',
             onPressed: _loading ? null : _reload,
@@ -277,12 +298,48 @@ class _SkillManagePageState extends State<SkillManagePage> {
     text: '这个工作区还没被 Pi 信任:项目级 skill 与项目设置都不会加载。在终端对该目录跑一次 pi 并选择信任即可。',
   );
 
-  Widget _diagBanner(BuildContext context, List<String> diags) => _banner(
-    context,
-    icon: Icons.error_outline,
-    color: context.palette.dangerText,
-    text: '${diags.length} 个 skill 加载异常,已被忽略:\n${diags.join('\n')}',
-  );
+  Widget _diagBanner(BuildContext context, List<String> diags) {
+    final color = context.palette.dangerText;
+    final line = TextStyle(fontSize: T.fsMicro, height: 1.4, color: color);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(T.rInner),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.error_outline, size: 16, color: color),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${diags.length} 个 skill 加载异常,已被忽略:', style: line)),
+            ],
+          ),
+          // 每条都可交给 AI 修:多数是 frontmatter 缺 description / YAML 写坏
+          for (final (i, d) in diags.indexed)
+            Row(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 24, top: 4, bottom: 4),
+                    child: Text(d, style: line),
+                  ),
+                ),
+                TextButton.icon(
+                  key: ValueKey('skill-fix-$i'),
+                  onPressed: () => handoffPrompt(context, widget.onPrefill, skillFixPrompt(d)),
+                  icon: const Icon(Icons.auto_fix_high_outlined, size: 14),
+                  label: const Text('交给 AI 修'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _banner(BuildContext context, {required IconData icon, required Color color, required String text}) {
     return Container(
@@ -332,7 +389,17 @@ class _SkillManagePageState extends State<SkillManagePage> {
               skill: s,
               dimmed: !_isOn(s),
               trailing: _trailing(s),
-              onTap: () => showSkillDetailSheet(context, _api, widget.settings.cwd, s),
+              onTap: () => showSkillDetailSheet(
+                context,
+                _api,
+                widget.settings.cwd,
+                s,
+                onPrefill: widget.onPrefill,
+                onChanged: () => _reload(),
+                onDeleted: (trash) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  SnackBar(content: Text('已移到 $trash')),
+                ),
+              ),
             ),
           ),
       ],

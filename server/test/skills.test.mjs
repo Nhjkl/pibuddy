@@ -10,6 +10,8 @@ import {
   applyProjectTopLevelOverride,
   applyTopLevelToggle,
   createSkills,
+  localStamp,
+  setFrontmatterFlag,
 } from "../skills.mjs";
 
 // /api/skills:联想列表 + 设置页管理(启停)。agentDir 用 PI_CODING_AGENT_DIR、家目录用 HOME 指临时目录密封,
@@ -63,17 +65,27 @@ async function sealed(fn) {
     await handle({ method: "GET" }, res, new URL(`http://x/api/skills?cwd=${encodeURIComponent(cwd)}`));
     return { res, body: JSON.parse(res.body) };
   };
-  const toggle = async (body) => {
+  const post = async (p, body) => {
     const res = mockRes();
     const req = { method: "POST", on() {}, destroy() {} };
     // readBody 走 req 的 data/end 事件:手动喂
-    let chunks = "";
     req.on = (ev, cb) => {
       if (ev === "data") queueMicrotask(() => cb(JSON.stringify(body)));
       if (ev === "end") queueMicrotask(() => cb());
       return req;
     };
-    await handle(req, res, new URL(`http://x/api/skills/toggle?cwd=${encodeURIComponent(cwd)}`));
+    await handle(req, res, new URL(`http://x${p}?cwd=${encodeURIComponent(cwd)}`));
+    return { res, body: JSON.parse(res.body) };
+  };
+  const toggle = (body) => post("/api/skills/toggle", body);
+  const listFresh = async () => {
+    const res = mockRes();
+    await handle({ method: "GET" }, res, new URL(`http://x/api/skills?cwd=${encodeURIComponent(cwd)}&fresh=1`));
+    return { res, body: JSON.parse(res.body) };
+  };
+  const del = async (p) => {
+    const res = mockRes();
+    await handle({ method: "DELETE" }, res, new URL(`http://x/api/skill?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(p)}`));
     return { res, body: JSON.parse(res.body) };
   };
   // 真实会话视角:loader 只给启用的
@@ -83,7 +95,7 @@ async function sealed(fn) {
     return loader.getSkills().skills.map((s) => s.name).sort();
   };
   try {
-    return await fn({ home, agentDir, cwd, pkg, handle, list, toggle, loaderNames, events, hooks, get });
+    return await fn({ home, agentDir, cwd, pkg, handle, list, listFresh, toggle, post, del, loaderNames, events, hooks, get });
   } finally {
     if (saved.HOME === undefined) delete process.env.HOME;
     else process.env.HOME = saved.HOME;
@@ -239,5 +251,73 @@ test("toggle 用户视图包内 skill:packages[i] 字符串 → 对象,skills �
     const back = await toggle({ path: p.path, scope: "user", enabled: true });
     assert.deepEqual(readJson(path.join(agentDir, "settings.json")).packages, [{ source: pkg, skills: ["+skills/p/SKILL.md"] }]);
     assert.ok((await loaderNames()).includes("p"));
+  });
+});
+
+test("setFrontmatterFlag:替换/追加/删行都只动那一行,正文原样;没 frontmatter 时 true 补块、false 不动;CRLF 保留", () => {
+  const src = "---\nname: a\ndescription: x\nmetadata:\n  k: v\n---\n正文\n";
+  assert.equal(setFrontmatterFlag(src, "disable-model-invocation", true), "---\nname: a\ndescription: x\nmetadata:\n  k: v\ndisable-model-invocation: true\n---\n正文\n");
+  const withFlag = "---\ndisable-model-invocation: true\nname: a\ndescription: x\n---\n正文\n";
+  assert.equal(setFrontmatterFlag(withFlag, "disable-model-invocation", false), "---\nname: a\ndescription: x\n---\n正文\n");
+  assert.equal(setFrontmatterFlag("# 没 frontmatter\n正文\n", "disable-model-invocation", false), "# 没 frontmatter\n正文\n");
+  assert.equal(setFrontmatterFlag("# 没 frontmatter\n正文\n", "disable-model-invocation", true), "---\ndisable-model-invocation: true\n---\n# 没 frontmatter\n正文\n");
+  assert.equal(setFrontmatterFlag("---\r\nname: a\r\n---\r\n正文\r\n", "disable-model-invocation", true), "---\r\nname: a\r\ndisable-model-invocation: true\r\n---\r\n正文\r\n");
+  assert.match(localStamp(new Date(2026, 11, 11, 20, 49, 53)), /^20261211-204953$/);
+});
+
+test("POST /api/skill/invocation:原子改 disable-model-invocation,列表与真实会话同步,广播;包内 400;未知 404", async () => {
+  await sealed(async ({ agentDir, cwd, list, post, loaderNames, events, hooks }) => {
+    const file = path.join(agentDir, "skills", "a", "SKILL.md");
+    const before = fs.readFileSync(file, "utf8");
+    const bad = await post("/api/skill/invocation", { path: file });
+    assert.equal(bad.res.code, 400);
+    const a = (await list()).body.skills.find((s) => s.name === "a");
+    const r = await post("/api/skill/invocation", { path: file, disable: true });
+    assert.equal(r.res.code, 200, r.body.error);
+    assert.equal(fs.readFileSync(file, "utf8"), before.replace("\n---\n", "\ndisable-model-invocation: true\n---\n"));
+    assert.equal(r.body.skills.find((s) => s.name === "a").disableModelInvocation, true);
+    assert.ok((await loaderNames()).includes("a"), "仅命令触发 ≠ 禁用,仍然加载");
+    assert.deepEqual(events.at(-1), { t: "skills_changed", cwd });
+    assert.equal(hooks.at(-1), cwd);
+    const back = await post("/api/skill/invocation", { path: file, disable: false });
+    assert.equal(back.res.code, 200);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+    const p = (await list()).body.skills.find((s) => s.name === "p");
+    assert.equal((await post("/api/skill/invocation", { path: p.path, disable: true })).res.code, 400);
+    assert.equal((await post("/api/skill/invocation", { path: "/nope/SKILL.md", disable: true })).res.code, 404);
+  });
+});
+
+test("DELETE /api/skill:目录进 ~/.pi/agent/skills-trash,列表/会话同步;裸 .md 只动文件;包内 400;未知 404", async () => {
+  await sealed(async ({ agentDir, list, del, loaderNames, events, cwd }) => {
+    const a = (await list()).body.skills.find((s) => s.name === "a");
+    const r = await del(a.path);
+    assert.equal(r.res.code, 200, r.body.error);
+    assert.equal(fs.existsSync(path.join(agentDir, "skills", "a")), false);
+    const trash = fs.readdirSync(path.join(agentDir, "skills-trash"));
+    assert.match(trash[0], /^a-\d{8}-\d{6}$/);
+    assert.equal(fs.existsSync(path.join(agentDir, "skills-trash", trash[0], "SKILL.md")), true);
+    assert.equal(r.body.trash, path.join(agentDir, "skills-trash", trash[0]));
+    assert.equal(r.body.skills.some((s) => s.name === "a"), false);
+    assert.equal((await loaderNames()).includes("a"), false);
+    assert.deepEqual(events.at(-1), { t: "skills_changed", cwd });
+    // skills 根下的裸 .md:只动那个文件,发现根目录不能没
+    write(path.join(agentDir, "skills", "loose.md"), "---\nname: loose\ndescription: loose file\n---\n");
+    assert.equal((await del(path.join(agentDir, "skills", "loose.md"))).body.ok, true);
+    assert.equal(fs.existsSync(path.join(agentDir, "skills", "broken", "SKILL.md")), true);
+    assert.equal(fs.existsSync(path.join(agentDir, "skills", "loose.md")), false);
+    const p = (await list()).body.skills.find((s) => s.name === "p");
+    assert.equal((await del(p.path)).res.code, 400);
+    assert.equal((await del("/nope/SKILL.md")).res.code, 404);
+  });
+});
+
+test("GET /api/skills?fresh=1 绕过 60s 缓存:AI 刚建好的 skill 立刻可见,普通 GET 仍走缓存", async () => {
+  await sealed(async ({ agentDir, list, listFresh }) => {
+    await list();
+    write(path.join(agentDir, "skills", "newbie", "SKILL.md"), skillMd("newbie", "just made by AI"));
+    assert.equal((await list()).body.skills.some((s) => s.name === "newbie"), false);
+    assert.equal((await listFresh()).body.skills.some((s) => s.name === "newbie"), true);
+    assert.equal((await list()).body.skills.some((s) => s.name === "newbie"), true, "fresh 的结果也回填缓存");
   });
 });
