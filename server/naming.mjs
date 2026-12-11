@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import { extractText } from "./messages.mjs";
-import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, SessionManager, DefaultResourceLoader, getAgentDir } from "@earendil-works/pi-coding-agent";
 
 // ---------- 会话命名工具 ----------
 // 剥掉客户端展开的 <skill …>…</skill> 注入块与 <think> 推理块(闭合块整块丢,含内文);
@@ -115,11 +115,17 @@ export function makeAutoName({ getModelRuntime, broadcast, gSend }) {
       if (!userText) return;
 
       const tmpSm = SessionManager.inMemory(entry.cwd);
+      // 纯文本问答,不装配任何工具;noExtensions 排除用户扩展——扩展的 before_provider_request
+      // 钩子在 session_start 前处于未初始化状态(pi-redact 此时不放行请求),而命名会话不调
+      // bindExtensions,session_start 永不触发,带扩展的钩子会把请求体整个换掉导致 400
+      const loader = new DefaultResourceLoader({ cwd: entry.cwd, agentDir: getAgentDir(), noExtensions: true });
+      await loader.reload();
       tmp = (await createAgentSession({
         cwd: entry.cwd,
         modelRuntime: getModelRuntime() || undefined,
         sessionManager: tmpSm,
-        noTools: "all", // 纯文本问答,不装配任何工具
+        noTools: "all",
+        resourceLoader: loader,
       })).session;
       if (entry.s.model) await tmp.setModel(entry.s.model); // 与会话同模型,免维护"小模型"配置
       let out = "";
@@ -132,6 +138,7 @@ export function makeAutoName({ getModelRuntime, broadcast, gSend }) {
         ),
         new Promise((_, rej) => setTimeout(() => rej(new Error("naming timeout")), 30000)),
       ]);
+      if (!out.trim()) return; // 模型没回文本(请求失败/被掐):不落「新会话」兜底名,列表退回 firstMessage,下次收尾可重试
       const title = sanitizeTitle(out);
       if (!title) return;
       entry.sm.appendSessionInfo(title);

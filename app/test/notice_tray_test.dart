@@ -11,8 +11,8 @@ import 'support/fake_server.dart';
 import 'support/prefs.dart';
 
 /// 任务完成通知托盘(notices.dart + chat_controller 接线):
-/// task_done 入列/合并/置顶,当前会话仅后台收尾才记,takeNotices 点开即清,
-/// 持久化按服务器隔离,上限与过期由 decodeNotices 兜底
+/// task_done 入列/合并/置顶,当前会话仅后台收尾才记(但前后台都推 seen),
+/// 进会话/左滑/全部已读清掉,持久化按服务器隔离,上限与过期由 decodeNotices 兜底
 void main() {
   initTestEnv();
 
@@ -115,7 +115,71 @@ void main() {
     );
   });
 
-  test('takeNotices 取走快照并清空持久化;新控制器启动时换载回来', () async {
+  test('前台看着当前会话收尾:seen 同步推进,切走后扫描不再报成未读', () async {
+    final t0 = DateTime.now().millisecondsSinceEpoch - 60000; // 排除客户端钟更早的巧合
+    final c = mk();
+    addTearDown(c.dispose);
+    await c.useSession('s7', '当前');
+    await c.applySettings();
+    expect(await until(() => c.gConnected), isTrue);
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    // 新服务端:done 带 at/aborted(与 jsonl 标记行同源),seen 按服务端时钟推进
+    fake.pushSession('s7', {'t': 'done', 'at': t0, 'aborted': true});
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(c.notices, isEmpty, reason: '前台全程看着,不记托盘');
+    fake.sessions.add({
+      'id': 's7',
+      'name': '当前',
+      'cwd': '/w',
+      'settledAt': t0,
+      'running': false,
+    });
+    await c.useSession('s8', '别处'); // 人切走了
+    await c.debugSweepUnread();
+    expect(c.notices, isEmpty, reason: '亲眼看着跑完的会话不该再报未读');
+
+    // 老服务端:done 不带 at → 用客户端钟(+估计钟差)推进 seen,同样不重报
+    final t1 = DateTime.now().millisecondsSinceEpoch;
+    fake.pushSession('s8', {'t': 'done'});
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    fake.sessions.add({
+      'id': 's8',
+      'name': '别处',
+      'cwd': '/w',
+      'settledAt': t1,
+      'running': false,
+    });
+    await c.useSession('s7', '当前');
+    await c.debugSweepUnread();
+    expect(c.notices, isEmpty, reason: '无 at 时也不能让下次扫描把它捞回来');
+  });
+
+  test('点当前会话的托盘条目:不跳转但视为看过,清掉且扫描不重报', () async {
+    final t0 = DateTime.now().millisecondsSinceEpoch - 60000;
+    final c = mk();
+    addTearDown(c.dispose);
+    await c.useSession('s7', '当前');
+    await c.applySettings();
+    expect(await until(() => c.gConnected), isTrue);
+
+    // 后台收尾入托盘;回到前台时人还在这个会话里,托盘里却是它
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    fake.pushSession('s7', {'t': 'done', 'at': t0});
+    expect(await until(() => c.notices.length == 1), isTrue);
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    await c.openSession(sid: 's7', cwd: '/w');
+    expect(c.notices, isEmpty, reason: '点它 = 看过,不能因为「已在会话里」就什么都不做');
+
+    // 列表拿不到 settledAt(老服务端/标记缺失)也不该被扫描捞回:seen 以托盘条目时钟为地板
+    fake.sessions.add({'id': 's7', 'name': '当前', 'cwd': '/w', 'settledAt': t0, 'running': false});
+    await c.useSession('s8', 'x');
+    await c.debugSweepUnread();
+    expect(c.notices, isEmpty);
+  });
+
+  test('托盘持久化:每条变化即落盘,清空由单条/全部已读承担;重启换载回来', () async {
     final c1 = mk();
     addTearDown(c1.dispose);
     await c1.applySettings();

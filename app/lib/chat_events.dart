@@ -8,18 +8,26 @@ extension ChatEvents on ChatController {
     if (skew.abs() <= ChatController._skewLimitMs) serverSkewMs = skew;
   }
 
-  /// 当前会话自然收尾:人不在前台也记进托盘(前台时用户全程看着,无需提醒)
-  void _recordSelfDone() {
-    final lc = WidgetsBinding.instance.lifecycleState;
-    if (lc == null || lc == AppLifecycleState.resumed) return;
+  /// 当前会话收尾(done 事件):前后台都推进 seen——前台亲眼看着跑完的会话若不推 seen,
+  /// 切走后的下一次扫描会把它再报成未读;只有不在前台时才记托盘。
+  /// 时钟优先用事件带的 at/aborted(服务端与 jsonl 标记行同源);老服务端不带就用
+  /// 客户端钟 + 估计钟差(必须不早于服务端 at,否则扫描会把同一次收尾倒灌回托盘)
+  void _recordSelfDone(Map<String, dynamic> ev) {
     final sid = sessionId;
     if (sid == null) return;
-    ledger.recordDone(
+    final lc = WidgetsBinding.instance.lifecycleState;
+    final bg = lc != null && lc != AppLifecycleState.resumed;
+    final at = ev['at'];
+    ledger.recordSettled(
       sid: sid,
       cwd: _cwd,
       path: _safeCurPath,
       name: sessionName,
-      ts: DateTime.now().millisecondsSinceEpoch,
+      ts: at is num && at > 0
+          ? at.toInt()
+          : DateTime.now().millisecondsSinceEpoch + serverSkewMs,
+      aborted: ev['aborted'] == true,
+      tray: bg,
     );
   }
 
@@ -202,7 +210,7 @@ extension ChatEvents on ChatController {
         _notify();
       }
     } else if (t == 'done') {
-      _recordSelfDone(); // 不在前台时也记入通知托盘
+      _recordSelfDone(ev); // 前后台都推 seen;不在前台才记托盘
       _finishTurn();
     } else if (t == 'error') {
       // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不粗暴置 busy=false

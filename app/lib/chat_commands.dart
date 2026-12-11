@@ -122,7 +122,13 @@ extension ChatCommands on ChatController {
     required String cwd,
     String? path,
   }) async {
-    if (sid == sessionId || api == null) return; // 就在这个会话里,无需跳转
+    if (api == null) return;
+    if (sid == sessionId) {
+      // 人已在该会话里(典型:后台收尾后回到前台点托盘):不跳转,但「看过」要落地,
+      // 否则这条永远点不掉
+      ledger.enterSession(sid);
+      return;
+    }
     try {
       final r = await api!.get('/api/sessions', {'cwd': cwd});
       Map<String, dynamic>? hit;

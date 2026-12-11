@@ -90,9 +90,17 @@ class NoticeLedger extends ChangeNotifier {
     unawaited(_sweepUnread(baseline: !hadSeenKey));
   }
 
-  /// 进入会话:推进 seen(列表行带来的收尾时间作基准),它的未读通知就地清掉(看着的会话不用再提醒)
+  /// 进入会话 = 看过了:推进 seen 并清掉它的未读通知。seen 取三者最大值——列表行 settledAt、
+  /// 扫描缓存、托盘条目自身时钟;托盘时钟作地板,列表拿不到 settledAt(老服务端/标记缺失)时
+  /// 点过的条目也不会被下次扫描捞回来
   void enterSession(String id, {int? settledAt}) {
-    if (_markSeen(id, settledAt: settledAt)) unawaited(_persistSeen());
+    var at = settledAt ?? 0;
+    final cached = _settledAt[id] ?? 0;
+    if (cached > at) at = cached;
+    for (final n in notices) {
+      if (n.sid == id && n.ts > at) at = n.ts;
+    }
+    if (_markSeen(id, settledAt: at)) unawaited(_persistSeen());
     if (notices.any((n) => n.sid == id)) {
       notices.removeWhere((n) => n.sid == id);
       notifyListeners();
@@ -100,26 +108,31 @@ class NoticeLedger extends ChangeNotifier {
     }
   }
 
-  /// 会话收尾入托盘并推进 seen。[ts] 服务端收尾时钟(与 jsonl 标记行同源):
-  /// 入托盘并推 seen,冷启动扫描才不会重复报同一条
-  void recordDone({
+  /// 会话收尾(其他会话的 task_done / 当前会话的 done):缓存 settledAt 并推进 seen,
+  /// 这一步与是否入托盘无关——前台亲眼看着跑完的会话若不推 seen,切走后的下一次扫描
+  /// 会把它再报成未读。[ts] 服务端收尾时钟(与 jsonl 标记行同源);
+  /// [tray] 为真才记托盘(人不在场时才需要提醒)
+  void recordSettled({
     required String sid,
     required String cwd,
     String? path,
     String name = '',
     required int ts,
     bool aborted = false,
+    bool tray = true,
   }) {
-    _addNotice(
-      NoticeEntry(
-        sid: sid,
-        cwd: cwd,
-        path: path,
-        name: name,
-        ts: ts,
-        aborted: aborted,
-      ),
-    );
+    if (tray) {
+      _addNotice(
+        NoticeEntry(
+          sid: sid,
+          cwd: cwd,
+          path: path,
+          name: name,
+          ts: ts,
+          aborted: aborted,
+        ),
+      );
+    }
     _settledAt[sid] = ts;
     _settledAborted[sid] = aborted;
     if (_markSeen(sid, settledAt: ts)) unawaited(_persistSeen());
@@ -146,7 +159,7 @@ class NoticeLedger extends ChangeNotifier {
       } catch (_) {}
     }
     if (_disposed) return;
-    recordDone(
+    recordSettled(
       sid: id,
       cwd: (cwd != null && cwd.isNotEmpty) ? cwd : this.cwd(),
       path: path,
@@ -425,8 +438,14 @@ class NoticeLedger extends ChangeNotifier {
   Future<void> _persistSeen() async =>
       Store.instance.setString(K.seen(serverUrl()), encodeSeen(_seen));
 
-  /// 测试入口:绕过节流立即扫描一次(ChatController.debugSweepUnread 转发)
-  Future<void> debugSweepUnread() => _sweepUnread(force: true);
+  /// 测试入口:绕过节流立即扫描一次(ChatController.debugSweepUnread 转发)。
+  /// 先等在途扫描结束:启动/重连触发的扫描若仍在飞,直接调会被 _sweeping 拆掉,测试拿到空结果
+  Future<void> debugSweepUnread() async {
+    while (_sweeping) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await _sweepUnread(force: true);
+  }
 
   @override
   void dispose() {

@@ -135,10 +135,12 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
         // 排队变化:followUp 里每弹一条,客户端就把最早"排队中"的气泡转为运行
         broadcast(id, { t: "queue", n: event.followUp?.length ?? 0 });
       } else if (event.type === "agent_settled") {
-        broadcast(id, { t: "done" });
-        // 未读凭据:落盘收尾标记(jsonl 尾部 custom 行),客户端冷启动拿列表里的 settledAt
-        // 对比本地 seen 账本,补出「App 关着时完成的任务」;aborted 随行记录中止状态
+        // 收尾凭据:落盘到 jsonl 尾部(custom 行),客户端冷启动拿列表里的 settledAt 对比本地 seen
+        // 账本,补出「App 关着时完成的任务」;aborted 随行记录中止状态
         const settled = { aborted: event.aborted === true, at: Date.now() };
+        // 会话流的 done 也带 at/aborted:正在看这个会话的客户端据此推进 seen(与标记行同源),
+        // 否则切走后的下一次扫描会把亲眼看着跑完的会话再报成未读;旧客户端忽略多余字段
+        broadcast(id, { t: "done", ...settled });
         try {
           entry.sm?.appendCustomEntry?.("pibuddy:settled", settled);
         } catch {}

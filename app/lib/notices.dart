@@ -2,7 +2,7 @@ import 'dart:convert';
 
 /// 站内通知托盘的任务完成条目(未读才在列,同会话多次跑完合并为一条):
 /// 只在内存 + prefs(`notices.<serverUrl>`)里存,上限 noticeMax 条、
-/// 超 noticeTtl 过期,点开面板即全部清空
+/// 超 noticeTtl 过期;面板只读,消未读走「进会话 / 左滑单条 / 全部已读」
 class NoticeEntry {
   final String sid; // 会话 id(合并键)
   final String cwd; // 会话工作目录(跳转凭据之一)
@@ -111,9 +111,9 @@ String encodeSeen(Map<String, int> m) {
   return jsonEncode(m);
 }
 
-/// 站内通知(前台轻提示):由 ChatScreen 消费后置 null。
-/// 带sid/cwd 的是可跳转的任务完成通知,SnackBar 附「查看」动作回跳到该会话
-/// (path 可空:旧服务端 task_done 不带,回跳时退化为按会话 id 匹配)
+/// 站内通知(前台轻提示):由 ChatScreen 消费后置 null。任务完成提醒不走这里
+/// (走通知托盘 notice_ledger.dart);带 sid/cwd 的是可回跳形态,SnackBar 附「查看」动作
+/// 打开该会话(path 可空时回跳退化为按会话 id 匹配)
 class AppNotice {
   final String text;
   final String? sid; // 跳转目标会话 id
