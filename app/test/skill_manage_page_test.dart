@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/settings.dart';
+import 'package:pibuddy_app/skill_info.dart';
 import 'package:pibuddy_app/skill_prefs.dart';
 import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/widgets/skill_manage_page.dart';
@@ -311,5 +312,47 @@ void main() {
     await t.tap(find.byTooltip('关闭'));
     await t.pumpAndSettle();
     expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+  });
+
+  testWidgets('项目视图未信任:横幅带「信任本项目」→ POST /api/skills/trust → 采用响应里的 trusted=true,横幅消失', (t) async {
+    var trusted = false;
+    api.onGet = (p) => p == '/api/skills'
+        ? {...pack(skills), 'trusted': trusted}
+        : <String, dynamic>{};
+    api.onPost = (p, body) {
+      posts.add(body);
+      trusted = true;
+      return pack(skills);
+    };
+    await pump(t);
+    await t.tap(find.text('本项目'));
+    await t.pumpAndSettle();
+    expect(find.text('信任本项目'), findsOneWidget);
+    expect(find.textContaining('还没被 Pi 信任'), findsOneWidget);
+
+    await t.tap(find.text('信任本项目'));
+    await t.pumpAndSettle();
+    expect(api.posts.single, startsWith('/api/skills/trust?cwd=%2Fw%2Fproj'));
+    expect(find.text('信任本项目'), findsNothing);
+    expect(find.text('项目 · /w/proj · 1'), findsOneWidget);
+  });
+
+  testWidgets('详情「用过」行:服务端用量(命令/模型各几次)按路径对上;没有记录就不出这一行', (t) async {
+    MemStore.install();
+    await pump(t);
+    await t.tap(find.text('zeta'));
+    await t.pumpAndSettle();
+    expect(find.text('用过'), findsNothing);
+
+    SkillPrefs.instance.setUsage(const [
+      SkillUsage(key: '/h/alpha/SKILL.md', name: 'alpha', path: '/h/alpha/SKILL.md', command: 2, model: 1, last: '2026-12-10T10:00:00.000Z'),
+    ]);
+    await t.tap(find.byTooltip('关闭'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('alpha'));
+    await t.pumpAndSettle();
+    expect(find.text('用过'), findsOneWidget);
+    expect(find.text('3 次(命令 2 · 模型自动匹配 1),统计自本机 Pi 会话记录'), findsOneWidget);
+    expect(find.text('上次用'), findsOneWidget, reason: '服务端最近一次也进「上次用」');
   });
 }

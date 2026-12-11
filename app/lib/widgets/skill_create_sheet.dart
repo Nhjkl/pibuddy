@@ -119,7 +119,7 @@ class _SkillCreateSheetState extends State<SkillCreateSheet> {
             if (!widget.trusted) ...[
               const SizedBox(height: 4),
               Text(
-                '本项目尚未信任,Pi 不会加载这里的 skill;先在 Pi 里打开一次并信任',
+                '本项目尚未信任,Pi 不会加载这里的 skill;先在 Skill 管理页点「信任本项目」',
                 style: TextStyle(fontSize: T.fsMicro, color: p.dangerText),
               ),
             ],

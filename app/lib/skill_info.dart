@@ -49,3 +49,36 @@ class SkillInfo {
     valid: j['valid'] != false,
   );
 }
+
+/// skill 使用记录(GET /api/skills/usage 的项):服务端扫本机 Pi 会话 jsonl 得来,
+/// 命令触发 = 用户消息里的 <skill> 注入块(/skill:x 展开后的样子),模型触发 = assistant read 过 SKILL.md。
+/// key 是 SKILL.md 绝对路径;老会话里已搬走/删掉的 skill 退化成 `name:<名>`,所以查找要路径、名字两把钥匙。
+/// 只用来排序和展示,不做权限判断;旧服务端没这个路由时全为空。
+class SkillUsage {
+  final String key;
+  final String name;
+  final String path; // SKILL.md 绝对路径;老记录可能为空
+  final int command;
+  final int model;
+  final String? last; // 最近一次(ISO);null = 没解析出时间
+
+  const SkillUsage({
+    required this.key,
+    required this.name,
+    this.path = '',
+    this.command = 0,
+    this.model = 0,
+    this.last,
+  });
+
+  int get total => command + model;
+
+  factory SkillUsage.fromJson(Map<String, dynamic> j) => SkillUsage(
+    key: j['key'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    path: j['path'] as String? ?? '',
+    command: (j['command'] as num?)?.toInt() ?? 0,
+    model: (j['model'] as num?)?.toInt() ?? 0,
+    last: j['last'] as String?,
+  );
+}

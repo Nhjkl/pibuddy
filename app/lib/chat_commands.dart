@@ -429,6 +429,7 @@ TextFormField(
     if (fresh || skillsLoading) return;
     skillsLoading = true;
     _notify();
+    unawaited(ensureSkillUsage());
     try {
       final r = await api!.get('/api/skills', {'cwd': _cwd});
       if (_disposed) return;
@@ -453,6 +454,26 @@ TextFormField(
   /// skill 启停后(SSE skills_changed)作废缓存:下一次 ensureSkills 必重拉
   void invalidateSkills() {
     skillsAt = null;
+  }
+
+  /// 用量是附加信息:失败静默,面板照常按本机偏好(置顶/本机最近)排序;旧服务端没这个路由也一样
+  Future<void> ensureSkillUsage() async {
+    if (api == null) return;
+    final fresh =
+        skillUsageAt != null &&
+        DateTime.now().difference(skillUsageAt!) < const Duration(seconds: 60);
+    if (fresh) return;
+    skillUsageAt = DateTime.now(); // 先记时间:失败也要等下个 TTL 再试,别每次按键都打
+    try {
+      final r = await api!.get('/api/skills/usage', {'cwd': _cwd});
+      if (_disposed) return;
+      final list = [
+        for (final u in (r['usage'] as List? ?? const []))
+          if (u is Map) SkillUsage.fromJson(Map<String, dynamic>.from(u)),
+      ];
+      skillUsage = {for (final u in list) u.key: u};
+      SkillPrefs.instance.setUsage(list); // 排序在 SkillPrefs 里,和置顶/本机最近合并考虑
+    } catch (_) {}
   }
 
   void selectSkill(SkillInfo s) {

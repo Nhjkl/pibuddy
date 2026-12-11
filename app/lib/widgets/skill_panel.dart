@@ -149,7 +149,7 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
   Widget _row(SkillInfo s, ColorScheme cs) {
     final desc = s.description;
     final pinned = _prefs.isPinned(s.name);
-    final recent = !pinned && _prefs.isRecent(s.name);
+    final recent = !pinned && _prefs.isRecentAnywhere(s);
     return Material(
       type: MaterialType.transparency,
       child: InkWell(

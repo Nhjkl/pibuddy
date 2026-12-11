@@ -10,6 +10,7 @@ import { DefaultPackageManager, SettingsManager, getAgentDir } from "@earendil-w
 import { send, readBody } from "./http.mjs";
 import { createInflight } from "./concurrency.mjs";
 import { backup } from "./skills.mjs";
+import { isProjectTrusted, trustProject } from "./trust.mjs";
 
 const LIST_TTL = 30_000; // 列表缓存:settings 变动少;install/update/remove 后主动清
 
@@ -59,12 +60,13 @@ export function createPackages({ defaultCwd, gSend = () => {}, onChanged = () =>
   const inflight = createInflight();
   let active = null; // { source|null, cwd, started }
 
-  function makePm(cwd) {
+  function makePm(cwd, { trusted } = {}) {
     const agentDir = getAgentDir();
     return new DefaultPackageManager({
       cwd,
       agentDir,
-      settingsManager: SettingsManager.create(cwd, agentDir),
+      // 未信任的项目不读 .pi/settings.json(与 pi 一致);--local 安装是用户对着本项目的明确选择,按下去即信任
+      settingsManager: SettingsManager.create(cwd, agentDir, { projectTrusted: trusted ?? isProjectTrusted(cwd, agentDir) }),
       commandOutput: "capture", // 不碰终端:输出截尾进错误消息,git/ssh 不交互
     });
   }
@@ -136,11 +138,12 @@ export function createPackages({ defaultCwd, gSend = () => {}, onChanged = () =>
   // 长操作公共骨架:互斥(409)→ 备份 settings → 进度逐条推流 → 跑 → 清缓存/通知会话 → 回新列表
   async function runOp(cwd, { source, verb, scope = "user", job }) {
     if (active) return { code: 409, error: `已有${verb}在跑`, active: active.source ?? "all" };
+    if (scope === "project") trustProject(cwd, getAgentDir());
     backup(settingsFileFor(cwd, scope));
     active = { source, cwd, started: Date.now() };
     const events = [];
     try {
-      const pm = makePm(cwd);
+      const pm = makePm(cwd, { trusted: scope === "project" || undefined });
       pm.setProgressCallback((e) => {
         const ev = { t: "package_progress", cwd, source: e.source, action: e.action, type: e.type, message: e.message ?? "" };
         events.push(ev);

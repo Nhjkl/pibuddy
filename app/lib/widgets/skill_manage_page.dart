@@ -74,6 +74,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
   String _scope = 'user'; // user | project:两套 settings,各自独立的启停
   String _query = '';
   String? _busy; // 正在切换的 skill path:该行转圈,期间不接受第二次点击
+  bool _trusting = false; // 「信任本项目」请求在途
 
   bool get _project => _scope == 'project';
 
@@ -313,12 +314,58 @@ class _SkillManagePageState extends State<SkillManagePage> {
     );
   }
 
-  Widget _trustHint(BuildContext context) => _banner(
-    context,
-    icon: Icons.shield_outlined,
-    color: context.palette.warn,
-    text: '这个工作区还没被 Pi 信任:项目级 skill 与项目设置都不会加载。在终端对该目录跑一次 pi 并选择信任即可。',
-  );
+  /// 未信任横幅 + 「信任本项目」:服务端写 ~/.pi/agent/trust.json(与终端 pi 同一份决定),
+  /// 之后项目 skill 与 .pi 下的 packages/扩展/MCP 才会加载;活会话由服务端顺手 reload
+  Widget _trustHint(BuildContext context) {
+    final color = context.palette.warn;
+    final line = TextStyle(fontSize: T.fsMicro, height: 1.4, color: color);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(T.rInner),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.shield_outlined, size: 16, color: color)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '这个工作区还没被 Pi 信任:项目级 skill 与 .pi 下的 packages、扩展、MCP 配置都不会加载。信任会记到 ~/.pi/agent/trust.json,与终端 pi 共用。',
+                style: line,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _trusting ? null : _trustProject,
+            child: Text(_trusting ? '处理中' : '信任本项目'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _trustProject() async {
+    if (_trusting) return;
+    setState(() => _trusting = true);
+    try {
+      final r = await _api.post('/api/skills/trust?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}', const {});
+      if (mounted) {
+        setState(() {
+          _trusting = false;
+          _cat = SkillCatalog.fromJson(r);
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _trusting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('信任失败:${_describe(e)}')));
+    }
+  }
 
   Widget _diagBanner(BuildContext context, List<String> diags) {
     final color = context.palette.dangerText;
@@ -358,30 +405,6 @@ class _SkillManagePageState extends State<SkillManagePage> {
                 ),
               ],
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _banner(BuildContext context, {required IconData icon, required Color color, required String text}) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(T.rInner),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: color),
-            ),
-          ),
         ],
       ),
     );

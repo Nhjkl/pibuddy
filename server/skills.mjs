@@ -12,6 +12,8 @@ import path from "node:path";
 import { DefaultPackageManager, SettingsManager, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
 import { createInflight } from "./concurrency.mjs";
+import { skillUsageFor } from "./skill_usage.mjs";
+import { isProjectTrusted, trustProject } from "./trust.mjs";
 
 const SKILL_TTL = 60_000;
 const BACKUP_KEEP = 10; // settings.json.bak-<ts> 只留最近这么多份
@@ -207,28 +209,34 @@ function moveToTrash(src, trashDir) {
 export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = () => {} }) {
   const cache = new Map(); // cwd -> { at, payload }
   const inflight = createInflight(); // 同 cwd 并发请求只扫一次
+  const usageScanners = new Map(); // agentDir -> 扫描器(每文件偏移是状态,按 agentDir 各一份;测试会换目录)
 
-  async function resolveAll(cwd, agentDir, { project = true } = {}) {
+  async function resolveAll(cwd, agentDir, { project = true, trusted = true } = {}) {
     // 全局视角(忽略项目设置)用 agentDir 当 cwd:那里没有 .pi/settings.json 也未被信任,项目层即为空
     const pm = new DefaultPackageManager({
       cwd: project ? cwd : agentDir,
       agentDir,
-      settingsManager: SettingsManager.create(project ? cwd : agentDir, agentDir),
+      settingsManager: SettingsManager.create(project ? cwd : agentDir, agentDir, { projectTrusted: project && trusted }),
     });
     const resolved = await pm.resolve(() => Promise.resolve("skip")); // 缺包不装不报:列表/开关不能被一个坏包挂住
     return resolved;
   }
 
   // 两份解析:合并视图(真实会话看到的)+ 全局视图(忽略项目设置,项目三态的"继承态"从这里算)
-  async function resolveViews(cwd) {
+  async function resolveViews(cwd, { trusted = isProjectTrusted(cwd, getAgentDir()) } = {}) {
     const agentDir = getAgentDir();
-    const [main, inherited] = await Promise.all([resolveAll(cwd, agentDir), resolveAll(cwd, agentDir, { project: false })]);
+    const [main, inherited] = await Promise.all([
+      resolveAll(cwd, agentDir, { trusted }),
+      resolveAll(cwd, agentDir, { project: false }),
+    ]);
     return { agentDir, main, inherited };
   }
 
   async function buildPayload(cwd) {
-    const { agentDir, main, inherited } = await resolveViews(cwd);
-    const settingsManager = SettingsManager.create(cwd, agentDir);
+    const agentDir = getAgentDir();
+    // 未信任的项目:SDK 不读它的 .pi/settings.json,项目 skill/包也不解析——和真实会话、终端 pi 一致
+    const { main, inherited } = await resolveViews(cwd, { trusted: isProjectTrusted(cwd, agentDir) });
+    const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: isProjectTrusted(cwd, agentDir) });
     const project = settingsManager.getProjectSettings() ?? {};
     const inheritedByKey = new Map(inherited.skills.map((r) => [pathKey(r.path), r.enabled]));
     const diagnostics = [];
@@ -349,7 +357,9 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     const md = hit.metadata;
     // 项目 settings 用裸路径把全局项引进项目后,合并视图里它的 metadata 会变成 project:继承态要靠全局视图判定
     const inheritedGlobal = itemScope(md) === "user" || inherited.skills.some((r) => pathKey(r.path) === pathKey(p));
-    const settingsManager = SettingsManager.create(cwd, agentDir);
+    // 项目视图的开关是用户对着本项目明确按的:按下去就等于信任,写 .pi/settings.json 的前提也是已信任
+    if (scope === "project") trustProject(cwd, agentDir);
+    const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: scope === "project" || isProjectTrusted(cwd, agentDir) });
     const settingsFile = scope === "project" ? path.join(cwd, ".pi", "settings.json") : path.join(agentDir, "settings.json");
     let write;
     if (scope === "user") {
@@ -463,6 +473,22 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
       send(res, r.code ?? 200, r);
       return true;
     }
+    if (url.pathname === "/api/skills/usage" && req.method === "GET") {
+      // 用量是附加信息:扫不动也不该拖垮列表,失败回空数组
+      try {
+        const r = await skillUsageFor(getAgentDir(), usageScanners).scan({ force: url.searchParams.get("fresh") === "1" });
+        send(res, 200, r);
+      } catch (e) {
+        send(res, 200, { usage: [], files: 0, ms: 0, error: `扫描失败:${e?.message ?? e}` });
+      }
+      return true;
+    }
+    if (url.pathname === "/api/skills/trust" && req.method === "POST") {
+      trustProject(cwd, getAgentDir());
+      await notifyChanged(cwd, false);
+      send(res, 200, { ok: true, ...(await listFull(cwd, { force: true })) });
+      return true;
+    }
     if (url.pathname === "/api/skills/toggle" && req.method === "POST") {
       const r = await toggle(cwd, await readBody(req));
       send(res, r.code ?? 200, r);
@@ -477,6 +503,16 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
   };
   handleSkillsApi.clearCache = () => cache.clear();
   return handleSkillsApi;
+}
+
+// 活会话的 settingsManager 建会话时按当时的信任态建的;之后项目被信任了(trust.json 有记录),reload 前先把它翻过来,
+// 项目级 packages/扩展/MCP 才会跟着进来。只往"信任"方向翻:取消信任要新开会话才算
+function syncTrust(e) {
+  try {
+    if (e.settingsManager && !e.settingsManager.isProjectTrusted() && isProjectTrusted(e.cwd, getAgentDir())) {
+      e.settingsManager.setProjectTrusted(true);
+    }
+  } catch {}
 }
 
 // 技能变动同步到活会话:
@@ -496,6 +532,7 @@ export async function syncSkillsToSessions(live, cwd, { global = false, cmdLock 
         return;
       }
       e.skillsDirty = false;
+      syncTrust(e);
       await e.s.reload();
     };
     await (cmdLock ? cmdLock.run(id, run) : run()).catch(() => {});
@@ -508,6 +545,7 @@ export async function flushDirtySkills(entry) {
   if (entry.s.isStreaming || entry.s.isCompacting) return false;
   entry.skillsDirty = false;
   try {
+    syncTrust(entry);
     await entry.s.reload();
     return true;
   } catch {

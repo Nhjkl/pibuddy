@@ -425,6 +425,9 @@ test("全局 skill 改动时 onSkillsChanged 传 global=true 且清全 cwd 缓�
     const b1 = await call("GET", `/api/skills?cwd=${encodeURIComponent(cwdB)}`);
     assert.equal(b1.body.skills.find((s) => s.name === "g").enabled, true);
     const gPath = b1.body.skills.find((s) => s.name === "g").path;
+    // cwdA 有 .pi/skills:按 Pi 口径要先显式信任(与终端 pi 一样),项目 skill 才会加载
+    const t = await call("POST", `/api/skills/trust?cwd=${encodeURIComponent(cwdA)}`);
+    assert.equal(t.body.trusted, true);
     const a1 = await call("GET", `/api/skills?cwd=${encodeURIComponent(cwdA)}`);
     const pPath = a1.body.skills.find((s) => s.name === "p").path;
 
@@ -441,6 +444,49 @@ test("全局 skill 改动时 onSkillsChanged 传 global=true 且清全 cwd 缓�
     process.env.HOME = prevHome;
     if (prevAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = prevAgent;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("项目信任与 Pi 同口径:有 .pi/skills 但 trust.json 没记 → trusted:false、项目 skill 不加载;POST /api/skills/trust 写 trust.json 后加载;明确拒绝的目录仍算未信任", async () => {
+  const root = tmp();
+  const home = path.join(root, "home");
+  const agentDir = path.join(root, "agent");
+  const cwd = path.join(root, "proj");
+  const denied = path.join(root, "denied");
+  fs.mkdirSync(home, { recursive: true });
+  write(path.join(agentDir, "skills", "g", "SKILL.md"), skillMd("g", "global skill"));
+  write(path.join(cwd, ".pi", "skills", "p", "SKILL.md"), skillMd("p", "proj skill"));
+  write(path.join(denied, ".pi", "settings.json"), "{}");
+  write(path.join(agentDir, "trust.json"), JSON.stringify({ [denied]: false }));
+  process.env.HOME = home;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  const handle = createSkills({ defaultCwd: cwd });
+  const call = async (method, urlPath) => {
+    const res = mockRes();
+    await handle({ method, on() {}, destroy() {} }, res, new URL(`http://127.0.0.1${urlPath}`));
+    return { code: res.code, body: JSON.parse(res.body) };
+  };
+  const q = (c) => `cwd=${encodeURIComponent(c)}`;
+  try {
+    const a = await call("GET", `/api/skills?${q(cwd)}`);
+    assert.equal(a.body.trusted, false);
+    assert.equal(a.body.skills.some((s) => s.name === "p"), false, "未信任的项目 skill 不该出现");
+    assert.equal(a.body.skills.some((s) => s.name === "g"), true, "全局 skill 不受影响");
+
+    const t = await call("POST", `/api/skills/trust?${q(cwd)}`);
+    assert.equal(t.code, 200);
+    assert.equal(t.body.trusted, true);
+    assert.equal(t.body.skills.find((s) => s.name === "p")?.enabled, true);
+    const store = JSON.parse(fs.readFileSync(path.join(agentDir, "trust.json"), "utf8"));
+    assert.equal(Object.values(store).filter((v) => v === true).length, 1, "trust.json 记下这一条");
+    assert.equal(store[denied], false, "别的目录的决定不动");
+    const b = await call("GET", `/api/skills?${q(cwd)}&fresh=1`);
+    assert.equal(b.body.trusted, true);
+
+    const d = await call("GET", `/api/skills?${q(denied)}`);
+    assert.equal(d.body.trusted, false, "trust.json 里的拒绝优先于\"目录里有配置\"");
+  } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

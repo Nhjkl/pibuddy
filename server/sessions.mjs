@@ -2,12 +2,22 @@
 // 纯会话域,不含 HTTP 路由;modelRuntime 由组装根经 getModelRuntime() 注入(惰性);
 // 跨域回调经 hooks 注入(onSessionCreated/onSettled),避免 core↔workspaces/scripts 循环依赖。
 import fs from "node:fs";
-import { createAgentSession, SessionManager, DefaultResourceLoader, getAgentDir, createCodemodeExtension, createToolSearchExtension, createMcpExtension } from "@earendil-works/pi-coding-agent";
+import {
+  SettingsManager,
+  createAgentSession,
+  SessionManager,
+  DefaultResourceLoader,
+  getAgentDir,
+  createCodemodeExtension,
+  createToolSearchExtension,
+  createMcpExtension,
+} from "@earendil-works/pi-coding-agent";
 import { createCmdLock, createInflight } from "./concurrency.mjs";
 import { createSimplifyCache, simplifyMessage, toolPreview, toolTitle } from "./messages.mjs";
 import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_user.mjs";
 import { closeClients } from "./http.mjs";
 import { makeAutoName } from "./naming.mjs";
+import { isProjectTrusted } from "./trust.mjs";
 
 // provider 可能是字符串或 {id} 对象:统一折成 "provider/id" 全局模型 id(chatModels 与会话 model GET/POST 共用)
 export function modelId(m) {
@@ -89,18 +99,22 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
     const opts = { cwd: workdir, modelRuntime: (getModelRuntime() || undefined) };
     const sm = path ? SessionManager.open(path) : SessionManager.create(workdir);
     opts.sessionManager = sm;
+    // 项目信任与终端 pi 同口径(trust.json 优先):未信任的项目不加载它的 packages/扩展/MCP 配置;
+    // 之后用户信任了,技能同步时会把这份 settingsManager 翻成已信任再 reload
+    const settingsManager = SettingsManager.create(workdir, getAgentDir(), { projectTrusted: isProjectTrusted(workdir, getAgentDir()) });
     // MCP:SDK 默认不带 MCP/codemode/tool_search 扩展,这里装配后读 ~/.pi/agent/mcp.json。
     // 每会话独立 loader+实例:MCP 扩展内部状态是会话级的,共享实例会互踩;代价是每个在内存会话各持一套连接
     opts.resourceLoader = new DefaultResourceLoader({
       cwd: workdir,
       agentDir: getAgentDir(),
+      settingsManager,
       extensionFactories: [makeAskUserExtension(), createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
     });
     await opts.resourceLoader.reload();
 
     const { session } = await createAgentSession(opts);
     const id = session.sessionId;
-    const entry = { s: session, sm, clients: new Set(), cwd: workdir, naming: false, seq: 0, used: Date.now() };
+    const entry = { s: session, sm, settingsManager, clients: new Set(), cwd: workdir, naming: false, seq: 0, used: Date.now() };
     // mode:"rpc" 必须显式声明,否则 hasUI=false,ask_user 会被静默吞掉(默认 print 模式的坑);
     // uiContext 把工具里的 ctx.ui.select 接到 SSE 决策卡,空 {} 则 MCP 的 select 也会无声消失
     await session.bindExtensions({ uiContext: makeUiContext(entry, id, { broadcast, gSend }), mode: "rpc" }); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)

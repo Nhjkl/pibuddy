@@ -21,15 +21,17 @@ void main() {
           : <String, dynamic>{};
     final c = ChatController()..api = api;
     addTearDown(c.dispose);
+    int skillGets() => api.gets.where((g) => g == '/api/skills').length;
     await c.ensureSkills();
     expect(c.skills.map((s) => s.name), ['on', 'legacy']);
     expect(c.skills.first.enabled, isTrue);
 
     await c.ensureSkills();
-    expect(api.gets.length, 1, reason: '60s 内不重拉');
+    expect(skillGets(), 1, reason: '60s 内不重拉');
     c.invalidateSkills();
     await c.ensureSkills();
-    expect(api.gets.length, 2);
+    expect(skillGets(), 2);
+    expect(api.gets.where((g) => g == '/api/skills/usage'), hasLength(1), reason: '用量走独立 TTL:启停 skill 不重拉用量');
   });
 
   test('全局 SSE skills_changed → 联想列表重拉(不管 60s TTL)', () async {

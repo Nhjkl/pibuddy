@@ -116,7 +116,8 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
         if (f is Map) (f['rel'] as String? ?? '', f['size'] as int? ?? 0),
     ];
     final mtime = DateTime.tryParse('${d?['mtime'] ?? ''}');
-    final lastUsed = _prefs.lastUsed(s.name);
+    final lastUsed = _prefs.lastUsedAnywhere(s);
+    final usage = _prefs.usageOf(s);
     final pinned = _prefs.isPinned(s.name);
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
@@ -175,6 +176,15 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
           if (mtime != null) _meta(context, '修改', Text('${relTime(d!['mtime'] as String)} · ${_ymd(mtime)}', style: _plain(context))),
           if (lastUsed != null)
             _meta(context, '上次用', Text('${relTime(lastUsed.toIso8601String())} · ${_ymd(lastUsed)}', style: _plain(context))),
+          if (usage != null)
+            _meta(
+              context,
+              '用过',
+              Text(
+                '${usage.total} 次(命令 ${usage.command} · 模型自动匹配 ${usage.model}),统计自本机 Pi 会话记录',
+                style: _plain(context),
+              ),
+            ),
           if (d != null && d['truncated'] == true)
             _meta(context, '提示', Text('正文过长,只显示前 ${body.length} 个字符', style: _plain(context))),
           if (_error != null)

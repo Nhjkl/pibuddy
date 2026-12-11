@@ -4,7 +4,8 @@
 
 import fs from "node:fs";
 import { extractText } from "./messages.mjs";
-import { createAgentSession, SessionManager, DefaultResourceLoader, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, SessionManager, DefaultResourceLoader, SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { isProjectTrusted } from "./trust.mjs";
 
 // ---------- 会话命名工具 ----------
 // 剥掉客户端展开的 <skill …>…</skill> 注入块与 <think> 推理块(闭合块整块丢,含内文);
@@ -118,7 +119,12 @@ export function makeAutoName({ getModelRuntime, broadcast, gSend }) {
       // 纯文本问答,不装配任何工具;noExtensions 排除用户扩展——扩展的 before_provider_request
       // 钩子在 session_start 前处于未初始化状态(pi-redact 此时不放行请求),而命名会话不调
       // bindExtensions,session_start 永不触发,带扩展的钩子会把请求体整个换掉导致 400
-      const loader = new DefaultResourceLoader({ cwd: entry.cwd, agentDir: getAgentDir(), noExtensions: true });
+      const loader = new DefaultResourceLoader({
+        cwd: entry.cwd,
+        agentDir: getAgentDir(),
+        settingsManager: SettingsManager.create(entry.cwd, getAgentDir(), { projectTrusted: isProjectTrusted(entry.cwd, getAgentDir()) }),
+        noExtensions: true,
+      });
       await loader.reload();
       tmp = (await createAgentSession({
         cwd: entry.cwd,

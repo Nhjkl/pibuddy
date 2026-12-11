@@ -97,6 +97,7 @@ class FakeServer {
   int listStatus = 200;
   Duration listDelay = Duration.zero;
   List<Map<String, dynamic>> skills = []; // GET /api/skills
+  List<Map<String, dynamic>> skillUsage = []; // GET /api/skills/usage(扫会话 jsonl 的用量;默认空)
   int unknownStatus = 200; // 未命中任何路由的路径
   /// 自定义路由,键 'METHOD /path' 或 '/path'(任意方法);请求体已预读。
   /// 命中即不再走默认逻辑。
@@ -254,6 +255,7 @@ class FakeServer {
     }
     if (path == '/api/models') return json(req, {'models': []});
     if (path == '/api/skills') return json(req, {'skills': skills});
+    if (path == '/api/skills/usage') return json(req, {'usage': skillUsage, 'files': 0, 'ms': 1});
     req.response.statusCode = unknownStatus;
     if (unknownStatus == 200) return json(req, <String, dynamic>{});
     return req.response.close();

@@ -110,4 +110,37 @@ void main() {
     expect(prefs.lastUsed('ancient'), isNull);
     expect(prefs.lastUsed('fresh'), now);
   });
+
+  test('服务端用量参与排序:30 天内(服务端或本机)用过优先且越近越靠前;都没用过时历史用量多的在前;路径/名字两把钥匙', () async {
+    MemStore.install();
+    final now = DateTime(2026, 6, 1, 12, 0);
+    final prefs = SkillPrefs(clock: () => now);
+    SkillInfo at(String name, String path) => SkillInfo(name: name, path: path);
+    prefs.setUsage([
+      SkillUsage(key: '/h/srv-recent/SKILL.md', name: 'srv-recent', path: '/h/srv-recent/SKILL.md', command: 2, last: now.subtract(const Duration(days: 2)).toIso8601String()),
+      SkillUsage(key: '/h/heavy/SKILL.md', name: 'heavy', path: '/h/heavy/SKILL.md', command: 5, model: 4, last: now.subtract(const Duration(days: 60)).toIso8601String()),
+      SkillUsage(key: 'name:ghost', name: 'ghost', command: 1, last: now.subtract(const Duration(days: 1)).toIso8601String()),
+    ]);
+    await prefs.markUsed('local'); // 本机今天点过
+
+    final list = [
+      at('plain', '/h/plain/SKILL.md'),
+      at('heavy', '/h/heavy/SKILL.md'),
+      at('srv-recent', '/h/srv-recent/SKILL.md'),
+      at('local', '/h/local/SKILL.md'),
+      at('ghost', '/moved/ghost/SKILL.md'), // 路径已变:按名字对上老记录
+    ];
+    list.sort((a, b) => prefs.compareForPanel(a, b, ''));
+    expect(list.map((s) => s.name).toList(), ['local', 'ghost', 'srv-recent', 'heavy', 'plain']);
+
+    expect(prefs.isRecentAnywhere(at('srv-recent', '/h/srv-recent/SKILL.md')), isTrue);
+    expect(prefs.isRecentAnywhere(at('heavy', '/h/heavy/SKILL.md')), isFalse, reason: '60 天前不算最近,但用量大仍排在没用过之前');
+    expect(prefs.isRecent('srv-recent'), isFalse, reason: 'isRecent 只看本机点选');
+    expect(prefs.usageOf(at('ghost', '/moved/ghost/SKILL.md'))?.total, 1);
+    expect(prefs.usageOf(at('plain', '/h/plain/SKILL.md')), isNull);
+    expect(
+      prefs.lastUsedAnywhere(at('srv-recent', '/h/srv-recent/SKILL.md')),
+      now.subtract(const Duration(days: 2)),
+    );
+  });
 }

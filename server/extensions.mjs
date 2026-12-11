@@ -4,9 +4,10 @@
 // 展示是锦上添花,不能挂——与 skills.mjs 同一套兜底结构。
 import fs from "node:fs";
 import path from "node:path";
-import { DefaultResourceLoader, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { DefaultResourceLoader, SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { send } from "./http.mjs";
 import { createInflight } from "./concurrency.mjs";
+import { isProjectTrusted } from "./trust.mjs";
 
 const EXT_TTL = 60_000;
 
@@ -93,6 +94,8 @@ export function createExtensions({ defaultCwd }) {
         const loader = new DefaultResourceLoader({
           cwd,
           agentDir: getAgentDir(),
+          // 项目信任与终端 pi 同口径:未信任的项目不加载它的 .pi 配置与项目扩展
+          settingsManager: SettingsManager.create(cwd, getAgentDir(), { projectTrusted: isProjectTrusted(cwd, getAgentDir()) }),
           // 扩展就是列表本体,必须加载;模板/主题/上下文文件进不了插件列表,白费工夫
           noPromptTemplates: true,
           noThemes: true,

@@ -77,6 +77,8 @@ class ChatController extends ChangeNotifier {
   bool skillsLoading = false; // 首拉骨架屏
   DateTime? skillsAt; // 60s TTL;过期后台刷新不阻塞输入(面板先用旧列表)
   SkillInfo? selectedSkill; // 已选待发 skill(tag):发送时拼 /skill:name 前缀
+  Map<String, SkillUsage> skillUsage = const {}; // key -> 本机 Pi 会话里的用量(/ 面板排序、详情「用过几次」)
+  DateTime? skillUsageAt; // 60s TTL;与 skills 分开计时——启停 skill 不改变历史用量
   bool busy = false; // a run is streaming
   // 服务端时钟 − 客户端时钟(ms):由用户消息回显/轮结束事件顺手估,折叠条活表用它换算,
   // 手机与 PC 钟差几秒时收敛值不会跳;估不出来按 0
