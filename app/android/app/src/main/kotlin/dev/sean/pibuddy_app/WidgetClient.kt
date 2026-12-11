@@ -1,0 +1,286 @@
+package dev.sean.pibuddy_app
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+
+sealed interface AnswerResult {
+    data object Ok : AnswerResult
+    data object Expired : AnswerResult
+    data class Error(val message: String) : AnswerResult
+}
+
+/**
+ * 桌面小组件轻量 HTTP 客户端:纯 HttpURLConnection,不引入第三方网络库,不启动 Flutter 引擎。
+ * 优先走 `GET /api/status`;遇到尚未重启的老服务端(404)自动降级到 `/api/workspaces` +
+ * `/api/events`(首帧 hello 即断) + `/api/sessions/:id/messages`,保证装包立即可用。
+ */
+object WidgetClient {
+    private const val CONNECT_TIMEOUT_MS = 4500
+    private const val READ_TIMEOUT_MS = 5000
+
+    fun fetchStatus(cfg: WidgetConfig, prev: WidgetState): WidgetState? {
+        if (!cfg.configured) return null
+        val direct = tryGetJson(cfg, "/api/status")
+        if (direct != null && direct.first == 200 && direct.second != null) {
+            return parseStatusEndpoint(direct.second!!, cfg, prev)
+        }
+        // 老服务端无 /api/status(404):降级使用现有接口拼出完整运行态与决策卡选项
+        if (direct != null && direct.first == 404) {
+            return fetchLegacyStatus(cfg, prev)
+        }
+        return null
+    }
+
+    fun submitAnswer(cfg: WidgetConfig, sid: String, reqId: String, value: String): AnswerResult {
+        if (!cfg.configured) return AnswerResult.Error("未配置服务器")
+        val body = JSONObject().apply {
+            put("id", reqId)
+            put("value", value.trim())
+        }.toString()
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = openConn(cfg, "POST", "/api/sessions/$sid/ui_response")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
+            val code = conn.responseCode
+            when (code) {
+                in 200..299 -> AnswerResult.Ok
+                410 -> AnswerResult.Expired
+                else -> AnswerResult.Error("HTTP $code")
+            }
+        } catch (_: Throwable) {
+            AnswerResult.Error("网络不可达")
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun parseStatusEndpoint(j: JSONObject, cfg: WidgetConfig, prev: WidgetState): WidgetState {
+        val now = System.currentTimeMillis()
+        val running = j.optInt("running", 0)
+        val sessions = j.optJSONArray("sessions")
+        val asksArr = j.optJSONArray("asks")
+        val askCount = asksArr?.length() ?: 0
+        val ask = if (asksArr != null && asksArr.length() > 0) {
+            parseAskItem(asksArr.optJSONObject(0), cfg.cwd)
+        } else null
+
+        val firstRunning = if (sessions != null && sessions.length() > 0) {
+            sessions.optJSONObject(0)
+        } else null
+
+        val status = when {
+            ask != null -> "ask"
+            running > 0 -> "running"
+            else -> "idle"
+        }
+
+        val cwd = ask?.cwd?.ifBlank { null }
+            ?: firstRunning?.optString("cwd", "")?.ifBlank { null }
+            ?: prev.cwd.ifBlank { cfg.cwd }
+        val sid = ask?.sid?.ifBlank { null }
+            ?: firstRunning?.optString("id", "")?.ifBlank { null }
+            ?: prev.sessionId
+        val sName = ask?.sessionName?.ifBlank { null }
+            ?: firstRunning?.optString("name", "")?.ifBlank { null }
+            ?: prev.sessionName
+        val sPath = ask?.path?.ifBlank { null }
+            ?: firstRunning?.optString("path", "")?.ifBlank { null }
+            ?: prev.sessionPath
+
+        return WidgetState(
+            status = status,
+            cwd = cwd,
+            workspaceName = WidgetStore.workspaceLabel(cwd),
+            sessionId = sid,
+            sessionName = sName,
+            sessionPath = sPath,
+            runningCount = running,
+            unreadCount = prev.unreadCount,
+            askCount = askCount,
+            ask = ask,
+            updatedAt = now,
+        )
+    }
+
+    private fun parseAskItem(item: JSONObject?, fallbackCwd: String): WidgetAskState? {
+        if (item == null) return null
+        val sid = item.optString("id", "")
+        val req = item.optJSONObject("req") ?: return null
+        val reqId = req.optString("id", "")
+        val title = req.optString("title", "")
+        if (sid.isBlank() || reqId.isBlank() || title.isBlank()) return null
+        val cwd = item.optString("cwd", "").ifBlank { fallbackCwd }
+        val name = item.optString("name", "").ifBlank { WidgetStore.workspaceLabel(cwd) }
+        val path = item.optString("path", "")
+        val opts = parseStringList(req.optJSONArray("options"))
+        val rec = req.optInt("recommended", 0).coerceAtLeast(0)
+        val deadline = if (req.has("deadline") && !req.isNull("deadline")) {
+            req.optLong("deadline")
+        } else null
+        return WidgetAskState(
+            sid = sid,
+            reqId = reqId,
+            sessionName = name,
+            cwd = cwd,
+            path = path,
+            title = title,
+            options = opts,
+            recommended = rec,
+            deadline = deadline,
+        )
+    }
+
+    /** 老服务端兜底:workspaces 拿运行数 + events 首帧 hello 拿 asks + messages 拿选项 */
+    private fun fetchLegacyStatus(cfg: WidgetConfig, prev: WidgetState): WidgetState? {
+        val now = System.currentTimeMillis()
+        val wsResp = tryGetJson(cfg, "/api/workspaces") ?: return null
+        if (wsResp.first !in 200..299 || wsResp.second == null) return null
+
+        var runningTotal = 0
+        var activeCwd = prev.cwd.ifBlank { cfg.cwd }
+        val wsArr = wsResp.second!!.optJSONArray("workspaces")
+        if (wsArr != null) {
+            for (i in 0 until wsArr.length()) {
+                val w = wsArr.optJSONObject(i) ?: continue
+                val r = w.optInt("running", 0)
+                if (r > 0) {
+                    if (runningTotal == 0) {
+                        val c = w.optString("cwd", "")
+                        if (c.isNotBlank()) activeCwd = c
+                    }
+                    runningTotal += r
+                }
+            }
+        }
+
+        val helloAsks = fetchHelloAsks(cfg)
+        val askCount = helloAsks?.length() ?: 0
+        var ask: WidgetAskState? = null
+        if (helloAsks != null && helloAsks.length() > 0) {
+            val first = helloAsks.optJSONObject(0)
+            if (first != null) {
+                val sid = first.optString("id", "")
+                val reqId = first.optString("reqId", "")
+                val title = first.optString("title", "")
+                val askCwd = first.optString("cwd", "").ifBlank { activeCwd }
+                val askPath = first.optString("path", "")
+                val detail = if (sid.isNotBlank()) fetchPendingUi(cfg, sid) else null
+                if (sid.isNotBlank() && title.isNotBlank()) {
+                    ask = WidgetAskState(
+                        sid = sid,
+                        reqId = detail?.optString("id", "")?.ifBlank { reqId } ?: reqId,
+                        sessionName = WidgetStore.workspaceLabel(askCwd),
+                        cwd = askCwd,
+                        path = askPath,
+                        title = detail?.optString("title", "")?.ifBlank { title } ?: title,
+                        options = parseStringList(detail?.optJSONArray("options")),
+                        recommended = detail?.optInt("recommended", 0)?.coerceAtLeast(0) ?: 0,
+                        deadline = if (detail != null && detail.has("deadline") && !detail.isNull("deadline")) {
+                            detail.optLong("deadline")
+                        } else null,
+                    )
+                }
+            }
+        }
+
+        val status = when {
+            ask != null -> "ask"
+            runningTotal > 0 -> "running"
+            else -> "idle"
+        }
+        val finalCwd = ask?.cwd?.ifBlank { null } ?: activeCwd
+        return WidgetState(
+            status = status,
+            cwd = finalCwd,
+            workspaceName = WidgetStore.workspaceLabel(finalCwd),
+            sessionId = ask?.sid ?: prev.sessionId,
+            sessionName = ask?.sessionName ?: prev.sessionName,
+            sessionPath = ask?.path ?: prev.sessionPath,
+            runningCount = runningTotal,
+            unreadCount = prev.unreadCount,
+            askCount = askCount,
+            ask = ask,
+            updatedAt = now,
+        )
+    }
+
+    /** 短连 /api/events 读完首帧 hello 后立即关闭,不占常驻连接 */
+    private fun fetchHelloAsks(cfg: WidgetConfig): JSONArray? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = openConn(cfg, "GET", "/api/events")
+            conn.setRequestProperty("Accept", "text/event-stream")
+            if (conn.responseCode !in 200..299) return null
+            BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { br ->
+                var lines = 0
+                while (lines < 16) {
+                    val line = br.readLine() ?: break
+                    lines++
+                    if (line.startsWith("data:")) {
+                        val payload = line.removePrefix("data:").trim()
+                        val j = JSONObject(payload)
+                        if (j.optString("t") == "hello") {
+                            return j.optJSONArray("asks")
+                        }
+                        break
+                    }
+                }
+            }
+            null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun fetchPendingUi(cfg: WidgetConfig, sid: String): JSONObject? {
+        val resp = tryGetJson(cfg, "/api/sessions/$sid/messages") ?: return null
+        if (resp.first !in 200..299 || resp.second == null) return null
+        val pu = resp.second!!.optJSONArray("pendingUi") ?: return null
+        return if (pu.length() > 0) pu.optJSONObject(0) else null
+    }
+
+    private fun tryGetJson(cfg: WidgetConfig, path: String): Pair<Int, JSONObject?>? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = openConn(cfg, "GET", path)
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: ""
+            val json = if (text.isNotBlank()) try { JSONObject(text) } catch (_: Throwable) { null } else null
+            code to json
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun openConn(cfg: WidgetConfig, method: String, path: String): HttpURLConnection {
+        val base = cfg.serverUrl.trimEnd('/')
+        val conn = (URL("$base$path").openConnection() as HttpURLConnection)
+        conn.requestMethod = method
+        conn.connectTimeout = CONNECT_TIMEOUT_MS
+        conn.readTimeout = READ_TIMEOUT_MS
+        conn.setRequestProperty("Authorization", "Bearer ${cfg.token}")
+        conn.setRequestProperty("Accept", "application/json")
+        return conn
+    }
+
+    private fun parseStringList(arr: JSONArray?): List<String> = buildList {
+        if (arr == null) return@buildList
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i, "").trim()
+            if (s.isNotEmpty()) add(s)
+        }
+    }
+}

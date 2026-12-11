@@ -77,8 +77,11 @@ extension ChatCommands on ChatController {
     if (!kIsWeb) unawaited(checkVersion()); // Android 启动静默查新版(web 永远是最新)
     Notifier.onOpen = openAsk; // 通知点击回跳(含冷启动 payload)
     unawaited(Notifier.consumeLaunch());
-    // 外部派活(pibuddy:// 链接 / 分享面板 / 选中文字):时序同上,就绪后消费冷启动攒下的
+    // 外部派活与桌面小组件直跳(pibuddy://run | pibuddy://open | 分享面板 / 选中文字):
+    // 就绪后消费冷启动攒下的
     Deeplinker.onDispatch = dispatchPrompt;
+    Deeplinker.onOpenSession = (t) =>
+        openSession(sid: t.sid, cwd: t.cwd, path: t.path);
     unawaited(Deeplinker.consume());
   }
 
@@ -193,6 +196,11 @@ extension ChatCommands on ChatController {
       await newSession();
     }
     api = Api(settings);
+    WidgetSync.syncConfig(
+      serverUrl: settings.serverUrl,
+      token: settings.token,
+      cwd: settings.cwd,
+    );
     unawaited(ledger.ensureLoaded());
     ledger.watch();
     _refreshScripts();

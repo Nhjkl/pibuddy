@@ -34,4 +34,38 @@ void main() {
       expect(d?.cwd, isNull);
     });
   });
+
+  group('SessionTarget.parse', () {
+    test('完整参数解析(sid + cwd + path)', () {
+      final t = SessionTarget.parse(
+        'pibuddy://open?sid=s1&cwd=%2Fhome%2Fsean%2Fpibuddy&path=%2Ftmp%2Fs1.jsonl',
+      );
+      expect(t, isNotNull);
+      expect(t!.sid, 's1');
+      expect(t.cwd, '/home/sean/pibuddy');
+      expect(t.path, '/tmp/s1.jsonl');
+    });
+
+    test('无 path 或空 path 视为 null', () {
+      final t = SessionTarget.parse('pibuddy://open?sid=s2&cwd=%2Fwork&path=');
+      expect(t, isNotNull);
+      expect(t!.sid, 's2');
+      expect(t.cwd, '/work');
+      expect(t.path, isNull);
+    });
+
+    test('仅 path + cwd 也允许打开', () {
+      final t = SessionTarget.parse('pibuddy://open?cwd=%2Fwork&path=%2Fp.jsonl');
+      expect(t, isNotNull);
+      expect(t!.sid, '');
+      expect(t.path, '/p.jsonl');
+    });
+
+    test('非 open host 或缺关键字段返回 null', () {
+      expect(SessionTarget.parse('pibuddy://run?sid=s1&cwd=/w'), isNull);
+      expect(SessionTarget.parse('pibuddy://open?sid=s1'), isNull);
+      expect(SessionTarget.parse('pibuddy://open?cwd=/w'), isNull);
+      expect(SessionTarget.parse('https://example.com/open?sid=s1&cwd=/w'), isNull);
+    });
+  });
 }

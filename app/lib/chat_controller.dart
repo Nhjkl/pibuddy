@@ -24,6 +24,7 @@ import 'skill_info.dart';
 import 'skill_prefs.dart';
 import 'transcript.dart';
 import 'util.dart';
+import 'widget_sync.dart';
 import '../store.dart';
 import 'settings.dart';
 
@@ -226,8 +227,29 @@ class ChatController extends ChangeNotifier {
     _notifPending = true;
     scheduleMicrotask(() {
       _notifPending = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed) {
+        notifyListeners();
+        _syncWidget();
+      }
     });
+  }
+
+  /// 将当前运行态/决策卡状态同步给 Android 桌面小组件(签名未变时内部 no-op)
+  void _syncWidget() {
+    WidgetSync.syncSnapshot(
+      configured: settings.serverUrl.isNotEmpty && settings.token.isNotEmpty,
+      connected: connected,
+      gConnected: gConnected,
+      busy: busy,
+      cwd: _cwd,
+      sessionId: sessionId,
+      sessionName: sessionName,
+      sessionPath: _safeCurPath,
+      pendingReq: pendingReq,
+      bgAsks: bgAsks,
+      bgAskMeta: bgAskMeta,
+      unreadCount: noticeTotal,
+    );
   }
 
   /// 立即同步通知一次(不走 [_notify] 的微任务合并)。extension 不是子类,

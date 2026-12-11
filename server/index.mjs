@@ -120,6 +120,22 @@ async function route(req, res) {
     return;
   }
 
+  // 轻量运行态快照(供手机桌面小组件独立刷新):零磁盘 IO,只读内存 live 表与未决决策卡完整选项
+  if (url.pathname === "/api/status" && req.method === "GET") {
+    const running = [];
+    const asks = [];
+    for (const [id, e] of core.live) {
+      const name = e.sm?.getSessionName?.() || "";
+      if (e.s.isStreaming) {
+        running.push({ id, name, cwd: e.cwd, path: e.s.sessionFile });
+      }
+      for (const [, h] of e.askBridge?.pending ?? []) {
+        asks.push({ id, name, cwd: e.cwd, path: e.s.sessionFile, req: h.req });
+      }
+    }
+    return send(res, 200, { running: running.length, sessions: running, asks, ts: Date.now() });
+  }
+
   if (url.pathname === "/api/models" && req.method === "GET") {
     return send(res, 200, { models: await core.chatModels() });
   }

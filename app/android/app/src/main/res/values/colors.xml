@@ -1,4 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0A0F1E</color>
+
+    <!-- 桌面小组件配色(浅色「晨雾」:对齐 app/lib/tokens.dart light) -->
+    <color name="widget_surface">#F8FAFC</color>
+    <color name="widget_stroke">#1A0F172A</color>
+    <color name="widget_ink">#0F172A</color>
+    <color name="widget_ink_muted">#475569</color>
+    <color name="widget_ink_faint">#64748B</color>
+    <color name="widget_accent">#0E7490</color>
+    <color name="widget_accent_bg">#1ACFFAFE</color>
+    <color name="widget_accent_fill">#CFFAFE</color>
+    <color name="widget_accent_stroke">#550E7490</color>
+    <color name="widget_accent_ink">#164E63</color>
+    <color name="widget_chip_bg">#E9EEF6</color>
+    <color name="widget_opt_bg">#EDF1F9</color>
+    <color name="widget_opt_stroke">#1A0F172A</color>
+    <color name="widget_status_ask">#D97706</color>
+    <color name="widget_status_running">#0E7490</color>
+    <color name="widget_status_idle">#047857</color>
+    <color name="widget_status_offline">#64748B</color>
 </resources>

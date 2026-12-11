@@ -48,6 +48,30 @@ class MainActivity : FlutterActivity() {
                 }
                 links = ch
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pibuddy/widget")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "syncConfig" -> {
+                        val url = call.argument<String>("serverUrl") ?: ""
+                        val token = call.argument<String>("token") ?: ""
+                        val cwd = call.argument<String>("cwd") ?: ""
+                        WidgetStore.saveConfig(applicationContext, url, token, cwd)
+                        PiBuddyWidgetProvider.updateAll(applicationContext)
+                        result.success(null)
+                    }
+                    "syncSnapshot" -> {
+                        val raw = call.arguments as? String
+                        if (!raw.isNullOrBlank()) {
+                            WidgetStore.saveSnapshotJson(applicationContext, raw)
+                            PiBuddyWidgetProvider.updateAll(applicationContext)
+                            PiBuddyWidgetProvider.fillMissingAskOptionsIfNeeded(applicationContext)
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     /// singleTop:已在栈顶时新 intent 走这里而非重建 Activity
