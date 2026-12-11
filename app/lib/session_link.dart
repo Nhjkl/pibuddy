@@ -207,6 +207,9 @@ class SessionLink {
     if (!connected && _sid != null && !_disposed) {
       rTimer?.cancel();
       rTimer = null;
+      // 后台期间阶梯常已爬到 30s 上限;触发这里即人回来了/网络环境已换,台阶作废。
+      // 解锁后 WiFi 重关联的头一次尝试多半失败,不归零就要干等旧台阶(最长 30s+)才下一跳
+      rTries = 0;
       reconnect();
     }
   }

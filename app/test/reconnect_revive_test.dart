@@ -108,6 +108,30 @@ void main() {
     expect(ErrorLog.entries.any((e) => e.contains('SSE HTTP')), isFalse);
   });
 
+  test('T11 黑屏回来阶梯已到上限:reconnectNow 立即重连且退避从头爬,不带着 30s 台阶干等', () async {
+    fake.eventsFailCount = 999;
+    fake.eventsStatus = 503; // 非 404 非 SseUnreachable:rTries≥2 后每级先 revive(也 503)再继续爬
+    fake.listStatus = 503;
+    final c = mk();
+    addTearDown(c.dispose);
+
+    await c.useSession('s9', '旧会话');
+    // 爬满 6 级失败:rTries 已到上限,600ms(30s×20ms)的重连定时器在途
+    expect(await until(() => fake.eventsHits >= 7), isTrue);
+
+    c.reconnectNow(); // 模拟切回前台:后台爬出的台阶必须作废
+    expect(
+      await until(() => fake.eventsHits >= 9, ms: 2000),
+      isTrue,
+      reason: '立即一跳 + 40ms 后一跳,两跳都该很快发生',
+    );
+    final g78 = fake.eventsAt[7] - fake.eventsAt[6];
+    final g89 = fake.eventsAt[8] - fake.eventsAt[7];
+    expect(g78, lessThan(200), reason: 'reconnectNow 要取消在途的 600ms 台阶,立即重连');
+    expect(g89, greaterThanOrEqualTo(35), reason: '失败后下一跳从 2s(40ms) 级重新爬');
+    expect(g89, lessThan(300), reason: '不能落回 600ms 上限台阶');
+  });
+
   test('T2 /events 401 → 不假在线,阶梯间隔递增不被清零;服务端恢复后一次连通', () async {
     fake.eventsFailCount = 4;
     fake.eventsStatus = 401;
