@@ -1,9 +1,9 @@
 part of 'settings_screen.dart';
 
-// ---------------- 通用资源列表页(MCP/Skill) ----------------
+// ---------------- 通用资源列表页(MCP/插件) ----------------
 
-/// MCP/Skill 只读列表:Stateful 持有 future(避免重建重复请求),
-/// 失败给出内联错误 + 重试按钮
+/// MCP/插件只读列表:Stateful 持有 future(避免重建重复请求),
+/// 失败给出内联错误 + 重试按钮。Skill 已改走 skill_manage_page.dart(要启停/详情)
 class _AssetListPage extends StatefulWidget {
   final Settings settings;
   final String title;
@@ -94,13 +94,12 @@ class _AssetListPageState extends State<_AssetListPage> {
               ),
             );
           }
-          final isSkill = widget.title.contains('Skill');
           return ListView.builder(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
             itemCount: items.length,
             itemBuilder: (_, i) {
               final (name, desc) = items[i];
-              final color = isSkill ? cs.secondary : cs.primary;
+              final color = cs.primary;
               // 卡片行样式对齐 workspace/sessions 弹层(fillSubtle 圆角 + 剩色头像图标)
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -116,9 +115,7 @@ class _AssetListPageState extends State<_AssetListPage> {
                       radius: 17,
                       backgroundColor: color.withValues(alpha: 0.13),
                       child: Icon(
-                        isSkill
-                            ? Icons.auto_awesome_outlined
-                            : Icons.extension_outlined,
+                        Icons.extension_outlined,
                         size: 17,
                         color: color,
                       ),

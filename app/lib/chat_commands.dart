@@ -419,7 +419,8 @@ TextFormField(
 
   // ---- skill 联想 ----
 
-  /// 首次输入 / 时懒加载;60s TTL,过期后台刷新(stale-while-revalidate)
+  /// 首次输入 / 时懒加载;60s TTL,过期后台刷新(stale-while-revalidate)。
+  /// 联想只给「启用且有效」的项:被管理页关掉 / SKILL.md 坏掉的 skill 不能被 / 选中
   Future<void> ensureSkills() async {
     if (api == null) return;
     final fresh =
@@ -434,7 +435,7 @@ TextFormField(
       skills = [
         for (final s in (r['skills'] as List? ?? const []))
           if (s is Map) SkillInfo.fromJson(Map<String, dynamic>.from(s)),
-      ];
+      ].where((info) => info.enabled && info.valid).toList();
       skillsAt = DateTime.now();
     } catch (_) {
       // 失败保留旧列表;从未成功过才提示,下次输入 / 自动重试
@@ -447,6 +448,11 @@ TextFormField(
         _notify();
       }
     }
+  }
+
+  /// skill 启停后(SSE skills_changed)作废缓存:下一次 ensureSkills 必重拉
+  void invalidateSkills() {
+    skillsAt = null;
   }
 
   void selectSkill(SkillInfo s) {

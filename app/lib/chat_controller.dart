@@ -20,10 +20,13 @@ import 'notify.dart';
 import 'scripts.dart';
 import 'notice_ledger.dart';
 import 'session_link.dart';
+import 'skill_info.dart';
 import 'transcript.dart';
 import 'util.dart';
 import '../store.dart';
 import 'settings.dart';
+
+export 'skill_info.dart'; // SkillInfo 随门面一起对外(联想面板/管理页只 import 这里)
 
 part 'chat_commands.dart';
 part 'chat_events.dart';
@@ -41,28 +44,6 @@ class RunStripAnchor {
   final GlobalKey key = GlobalKey();
   double? top; // 折叠条顶部在列表内容中的位置(scroll.pixels 同系)
   double height = 40;
-}
-
-/// 输入栏 / 联想用 skill 元信息(GET /api/skills)
-class SkillInfo {
-  final String name;
-  final String description;
-  final String source; // global | project
-  final bool disableModelInvocation; // 仅 /skill: 强制触发,面板行加锁标
-
-  const SkillInfo({
-    required this.name,
-    this.description = '',
-    this.source = 'global',
-    this.disableModelInvocation = false,
-  });
-
-  factory SkillInfo.fromJson(Map<String, dynamic> j) => SkillInfo(
-    name: j['name'] as String? ?? '',
-    description: j['description'] as String? ?? '',
-    source: j['source'] as String? ?? 'global',
-    disableModelInvocation: j['disableModelInvocation'] == true,
-  );
 }
 
 class ChatController extends ChangeNotifier {
@@ -162,6 +143,11 @@ class ChatController extends ChangeNotifier {
     serverUrl: () => settings.serverUrl,
     gen: () => _sessGen,
     onScriptsChanged: () => _refreshScripts(force: true),
+    // 管理页刚启停了 skill(或别的客户端改了 settings):联想列表立即重拉,过期时间作废
+    onSkillsChanged: () {
+      invalidateSkills();
+      ensureSkills();
+    },
   );
   List<NoticeEntry> get notices => ledger.notices;
   int get noticeTotal => ledger.noticeTotal;

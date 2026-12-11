@@ -11,6 +11,7 @@ import 'dialogs.dart';
 import 'log_screen.dart';
 import '../store.dart';
 import '../settings.dart';
+import 'skill_manage_page.dart';
 
 part 'asset_list_page.dart';
 part 'cwd_picker.dart';
@@ -497,15 +498,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ];
       });
 
-  void _openSkills(BuildContext context) =>
-      _openList(context, 'Skills', (api) async {
-        final r = await api.get('/api/skills');
-        return [
-          // 与 /skill 联想面板共用同一端点(shape: name/description/source/path/...)
-          for (final s in (r['skills'] ?? []) as List)
-            (s['name'] as String, s['description'] as String? ?? ''),
-        ];
-      });
+  // Skill 管理页自带启停/详情,不走通用只读列表;cwd 取设置页当前工作区(项目视图针对它)
+  void _openSkills(BuildContext context) => Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => SkillManagePage(settings: widget.settings)),
+  );
 
   void _openExtensions(BuildContext context) =>
       _openList(context, '插件', (api) async {

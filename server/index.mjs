@@ -38,7 +38,17 @@ const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, ho
 wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd, unloadEntry: core.unloadEntry });
 // 项目脚本(.agents/scripts 规范):运行器+目录监听收进 scripts_routes.mjs;变了走全局通道 scripts_changed
 scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd, disableScripts: config.disableScripts });
-const handleSkillsApi = createSkills({ defaultCwd: config.defaultCwd });
+const handleSkillsApi = createSkills({
+  defaultCwd: config.defaultCwd,
+  gSend: core.gSend, // 启停后走全局通道 skills_changed,客户端联想列表自动重拉
+  // 同 cwd 的空闲活会话立即 reload(skill 开关即时生效);在跑的会话不动,下一轮开始前也不会用到旧列表之外的 skill
+  onSkillsChanged: async (cwd) => {
+    for (const e of core.live.values()) {
+      if (e.cwd !== cwd || e.s.isStreaming) continue;
+      await e.s.reload().catch(() => {});
+    }
+  },
+});
 const handleExtensionsApi = createExtensions({ defaultCwd: config.defaultCwd });
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({

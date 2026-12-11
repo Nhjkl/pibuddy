@@ -34,6 +34,14 @@ void _useSurface(WidgetTester t) {
   addTearDown(t.view.reset);
 }
 
+/// 贴平并等懒加载估算落定(单次 jumpTo 后 max 可能再变一截)
+Future<void> _settleAtBottom(WidgetTester t, dynamic st) async {
+  for (var i = 0; i < 4; i++) {
+    st.scroll.jumpTo(st.scroll.position.maxScrollExtent);
+    await t.pump();
+  }
+}
+
 Future<void> _tapFab(WidgetTester t) async {
   await t.tap(find.byIcon(Icons.arrow_downward_rounded));
   await t.pump(const Duration(milliseconds: 16));
@@ -302,6 +310,106 @@ void main() {
     final max = st.scroll.position.maxScrollExtent;
     // fsMicro 等排版微调会让残余误差略增,断言语义是'已贴底'而非像素级为 0
     expect(max - st.scroll.offset, lessThan(100));
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // 已在最底部继续上滑 = 在底边越界。Clamping 物理下 pixels 不变,滚动监听器
+  // 不触发;起手若一律置 stick=false 就没有任何路径把它算回来 →
+  // 置底按钮冒出来后一直不消失
+  testWidgets('贴底时继续上滑(越界)不冒出置底按钮', (tester) async {
+    _useSurface(tester);
+    await _pumpApp(tester);
+    final st = _st(tester);
+    final c = st.c;
+
+    _seed(c, heights: List.filled(10, 1.0));
+    c.refresh();
+    await tester.pump();
+    await tester.pump();
+    await _settleAtBottom(tester, st);
+    final bottom = st.scroll.offset;
+    expect(st.scroll.position.maxScrollExtent - bottom, lessThan(0.5));
+    expect(st.stick, true);
+    expect(find.byIcon(Icons.arrow_downward_rounded), findsNothing);
+
+    final g = await tester.startGesture(
+      tester.getCenter(find.byType(ListView).first),
+    );
+    for (var i = 0; i < 4; i++) {
+      await g.moveBy(const Offset(0, -30)); // 手指上滑:朝末尾继续滚 = 越界
+      await tester.pump();
+    }
+    await g.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500)); // 越界指示消退
+
+    expect(
+      st.scroll.offset,
+      moreOrLessEquals(bottom, epsilon: 0.5),
+      reason: '前提:越界手势不改变 pixels',
+    );
+    expect(st.stick, true, reason: '仍在底部,贴底不应被解除');
+    expect(
+      find.byIcon(Icons.arrow_downward_rounded),
+      findsNothing,
+      reason: '在最底部上滑后不应出现置底按钮',
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // 贴底时手指按住不放,期间流式内容长高(pixels 没动 → 监听器不触发);
+  // 松手时必须按落点重算 stick,否则 stick 仍是 true,下一批流式增量会把列表
+  // 一把拽回底部
+  testWidgets('按住期间内容长高,松手后不被拽回底部', (tester) async {
+    _useSurface(tester);
+    await _pumpApp(tester);
+    final st = _st(tester);
+    final c = st.c;
+
+    _seed(c, heights: List.filled(10, 1.0));
+    c.refresh();
+    await tester.pump();
+    await tester.pump();
+    final streaming = c.items.last as AssistantMsg;
+    await _settleAtBottom(tester, st);
+    expect(st.stick, true);
+
+    final g = await tester.startGesture(
+      tester.getCenter(find.byType(ListView).first),
+    );
+    await g.moveBy(const Offset(0, 30)); // 轻微回翻(仍在 60px 贴底带内)让拖动开始
+    await tester.pump();
+    // 按住不动,内容长高到远离底部
+    for (var f = 0; f < 30; f++) {
+      streaming.text += '继续输出。' * 3;
+      c.refresh();
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await g.up();
+    await tester.pump();
+    final held = st.scroll.offset;
+    expect(
+      st.scroll.position.maxScrollExtent - held,
+      greaterThan(60),
+      reason: '前提:按住期间内容已长高到贴底阈值之外',
+    );
+
+    for (var f = 0; f < 10; f++) {
+      streaming.text += '继续输出。' * 3;
+      c.refresh();
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(
+      st.scroll.offset,
+      moreOrLessEquals(held, epsilon: 1.0),
+      reason: '松手后不得被贴底拽走',
+    );
+    expect(st.stick, false);
+    expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
   });

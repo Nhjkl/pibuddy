@@ -49,8 +49,7 @@ class _ChatScreenState extends State<ChatScreen>
     super.initState();
     scroll.addListener(() {
       if (!scroll.hasClients || _chaseJumping) return; // 程序化跳跃期间不重算贴底
-      final pinned =
-          scroll.position.maxScrollExtent - scroll.position.pixels < 60;
+      final pinned = _pinned();
       if (pinned != stick) setState(() => stick = pinned);
     });
     if (!ChatController.demo) ErrorLog.init();
@@ -208,22 +207,33 @@ class _ChatScreenState extends State<ChatScreen>
     });
   }
 
-  /// 用户手指按下拖动:立即放弃贴底并停掉追逐。
+  /// 贴底判据:距底 <60px(与 TranscriptView._stickToBottom 的阈值一致)。
+  bool _pinned() =>
+      scroll.position.maxScrollExtent - scroll.position.pixels < 60;
+
+  /// 用户手指按下拖动:停掉追逐并置 _dragging,期间一切程序化贴底让位。
   /// 否则处理中(流式)的逐帧 jumpTo 会在距底 <60px 内把慢速拖动吞掉——
   /// 用户必须一划超过 60px 才能挣脱,表现为“必须快速上划才划得动”。
+  /// stick 按起手位置重算而不能一律置 false:已贴底时继续上滑是底边越界,
+  /// pixels 不变、滚动监听器不触发,置了 false 就没有任何路径算回来。
   void _onUserDragStart() {
     _cancelChase();
     if (_dragging) return;
     _dragging = true;
     setState(() {
-      if (stick) stick = false;
+      stick = scroll.hasClients && _pinned();
     });
   }
 
+  /// 收手按落点重算 stick:手指按住期间内容长高不改变 pixels,监听器同样不触发,
+  /// 不重算的话 stick 仍是 true,松手后下一批流式增量会把列表一把拽回底部。
   void _onUserDragEnd() {
     if (!_dragging) return;
     _dragging = false;
-    setState(() {}); // 刷新 TranscriptView 的 userDragging 门
+    // setState 同时刷新 TranscriptView 的 userDragging 门
+    setState(() {
+      stick = scroll.hasClients && _pinned();
+    });
   }
 
   /// 置底按钮:标记贴底并启动逐帧追逐(不用 animateTo,原因见 _startChase)。
