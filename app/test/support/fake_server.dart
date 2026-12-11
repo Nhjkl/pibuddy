@@ -270,9 +270,11 @@ class FakeApi extends Api {
       );
 
   final gets = <String>[];
+  final getQueries = <Map<String, String>?>[];
   final posts = <String>[];
   final deletes = <String>[];
   FutureOr<Map<String, dynamic>> Function(String path)? onGet;
+  FutureOr<Map<String, dynamic>> Function(String path, Map<String, String>? q)? onGetQ;
   FutureOr<Map<String, dynamic>> Function(String path)? onDelete;
   FutureOr<Map<String, dynamic>> Function(
     String path,
@@ -286,8 +288,17 @@ class FakeApi extends Api {
     Map<String, String>? q,
   ]) async {
     gets.add(path);
+    getQueries.add(q);
+    if (onGetQ != null) return await onGetQ!(path, q);
     return await (onGet?.call(path) ?? {});
   }
+
+  @override
+  Future<Map<String, dynamic>> getLong(
+    String path, [
+    Map<String, String>? q,
+    Duration timeout = const Duration(seconds: 45),
+  ]) => get(path, q);
 
   @override
   Future<Map<String, dynamic>> post(
@@ -299,8 +310,19 @@ class FakeApi extends Api {
   }
 
   @override
+  Future<Map<String, dynamic>> postLong(
+    String path, [
+    Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 180),
+  ]) => post(path, body);
+
+  @override
   Future<Map<String, dynamic>> delete(String path) async {
     deletes.add(path);
     return await (onDelete?.call(path) ?? {});
   }
+
+  @override
+  Future<Map<String, dynamic>> deleteLong(String path, [Duration timeout = const Duration(seconds: 180)]) =>
+      delete(path);
 }

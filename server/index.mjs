@@ -12,8 +12,9 @@ import { send, authorized, openSse } from "./http.mjs";
 import { pickToolImage } from "./messages.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
-import { createSkills } from "./skills.mjs";
+import { createSkills, syncSkillsToSessions, flushDirtySkills } from "./skills.mjs";
 import { createExtensions } from "./extensions.mjs";
+import { createPackages } from "./packages.mjs";
 import { createWorkspaces } from "./workspaces.mjs";
 import { createScriptsRoutes } from "./scripts_routes.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
@@ -32,7 +33,13 @@ let wsStore;
 let scriptRoutes;
 const hooks = {
   onSessionCreated: () => wsStore.invalidate(),
-  onSettled: (entry) => scriptRoutes.settled(entry.cwd),
+  onSettled: (entry, id) => {
+    scriptRoutes.settled(entry.cwd);
+    if (entry.skillsDirty) {
+      // 进会话 cmdLock 补刷,避免与紧接着到达的 prompt 并发 reload 撞车
+      core.cmdLock.run(id, () => (core.live.get(id) === entry ? flushDirtySkills(entry) : false)).catch(() => {});
+    }
+  },
 };
 const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks });
 wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd, unloadEntry: core.unloadEntry });
@@ -41,15 +48,21 @@ scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defau
 const handleSkillsApi = createSkills({
   defaultCwd: config.defaultCwd,
   gSend: core.gSend, // 启停后走全局通道 skills_changed,客户端联想列表自动重拉
-  // 同 cwd 的空闲活会话立即 reload(skill 开关即时生效);在跑的会话不动,下一轮开始前也不会用到旧列表之外的 skill
-  onSkillsChanged: async (cwd) => {
-    for (const e of core.live.values()) {
-      if (e.cwd !== cwd || e.s.isStreaming) continue;
-      await e.s.reload().catch(() => {});
-    }
-  },
+  // 空闲活会话立即 reload;正在跑/压缩的记 skillsDirty,等 agent_settled 后在 onSettled 里补刷
+  onSkillsChanged: (cwd, { global } = {}) => syncSkillsToSessions(core.live, cwd, { global, cmdLock: core.cmdLock }),
 });
 const handleExtensionsApi = createExtensions({ defaultCwd: config.defaultCwd });
+// Pi 包列表 / 更新(P2a):更新会换掉包内 skill 与扩展,结束后与启停同一条路——活会话 reload + skills_changed
+const packages = createPackages({
+  defaultCwd: config.defaultCwd,
+  gSend: core.gSend, // 进度事件走全局通道 package_progress
+  onChanged: async (cwd) => {
+    handleSkillsApi.clearCache();
+    handleExtensionsApi.clearCache();
+    await syncSkillsToSessions(core.live, cwd, { global: true, cmdLock: core.cmdLock });
+    core.gSend({ t: "skills_changed", cwd });
+  },
+});
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({
   live: core.live, cmdLock: core.cmdLock, openSession: core.open, runPrompt: core.runPrompt,
@@ -116,6 +129,9 @@ async function route(req, res) {
 
   // 插件(扩展)列表(设置页):实现在 extensions.mjs
   if (await handleExtensionsApi(req, res, url)) return;
+
+  // Pi 包列表 / 更新(P2a):实现在 packages.mjs
+  if (await packages.handle(req, res, url)) return;
 
   if (await handleMiscApi(req, res, url)) return;
 

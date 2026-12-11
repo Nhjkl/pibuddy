@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/skill_prefs.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 
 import 'package:pibuddy_app/store.dart';
@@ -91,6 +92,15 @@ void main() {
       expect(messageBodies.single['text'], '/skill:toktok-api 查接口 /chat/list');
       expect(c.selectedSkill, isNull);
       expect(c.input.text, isEmpty);
+      // 发送即记录最近使用并持久化
+      expect(SkillPrefs.instance.lastUsed('toktok-api'), isNotNull);
+      expect((Store.instance as MemStore)[K.skillRecent], contains('toktok-api'));
+    });
+
+    test('手打 /skill:name 发送也会记录最近使用', () async {
+      c.input.text = '/skill:proj-lint 检查一下';
+      await c.send();
+      expect(SkillPrefs.instance.lastUsed('proj-lint'), isNotNull);
     });
 
     test('空参数放行:skill 本身就是内容,带轻提示;无 tag 无文本不发', () async {
@@ -258,6 +268,50 @@ void main() {
       await tester.pump();
       await tester.pumpAndSettle();
       expect(find.byType(ListView), findsNothing);
+      // 机器无任何 skill:/ 不出面板,静默退回纯文本
+      await tester.pump(const Duration(milliseconds: 700));
+    });
+
+    testWidgets('置顶与最近排序:置顶在最前带图钉,最近其次带标签;长按切换置顶立刻重排', (tester) async {
+      MemStore.install();
+      var now = DateTime(2026, 6, 1, 12, 0);
+      SkillPrefs.reset(clock: () => now);
+      await SkillPrefs.instance.markUsed('toktok-publish');
+      now = now.add(const Duration(minutes: 1));
+      await SkillPrefs.instance.togglePin('wsl-net-kit');
+
+      await pumpBar(tester);
+      await tester.enterText(find.byType(TextField), '/');
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      // 垂直位置顺序:wsl-net-kit(置顶) < toktok-publish(最近) < proj-lint < toktok-api
+      double yOf(String name) => tester.getTopLeft(find.text(name)).dy;
+      expect(yOf('wsl-net-kit'), lessThan(yOf('toktok-publish')));
+      expect(yOf('toktok-publish'), lessThan(yOf('proj-lint')));
+      expect(yOf('proj-lint'), lessThan(yOf('toktok-api')));
+      expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+      expect(find.text('最近'), findsOneWidget);
+
+      // 长按 proj-lint → 置顶(排在 wsl-net-kit 后、toktok-publish 前),面板不关
+      await tester.longPress(find.text('proj-lint'));
+      await tester.pumpAndSettle();
+      expect(SkillPrefs.instance.pins, ['wsl-net-kit', 'proj-lint']);
+      expect(yOf('wsl-net-kit'), lessThan(yOf('proj-lint')));
+      expect(yOf('proj-lint'), lessThan(yOf('toktok-publish')));
+      expect(find.byIcon(Icons.push_pin_rounded), findsNWidgets(2));
+      expect(
+        (Store.instance as MemStore).list(K.skillPins),
+        ['wsl-net-kit', 'proj-lint'],
+      );
+
+      // 再长按 wsl-net-kit → 取消置顶,退回普通顺序
+      await tester.longPress(find.text('wsl-net-kit'));
+      await tester.pumpAndSettle();
+      expect(SkillPrefs.instance.pins, ['proj-lint']);
+      expect(yOf('proj-lint'), lessThan(yOf('toktok-publish')));
+      expect(yOf('toktok-publish'), lessThan(yOf('wsl-net-kit')));
+
       await tester.pump(const Duration(milliseconds: 700));
     });
   });

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../settings.dart';
 import '../skill_info.dart';
+import '../skill_prefs.dart';
 import '../skill_prompts.dart';
 import '../tokens.dart';
 import 'skill_create_sheet.dart';
@@ -50,7 +52,14 @@ class SkillManagePage extends StatefulWidget {
   final Settings settings;
   final Api? api; // 测试注入;缺省按 settings 新建
   final void Function(String prompt)? onPrefill; // 「交给 AI」的落点:预填到聊天输入框
-  const SkillManagePage({super.key, required this.settings, this.api, this.onPrefill});
+  final VoidCallback? onOpenPackages; // 包内 skill 详情里跳到「Pi 包管理」
+  const SkillManagePage({
+    super.key,
+    required this.settings,
+    this.api,
+    this.onPrefill,
+    this.onOpenPackages,
+  });
 
   @override
   State<SkillManagePage> createState() => _SkillManagePageState();
@@ -58,6 +67,7 @@ class SkillManagePage extends StatefulWidget {
 
 class _SkillManagePageState extends State<SkillManagePage> {
   late final Api _api = widget.api ?? Api(widget.settings);
+  late final SkillPrefs _prefs = SkillPrefs.instance;
   SkillCatalog? _cat;
   Object? _error;
   bool _loading = false;
@@ -70,7 +80,19 @@ class _SkillManagePageState extends State<SkillManagePage> {
   @override
   void initState() {
     super.initState();
+    _prefs.addListener(_onPrefs);
+    unawaited(_prefs.ensureLoaded());
     _reload();
+  }
+
+  @override
+  void dispose() {
+    _prefs.removeListener(_onPrefs);
+    super.dispose();
+  }
+
+  void _onPrefs() {
+    if (mounted) setState(() {});
   }
 
   /// [fresh] = true 绕过服务端 60s 缓存:AI 刚建好的 skill 要立刻可见
@@ -388,6 +410,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
             child: _SkillRow(
               skill: s,
               dimmed: !_isOn(s),
+              pinned: _prefs.isPinned(s.name),
               trailing: _trailing(s),
               onTap: () => showSkillDetailSheet(
                 context,
@@ -395,6 +418,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
                 widget.settings.cwd,
                 s,
                 onPrefill: widget.onPrefill,
+                onOpenPackages: widget.onOpenPackages,
                 onChanged: () => _reload(),
                 onDeleted: (trash) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                   SnackBar(content: Text('已移到 $trash')),
@@ -498,9 +522,10 @@ class _SkillManagePageState extends State<SkillManagePage> {
 class _SkillRow extends StatelessWidget {
   final SkillInfo skill;
   final bool dimmed;
+  final bool pinned;
   final Widget trailing;
   final VoidCallback onTap;
-  const _SkillRow({required this.skill, required this.dimmed, required this.trailing, required this.onTap});
+  const _SkillRow({required this.skill, required this.dimmed, this.pinned = false, required this.trailing, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -530,6 +555,10 @@ class _SkillRow extends StatelessWidget {
                   style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w600, color: cs.onSurface),
                 ),
               ),
+              if (pinned) ...[
+                const SizedBox(width: 5),
+                Icon(Icons.push_pin_rounded, size: 13, color: cs.primary),
+              ],
               if (s.disableModelInvocation) ...[
                 const SizedBox(width: 6),
                 Icon(Icons.lock_outline, size: 13, color: cs.onSurfaceVariant),

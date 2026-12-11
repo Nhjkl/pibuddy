@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../chat_controller.dart';
+import '../skill_prefs.dart';
 import '../tokens.dart';
+import '../util.dart';
 
 /// 输入框 / skill 联想面板:输入以 / 开头且未选 skill 时出现。
 /// 列内嵌在输入卡正上方(与卡同宽同缘),键盘顶起由外层 Column 天然处理;
@@ -15,11 +19,15 @@ class SkillSuggestPanel extends StatefulWidget {
 }
 
 class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
+  late final SkillPrefs _prefs = SkillPrefs.instance;
+
   @override
   void initState() {
     super.initState();
     widget.c.input.addListener(_onChange);
     widget.c.addListener(_onChange);
+    _prefs.addListener(_onChange);
+    unawaited(_prefs.ensureLoaded());
     // 首次出现拉列表(60s TTL,重复出现走缓存;cwd 变化靠 TTL 过期刷新)
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => widget.c.ensureSkills(),
@@ -30,6 +38,7 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
   void dispose() {
     widget.c.input.removeListener(_onChange);
     widget.c.removeListener(_onChange);
+    _prefs.removeListener(_onChange);
     super.dispose();
   }
 
@@ -67,14 +76,14 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
               s.description.toLowerCase().contains(q),
         )
         .toList();
-    // 名称前缀匹配优先,再按名称稳定排序
-    hits.sort((a, b) {
-      final an = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-      final bn = b.name.toLowerCase().startsWith(q) ? 0 : 1;
-      if (an != bn) return an - bn;
-      return a.name.compareTo(b.name);
-    });
+    // 前缀匹配优先,同匹配度内:置顶 → 最近用过(30 天内) → 名称字典序
+    hits.sort((a, b) => _prefs.compareForPanel(a, b, q));
     return hits;
+  }
+
+  void _togglePin(SkillInfo s) {
+    Haptics.light();
+    unawaited(_prefs.togglePin(s.name));
   }
 
   void _pick(SkillInfo s) {
@@ -139,10 +148,13 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
 
   Widget _row(SkillInfo s, ColorScheme cs) {
     final desc = s.description;
+    final pinned = _prefs.isPinned(s.name);
+    final recent = !pinned && _prefs.isRecent(s.name);
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: () => _pick(s),
+        onLongPress: () => _togglePin(s),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           child: Row(
@@ -168,6 +180,14 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
                             ),
                           ),
                         ),
+                        if (pinned) ...[
+                          const SizedBox(width: 5),
+                          Icon(
+                            Icons.push_pin_rounded,
+                            size: 12,
+                            color: cs.primary,
+                          ),
+                        ],
                         if (s.disableModelInvocation) ...[
                           const SizedBox(width: 5),
                           Icon(
@@ -178,6 +198,17 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
                         ],
                         const SizedBox(width: 6),
                         _sourceBadge(s, cs),
+                        if (recent) ...[
+                          const SizedBox(width: 5),
+                          Text(
+                            '最近',
+                            style: TextStyle(
+                              fontSize: T.fsMicro,
+                              height: 1.2,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     if (desc.isNotEmpty)

@@ -11,6 +11,7 @@ import 'dialogs.dart';
 import 'log_screen.dart';
 import '../store.dart';
 import '../settings.dart';
+import 'package_manage_page.dart';
 import 'skill_manage_page.dart';
 
 part 'asset_list_page.dart';
@@ -135,7 +136,13 @@ Widget _footer(BuildContext context, String text) => Center(
 class SettingsScreen extends StatefulWidget {
   final Settings settings;
   final void Function(String prompt)? onPrefill; // Skill 管理「交给 AI」的落点(聊天输入框)
-  const SettingsScreen({super.key, required this.settings, this.onPrefill});
+  final Stream<Map<String, dynamic>>? packageProgress; // 全局 SSE 转发的包更新进度流
+  const SettingsScreen({
+    super.key,
+    required this.settings,
+    this.onPrefill,
+    this.packageProgress,
+  });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -466,6 +473,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 onOpenMcp: () => _openMcp(context),
                 onOpenSkills: () => _openSkills(context),
+                onOpenPackages: () => _openPackages(context),
                 onOpenExtensions: () => _openExtensions(context),
               ),
               const SizedBox(height: 6),
@@ -502,7 +510,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // Skill 管理页自带启停/详情/新建,不走通用只读列表;cwd 取设置页当前工作区(项目视图针对它)
   void _openSkills(BuildContext context) => Navigator.push(
     context,
-    MaterialPageRoute(builder: (_) => SkillManagePage(settings: widget.settings, onPrefill: widget.onPrefill)),
+    MaterialPageRoute(
+      builder: (_) => SkillManagePage(
+        settings: widget.settings,
+        onPrefill: widget.onPrefill,
+        onOpenPackages: () => _openPackages(context),
+      ),
+    ),
+  );
+
+  // Pi 包管理页(P2a):列表、检查更新、单包/全部更新与进度回显
+  void _openPackages(BuildContext context) => Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => PackageManagePage(
+        settings: widget.settings,
+        progressStream: widget.packageProgress,
+      ),
+    ),
   );
 
   void _openExtensions(BuildContext context) =>

@@ -10,9 +10,12 @@ import {
   applyProjectTopLevelOverride,
   applyTopLevelToggle,
   createSkills,
+  flushDirtySkills,
   localStamp,
   setFrontmatterFlag,
+  syncSkillsToSessions,
 } from "../skills.mjs";
+import { createCmdLock } from "../concurrency.mjs";
 
 // /api/skills:联想列表 + 设置页管理(启停)。agentDir 用 PI_CODING_AGENT_DIR、家目录用 HOME 指临时目录密封,
 // 绝不碰真实 ~/.pi/agent(toggle 会写 settings.json)。
@@ -320,4 +323,124 @@ test("GET /api/skills?fresh=1 绕过 60s 缓存:AI 刚建好的 skill 立刻可�
     assert.equal((await listFresh()).body.skills.some((s) => s.name === "newbie"), true);
     assert.equal((await list()).body.skills.some((s) => s.name === "newbie"), true, "fresh 的结果也回填缓存");
   });
+});
+
+test("syncSkillsToSessions + flushDirtySkills:忙碌会话记 skillsDirty,settled 后补 reload;全局改动刷全 cwd", async () => {
+  const mk = (cwd, { streaming = false, compacting = false } = {}) => {
+    const e = {
+      cwd,
+      reloads: 0,
+      s: {
+        isStreaming: streaming,
+        isCompacting: compacting,
+        async reload() {
+          e.reloads++;
+        },
+      },
+    };
+    return e;
+  };
+  const idleSame = mk("/w/a");
+  const busySame = mk("/w/a", { streaming: true });
+  const compactSame = mk("/w/a", { compacting: true });
+  const idleOther = mk("/w/b");
+  const live = new Map([
+    ["s1", idleSame],
+    ["s2", busySame],
+    ["s3", compactSame],
+    ["s4", idleOther],
+  ]);
+
+  // 项目级改动:只刷 /w/a,空闲的立刻 reload,streaming/compacting 的打标
+  await syncSkillsToSessions(live, "/w/a", { global: false });
+  assert.equal(idleSame.reloads, 1);
+  assert.equal(busySame.reloads, 0);
+  assert.equal(busySame.skillsDirty, true);
+  assert.equal(compactSame.reloads, 0);
+  assert.equal(compactSame.skillsDirty, true);
+  assert.equal(idleOther.reloads, 0);
+  assert.equal(idleOther.skillsDirty, undefined);
+
+  // 全局改动:所有 cwd 都会被覆盖
+  await syncSkillsToSessions(live, "/w/a", { global: true });
+  assert.equal(idleSame.reloads, 2);
+  assert.equal(idleOther.reloads, 1);
+
+  // 运行中 flush 不触发,保留 dirty;settled(isStreaming=false) 后补刷一次并清标
+  assert.equal(await flushDirtySkills(busySame), false);
+  assert.equal(busySame.skillsDirty, true);
+  busySame.s.isStreaming = false;
+  assert.equal(await flushDirtySkills(busySame), true);
+  assert.equal(busySame.reloads, 1);
+  assert.equal(busySame.skillsDirty, false);
+  assert.equal(await flushDirtySkills(busySame), false, "清标后再调不重复 reload");
+
+  // cmdLock 竞态:锁排在前面把会话置为 streaming 时,syncSkillsToSessions 退让为 skillsDirty 而不强刷
+  const lock = createCmdLock();
+  const race = mk("/w/c");
+  const live2 = new Map([["sr", race]]);
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const first = lock.run("sr", async () => {
+    await gate;
+    race.s.isStreaming = true;
+  });
+  const syncP = syncSkillsToSessions(live2, "/w/c", { cmdLock: lock });
+  release();
+  await Promise.all([first, syncP]);
+  assert.equal(race.reloads, 0);
+  assert.equal(race.skillsDirty, true);
+});
+
+test("全局 skill 改动时 onSkillsChanged 传 global=true 且清全 cwd 缓存;项目改动传 global=false", async () => {
+  const prevHome = process.env.HOME;
+  const prevAgent = process.env.PI_CODING_AGENT_DIR;
+  const root = tmp();
+  const home = path.join(root, "home");
+  const agentDir = path.join(root, "agent");
+  const cwdA = path.join(root, "proj-a");
+  const cwdB = path.join(root, "proj-b");
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(cwdA, { recursive: true });
+  fs.mkdirSync(cwdB, { recursive: true });
+  write(path.join(agentDir, "skills", "g", "SKILL.md"), skillMd("g", "global skill"));
+  write(path.join(cwdA, ".pi", "skills", "p", "SKILL.md"), skillMd("p", "proj skill"));
+  process.env.HOME = home;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  const calls = [];
+  const handle = createSkills({ defaultCwd: cwdA, onSkillsChanged: (c, meta) => calls.push({ c, ...meta }) });
+  const call = async (method, urlPath, body) => {
+    const res = mockRes();
+    const req = { method, on() {}, destroy() {} };
+    req.on = (ev, cb) => {
+      if (ev === "data" && body !== undefined) queueMicrotask(() => cb(JSON.stringify(body)));
+      if (ev === "end") queueMicrotask(() => cb());
+      return req;
+    };
+    await handle(req, res, new URL(`http://127.0.0.1${urlPath}`));
+    return { code: res.code, body: JSON.parse(res.body) };
+  };
+  try {
+    // 预热 cwdB 缓存
+    const b1 = await call("GET", `/api/skills?cwd=${encodeURIComponent(cwdB)}`);
+    assert.equal(b1.body.skills.find((s) => s.name === "g").enabled, true);
+    const gPath = b1.body.skills.find((s) => s.name === "g").path;
+    const a1 = await call("GET", `/api/skills?cwd=${encodeURIComponent(cwdA)}`);
+    const pPath = a1.body.skills.find((s) => s.name === "p").path;
+
+    // 改项目 skill(scope=project) → global:false
+    await call("POST", `/api/skill/invocation?cwd=${encodeURIComponent(cwdA)}`, { path: pPath, disable: true });
+    assert.deepEqual(calls.at(-1), { c: cwdA, global: false });
+
+    // 改全局 skill(scope=user) → global:true,且 cwdB 缓存也一起失效
+    await call("POST", `/api/skills/toggle?cwd=${encodeURIComponent(cwdA)}`, { scope: "user", path: gPath, enabled: false });
+    assert.deepEqual(calls.at(-1), { c: cwdA, global: true });
+    const b2 = await call("GET", `/api/skills?cwd=${encodeURIComponent(cwdB)}`);
+    assert.equal(b2.body.skills.find((s) => s.name === "g").enabled, false);
+  } finally {
+    process.env.HOME = prevHome;
+    if (prevAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = prevAgent;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

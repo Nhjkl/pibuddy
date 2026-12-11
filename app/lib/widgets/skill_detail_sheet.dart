@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../skill_info.dart';
+import '../skill_prefs.dart';
 import '../skill_prompts.dart';
 import '../tokens.dart';
 import '../util.dart';
@@ -16,6 +19,7 @@ Future<void> showSkillDetailSheet(
   String cwd,
   SkillInfo s, {
   void Function(String prompt)? onPrefill, // 预填提示词到聊天输入框;为空时弹可复制的对话框
+  VoidCallback? onOpenPackages, // 包内 skill 跳转 Pi 包管理
   VoidCallback? onChanged, // 服务端 skill 集合变了(列表要重拉)
   void Function(String trash)? onDeleted, // 删除成功,目录移到了 trash
 }) => showModalBottomSheet(
@@ -23,7 +27,15 @@ Future<void> showSkillDetailSheet(
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (_) => SkillDetailSheet(api: api, cwd: cwd, skill: s, onPrefill: onPrefill, onChanged: onChanged, onDeleted: onDeleted),
+  builder: (_) => SkillDetailSheet(
+    api: api,
+    cwd: cwd,
+    skill: s,
+    onPrefill: onPrefill,
+    onOpenPackages: onOpenPackages,
+    onChanged: onChanged,
+    onDeleted: onDeleted,
+  ),
 );
 
 class SkillDetailSheet extends StatefulWidget {
@@ -31,6 +43,7 @@ class SkillDetailSheet extends StatefulWidget {
   final String cwd;
   final SkillInfo skill;
   final void Function(String prompt)? onPrefill;
+  final VoidCallback? onOpenPackages;
   final VoidCallback? onChanged;
   final void Function(String trash)? onDeleted;
   const SkillDetailSheet({
@@ -39,6 +52,7 @@ class SkillDetailSheet extends StatefulWidget {
     required this.cwd,
     required this.skill,
     this.onPrefill,
+    this.onOpenPackages,
     this.onChanged,
     this.onDeleted,
   });
@@ -48,6 +62,7 @@ class SkillDetailSheet extends StatefulWidget {
 }
 
 class _SkillDetailSheetState extends State<SkillDetailSheet> {
+  late final SkillPrefs _prefs = SkillPrefs.instance;
   Map<String, dynamic>? _detail; // GET /api/skill:body / files / mtime / truncated
   Object? _error;
   bool _lock = false; // disable-model-invocation 的当前值(开关后本地先记住)
@@ -59,13 +74,20 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
   void initState() {
     super.initState();
     _lock = widget.skill.disableModelInvocation;
+    _prefs.addListener(_onPrefs);
+    unawaited(_prefs.ensureLoaded());
     _load();
   }
 
   @override
   void dispose() {
+    _prefs.removeListener(_onPrefs);
     _req.dispose();
     super.dispose();
+  }
+
+  void _onPrefs() {
+    if (mounted) setState(() {});
   }
 
   /// extension(part)里的动作区回写 UI 走这里(setState 是 @protected)
@@ -94,6 +116,8 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
         if (f is Map) (f['rel'] as String? ?? '', f['size'] as int? ?? 0),
     ];
     final mtime = DateTime.tryParse('${d?['mtime'] ?? ''}');
+    final lastUsed = _prefs.lastUsed(s.name);
+    final pinned = _prefs.isPinned(s.name);
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
       child: ListView(
@@ -113,12 +137,26 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                       [
                         s.scope == 'project' ? '项目' : '全局',
                         if (s.origin == 'package') '来自包 ${s.package}',
+                        if (pinned) '已置顶',
                         _lock ? '仅命令触发' : '模型可自动匹配',
                         if (!s.valid) '加载失败',
                       ].join(' · '),
                       style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ],
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('skill-pin-button'),
+                tooltip: pinned ? '取消置顶' : '置顶到 / 面板',
+                onPressed: () {
+                  Haptics.light();
+                  unawaited(_prefs.togglePin(s.name));
+                },
+                icon: Icon(
+                  pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                  size: 19,
+                  color: pinned ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
               IconButton(
@@ -135,6 +173,8 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
           const SizedBox(height: 14),
           _meta(context, '路径', SelectableText(s.path, style: _mono(context))),
           if (mtime != null) _meta(context, '修改', Text('${relTime(d!['mtime'] as String)} · ${_ymd(mtime)}', style: _plain(context))),
+          if (lastUsed != null)
+            _meta(context, '上次用', Text('${relTime(lastUsed.toIso8601String())} · ${_ymd(lastUsed)}', style: _plain(context))),
           if (d != null && d['truncated'] == true)
             _meta(context, '提示', Text('正文过长,只显示前 ${body.length} 个字符', style: _plain(context))),
           if (_error != null)

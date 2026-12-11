@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/settings.dart';
+import 'package:pibuddy_app/skill_prefs.dart';
+import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/widgets/skill_manage_page.dart';
 
 import 'support/fake_server.dart';
+import 'support/prefs.dart';
 
 // 设置页「Skill 管理」:全量列表分组/置灰排序、全局开关与项目三态的请求体、搜索、详情、失败提示。
 // 走 FakeApi(widget 测试不开真 socket)。
@@ -278,12 +281,35 @@ void main() {
     expect(api.gets.where((g) => g == '/api/skills').length, loadsBefore + 1);
   });
 
-  testWidgets('包内 skill 详情:没有动作,只有升级/开关/pi remove 的提示', (t) async {
+  testWidgets('包内 skill 详情:可置顶,没有改/删动作,保留 pi remove 提示', (t) async {
+    MemStore.install();
     await pump(t);
     await t.tap(find.text('pkgtool'));
     await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('skill-pin-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('skill-invocation-switch')), findsNothing);
     expect(find.byKey(const ValueKey('skill-delete-tile')), findsNothing);
     expect(find.textContaining('pi remove'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('skill-pin-button')));
+    await t.pumpAndSettle();
+    expect(SkillPrefs.instance.isPinned('pkgtool'), isTrue);
+    expect(find.textContaining('已置顶'), findsOneWidget);
+    expect((Store.instance as MemStore).list(K.skillPins), ['pkgtool']);
+  });
+
+  testWidgets('详情置顶按钮同步管理页图钉图标,用过的 skill 显示「上次用」', (t) async {
+    MemStore.install();
+    await SkillPrefs.instance.markUsed('alpha');
+    await pump(t);
+    expect(find.byIcon(Icons.push_pin_rounded), findsNothing);
+    await t.tap(find.text('alpha'));
+    await t.pumpAndSettle();
+    expect(find.text('上次用'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('skill-pin-button')));
+    await t.pumpAndSettle();
+    expect(find.text('全局 · 已置顶 · 模型可自动匹配'), findsOneWidget);
+    await t.tap(find.byTooltip('关闭'));
+    await t.pumpAndSettle();
+    expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
   });
 }

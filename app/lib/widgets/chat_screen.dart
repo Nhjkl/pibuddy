@@ -160,6 +160,7 @@ class _ChatScreenState extends State<ChatScreen>
         MaterialPageRoute(
           builder: (_) => SettingsScreen(
             settings: c.settings,
+            packageProgress: c.packageProgress,
             // Skill 管理里的「交给 AI」:预填到输入框并回到会话页
             onPrefill: (p) {
               c.input.text = p;

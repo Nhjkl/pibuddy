@@ -112,7 +112,7 @@ export function createExtensions({ defaultCwd }) {
     }
   }
 
-  return async function handleExtensionsApi(req, res, url) {
+  const handleExtensionsApi = async function handleExtensionsApi(req, res, url) {
     if (url.pathname !== "/api/extensions" || req.method !== "GET") return false;
     const cwd = url.searchParams.get("cwd") || defaultCwd;
     let ext = await listExtensionsFull(cwd);
@@ -126,4 +126,6 @@ export function createExtensions({ defaultCwd }) {
     send(res, 200, ext);
     return true;
   };
+  handleExtensionsApi.clearCache = () => cache.clear();
+  return handleExtensionsApi;
 }

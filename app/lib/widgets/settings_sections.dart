@@ -85,16 +85,18 @@ class _ServersCard extends StatelessWidget {
   }
 }
 
-/// 能力与诊断组:错误日志 / MCP 列表 / Skill 列表 / 插件列表四个入口
+/// 能力与诊断组:错误日志 / MCP 列表 / Skill 管理 / Pi 包管理 / 插件列表
 class _ToolsCard extends StatelessWidget {
   final VoidCallback onOpenLog;
   final VoidCallback onOpenMcp;
   final VoidCallback onOpenSkills;
+  final VoidCallback onOpenPackages;
   final VoidCallback onOpenExtensions;
   const _ToolsCard({
     required this.onOpenLog,
     required this.onOpenMcp,
     required this.onOpenSkills,
+    required this.onOpenPackages,
     required this.onOpenExtensions,
   });
 
@@ -130,6 +132,15 @@ class _ToolsCard extends StatelessWidget {
             'Skill 管理',
             '启停、来源与详情',
             onOpenSkills,
+          ),
+          _hairline(context),
+          _entryRow(
+            context,
+            Icons.inventory_2_outlined,
+            cs.primary,
+            'Pi 包管理',
+            '已装 npm / git / 本地包与更新',
+            onOpenPackages,
           ),
           _hairline(context),
           _entryRow(

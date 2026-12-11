@@ -119,6 +119,16 @@ class Api {
     return run();
   }
 
+  /// 长超时 GET(不自动重试):查包更新等联网慢操作
+  Future<Map<String, dynamic>> getLong(
+    String path, [
+    Map<String, String>? q,
+    Duration timeout = const Duration(seconds: 45),
+  ]) async {
+    final res = await http.get(uri(path, q), headers: headers).timeout(timeout);
+    return _finish(res);
+  }
+
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
@@ -133,10 +143,37 @@ class Api {
     return _finish(res);
   }
 
+  /// 长超时 POST:npm/git 包更新等外部命令(默认 180s)
+  Future<Map<String, dynamic>> postLong(
+    String path, [
+    Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 180),
+  ]) async {
+    final res = await http
+        .post(
+          uri(path),
+          headers: headers,
+          body: utf8.encode(jsonEncode(body ?? {})),
+        )
+        .timeout(timeout);
+    return _finish(res);
+  }
+
   Future<Map<String, dynamic>> delete(String path) async {
     final res = await http
         .delete(uri(path), headers: headers)
         .timeout(_httpTimeout);
+    return _finish(res);
+  }
+
+  /// 长超时 DELETE:卸载包会跑 npm uninstall / 删缓存目录(默认 180s)
+  Future<Map<String, dynamic>> deleteLong(
+    String path, [
+    Duration timeout = const Duration(seconds: 180),
+  ]) async {
+    final res = await http
+        .delete(uri(path), headers: headers)
+        .timeout(timeout);
     return _finish(res);
   }
 

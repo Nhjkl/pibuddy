@@ -21,6 +21,7 @@ import 'scripts.dart';
 import 'notice_ledger.dart';
 import 'session_link.dart';
 import 'skill_info.dart';
+import 'skill_prefs.dart';
 import 'transcript.dart';
 import 'util.dart';
 import '../store.dart';
@@ -148,7 +149,15 @@ class ChatController extends ChangeNotifier {
       invalidateSkills();
       ensureSkills();
     },
+    onPackageProgress: (ev) {
+      if (!_disposed) _pkgProgress.add(ev);
+    },
   );
+  final StreamController<Map<String, dynamic>> _pkgProgress =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// 包更新实时进度流(转发自全局 SSE package_progress),供 Pi 包管理页订阅
+  Stream<Map<String, dynamic>> get packageProgress => _pkgProgress.stream;
   List<NoticeEntry> get notices => ledger.notices;
   int get noticeTotal => ledger.noticeTotal;
 
@@ -199,6 +208,7 @@ class ChatController extends ChangeNotifier {
     link.dispose();
     _draftTimer?.cancel();
     ledger.dispose();
+    unawaited(_pkgProgress.close());
     input.dispose();
     uploading.dispose();
     scripts.dispose();
@@ -363,6 +373,11 @@ class ChatController extends ChangeNotifier {
     // skill tag → /skill:name 前缀;SDK 按第一个空格切命令与参数
     // (agent-session.js _expandSkillCommand),args 内可含换行,客户端不发结构化数据
     final cmd = sk == null ? '' : '/skill:${sk.name}';
+    // 面板选 tag 或手打 /skill:name 都算用过,驱动 / 面板「最近使用」排序与详情「上次用」
+    final usedSkill = sk?.name ?? Transcript.skillCmdRe.firstMatch(text)?.group(1);
+    if (usedSkill != null && usedSkill.isNotEmpty) {
+      unawaited(SkillPrefs.instance.markUsed(usedSkill));
+    }
     // 附件(图片/文件)各占一行 `[附件] <服务器绝对路径>`:图片 AI 用 read 直接看,
     // 其它文件按扩展名选工具读;前缀让 AI 一眼分清附件与正文,气泡也据此渲染
     final body = [

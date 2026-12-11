@@ -88,7 +88,7 @@ extension on _SkillDetailSheetState {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(color: context.palette.fillSubtle, borderRadius: BorderRadius.circular(T.rInner)),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(Icons.inventory_2_outlined, size: 16, color: cs.onSurfaceVariant),
           const SizedBox(width: 8),
@@ -98,6 +98,17 @@ extension on _SkillDetailSheetState {
               style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: cs.onSurfaceVariant),
             ),
           ),
+          if (widget.onOpenPackages != null) ...[
+            const SizedBox(width: 6),
+            TextButton(
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: () {
+                Navigator.pop(context);
+                widget.onOpenPackages!();
+              },
+              child: const Text('管理包'),
+            ),
+          ],
         ],
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:pibuddy_app/skill_prefs.dart';
 import 'package:pibuddy_app/store.dart';
 
 /// 内存 Store:测试用它替换 SharedPreferences(无插件通道,不必 ensureInitialized)。
@@ -8,10 +9,14 @@ class MemStore implements Store {
   /// 同步读字符串:测试断言用(`mem[K.draft('new')]`),免得每个断言都 await。
   String? operator [](String key) => _m[key] as String?;
 
+  /// 同步读字符串列表:测试断言用(`mem.list(K.skillPins)`),与 `[]` 同理。
+  List<String>? list(String key) => (_m[key] as List?)?.cast<String>();
+
   /// 装为全局 Store 并返回;[initial] 是预置值(等价于 setMockInitialValues)。
   static MemStore install([Map<String, Object> initial = const {}]) {
     final s = MemStore(initial);
     Store.instance = s;
+    SkillPrefs.reset();
     return s;
   }
 

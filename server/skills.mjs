@@ -153,7 +153,8 @@ function walkFiles(dir, base = dir, out = [], depth = 0) {
   return out;
 }
 
-function backup(file) {
+// 改 settings 前留一份带时间戳的备份,同一文件只留最近 BACKUP_KEEP 份(包安装/卸载也走这里)
+export function backup(file) {
   if (!fs.existsSync(file)) return;
   const stamp = localStamp();
   const bak = `${file}.bak-${stamp}`;
@@ -330,7 +331,15 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     };
   }
 
-  async function toggle(cwd, body) {    const p = String(body?.path ?? "");
+  async function notifyChanged(cwd, global) {
+    if (global) cache.clear();
+    else cache.delete(cwd);
+    await onSkillsChanged(cwd, { global });
+    gSend({ t: "skills_changed", cwd });
+  }
+
+  async function toggle(cwd, body) {
+    const p = String(body?.path ?? "");
     const scope = body?.scope === "project" ? "project" : "user";
     if (!p) return { code: 400, error: "path required" };
     const agentDir = getAgentDir();
@@ -368,9 +377,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
         if (next) settingsManager.setProjectPackages(next);
       }
     }
-    cache.delete(cwd);
-    await onSkillsChanged(cwd);
-    gSend({ t: "skills_changed", cwd });
+    await notifyChanged(cwd, scope === "user");
     return { ok: true, ...(await listFull(cwd, { force: true })) };
   }
 
@@ -404,9 +411,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     } catch (e) {
       return { code: 500, error: `写入失败:${e?.message ?? e}` };
     }
-    cache.delete(cwd);
-    await onSkillsChanged(cwd);
-    gSend({ t: "skills_changed", cwd });
+    await notifyChanged(cwd, item.scope === "user");
     return { ok: true, ...(await listFull(cwd, { force: true })) };
   }
 
@@ -435,13 +440,11 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     } catch (e) {
       return { code: 500, error: `删除失败:${e?.message ?? e}` };
     }
-    cache.delete(cwd);
-    await onSkillsChanged(cwd);
-    gSend({ t: "skills_changed", cwd });
+    await notifyChanged(cwd, item.scope === "user");
     return { ok: true, trash, ...(await listFull(cwd, { force: true })) };
   }
 
-  return async function handleSkillsApi(req, res, url) {
+  const handleSkillsApi = async function handleSkillsApi(req, res, url) {
     if (!url.pathname.startsWith("/api/skill")) return false;
     const cwd = url.searchParams.get("cwd") || defaultCwd;
     if (url.pathname === "/api/skills" && req.method === "GET") {
@@ -472,4 +475,42 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     }
     return false;
   };
+  handleSkillsApi.clearCache = () => cache.clear();
+  return handleSkillsApi;
+}
+
+// 技能变动同步到活会话:
+// - global=true 代表改了全局 skill/settings,影响所有活会话;否则只刷同 cwd
+// - 空闲(非 streaming/compacting)进 cmdLock 立即 reload;在跑的记 skillsDirty,等 agent_settled 后由 flushDirtySkills 补刷
+export async function syncSkillsToSessions(live, cwd, { global = false, cmdLock } = {}) {
+  for (const [id, e] of live.entries()) {
+    if (!global && e.cwd !== cwd) continue;
+    if (e.s.isStreaming || e.s.isCompacting) {
+      e.skillsDirty = true;
+      continue;
+    }
+    const run = async () => {
+      if (live.get(id) !== e) return;
+      if (e.s.isStreaming || e.s.isCompacting) {
+        e.skillsDirty = true;
+        return;
+      }
+      e.skillsDirty = false;
+      await e.s.reload();
+    };
+    await (cmdLock ? cmdLock.run(id, run) : run()).catch(() => {});
+  }
+}
+
+// agent_settled 后调用:若运行期间曾有技能变动,此刻补一次 reload,免得活会话一直停在旧列表
+export async function flushDirtySkills(entry) {
+  if (!entry?.skillsDirty) return false;
+  if (entry.s.isStreaming || entry.s.isCompacting) return false;
+  entry.skillsDirty = false;
+  try {
+    await entry.s.reload();
+    return true;
+  } catch {
+    return false;
+  }
 }
