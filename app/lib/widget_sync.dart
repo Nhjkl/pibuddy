@@ -50,10 +50,10 @@ class WidgetAsk {
 class WidgetSession {
   final String id;
 
-  /// 会话标题;仅作兜底,列表行按 [lastUser] 显示
+  /// 会话标题(主标题)
   final String name;
 
-  /// 用户最后一条指令(桌面列表行的显示名)
+  /// 用户最后一条指令(副标题)
   final String lastUser;
   final String cwd;
   final String path;
@@ -83,6 +83,9 @@ class WidgetSnapshot {
   final String sessionId;
   final String sessionName;
   final String sessionPath;
+
+  /// 当前会话的用户最后一条指令(单会话卡片副标题)
+  final String lastUser;
   final int runningCount;
   final List<WidgetSession> runningSessions;
   final int unreadCount;
@@ -97,6 +100,7 @@ class WidgetSnapshot {
     required this.sessionId,
     required this.sessionName,
     required this.sessionPath,
+    this.lastUser = '',
     required this.runningCount,
     this.runningSessions = const [],
     required this.unreadCount,
@@ -113,6 +117,7 @@ class WidgetSnapshot {
     'sessionId': sessionId,
     'sessionName': sessionName,
     'sessionPath': sessionPath,
+    'lastUser': lastUser,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
     'unreadCount': unreadCount,
@@ -127,6 +132,7 @@ class WidgetSnapshot {
     'sessionId': sessionId,
     'sessionName': sessionName,
     'sessionPath': sessionPath,
+    if (lastUser.isNotEmpty) 'lastUser': lastUser,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
     'unreadCount': unreadCount,
@@ -247,12 +253,13 @@ WidgetSnapshot buildWidgetSnapshot({
     status = 'offline';
   }
 
+  final trimmedLastUser = lastUserPrompt.trim();
   final runningList = <WidgetSession>[
     if (busy && sessionId != null && sessionId.isNotEmpty)
       WidgetSession(
         id: sessionId,
         name: effectiveName,
-        lastUser: lastUserPrompt,
+        lastUser: trimmedLastUser,
         cwd: cwd,
         path: sessionPath ?? '',
       ),
@@ -265,6 +272,9 @@ WidgetSnapshot buildWidgetSnapshot({
     sessionId: activeAsk?.sid ?? (sessionId ?? ''),
     sessionName: activeAsk?.sessionName ?? effectiveName,
     sessionPath: activeAsk?.path ?? (sessionPath ?? ''),
+    lastUser: (activeAsk == null || activeAsk.sid == sessionId)
+        ? trimmedLastUser
+        : '',
     runningCount: runningList.length,
     runningSessions: runningList,
     unreadCount: unreadCount,

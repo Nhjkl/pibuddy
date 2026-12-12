@@ -100,9 +100,10 @@
             android:id="@+id/widget_subtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="3dp"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:lineSpacingExtra="1.5dp"
+            android:maxLines="2"
             android:text="随时查看任务状态与挂起决策卡"
             android:textColor="@color/widget_ink_muted"
             android:textSize="12sp" />

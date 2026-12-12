@@ -28,7 +28,14 @@ class PiBuddyWidgetService : RemoteViewsService() {
 
         fun buildSessionRow(context: Context, session: WidgetSessionState, showWs: Boolean): RemoteViews {
             val row = RemoteViews(context.packageName, R.layout.widget_session_item)
-            row.setTextViewText(R.id.widget_run_item_name, session.label.ifBlank { "未命名会话" })
+            row.setTextViewText(R.id.widget_run_item_name, session.primaryTitle.ifBlank { "未命名会话" })
+            val sub = session.secondaryText
+            if (sub.isNotBlank()) {
+                row.setViewVisibility(R.id.widget_run_item_sub, View.VISIBLE)
+                row.setTextViewText(R.id.widget_run_item_sub, sub)
+            } else {
+                row.setViewVisibility(R.id.widget_run_item_sub, View.GONE)
+            }
             val ws = WidgetStore.workspaceLabel(session.cwd)
             if (showWs && ws.isNotBlank() && ws != "工作区") {
                 row.setViewVisibility(R.id.widget_run_item_ws, View.VISIBLE)

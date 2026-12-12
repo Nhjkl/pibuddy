@@ -107,6 +107,13 @@ object WidgetClient {
         val sPath = ask?.path?.ifBlank { null }
             ?: firstRunning?.path?.ifBlank { null }
             ?: prev.sessionPath
+        val sLastUser = when {
+            ask != null -> if (ask.sid == prev.sessionId) prev.lastUser else ""
+            firstRunning != null -> firstRunning.lastUser.ifBlank {
+                if (firstRunning.id.isNotBlank() && firstRunning.id == prev.sessionId) prev.lastUser else ""
+            }
+            else -> prev.lastUser
+        }
 
         return WidgetState(
             status = status,
@@ -115,6 +122,7 @@ object WidgetClient {
             sessionId = sid,
             sessionName = sName,
             sessionPath = sPath,
+            lastUser = sLastUser,
             runningCount = running,
             runningSessions = runningSessions,
             unreadCount = prev.unreadCount,
@@ -240,13 +248,15 @@ object WidgetClient {
         val finalCwd = ask?.cwd?.ifBlank { null }
             ?: firstRun?.cwd?.ifBlank { null }
             ?: activeCwd
+        val finalSid = ask?.sid ?: firstRun?.id ?: prev.sessionId
         return WidgetState(
             status = status,
             cwd = finalCwd,
             workspaceName = WidgetStore.workspaceLabel(finalCwd),
-            sessionId = ask?.sid ?: firstRun?.id ?: prev.sessionId,
+            sessionId = finalSid,
             sessionName = ask?.sessionName ?: firstRun?.name ?: prev.sessionName,
             sessionPath = ask?.path ?: firstRun?.path ?: prev.sessionPath,
+            lastUser = if (finalSid.isNotBlank() && finalSid == prev.sessionId) prev.lastUser else "",
             runningCount = effectiveRunning,
             runningSessions = runningSessions,
             unreadCount = prev.unreadCount,

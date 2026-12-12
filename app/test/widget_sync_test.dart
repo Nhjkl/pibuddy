@@ -270,33 +270,49 @@ void main() {
       expect(a.contentSignature(), isNot(b.contentSignature()));
     });
 
-    test('运行中会话行带用户最后一条指令 lastUser(桌面列表按它显示,不按标题)', () {
-      WidgetSnapshot build(String lastUserPrompt) => buildWidgetSnapshot(
-        configured: true,
-        connected: true,
-        gConnected: false,
-        busy: true,
-        cwd: '/w/a',
-        sessionId: 's1',
-        sessionName: '优化小组件 UI/UX',
-        sessionPath: '/p/1.jsonl',
-        lastUserPrompt: lastUserPrompt,
-        pendingReq: null,
-        bgAsks: const {},
-        bgAskMeta: const {},
-        unreadCount: 0,
-        nowMs: 1000,
-      );
+    test('运行中与空闲态都携带 lastUser 供桌面卡片主/副标题展示', () {
+      WidgetSnapshot build(String lastUserPrompt, {bool busy = true}) =>
+          buildWidgetSnapshot(
+            configured: true,
+            connected: true,
+            gConnected: false,
+            busy: busy,
+            cwd: '/w/a',
+            sessionId: 's1',
+            sessionName: '优化小组件 UI/UX',
+            sessionPath: '/p/1.jsonl',
+            lastUserPrompt: lastUserPrompt,
+            pendingReq: null,
+            bgAsks: const {},
+            bgAskMeta: const {},
+            unreadCount: 0,
+            nowMs: 1000,
+          );
 
-      final withPrompt = build('把列表小组件改成显示最后一条指令');
+      final withPrompt = build('看一下还有什么优化点');
+      expect(withPrompt.lastUser, '看一下还有什么优化点');
+      expect(withPrompt.toJson()['lastUser'], '看一下还有什么优化点');
       final row = withPrompt.runningSessions.single.toJson();
-      expect(row['name'], '优化小组件 UI/UX'); // 标题仍随行,原生侧只作兜底
-      expect(row['lastUser'], '把列表小组件改成显示最后一条指令');
+      expect(row['name'], '优化小组件 UI/UX');
+      expect(row['lastUser'], '看一下还有什么优化点');
 
-      // 没有用户消息(刚建尚未发首条)时不出 lastUser 键,原生侧退回标题
+      // 空闲态同样携带顶层 lastUser,单会话卡片副标题可显示最后一句指令
+      final idleWithPrompt = build('看一下还有什么优化点', busy: false);
+      expect(idleWithPrompt.status, 'idle');
+      expect(idleWithPrompt.lastUser, '看一下还有什么优化点');
+      expect(idleWithPrompt.toJson()['lastUser'], '看一下还有什么优化点');
+
+      // 没有用户消息(刚建尚未发首条)时不出 lastUser 键
       final withoutPrompt = build('');
-      expect(withoutPrompt.runningSessions.single.toJson(), isNot(contains('lastUser')));
-      expect(withoutPrompt.contentSignature(), isNot(withPrompt.contentSignature()));
+      expect(withoutPrompt.toJson(), isNot(contains('lastUser')));
+      expect(
+        withoutPrompt.runningSessions.single.toJson(),
+        isNot(contains('lastUser')),
+      );
+      expect(
+        withoutPrompt.contentSignature(),
+        isNot(withPrompt.contentSignature()),
+      );
     });
   });
 }

@@ -398,33 +398,37 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             bindFooterAction(context, rv, "打开 →", highlighted = false, pi = openPi)
                             return rv
                         }
-                        rv.setTextViewText(
-                            R.id.widget_title,
-                            state.sessionName.ifBlank { "AI 任务执行中" },
-                        )
+                        val (title, promptSub) = resolveTitleAndPrompt(state, "AI 任务执行中")
+                        rv.setTextViewText(R.id.widget_title, title)
                         rv.setTextViewText(
                             R.id.widget_subtitle,
-                            if (state.unreadCount > 0) {
-                                "另有 ${state.unreadCount} 条完成结果待查看"
-                            } else {
-                                "正在后台持续处理，点开看实时输出"
+                            promptSub.ifBlank {
+                                if (state.unreadCount > 0) {
+                                    "另有 ${state.unreadCount} 条完成结果待查看"
+                                } else {
+                                    "正在后台持续处理，点开看实时输出"
+                                }
                             },
                         )
-                        rv.setTextViewText(
-                            R.id.widget_meta,
-                            if (timeLabel.isNotEmpty()) "已同步 · $timeLabel" else "持续同步中",
-                        )
+                        val meta = when {
+                            promptSub.isNotBlank() && state.unreadCount > 0 ->
+                                if (timeLabel.isNotEmpty()) "另有 ${state.unreadCount} 条未读 · $timeLabel" else "另有 ${state.unreadCount} 条未读"
+                            timeLabel.isNotEmpty() -> "已同步 · $timeLabel"
+                            else -> "持续同步中"
+                        }
+                        rv.setTextViewText(R.id.widget_meta, meta)
                         bindFooterAction(context, rv, "查看进度 →", highlighted = true, pi = openPi)
                     }
                     "idle" -> {
                         if (state.unreadCount > 0) {
-                            rv.setTextViewText(
-                                R.id.widget_title,
-                                state.sessionName.ifBlank { "有 ${state.unreadCount} 个任务已完成" },
+                            val (title, promptSub) = resolveTitleAndPrompt(
+                                state,
+                                "有 ${state.unreadCount} 个任务已完成",
                             )
+                            rv.setTextViewText(R.id.widget_title, title)
                             rv.setTextViewText(
                                 R.id.widget_subtitle,
-                                "${state.unreadCount} 条最新回复等待查看",
+                                promptSub.ifBlank { "${state.unreadCount} 条最新回复等待查看" },
                             )
                             rv.setTextViewText(
                                 R.id.widget_meta,
@@ -432,13 +436,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             )
                             bindFooterAction(context, rv, "查看结果 →", highlighted = true, pi = openPi)
                         } else {
-                            rv.setTextViewText(
-                                R.id.widget_title,
-                                state.sessionName.ifBlank { "等待新指令" },
-                            )
+                            val (title, promptSub) = resolveTitleAndPrompt(state, "等待新指令")
+                            rv.setTextViewText(R.id.widget_title, title)
                             rv.setTextViewText(
                                 R.id.widget_subtitle,
-                                "服务在线 · 随时可继续对话或派发新任务",
+                                promptSub.ifBlank { "服务在线 · 随时可继续对话或派发新任务" },
                             )
                             rv.setTextViewText(
                                 R.id.widget_meta,
@@ -679,6 +681,19 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 }
             }
             return ws
+        }
+
+        /** 单会话卡片主/副标题:会话标题作主标题,最后一条用户指令作副标题(与主标题同句时省略副标题) */
+        private fun resolveTitleAndPrompt(state: WidgetState, fallbackTitle: String): Pair<String, String> {
+            val name = state.sessionName.trim()
+            val last = state.lastUser.trim()
+            val title = when {
+                name.isBlank() -> last.ifBlank { fallbackTitle }
+                last.isNotBlank() && WidgetStore.isSamePrompt(name, last) && last.length > name.length -> last
+                else -> name
+            }
+            val sub = if (last.isNotBlank() && !WidgetStore.isSamePrompt(title, last)) last else ""
+            return title to sub
         }
 
         private fun formatTime(ts: Long): String {

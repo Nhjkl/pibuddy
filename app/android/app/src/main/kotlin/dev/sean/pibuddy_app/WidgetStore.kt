@@ -15,14 +15,22 @@ data class WidgetConfig(
 
 data class WidgetSessionState(
     val id: String,
-    val name: String, // 会话标题
+    val name: String, // 会话标题(主标题)
     val cwd: String,
     val path: String,
-    val lastUser: String = "", // 用户最后一条指令(服务端 /api/status 给);列表行按它显示
+    val lastUser: String = "", // 用户最后一条指令(副标题)
 ) {
-    /** 列表行显示名:用户最后一条指令优先,没有(刚建尚未发首条/老服务端)才退回会话标题 */
-    val label: String
-        get() = lastUser.ifBlank { name }
+    /** 列表行主标题:优先会话标题,未命名或与更长指令为同句截断时用指令 */
+    val primaryTitle: String
+        get() = when {
+            name.isBlank() -> lastUser
+            lastUser.isNotBlank() && WidgetStore.isSamePrompt(name, lastUser) && lastUser.length > name.length -> lastUser
+            else -> name
+        }
+
+    /** 列表行副标题:用户最后一条指令;与主标题实质相同时省略,避免重复 */
+    val secondaryText: String
+        get() = if (lastUser.isBlank() || WidgetStore.isSamePrompt(primaryTitle, lastUser)) "" else lastUser
 }
 
 data class WidgetAskState(
@@ -45,6 +53,7 @@ data class WidgetState(
     val sessionId: String,
     val sessionName: String,
     val sessionPath: String,
+    val lastUser: String = "",
     val runningCount: Int,
     val runningSessions: List<WidgetSessionState> = emptyList(),
     val unreadCount: Int,
@@ -104,9 +113,16 @@ object WidgetStore {
         val others = prev.runningSessions.filter { s ->
             s.id.isNotBlank() && s.id != curSid
         }
+        val prevById = prev.runningSessions.associateBy { it.id }
         val mergedSessions = buildList<WidgetSessionState> {
             for (s in incoming.runningSessions) {
-                if (none { it.id == s.id && s.id.isNotBlank() }) add(s)
+                if (none { it.id == s.id && s.id.isNotBlank() }) {
+                    val filled = if (s.lastUser.isBlank() && s.id.isNotBlank()) {
+                        val old = prevById[s.id]
+                        if (old != null && old.lastUser.isNotBlank()) s.copy(lastUser = old.lastUser) else s
+                    } else s
+                    add(filled)
+                }
             }
             for (s in others) {
                 if (none { it.id == s.id }) add(s)
@@ -119,27 +135,25 @@ object WidgetStore {
             else -> incoming.status
         }
         val firstRun = mergedSessions.firstOrNull()
+        val useFirstRun = effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null
+        val resolvedSid = if (useFirstRun) firstRun!!.id else incoming.sessionId
+        val resolvedCwd = if (useFirstRun && firstRun!!.cwd.isNotBlank()) firstRun.cwd else incoming.cwd
+        val resolvedLastUser = when {
+            useFirstRun -> firstRun!!.lastUser
+            incoming.lastUser.isNotBlank() -> incoming.lastUser
+            resolvedSid.isNotBlank() && resolvedSid == prev.sessionId -> prev.lastUser
+            else -> ""
+        }
         return incoming.copy(
             status = effectiveStatus,
             runningCount = effectiveCount,
             runningSessions = mergedSessions,
-            sessionId = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null) {
-                firstRun.id
-            } else incoming.sessionId,
-            sessionName = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null) {
-                firstRun.name
-            } else incoming.sessionName,
-            cwd = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null && firstRun.cwd.isNotBlank()) {
-                firstRun.cwd
-            } else incoming.cwd,
-            workspaceName = workspaceLabel(
-                if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null && firstRun.cwd.isNotBlank()) {
-                    firstRun.cwd
-                } else incoming.cwd,
-            ),
-            sessionPath = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null) {
-                firstRun.path
-            } else incoming.sessionPath,
+            sessionId = resolvedSid,
+            sessionName = if (useFirstRun) firstRun!!.name else incoming.sessionName,
+            lastUser = resolvedLastUser,
+            cwd = resolvedCwd,
+            workspaceName = workspaceLabel(resolvedCwd),
+            sessionPath = if (useFirstRun) firstRun!!.path else incoming.sessionPath,
         )
     }
 
@@ -172,6 +186,23 @@ object WidgetStore {
         return if (i >= 0 && i < trimmed.length - 1) trimmed.substring(i + 1) else trimmed
     }
 
+    /** 判断两段文案是否实质相同(完全一致,或其中一段以省略号截断且为另一段的前缀) */
+    fun isSamePrompt(a: String, b: String): Boolean {
+        val x = a.trim()
+        val y = b.trim()
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y) return true
+        if (x.endsWith("…")) {
+            val prefix = x.dropLast(1).trimEnd()
+            if (prefix.isNotEmpty() && y.startsWith(prefix)) return true
+        }
+        if (y.endsWith("…")) {
+            val prefix = y.dropLast(1).trimEnd()
+            if (prefix.isNotEmpty() && x.startsWith(prefix)) return true
+        }
+        return false
+    }
+
     fun encodeState(s: WidgetState): String {
         val obj = JSONObject().apply {
             put("status", s.status)
@@ -180,6 +211,7 @@ object WidgetStore {
             put("sessionId", s.sessionId)
             put("sessionName", s.sessionName)
             put("sessionPath", s.sessionPath)
+            if (s.lastUser.isNotEmpty()) put("lastUser", s.lastUser)
             put("runningCount", s.runningCount)
             put("runningSessions", JSONArray().apply {
                 for (r in s.runningSessions) {
@@ -268,6 +300,7 @@ object WidgetStore {
             sessionId = j.optString("sessionId", ""),
             sessionName = j.optString("sessionName", ""),
             sessionPath = j.optString("sessionPath", ""),
+            lastUser = j.optString("lastUser", "").trim(),
             runningCount = rc,
             runningSessions = runningSessions,
             unreadCount = j.optInt("unreadCount", 0),
