@@ -43,6 +43,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             PiBuddyWidgetProvider.updateAll(context)
             return
         }
+        WidgetStore.resetOfflineRetry(context)
         PiBuddyWidgetProvider.renderAllWithBanner(context, cur, "刷新中…")
         val pending = goAsync()
         PiBuddyWidgetProvider.runAsync(pending) {
@@ -57,6 +58,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
         val cfg = WidgetStore.loadConfig(context)
         if (!cfg.configured) return
+        WidgetStore.offlineRetryFired(context) // 本轮重连闹钟已到点,失败后由阶梯推进下一跳
         val pending = goAsync()
         PiBuddyWidgetProvider.runAsync(pending) {
             PiBuddyWidgetProvider.refreshFromServer(context, silentOffline = true)

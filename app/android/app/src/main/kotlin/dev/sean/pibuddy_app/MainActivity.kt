@@ -1,7 +1,11 @@
 package dev.sean.pibuddy_app
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -19,6 +23,31 @@ class MainActivity : FlutterActivity() {
     /// 外部派活通道 `pibuddy/links`:冷启动 Dart 侧调 initial 拿当前 intent,
     /// 运行中 onNewIntent 经 onLink 推给 Dart(app/lib/deeplink.dart 解析派发)
     private var links: MethodChannel? = null
+
+    /// 用户解锁(USER_PRESENT)时让桌面小组件立刻自检一次:App 常驻前台期间系统不会广播 USER_PRESENT,
+    /// 只在亮屏解锁那一刻触发,所以不用防抖,也覆盖不到息屏期间的自动重连(那条链路走 AlarmManager)。
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            PiBuddyWidgetProvider.refreshIfHasWidgets(context.applicationContext)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(unlockReceiver, filter)
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(unlockReceiver)
+        } catch (_: IllegalArgumentException) {}
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

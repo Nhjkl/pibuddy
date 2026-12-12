@@ -1,6 +1,7 @@
 package dev.sean.pibuddy_app
 
 import android.content.Context
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
@@ -84,6 +85,14 @@ object WidgetStore {
     private const val KEY_TOKEN = "token"
     private const val KEY_CWD = "cwd"
     private const val KEY_SNAPSHOT = "snapshot_json"
+    private const val KEY_OFFLINE_TRIES = "offline_tries"
+    private const val KEY_OFFLINE_RETRY_AT = "offline_retry_at" // SystemClock.elapsedRealtime 基准
+
+    /**
+     * 离线自动重连阶梯:4s → 8s → 16s → 32s → 64s → 2m → 5m(封顶;手动刷新与恢复在线时归零)。
+     * 亮屏后 VPN/热点通常几秒内恢复,所以前几跳排得密;Doze 下系统会把闹钟压到维护窗口,不会真的按此频率唤醒。
+     */
+    private val OFFLINE_RETRY_STEPS = longArrayOf(4_000L, 8_000L, 16_000L, 32_000L, 64_000L, 120_000L, 300_000L)
 
     private val stateGen = AtomicLong(0L)
 
@@ -116,6 +125,34 @@ object WidgetStore {
 
     fun saveState(ctx: Context, state: WidgetState) {
         saveSnapshotJson(ctx, encodeState(state))
+    }
+
+    /**
+     * 离线自动重连的下一跳延迟。同一轮内重复调用(每次重绘都会排闹钟)返回同一时刻,不会把闹钟越推越远;
+     * 闹钟触发后由 [offlineRetryFired] 清掉本轮时刻,下次探测失败才沿阶梯推进一级。
+     */
+    fun offlineRetryDelayMs(ctx: Context): Long {
+        val p = prefs(ctx)
+        val now = SystemClock.elapsedRealtime()
+        var at = p.getLong(KEY_OFFLINE_RETRY_AT, 0L)
+        if (at < now) {
+            val tries = p.getInt(KEY_OFFLINE_TRIES, 0).coerceIn(0, OFFLINE_RETRY_STEPS.lastIndex)
+            at = now + OFFLINE_RETRY_STEPS[tries]
+            p.edit()
+                .putLong(KEY_OFFLINE_RETRY_AT, at)
+                .putInt(KEY_OFFLINE_TRIES, (tries + 1).coerceAtMost(OFFLINE_RETRY_STEPS.lastIndex))
+                .apply()
+        }
+        return (at - now).coerceAtLeast(1_000L)
+    }
+
+    fun offlineRetryFired(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_OFFLINE_RETRY_AT).apply()
+    }
+
+    /** 恢复在线或手动刷新:阶梯归零,下次掉线从 15s 起步 */
+    fun resetOfflineRetry(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_OFFLINE_TRIES).remove(KEY_OFFLINE_RETRY_AT).apply()
     }
 
     /** 仅当期间无更新的本地写入时落盘(防止发消息后旧的后台拉取把 running 覆盖回 idle) */

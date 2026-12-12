@@ -3,6 +3,7 @@ package dev.sean.pibuddy_app
 import org.json.JSONArray
 import org.json.JSONObject
 import android.content.Context
+import android.os.SystemClock
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -30,10 +31,25 @@ sealed interface QuickPromptResult {
 object WidgetClient {
     private const val CONNECT_TIMEOUT_MS = 4500
     private const val READ_TIMEOUT_MS = 5000
+    /** 亮屏瞬间网络还没就绪时的快速重试:首跳超时短,失败后原地小睡再试一次,总耗时仍远小于广播 10s 预算 */
+    private const val FAST_CONNECT_TIMEOUT_MS = 3000
+    private const val FAST_READ_TIMEOUT_MS = 3000
+    private const val FAST_RETRY_AFTER_MS = 1200L
+    private const val FAST_RETRY_WINDOW_MS = 1500L
 
+    /**
+     * 息屏唤醒后 Wi-Fi / VPN 常要 1~2s 才真正通,首个请求会立刻失败(连接被拒 / 不可达)。
+     * 这种「秒失败」不算服务端掉线:原地等 [FAST_RETRY_AFTER_MS] 再试一次,仍失败才返回 null,
+     * 避免卡片刚亮屏就被标成「未连接」、要人手点重试。
+     */
     fun fetchStatus(cfg: WidgetConfig, prev: WidgetState): WidgetState? {
         if (!cfg.configured) return null
-        val direct = tryGetJson(cfg, "/api/status")
+        val startedAt = SystemClock.elapsedRealtime()
+        var direct = tryGetJson(cfg, "/api/status")
+        if (direct == null && SystemClock.elapsedRealtime() - startedAt <= FAST_RETRY_WINDOW_MS) {
+            SystemClock.sleep(FAST_RETRY_AFTER_MS)
+            direct = tryGetJson(cfg, "/api/status", FAST_CONNECT_TIMEOUT_MS, FAST_READ_TIMEOUT_MS)
+        }
         if (direct != null && direct.first == 200 && direct.second != null) {
             return parseStatusEndpoint(direct.second!!, cfg, prev)
         }
@@ -474,10 +490,15 @@ object WidgetClient {
         return list
     }
 
-    private fun tryGetJson(cfg: WidgetConfig, path: String): Pair<Int, JSONObject?>? {
+    private fun tryGetJson(
+        cfg: WidgetConfig,
+        path: String,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): Pair<Int, JSONObject?>? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = openConn(cfg, "GET", path)
+            conn = openConn(cfg, "GET", path, connectTimeoutMs, readTimeoutMs)
             readJsonResponse(conn)
         } catch (_: Throwable) {
             null
@@ -509,12 +530,18 @@ object WidgetClient {
         return code to json
     }
 
-    private fun openConn(cfg: WidgetConfig, method: String, path: String): HttpURLConnection {
+    private fun openConn(
+        cfg: WidgetConfig,
+        method: String,
+        path: String,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): HttpURLConnection {
         val base = cfg.serverUrl.trimEnd('/')
         val conn = (URL("$base$path").openConnection() as HttpURLConnection)
         conn.requestMethod = method
-        conn.connectTimeout = CONNECT_TIMEOUT_MS
-        conn.readTimeout = READ_TIMEOUT_MS
+        conn.connectTimeout = connectTimeoutMs
+        conn.readTimeout = readTimeoutMs
         conn.setRequestProperty("Authorization", "Bearer ${cfg.token}")
         conn.setRequestProperty("Accept", "application/json")
         return conn

@@ -27,7 +27,8 @@ import java.util.concurrent.Executors
  * - 4×3/4×4 大尺寸卡片自动展示「待决策 → 运行中 → 最近会话」统一任务流,消灭大卡留白;
  * - 桌面直接点选决策卡选项(经 exported=false 的 WidgetActionReceiver 提交 ui_response);
  * - 顶栏「+」按钮秒开原生派活浮层 QuickPromptActivity(不冷启动 Flutter 引擎);
- * - 运行中或待决策倒计时期间通过 AlarmManager 轻量轮询,不依赖 App 进程常驻。
+ * - 运行中或待决策倒计时期间通过 AlarmManager 轻量轮询,不依赖 App 进程常驻;
+ * - 掉线后原生自行按阶梯自动重连(15s → 5m),亮屏/解锁即恢复,不需要打开 App 或手动点刷新。
  */
 class PiBuddyWidgetProvider : AppWidgetProvider() {
 
@@ -128,6 +129,12 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         fun syncFromApp(context: Context, rawJson: String) {
             val prev = WidgetStore.loadState(context)
             val incoming = WidgetStore.decodeState(rawJson) ?: return
+            // App 报「离线」只说明它自己的事件流断了(息屏后省电断网/进程被冻结最常见),不代表服务端不可达:
+            // 保留现有卡片,由小组件独立探测;探测也失败才标「未连接」并进入自动重连
+            if (incoming.status == "offline" && prev.status != "offline" && prev.status != "unconfigured") {
+                refreshFromServerInBackground(context, markOfflineOnFailure = true)
+                return
+            }
             val merged = WidgetStore.mergeFromApp(prev, incoming)
             WidgetStore.saveState(context, merged) // 没放小组件也落盘,后续添加时 onUpdate 直接有最新态
             if (!hasWidgets(context)) return
@@ -173,6 +180,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val gen = WidgetStore.currentGen()
             val next = WidgetClient.fetchStatus(cfg, prev)
             if (next != null) {
+                WidgetStore.resetOfflineRetry(context)
                 if (WidgetStore.saveStateIfGenMatches(context, gen, next)) {
                     renderAll(context, next)
                 }
@@ -180,29 +188,44 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             }
             if (!silentOffline) {
                 val offline = prev.copy(status = "offline", updatedAt = System.currentTimeMillis())
-                WidgetStore.saveState(context, offline)
-                renderAll(context, offline)
+                if (WidgetStore.saveStateIfGenMatches(context, gen, offline)) {
+                    renderAll(context, offline)
+                }
+            } else {
+                // 静默失败也要续排下一轮,否则一次网络抖动就把轮询/重连链条掐断,卡片停在旧状态
+                scheduleFollowUpAlarm(context, prev)
             }
             return false
         }
 
         /**
          * 运行中或有挂起决策卡时安排一次轻量 Alarm 刷新,App 进程被杀后也能自动刷新完成态与倒计时;
-         * 回到空闲/离线或桌面上无小组件时立即撤掉 Alarm,零多余耗电。
+         * 离线时按阶梯自动重连(息屏期间被系统推迟的闹钟在亮屏后立即触发,卡片自己恢复);
+         * 回到空闲或桌面上无小组件时立即撤掉 Alarm,零多余耗电。
          */
         fun scheduleFollowUpAlarm(context: Context, state: WidgetState) {
-            if (!hasWidgets(context) || (state.status != "running" && state.status != "ask")) {
+            val delayMs = when (state.status) {
+                "running" -> POLL_INTERVAL_MS
+                "offline" -> WidgetStore.offlineRetryDelayMs(context)
+                "ask" -> {
+                    val now = System.currentTimeMillis()
+                    val deadline = state.ask?.deadline
+                    if (deadline != null && deadline > now && deadline - now < POLL_INTERVAL_MS) {
+                        (deadline - now + 1_500L).coerceAtLeast(3_000L)
+                    } else {
+                        POLL_INTERVAL_MS
+                    }
+                }
+                else -> {
+                    cancelFollowUpAlarm(context)
+                    return
+                }
+            }
+            if (!hasWidgets(context)) {
                 cancelFollowUpAlarm(context)
                 return
             }
             val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val now = System.currentTimeMillis()
-            val deadline = state.ask?.deadline
-            val delayMs = if (state.status == "ask" && deadline != null && deadline > now && deadline - now < POLL_INTERVAL_MS) {
-                (deadline - now + 1_500L).coerceAtLeast(3_000L)
-            } else {
-                POLL_INTERVAL_MS
-            }
             val triggerAt = SystemClock.elapsedRealtime() + delayMs
             val pi = alarmPendingIntent(context)
             try {
@@ -233,13 +256,30 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun refreshFromServerInBackground(context: Context) {
+        /**
+         * 后台拉取服务端真实快照对齐。探测失败时:运行中/待决策续排下一轮轮询;
+         * [markOfflineOnFailure](App 报离线后的核实探测)才把卡片标成「未连接」并进入自动重连。
+         */
+        private fun refreshFromServerInBackground(context: Context, markOfflineOnFailure: Boolean = false) {
             val cfg = WidgetStore.loadConfig(context)
             if (!cfg.configured) return
             val gen = WidgetStore.currentGen()
             executor.execute {
                 val cur = WidgetStore.loadState(context)
-                val next = WidgetClient.fetchStatus(cfg, cur) ?: return@execute
+                val next = WidgetClient.fetchStatus(cfg, cur)
+                if (next == null) {
+                    if (markOfflineOnFailure) {
+                        val offline = cur.copy(status = "offline", updatedAt = System.currentTimeMillis())
+                        // 期间若 App 已重连并写入更新的快照(stateGen 递增),不覆盖
+                        if (WidgetStore.saveStateIfGenMatches(context, gen, offline)) {
+                            renderAll(context, offline)
+                        }
+                    } else {
+                        scheduleFollowUpAlarm(context, cur)
+                    }
+                    return@execute
+                }
+                WidgetStore.resetOfflineRetry(context)
                 // 期间若 App 又写入更新的快照(stateGen 递增),丢弃本次旧拉取,防 running 闪回 idle
                 if (WidgetStore.saveStateIfGenMatches(context, gen, next)) {
                     renderAll(context, next)
@@ -526,7 +566,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         rv.setTextViewText(R.id.widget_subtitle, "请检查网络或服务是否在线")
                         rv.setTextViewText(
                             R.id.widget_meta,
-                            if (timeLabel.isNotEmpty()) "上次尝试 · $timeLabel" else "连接断开",
+                            if (timeLabel.isNotEmpty()) "自动重试中 · $timeLabel" else "自动重试中",
                         )
                         bindFooterAction(context, rv, "立即重试", highlighted = true, pi = refreshPi)
                     }
