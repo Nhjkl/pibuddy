@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 data class WidgetConfig(
@@ -87,6 +90,8 @@ object WidgetStore {
     private const val KEY_SNAPSHOT = "snapshot_json"
     private const val KEY_OFFLINE_TRIES = "offline_tries"
     private const val KEY_OFFLINE_RETRY_AT = "offline_retry_at" // SystemClock.elapsedRealtime 基准
+    private const val KEY_DIAG = "diag"
+    private const val DIAG_MAX = 40
 
     /**
      * 离线自动重连阶梯:4s → 8s → 16s → 32s → 64s → 2m → 5m(封顶;手动刷新与恢复在线时归零)。
@@ -97,6 +102,37 @@ object WidgetStore {
     private val stateGen = AtomicLong(0L)
 
     fun currentGen(): Long = stateGen.get()
+
+    /**
+     * 诊断环形缓冲(最新在前,最多 [DIAG_MAX] 条):手机上没有 adb 可看,小组件的后台异常、拉取失败原因
+     * 都记在这里,App「设置 → 桌面小组件 → 小组件诊断」可查看复制。只记低频事件,轮询成功不记。
+     */
+    fun diag(ctx: Context, msg: String) {
+        try {
+            val p = prefs(ctx)
+            val arr = try {
+                JSONArray(p.getString(KEY_DIAG, "[]") ?: "[]")
+            } catch (_: Throwable) {
+                JSONArray()
+            }
+            val line = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date()) + " " + msg.take(200)
+            val next = JSONArray().put(line)
+            for (i in 0 until arr.length()) {
+                if (next.length() >= DIAG_MAX) break
+                next.put(arr.optString(i))
+            }
+            p.edit().putString(KEY_DIAG, next.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    fun diagText(ctx: Context): String {
+        val arr = try {
+            JSONArray(prefs(ctx).getString(KEY_DIAG, "[]") ?: "[]")
+        } catch (_: Throwable) {
+            return ""
+        }
+        return (0 until arr.length()).map { arr.optString(it) }.joinToString("\n")
+    }
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -150,7 +186,7 @@ object WidgetStore {
         prefs(ctx).edit().remove(KEY_OFFLINE_RETRY_AT).apply()
     }
 
-    /** 恢复在线或手动刷新:阶梯归零,下次掉线从 15s 起步 */
+    /** 恢复在线或手动刷新:阶梯归零,下次掉线从 4s 起步 */
     fun resetOfflineRetry(ctx: Context) {
         prefs(ctx).edit().remove(KEY_OFFLINE_TRIES).remove(KEY_OFFLINE_RETRY_AT).apply()
     }

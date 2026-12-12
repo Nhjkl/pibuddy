@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- 决策卡后台提醒:Android 13+ 通知运行时授权之外还需声明 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 开机完成后重绘小组件(iQOO/OriginOS 还需在系统里允许「自启动」才会收到该广播) -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="PiBuddy"
         android:usesCleartextTraffic="true"
@@ -60,14 +62,21 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pibuddy_widget_info" />
         </receiver>
-        <!-- 小组件与通知栏内部动作接收器(exported=false,阻断外部应用伪造刷新/应答广播) -->
+        <!-- 小组件与通知栏内部动作接收器(exported=false,阻断外部应用伪造刷新/应答广播;系统广播不受此限制);
+             开机完成与覆盖安装后主动刷新小组件 -->
         <receiver
             android:name=".WidgetActionReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- 桌面「+」秒开原生派活浮层(不启动 Flutter 引擎) -->
         <activity
             android:name=".QuickPromptActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/QuickPromptTheme"

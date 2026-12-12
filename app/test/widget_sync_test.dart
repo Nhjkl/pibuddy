@@ -348,4 +348,10 @@ void main() {
       );
     });
   });
+
+  group('diagText', () {
+    test('无原生通道时返回空串', () async {
+      expect(await WidgetSync.diagText(), '');
+    });
+  });
 }

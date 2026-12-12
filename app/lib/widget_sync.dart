@@ -385,6 +385,16 @@ class WidgetSync {
     }
   }
 
+  /// 小组件原生侧诊断日志(后台异常、拉取失败原因、系统事件;非 Android 或通道未注册返回空串)
+  static Future<String> diagText() async {
+    if (!_supported) return '';
+    try {
+      return await _ch.invokeMethod<String>('diag') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// 尝试请求桌面固定小组件(Android 8+;部分国产 ROM 对未上架应用会静默忽略)
   static Future<({bool supported, bool requested})> requestPin() async {
     if (!_supported) return (supported: false, requested: false);

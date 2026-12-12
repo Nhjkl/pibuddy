@@ -24,17 +24,21 @@ class MainActivity : FlutterActivity() {
     /// 运行中 onNewIntent 经 onLink 推给 Dart(app/lib/deeplink.dart 解析派发)
     private var links: MethodChannel? = null
 
-    /// 用户解锁(USER_PRESENT)时让桌面小组件立刻自检一次:App 常驻前台期间系统不会广播 USER_PRESENT,
-    /// 只在亮屏解锁那一刻触发,所以不用防抖,也覆盖不到息屏期间的自动重连(那条链路走 AlarmManager)。
+    /// 亮屏 / 解锁时让桌面小组件自检一次(快照超过 1 分钟才真的拉取):
+    /// App 常驻前台期间不会收到这两个广播,只在息屏再亮的那一刻触发,所以不用防抖;
+    /// 息屏期间的自动重连走 AlarmManager,不依赖这里。App 进程不在时由亮屏后的首个轮询兜底。
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            PiBuddyWidgetProvider.refreshIfHasWidgets(context.applicationContext)
+            PiBuddyWidgetProvider.onScreenOn(context.applicationContext)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -105,6 +109,9 @@ class MainActivity : FlutterActivity() {
                     }
                     "widgetCount" -> {
                         result.success(PiBuddyWidgetProvider.widgetCount(applicationContext))
+                    }
+                    "diag" -> {
+                        result.success(WidgetStore.diagText(applicationContext))
                     }
                     "requestPin" -> {
                         val (supported, requested) = PiBuddyWidgetProvider.requestPin(applicationContext)

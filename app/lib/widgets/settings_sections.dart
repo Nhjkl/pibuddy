@@ -211,6 +211,30 @@ class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
     if (mounted && c != _count) setState(() => _count = c);
   }
 
+  /// 原生小组件没有 adb 可看:后台异常、拉取失败原因都记在原生诊断环形缓冲里,这里取出来展示
+  Future<void> _showDiag() async {
+    final text = await WidgetSync.diagText();
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('小组件诊断'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(text.isEmpty ? '暂无诊断记录' : text),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _onTap() async {
     final before = await WidgetSync.widgetCount();
     final res = await WidgetSync.requestPin();
@@ -256,15 +280,28 @@ class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
     final cs = Theme.of(context).colorScheme;
     return _card(
       context,
-      _entryRow(
-        context,
-        Icons.dashboard_customize_outlined,
-        cs.primary,
-        '桌面小组件',
-        _count > 0
-            ? '已添加 $_count 个 · 支持 4×2 / 4×4 拖拽调节'
-            : '4×2 / 4×4 任务流、决策卡与快捷派活',
-        _onTap,
+      Column(
+        children: [
+          _entryRow(
+            context,
+            Icons.dashboard_customize_outlined,
+            cs.primary,
+            '桌面小组件',
+            _count > 0
+                ? '已添加 $_count 个 · 支持 4×2 / 4×4 拖拽调节'
+                : '4×2 / 4×4 任务流、决策卡与快捷派活',
+            _onTap,
+          ),
+          _hairline(context),
+          _entryRow(
+            context,
+            Icons.bug_report_outlined,
+            cs.secondary,
+            '小组件诊断',
+            '刷新失败、后台异常与自动重连记录',
+            _showDiag,
+          ),
+        ],
       ),
     );
   }

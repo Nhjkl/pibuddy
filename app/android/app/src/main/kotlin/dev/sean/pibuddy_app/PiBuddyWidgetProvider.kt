@@ -11,6 +11,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.View
@@ -27,8 +28,9 @@ import java.util.concurrent.Executors
  * - 4×3/4×4 大尺寸卡片自动展示「待决策 → 运行中 → 最近会话」统一任务流,消灭大卡留白;
  * - 桌面直接点选决策卡选项(经 exported=false 的 WidgetActionReceiver 提交 ui_response);
  * - 顶栏「+」按钮秒开原生派活浮层 QuickPromptActivity(不冷启动 Flutter 引擎);
- * - 运行中或待决策倒计时期间通过 AlarmManager 轻量轮询,不依赖 App 进程常驻;
- * - 掉线后原生自行按阶梯自动重连(15s → 5m),亮屏/解锁即恢复,不需要打开 App 或手动点刷新。
+ * - 运行中/待决策/空闲期间通过 AlarmManager 轻量轮询(亮屏 30s、息屏 150s、空闲 15 分钟),不依赖 App 进程常驻;
+ * - 掉线后原生自行按阶梯自动重连(4s → 5m),亮屏/解锁即恢复,不需要打开 App 或手动点刷新;
+ * - 开机完成与覆盖安装后自动重绘并拉取(系统此时不会再按 updatePeriodMillis 排期)。
  */
 class PiBuddyWidgetProvider : AppWidgetProvider() {
 
@@ -39,7 +41,12 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
     ) {
         val state = WidgetStore.loadState(context)
         for (id in appWidgetIds) {
-            appWidgetManager.updateAppWidget(id, buildViews(context, state, id))
+            try {
+                appWidgetManager.updateAppWidget(id, buildViews(context, state, id))
+            } catch (e: Throwable) {
+                // 单个实例渲染失败不能拖累其它实例,更不能让进程崩溃(各 ROM 对 RemoteViews 的限制不同)
+                WidgetStore.diag(context, "小组件 #$id 更新渲染异常 ${e.javaClass.name}: ${e.message}")
+            }
         }
         notifyListChangedIfNeeded(context, appWidgetManager, appWidgetIds, state)
         scheduleFollowUpAlarm(context, state)
@@ -47,7 +54,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         val cfg = WidgetStore.loadConfig(context)
         if (cfg.configured) {
             val pending = goAsync()
-            runAsync(pending) {
+            runAsync(context, pending) {
                 refreshFromServer(context, silentOffline = true)
             }
         }
@@ -61,7 +68,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
     ) {
         // 用户拖拽调整卡片尺寸(4×2 ↔ 4×4):立即按新尺寸重绘单卡或合流列表
         val state = WidgetStore.loadState(context)
-        appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, state, appWidgetId))
+        try {
+            appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, state, appWidgetId))
+        } catch (e: Throwable) {
+            WidgetStore.diag(context, "小组件 #$appWidgetId 尺寸变化渲染异常 ${e.javaClass.name}: ${e.message}")
+        }
         notifyListChangedIfNeeded(context, appWidgetManager, intArrayOf(appWidgetId), state)
     }
 
@@ -71,7 +82,13 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val LARGE_MIN_HEIGHT_DP = 180
-        private const val POLL_INTERVAL_MS = 90_000L
+        /** 轮询间隔:亮屏 30s(盯着桌面看进度,完成/决策卡最坏晚半分钟),息屏 150s(Doze 下还会被压到维护窗口) */
+        private const val POLL_SCREEN_ON_MS = 30_000L
+        private const val POLL_SCREEN_OFF_MS = 150_000L
+        /** 空闲慢轮询:在网页端/本机别处发起的任务也能自己出现,不必打开 App */
+        private const val IDLE_POLL_MS = 900_000L
+        /** 亮屏/解锁时快照超过这个时长才真的去拉取 */
+        private const val SCREEN_ON_STALE_MS = 60_000L
         private const val ALARM_REQ_CODE = 5001
 
         private val executor = Executors.newSingleThreadExecutor()
@@ -108,12 +125,17 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             renderAll(context, state)
         }
 
-        /** 广播异步任务封装:单线程串行,pending.finish() 始终兜底防广播超时异常 */
-        fun runAsync(pending: BroadcastReceiver.PendingResult, block: () -> Unit) {
+        /** 广播异步任务封装:单线程串行,pending.finish() 始终兜底防广播超时异常;
+         *  任务抛异常时记入诊断并按当前快照重绘,避免「刷新中…」这类横幅永久卡住 */
+        fun runAsync(context: Context, pending: BroadcastReceiver.PendingResult, block: () -> Unit) {
             executor.execute {
                 try {
                     block()
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
+                    WidgetStore.diag(context, "后台任务异常 ${e.javaClass.name}: ${e.message}")
+                    try {
+                        renderAll(context, WidgetStore.loadState(context))
+                    } catch (_: Throwable) {}
                 } finally {
                     try {
                         pending.finish()
@@ -160,7 +182,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 return
             }
             for (id in ids) {
-                mgr.updateAppWidget(id, buildViews(context, state, id, banner))
+                try {
+                    mgr.updateAppWidget(id, buildViews(context, state, id, banner))
+                } catch (e: Throwable) {
+                    WidgetStore.diag(context, "小组件 #$id 渲染异常 ${e.javaClass.name}: ${e.message}")
+                }
             }
             notifyListChangedIfNeeded(context, mgr, ids, state)
             scheduleFollowUpAlarm(context, state)
@@ -179,6 +205,10 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             }
             val gen = WidgetStore.currentGen()
             val next = WidgetClient.fetchStatus(cfg, prev)
+            if (next == null && prev.status != "offline") {
+                // 离线重连链路里每跳都失败是预期的,只在首次掉线时记一条
+                WidgetStore.diag(context, "拉取失败 ${WidgetClient.lastError}")
+            }
             if (next != null) {
                 WidgetStore.resetOfflineRetry(context)
                 if (WidgetStore.saveStateIfGenMatches(context, gen, next)) {
@@ -199,23 +229,25 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         }
 
         /**
-         * 运行中或有挂起决策卡时安排一次轻量 Alarm 刷新,App 进程被杀后也能自动刷新完成态与倒计时;
+         * 运行中/待决策/空闲时安排轻量 Alarm 刷新,App 进程被杀后也能自动刷新完成态与倒计时(间隔随亮灭屏切换);
          * 离线时按阶梯自动重连(息屏期间被系统推迟的闹钟在亮屏后立即触发,卡片自己恢复);
-         * 回到空闲或桌面上无小组件时立即撤掉 Alarm,零多余耗电。
+         * 空闲降到 15 分钟一次,未配置或桌面上无小组件时立即撤掉 Alarm。
          */
         fun scheduleFollowUpAlarm(context: Context, state: WidgetState) {
+            val base = pollIntervalMs(context)
             val delayMs = when (state.status) {
-                "running" -> POLL_INTERVAL_MS
+                "running" -> base
                 "offline" -> WidgetStore.offlineRetryDelayMs(context)
                 "ask" -> {
                     val now = System.currentTimeMillis()
                     val deadline = state.ask?.deadline
-                    if (deadline != null && deadline > now && deadline - now < POLL_INTERVAL_MS) {
+                    if (deadline != null && deadline > now && deadline - now < base) {
                         (deadline - now + 1_500L).coerceAtLeast(3_000L)
                     } else {
-                        POLL_INTERVAL_MS
+                        base
                     }
                 }
+                "idle" -> IDLE_POLL_MS
                 else -> {
                     cancelFollowUpAlarm(context)
                     return
@@ -235,6 +267,44 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                     am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
                 }
             } catch (_: Throwable) {}
+        }
+
+        /** 当前轮询间隔:亮屏 30s、息屏 150s。每次排闹钟时重新评估,亮/灭屏后在下一跳收敛 */
+        private fun pollIntervalMs(context: Context): Long {
+            val interactive = try {
+                (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive == true
+            } catch (_: Throwable) {
+                true
+            }
+            return if (interactive) POLL_SCREEN_ON_MS else POLL_SCREEN_OFF_MS
+        }
+
+        /**
+         * 亮屏/解锁(App 进程存活时经 MainActivity 的动态广播):快照超过 1 分钟才拉取,并把闹钟切到亮屏节奏;
+         * App 进程不在时收不到该广播,由息屏节奏的下一跳轮询兜底。
+         */
+        fun onScreenOn(context: Context) {
+            if (!hasWidgets(context)) return
+            val cfg = WidgetStore.loadConfig(context)
+            if (!cfg.configured) return
+            val state = WidgetStore.loadState(context)
+            if (System.currentTimeMillis() - state.updatedAt > SCREEN_ON_STALE_MS) {
+                refreshFromServerInBackground(context)
+            } else {
+                scheduleFollowUpAlarm(context, state)
+            }
+        }
+
+        /** 开机完成 / 覆盖安装:重绘缓存快照并拉取一次(系统此时不会再按 updatePeriodMillis 排期) */
+        fun onSystemStart(context: Context, reason: String, pending: BroadcastReceiver.PendingResult) {
+            WidgetStore.diag(context, "系统事件 $reason")
+            updateAll(context)
+            val cfg = WidgetStore.loadConfig(context)
+            runAsync(context, pending) {
+                if (cfg.configured && hasWidgets(context)) {
+                    refreshFromServer(context, silentOffline = true)
+                }
+            }
         }
 
         fun cancelFollowUpAlarm(context: Context) {
@@ -269,6 +339,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 val next = WidgetClient.fetchStatus(cfg, cur)
                 if (next == null) {
                     if (markOfflineOnFailure) {
+                        WidgetStore.diag(context, "离线核实失败 ${WidgetClient.lastError}")
                         val offline = cur.copy(status = "offline", updatedAt = System.currentTimeMillis())
                         // 期间若 App 已重连并写入更新的快照(stateGen 递增),不覆盖
                         if (WidgetStore.saveStateIfGenMatches(context, gen, offline)) {
@@ -437,6 +508,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setTextViewText(R.id.widget_scope, buildScopeText(state, listItems))
 
             val timeLabel = formatTime(state.updatedAt)
+            val clockLabel = clockTime(state.updatedAt)
             val ask = state.ask
             if (state.status == "ask" && ask != null) {
                 rv.setTextViewText(R.id.widget_title, ask.title.ifBlank { "等待你的选择" })
@@ -538,7 +610,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             )
                             rv.setTextViewText(
                                 R.id.widget_meta,
-                                if (timeLabel.isNotEmpty()) "更新于 $timeLabel" else "服务在线",
+                                if (clockLabel.isNotEmpty()) "更新于 $clockLabel" else "服务在线",
                             )
                             bindFooterAction(context, rv, "查看结果 →", highlighted = true, pi = openPi)
                         } else {
@@ -550,7 +622,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             )
                             rv.setTextViewText(
                                 R.id.widget_meta,
-                                if (timeLabel.isNotEmpty()) "上次同步 · $timeLabel" else "服务在线",
+                                if (clockLabel.isNotEmpty()) "上次同步 · $clockLabel" else "服务在线",
                             )
                             bindFooterAction(context, rv, "打开 →", highlighted = false, pi = openPi)
                         }
@@ -808,6 +880,12 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 diff < 3_600_000L -> "${(diff / 60_000L).coerceAtLeast(1)}分钟前"
                 else -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts))
             }
+        }
+
+        /** 空闲态没有轮询重绘,相对时间会冻结在「刚刚」,所以用绝对时刻 */
+        private fun clockTime(ts: Long): String {
+            if (ts <= 0L) return ""
+            return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts))
         }
     }
 }

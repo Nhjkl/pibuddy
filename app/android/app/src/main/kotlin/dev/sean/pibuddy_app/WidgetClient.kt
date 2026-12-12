@@ -37,6 +37,11 @@ object WidgetClient {
     private const val FAST_RETRY_AFTER_MS = 1200L
     private const val FAST_RETRY_WINDOW_MS = 1500L
 
+    /** 最近一次请求失败的原因(异常类名 / HTTP 状态码),只给小组件诊断日志用,不影响任何逻辑分支 */
+    @Volatile
+    var lastError: String = ""
+        private set
+
     /**
      * 息屏唤醒后 Wi-Fi / VPN 常要 1~2s 才真正通,首个请求会立刻失败(连接被拒 / 不可达)。
      * 这种「秒失败」不算服务端掉线:原地等 [FAST_RETRY_AFTER_MS] 再试一次,仍失败才返回 null,
@@ -57,6 +62,7 @@ object WidgetClient {
         if (direct != null && direct.first == 404) {
             return fetchLegacyStatus(cfg, prev)
         }
+        if (direct != null) lastError = "HTTP ${direct.first} ${direct.second?.opt("error") ?: ""}".trim()
         return null
     }
 
@@ -436,7 +442,8 @@ object WidgetClient {
                 }
             }
             null
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
             null
         } finally {
             conn?.disconnect()
@@ -500,7 +507,8 @@ object WidgetClient {
         return try {
             conn = openConn(cfg, "GET", path, connectTimeoutMs, readTimeoutMs)
             readJsonResponse(conn)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
             null
         } finally {
             conn?.disconnect()
@@ -515,7 +523,8 @@ object WidgetClient {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
             readJsonResponse(conn)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
             null
         } finally {
             conn?.disconnect()

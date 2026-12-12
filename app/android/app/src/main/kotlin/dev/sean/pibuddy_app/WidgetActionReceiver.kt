@@ -15,6 +15,13 @@ class WidgetActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_REFRESH -> handleRefresh(context)
             ACTION_ALARM_POLL -> handleAlarmPoll(context)
+            // 开机完成 / 覆盖安装新版本后,系统不会再按 updatePeriodMillis 排期,主动重绘并拉取一次
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            -> {
+                val pending = goAsync()
+                PiBuddyWidgetProvider.onSystemStart(context, intent.action.orEmpty(), pending)
+            }
             ACTION_ANSWER -> {
                 val sid = intent.getStringExtra(EXTRA_SID)?.trim().orEmpty()
                 val reqId = intent.getStringExtra(EXTRA_REQ_ID)?.trim().orEmpty()
@@ -46,7 +53,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         WidgetStore.resetOfflineRetry(context)
         PiBuddyWidgetProvider.renderAllWithBanner(context, cur, "刷新中…")
         val pending = goAsync()
-        PiBuddyWidgetProvider.runAsync(pending) {
+        PiBuddyWidgetProvider.runAsync(context, pending) {
             PiBuddyWidgetProvider.refreshFromServer(context, silentOffline = false)
         }
     }
@@ -60,8 +67,11 @@ class WidgetActionReceiver : BroadcastReceiver() {
         if (!cfg.configured) return
         WidgetStore.offlineRetryFired(context) // 本轮重连闹钟已到点,失败后由阶梯推进下一跳
         val pending = goAsync()
-        PiBuddyWidgetProvider.runAsync(pending) {
-            PiBuddyWidgetProvider.refreshFromServer(context, silentOffline = true)
+        PiBuddyWidgetProvider.runAsync(context, pending) {
+            // 运行中/待决策的轮询失败保持静默(网络抖动不该把卡片打成本地离线态);
+            // 空闲慢轮询失败则如实标成未连接,进入自动重连阶梯
+            val keepQuiet = WidgetStore.loadState(context).status in setOf("running", "ask")
+            PiBuddyWidgetProvider.refreshFromServer(context, silentOffline = keepQuiet)
         }
     }
 
@@ -82,7 +92,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
 
         val pending = goAsync()
-        PiBuddyWidgetProvider.runAsync(pending) {
+        PiBuddyWidgetProvider.runAsync(context, pending) {
             when (val res = WidgetClient.submitAnswer(cfg, sid, reqId, value)) {
                 AnswerResult.Ok -> {
                     AskNotifier.cancelAsk(context, sid)
@@ -114,6 +124,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                     if (fromNotify) {
                         AskNotifier.showAnswerFailed(context, sid, cwd, path, res.message)
                     } else {
+                        WidgetStore.diag(context, "决策卡应答失败 ${sid.take(8)} ${res.message}")
                         PiBuddyWidgetProvider.renderAllWithBanner(context, cur, "提交失败（${res.message}），请重试")
                     }
                 }

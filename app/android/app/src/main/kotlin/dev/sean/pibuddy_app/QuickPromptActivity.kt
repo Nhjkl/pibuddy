@@ -203,7 +203,7 @@ class QuickPromptActivity : Activity() {
                 val prev = WidgetStore.loadState(appCtx)
                 val newRun = WidgetSessionState(
                     id = result.sessionId,
-                    name = summary,
+                    name = target?.name?.takeIf { it.isNotBlank() } ?: summary,
                     cwd = result.cwd,
                     path = result.path,
                     lastUser = summary,
@@ -216,7 +216,8 @@ class QuickPromptActivity : Activity() {
                     cwd = result.cwd,
                     workspaceName = WidgetStore.workspaceLabel(result.cwd),
                     sessionId = result.sessionId,
-                    sessionName = summary,
+                    // 已有会话保留原标题,新会话才用指令首句当标题
+                    sessionName = target?.name?.takeIf { it.isNotBlank() } ?: summary,
                     sessionPath = result.path,
                     lastUser = summary,
                     runningCount = maxOf(prev.runningCount + 1, mergedRuns.size),
