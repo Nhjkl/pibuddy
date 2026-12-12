@@ -63,9 +63,7 @@ class MainActivity : FlutterActivity() {
                     "syncSnapshot" -> {
                         val raw = call.arguments as? String
                         if (!raw.isNullOrBlank()) {
-                            WidgetStore.saveSnapshotJson(applicationContext, raw)
-                            PiBuddyWidgetProvider.updateAll(applicationContext)
-                            PiBuddyWidgetProvider.fillMissingAskOptionsIfNeeded(applicationContext)
+                            PiBuddyWidgetProvider.syncFromApp(applicationContext, raw)
                         }
                         result.success(null)
                     }

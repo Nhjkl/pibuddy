@@ -4,20 +4,38 @@
 
     <!-- 桌面小组件配色(浅色「晨雾」:对齐 app/lib/tokens.dart light) -->
     <color name="widget_surface">#F8FAFC</color>
+    <color name="widget_surface_ask_top">#FEF3C7</color>
+    <color name="widget_surface_run_top">#ECFEFF</color>
     <color name="widget_stroke">#1A0F172A</color>
+    <color name="widget_stroke_ask">#66D97706</color>
+    <color name="widget_stroke_run">#550E7490</color>
     <color name="widget_ink">#0F172A</color>
     <color name="widget_ink_muted">#475569</color>
     <color name="widget_ink_faint">#64748B</color>
-    <color name="widget_accent">#0E7490</color>
-    <color name="widget_accent_bg">#1ACFFAFE</color>
-    <color name="widget_accent_fill">#CFFAFE</color>
-    <color name="widget_accent_stroke">#550E7490</color>
-    <color name="widget_accent_ink">#164E63</color>
-    <color name="widget_chip_bg">#E9EEF6</color>
-    <color name="widget_opt_bg">#EDF1F9</color>
-    <color name="widget_opt_stroke">#1A0F172A</color>
-    <color name="widget_status_ask">#D97706</color>
+
+    <!-- 语义状态色与徽章底 -->
+    <color name="widget_status_ask">#B45309</color>
+    <color name="widget_status_ask_bg">#22F59E0B</color>
     <color name="widget_status_running">#0E7490</color>
+    <color name="widget_status_running_bg">#1F06B6D4</color>
     <color name="widget_status_idle">#047857</color>
+    <color name="widget_status_idle_bg">#1C10B981</color>
     <color name="widget_status_offline">#64748B</color>
+    <color name="widget_status_offline_bg">#1864748B</color>
+
+    <!-- 推荐项(高亮主胶囊)与普通项(次胶囊)含按压态 -->
+    <color name="widget_accent">#0E7490</color>
+    <color name="widget_accent_fill">#CFFAFE</color>
+    <color name="widget_accent_fill_pressed">#A5F3FC</color>
+    <color name="widget_accent_stroke">#660E7490</color>
+    <color name="widget_accent_ink">#155E75</color>
+
+    <color name="widget_opt_bg">#EDF1F9</color>
+    <color name="widget_opt_bg_pressed">#DDE5F2</color>
+    <color name="widget_opt_stroke">#1F0F172A</color>
+
+    <color name="widget_chip_bg">#E9EEF6</color>
+    <color name="widget_chip_bg_pressed">#D9E2EF</color>
+    <color name="widget_icon_btn_bg">#120F172A</color>
+    <color name="widget_icon_btn_pressed">#260F172A</color>
 </resources>

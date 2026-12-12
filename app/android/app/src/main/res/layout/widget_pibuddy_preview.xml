@@ -3,12 +3,12 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
+    android:background="@drawable/widget_bg_ask"
     android:orientation="vertical"
-    android:paddingLeft="14dp"
-    android:paddingTop="12dp"
+    android:paddingLeft="16dp"
+    android:paddingTop="13dp"
     android:paddingRight="14dp"
-    android:paddingBottom="12dp">
+    android:paddingBottom="13dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -16,37 +16,51 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <ImageView
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:contentDescription="@null"
-            android:src="@drawable/widget_dot_ask" />
-
-        <TextView
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="6dp"
-            android:text="待决策"
-            android:textColor="@color/widget_status_ask"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:background="@drawable/widget_badge_ask"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="8dp"
+            android:paddingTop="3dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="3dp">
+
+            <ImageView
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_dot_ask" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="5dp"
+                android:text="待决策"
+                android:textColor="@color/widget_status_ask"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginLeft="8dp"
+            android:layout_marginRight="6dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="pibuddy · 桌面组件"
+            android:text="pibuddy · 发版确认"
             android:textColor="@color/widget_ink_muted"
             android:textSize="11.5sp" />
 
         <ImageView
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/widget_icon_btn_bg"
             android:contentDescription="@null"
-            android:padding="5dp"
+            android:padding="7dp"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
@@ -63,10 +77,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:lineSpacingExtra="2dp"
             android:maxLines="2"
-            android:text="是否直接打包发布 v1.2.0？"
+            android:text="测试已全部通过，是否现在发布新版本？"
             android:textColor="@color/widget_ink"
-            android:textSize="13.5sp"
+            android:textSize="14.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -78,26 +93,26 @@
 
         <TextView
             android:layout_width="0dp"
-            android:layout_height="32dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
             android:background="@drawable/widget_opt_rec_bg"
             android:gravity="center"
             android:maxLines="1"
             android:text="立即发布"
             android:textColor="@color/widget_accent_ink"
-            android:textSize="12sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="0dp"
-            android:layout_height="32dp"
-            android:layout_marginLeft="6dp"
+            android:layout_height="36dp"
+            android:layout_marginLeft="7dp"
             android:layout_weight="1"
             android:background="@drawable/widget_opt_bg"
             android:gravity="center"
             android:maxLines="1"
-            android:text="先跑测试"
+            android:text="稍后再说"
             android:textColor="@color/widget_ink"
-            android:textSize="12sp" />
+            android:textSize="12.5sp" />
     </LinearLayout>
 </LinearLayout>

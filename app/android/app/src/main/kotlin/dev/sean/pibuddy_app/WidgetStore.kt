@@ -13,6 +13,13 @@ data class WidgetConfig(
         get() = serverUrl.isNotBlank() && token.isNotBlank()
 }
 
+data class WidgetSessionState(
+    val id: String,
+    val name: String,
+    val cwd: String,
+    val path: String,
+)
+
 data class WidgetAskState(
     val sid: String,
     val reqId: String,
@@ -20,6 +27,7 @@ data class WidgetAskState(
     val cwd: String,
     val path: String,
     val title: String,
+    val hint: String = "",
     val options: List<String>,
     val recommended: Int,
     val deadline: Long?,
@@ -33,6 +41,7 @@ data class WidgetState(
     val sessionName: String,
     val sessionPath: String,
     val runningCount: Int,
+    val runningSessions: List<WidgetSessionState> = emptyList(),
     val unreadCount: Int,
     val askCount: Int,
     val ask: WidgetAskState?,
@@ -78,6 +87,57 @@ object WidgetStore {
         saveSnapshotJson(ctx, encodeState(state))
     }
 
+    /**
+     * 合并来自 App(仅知当前会话)的快照与本地已知的多会话并发列表:
+     * 避免切到空闲会话时瞬间抹掉仍在后台跑的其它会话(随后由后台刷新向服务端对齐真实列表)。
+     */
+    fun mergeFromApp(prev: WidgetState, incoming: WidgetState): WidgetState {
+        if (incoming.status == "unconfigured" || incoming.status == "offline") {
+            return incoming
+        }
+        val curSid = incoming.sessionId
+        val others = prev.runningSessions.filter { s ->
+            s.id.isNotBlank() && s.id != curSid
+        }
+        val mergedSessions = buildList<WidgetSessionState> {
+            for (s in incoming.runningSessions) {
+                if (none { it.id == s.id && s.id.isNotBlank() }) add(s)
+            }
+            for (s in others) {
+                if (none { it.id == s.id }) add(s)
+            }
+        }
+        val effectiveCount = maxOf(incoming.runningCount, mergedSessions.size)
+        val effectiveStatus = when {
+            incoming.status == "ask" -> "ask"
+            effectiveCount > 0 -> "running"
+            else -> incoming.status
+        }
+        val firstRun = mergedSessions.firstOrNull()
+        return incoming.copy(
+            status = effectiveStatus,
+            runningCount = effectiveCount,
+            runningSessions = mergedSessions,
+            sessionId = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null) {
+                firstRun.id
+            } else incoming.sessionId,
+            sessionName = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null) {
+                firstRun.name
+            } else incoming.sessionName,
+            cwd = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null && firstRun.cwd.isNotBlank()) {
+                firstRun.cwd
+            } else incoming.cwd,
+            workspaceName = workspaceLabel(
+                if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null && firstRun.cwd.isNotBlank()) {
+                    firstRun.cwd
+                } else incoming.cwd,
+            ),
+            sessionPath = if (effectiveStatus == "running" && incoming.runningSessions.isEmpty() && firstRun != null) {
+                firstRun.path
+            } else incoming.sessionPath,
+        )
+    }
+
     fun loadState(ctx: Context): WidgetState {
         val raw = prefs(ctx).getString(KEY_SNAPSHOT, null)
         if (!raw.isNullOrBlank()) {
@@ -92,6 +152,7 @@ object WidgetStore {
             sessionName = "",
             sessionPath = "",
             runningCount = 0,
+            runningSessions = emptyList(),
             unreadCount = 0,
             askCount = 0,
             ask = null,
@@ -115,6 +176,16 @@ object WidgetStore {
             put("sessionName", s.sessionName)
             put("sessionPath", s.sessionPath)
             put("runningCount", s.runningCount)
+            put("runningSessions", JSONArray().apply {
+                for (r in s.runningSessions) {
+                    put(JSONObject().apply {
+                        put("id", r.id)
+                        put("name", r.name)
+                        put("cwd", r.cwd)
+                        put("path", r.path)
+                    })
+                }
+            })
             put("unreadCount", s.unreadCount)
             put("askCount", s.askCount)
             put("updatedAt", s.updatedAt)
@@ -126,6 +197,7 @@ object WidgetStore {
                     put("cwd", s.ask.cwd)
                     put("path", s.ask.path)
                     put("title", s.ask.title)
+                    if (s.ask.hint.isNotEmpty()) put("hint", s.ask.hint)
                     put("options", JSONArray(s.ask.options))
                     put("recommended", s.ask.recommended)
                     if (s.ask.deadline != null) put("deadline", s.ask.deadline)
@@ -155,6 +227,7 @@ object WidgetStore {
                 cwd = askObj.optString("cwd", ""),
                 path = askObj.optString("path", ""),
                 title = askObj.optString("title", ""),
+                hint = askObj.optString("hint", ""),
                 options = opts,
                 recommended = askObj.optInt("recommended", 0).coerceAtLeast(0),
                 deadline = if (askObj.has("deadline") && !askObj.isNull("deadline")) {
@@ -163,7 +236,24 @@ object WidgetStore {
             )
         } else null
 
+        val runArr = j.optJSONArray("runningSessions")
+        val runningSessions = buildList<WidgetSessionState> {
+            if (runArr != null) {
+                for (i in 0 until runArr.length()) {
+                    val item = runArr.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "").trim()
+                    val name = item.optString("name", "").trim()
+                    val rCwd = item.optString("cwd", "").trim()
+                    val path = item.optString("path", "").trim()
+                    if (id.isNotEmpty() || path.isNotEmpty() || rCwd.isNotEmpty()) {
+                        add(WidgetSessionState(id = id, name = name, cwd = rCwd, path = path))
+                    }
+                }
+            }
+        }
+
         val cwd = j.optString("cwd", "")
+        val rc = maxOf(j.optInt("runningCount", 0), runningSessions.size)
         WidgetState(
             status = j.optString("status", "idle"),
             cwd = cwd,
@@ -171,7 +261,8 @@ object WidgetStore {
             sessionId = j.optString("sessionId", ""),
             sessionName = j.optString("sessionName", ""),
             sessionPath = j.optString("sessionPath", ""),
-            runningCount = j.optInt("runningCount", 0),
+            runningCount = rc,
+            runningSessions = runningSessions,
             unreadCount = j.optInt("unreadCount", 0),
             askCount = j.optInt("askCount", if (ask != null) 1 else 0),
             ask = ask,

@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { send, authorized, openSse } from "./http.mjs";
 import { pickToolImage } from "./messages.mjs";
+import { sanitizeTitle } from "./naming.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
 import { createSkills, syncSkillsToSessions, flushDirtySkills } from "./skills.mjs";
@@ -122,10 +123,27 @@ async function route(req, res) {
 
   // 轻量运行态快照(供手机桌面小组件独立刷新):零磁盘 IO,只读内存 live 表与未决决策卡完整选项
   if (url.pathname === "/api/status" && req.method === "GET") {
+    const pickName = (e) => {
+      const explicit = sanitizeTitle(e.sm?.getSessionName?.() || "");
+      if (explicit) return explicit;
+      const entries = e.sm?.getEntries?.() || [];
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const m = entries[i]?.type === "message" ? entries[i].message : null;
+        if (!m || m.role !== "user") continue;
+        const raw = typeof m.content === "string"
+          ? m.content
+          : Array.isArray(m.content)
+            ? m.content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ")
+            : "";
+        const cleaned = sanitizeTitle(raw.replace(/\[附件\]\s+\/\S+/g, "").trim());
+        if (cleaned) return cleaned.length > 36 ? `${cleaned.slice(0, 36)}…` : cleaned;
+      }
+      return "";
+    };
     const running = [];
     const asks = [];
     for (const [id, e] of core.live) {
-      const name = e.sm?.getSessionName?.() || "";
+      const name = pickName(e);
       if (e.s.isStreaming) {
         running.push({ id, name, cwd: e.cwd, path: e.s.sessionFile });
       }

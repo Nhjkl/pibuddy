@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import java.text.SimpleDateFormat
@@ -191,10 +192,29 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val state = WidgetStore.loadState(context)
             val ask = state.ask ?: return
             if (ask.options.isNotEmpty()) return
+            refreshFromServerInBackground(context)
+        }
+
+        /**
+         * App 前台推送的快照只描述「当前会话」:与本地已知的并发运行列表合并后立即重绘,
+         * 再后台向服务端拉一次真实的多会话列表对齐(静默,离线不覆盖)。
+         */
+        fun syncFromApp(context: Context, rawJson: String) {
+            val prev = WidgetStore.loadState(context)
+            val incoming = WidgetStore.decodeState(rawJson) ?: return
+            val merged = WidgetStore.mergeFromApp(prev, incoming)
+            WidgetStore.saveState(context, merged) // 没放小组件也落盘,后续添加时 onUpdate 直接有最新态
+            if (!hasWidgets(context)) return
+            renderAll(context, merged)
+            refreshFromServerInBackground(context)
+        }
+
+        private fun refreshFromServerInBackground(context: Context) {
             val cfg = WidgetStore.loadConfig(context)
             if (!cfg.configured) return
             executor.execute {
-                val next = WidgetClient.fetchStatus(cfg, state) ?: return@execute
+                val cur = WidgetStore.loadState(context)
+                val next = WidgetClient.fetchStatus(cfg, cur) ?: return@execute
                 WidgetStore.saveState(context, next)
                 renderAll(context, next)
             }
@@ -234,98 +254,157 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setOnClickPendingIntent(R.id.widget_body, openPi)
             rv.setOnClickPendingIntent(R.id.widget_header, openPi)
             rv.setOnClickPendingIntent(R.id.widget_footer, openPi)
+            rv.setOnClickPendingIntent(R.id.widget_banner, openPi)
 
-            // 顶栏状态点与文字
+            // 多会话并发:中区整块换成可点行列表(行各自独立,不冒泡到 widget_body)
+            val listMode = state.status == "running" && state.runningSessions.size > 1
+            rv.setViewVisibility(R.id.widget_running_list, if (listMode) View.VISIBLE else View.GONE)
+            rv.setViewVisibility(R.id.widget_body, if (listMode) View.GONE else View.VISIBLE)
+            if (listMode) bindRunningList(context, rv, state, openPi)
+
+            // 按状态切换语义卡片底板、状态徽章与运行微光条
+            val cardBgRes: Int
+            val badgeBgRes: Int
             val dotRes: Int
             val statusText: String
             val statusColor: Int
             when (state.status) {
                 "ask" -> {
+                    cardBgRes = R.drawable.widget_bg_ask
+                    badgeBgRes = R.drawable.widget_badge_ask
                     dotRes = R.drawable.widget_dot_ask
                     statusText = if (state.askCount > 1) "待决策 · ${state.askCount}" else "待决策"
                     statusColor = context.getColor(R.color.widget_status_ask)
                 }
                 "running" -> {
+                    cardBgRes = R.drawable.widget_bg_running
+                    badgeBgRes = R.drawable.widget_badge_running
                     dotRes = R.drawable.widget_dot_running
                     statusText = if (state.runningCount > 1) "运行中 · ${state.runningCount}" else "运行中"
                     statusColor = context.getColor(R.color.widget_status_running)
                 }
                 "idle" -> {
+                    cardBgRes = R.drawable.widget_bg
+                    badgeBgRes = R.drawable.widget_badge_idle
                     dotRes = R.drawable.widget_dot_idle
-                    statusText = "空闲就绪"
+                    statusText = if (state.unreadCount > 0) "已完成 · ${state.unreadCount}" else "在线就绪"
                     statusColor = context.getColor(R.color.widget_status_idle)
                 }
                 "unconfigured" -> {
+                    cardBgRes = R.drawable.widget_bg
+                    badgeBgRes = R.drawable.widget_badge_offline
                     dotRes = R.drawable.widget_dot_offline
                     statusText = "未配置"
                     statusColor = context.getColor(R.color.widget_status_offline)
                 }
                 else -> {
+                    cardBgRes = R.drawable.widget_bg
+                    badgeBgRes = R.drawable.widget_badge_offline
                     dotRes = R.drawable.widget_dot_offline
                     statusText = "未连接"
                     statusColor = context.getColor(R.color.widget_status_offline)
                 }
             }
+            rv.setInt(android.R.id.background, "setBackgroundResource", cardBgRes)
+            rv.setInt(R.id.widget_status_badge, "setBackgroundResource", badgeBgRes)
             rv.setImageViewResource(R.id.widget_dot, dotRes)
             rv.setTextViewText(R.id.widget_status, statusText)
             rv.setTextColor(R.id.widget_status, statusColor)
+            rv.setViewVisibility(
+                R.id.widget_running_bar,
+                if (state.status == "running") View.VISIBLE else View.GONE,
+            )
 
-            val scopeText = buildScopeText(state)
-            rv.setTextViewText(R.id.widget_scope, scopeText)
+            rv.setTextViewText(R.id.widget_scope, buildScopeText(state))
 
-            // 主体内容 + 底部区
+            val timeLabel = formatTime(state.updatedAt)
             val ask = state.ask
             if (state.status == "ask" && ask != null) {
                 rv.setTextViewText(R.id.widget_title, ask.title.ifBlank { "等待你的选择" })
-                if (!banner.isNullOrBlank()) {
+                val askSub = buildAskHint(ask, state.askCount)
+                if (askSub != null) {
                     rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_subtitle, banner)
-                    rv.setViewVisibility(R.id.widget_options, View.GONE)
-                    rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_pill, "点击进入会话")
-                    rv.setTextViewText(R.id.widget_time, formatTime(state.updatedAt))
-                } else if (ask.options.isNotEmpty() && ask.reqId.isNotBlank()) {
+                    rv.setTextViewText(R.id.widget_subtitle, askSub)
+                } else {
                     rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+                }
+
+                if (!banner.isNullOrBlank()) {
+                    // 等高反馈胶囊替代选项行,卡片高度纹丝不动
+                    rv.setViewVisibility(R.id.widget_options, View.GONE)
+                    rv.setViewVisibility(R.id.widget_footer, View.GONE)
+                    rv.setViewVisibility(R.id.widget_banner, View.VISIBLE)
+                    rv.setTextViewText(R.id.widget_banner, banner)
+                } else if (ask.options.isNotEmpty() && ask.reqId.isNotBlank()) {
+                    rv.setViewVisibility(R.id.widget_banner, View.GONE)
                     rv.setViewVisibility(R.id.widget_footer, View.GONE)
                     rv.setViewVisibility(R.id.widget_options, View.VISIBLE)
                     bindAskOptions(context, rv, ask, openPi)
                 } else {
-                    // 后台决策卡尚未拉到选项时,引导点开直跳或刷一下
-                    rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_subtitle, "点击卡片直接打开决策卡")
+                    rv.setViewVisibility(R.id.widget_banner, View.GONE)
                     rv.setViewVisibility(R.id.widget_options, View.GONE)
                     rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_pill, "去选择 →")
-                    rv.setTextViewText(R.id.widget_time, formatTime(state.updatedAt))
+                    rv.setTextViewText(
+                        R.id.widget_meta,
+                        if (timeLabel.isNotEmpty()) "点击进入查看全部选项 · $timeLabel" else "点击进入查看全部选项",
+                    )
+                    bindFooterAction(context, rv, "去选择 →", highlighted = true, pi = openPi)
                 }
             } else {
                 rv.setViewVisibility(R.id.widget_options, View.GONE)
-                rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
                 rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
+                if (!banner.isNullOrBlank()) {
+                    rv.setViewVisibility(R.id.widget_footer, View.GONE)
+                    rv.setViewVisibility(R.id.widget_banner, View.VISIBLE)
+                    rv.setTextViewText(R.id.widget_banner, banner)
+                } else {
+                    rv.setViewVisibility(R.id.widget_banner, View.GONE)
+                    rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
+                }
+
                 when (state.status) {
                     "running" -> {
+                        if (state.runningSessions.size > 1) {
+                            rv.setTextViewText(
+                                R.id.widget_meta,
+                                if (timeLabel.isNotEmpty()) "${state.runningSessions.size} 个会话同步执行 · $timeLabel" else "${state.runningSessions.size} 个会话同步执行",
+                            )
+                            bindFooterAction(context, rv, "查看全部 →", highlighted = true, pi = openPi)
+                            return rv
+                        }
                         rv.setTextViewText(
                             R.id.widget_title,
                             state.sessionName.ifBlank { "AI 任务执行中" },
                         )
                         rv.setTextViewText(
                             R.id.widget_subtitle,
-                            banner ?: if (state.unreadCount > 0) {
-                                "另有 ${state.unreadCount} 条已完成结果待查看"
+                            if (state.unreadCount > 0) {
+                                "另有 ${state.unreadCount} 条完成结果待查看"
                             } else {
-                                "正在处理中，可随时点开查看进度"
+                                "正在后台持续处理，点开看实时输出"
                             },
                         )
-                        rv.setTextViewText(R.id.widget_pill, state.workspaceName)
+                        rv.setTextViewText(
+                            R.id.widget_meta,
+                            if (timeLabel.isNotEmpty()) "已同步 · $timeLabel" else "持续同步中",
+                        )
+                        bindFooterAction(context, rv, "查看进度 →", highlighted = true, pi = openPi)
                     }
                     "idle" -> {
                         if (state.unreadCount > 0) {
-                            rv.setTextViewText(R.id.widget_title, "有 ${state.unreadCount} 个任务已完成")
+                            rv.setTextViewText(
+                                R.id.widget_title,
+                                state.sessionName.ifBlank { "有 ${state.unreadCount} 个任务已完成" },
+                            )
                             rv.setTextViewText(
                                 R.id.widget_subtitle,
-                                banner ?: state.sessionName.ifBlank { "点击打开 PiBuddy 查看结果" },
+                                "${state.unreadCount} 条最新回复等待查看",
                             )
-                            rv.setTextViewText(R.id.widget_pill, "查看结果 →")
+                            rv.setTextViewText(
+                                R.id.widget_meta,
+                                if (timeLabel.isNotEmpty()) "更新于 $timeLabel" else "服务在线",
+                            )
+                            bindFooterAction(context, rv, "查看结果 →", highlighted = true, pi = openPi)
                         } else {
                             rv.setTextViewText(
                                 R.id.widget_title,
@@ -333,29 +412,140 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             )
                             rv.setTextViewText(
                                 R.id.widget_subtitle,
-                                banner ?: "服务在线 · 随时发起新任务",
+                                "服务在线 · 随时可继续对话或派发新任务",
                             )
-                            rv.setTextViewText(R.id.widget_pill, state.workspaceName)
+                            rv.setTextViewText(
+                                R.id.widget_meta,
+                                if (timeLabel.isNotEmpty()) "上次同步 · $timeLabel" else "服务在线",
+                            )
+                            bindFooterAction(context, rv, "打开 →", highlighted = false, pi = openPi)
                         }
                     }
                     "unconfigured" -> {
-                        rv.setTextViewText(R.id.widget_title, "打开 PiBuddy 配置服务器")
+                        rv.setTextViewText(R.id.widget_title, "打开 PiBuddy 连接服务器")
                         rv.setTextViewText(R.id.widget_subtitle, "配置完成后自动同步运行态与决策卡")
-                        rv.setTextViewText(R.id.widget_pill, "去配置 →")
+                        rv.setTextViewText(R.id.widget_meta, "尚未配置连接")
+                        bindFooterAction(context, rv, "去配置 →", highlighted = true, pi = openPi)
                     }
                     else -> {
                         rv.setTextViewText(R.id.widget_title, "暂时无法连接服务器")
+                        rv.setTextViewText(R.id.widget_subtitle, "请检查网络或服务是否在线")
                         rv.setTextViewText(
-                            R.id.widget_subtitle,
-                            banner ?: "检查网络或点击右上角刷新重试",
+                            R.id.widget_meta,
+                            if (timeLabel.isNotEmpty()) "上次尝试 · $timeLabel" else "连接断开",
                         )
-                        rv.setTextViewText(R.id.widget_pill, "重试 / 打开")
+                        // 离线态底栏动作直接一键重试刷新,拇指直达
+                        bindFooterAction(context, rv, "立即重试", highlighted = true, pi = refreshPi)
                     }
                 }
-                rv.setTextViewText(R.id.widget_time, formatTime(state.updatedAt))
             }
 
             return rv
+        }
+
+        private val runRowIds = intArrayOf(
+            R.id.widget_run_row_0, R.id.widget_run_row_1, R.id.widget_run_row_2,
+        )
+        private val runNameIds = intArrayOf(
+            R.id.widget_run_name_0, R.id.widget_run_name_1, R.id.widget_run_name_2,
+        )
+        private val runWsIds = intArrayOf(
+            R.id.widget_run_ws_0, R.id.widget_run_ws_1, R.id.widget_run_ws_2,
+        )
+
+        /**
+         * 并发会话行:最多 3 行;超出时末行降级为「还有 N 个」汇总入口。
+         * 无 id/path 的占位项(旧服务端按工作区兜底)不可直跳,整行退回打开 App。
+         */
+        private fun bindRunningList(
+            context: Context,
+            rv: RemoteViews,
+            state: WidgetState,
+            openPi: PendingIntent,
+        ) {
+            val sessions = state.runningSessions
+            val overflow = sessions.size - runRowIds.size
+            val shown = if (overflow > 0) sessions.take(runRowIds.size - 1) else sessions.take(runRowIds.size)
+            val muted = context.getColor(R.color.widget_ink_faint)
+            val ink = context.getColor(R.color.widget_ink)
+
+            for (i in runRowIds.indices) {
+                val rowId = runRowIds[i]
+                if (i < shown.size) {
+                    val s = shown[i]
+                    val ws = WidgetStore.workspaceLabel(s.cwd)
+                    rv.setViewVisibility(rowId, View.VISIBLE)
+                    rv.setTextViewText(runNameIds[i], s.name.ifBlank { "未命名会话" })
+                    rv.setTextViewText(runWsIds[i], ws)
+                    rv.setTextColor(runNameIds[i], ink)
+                    rv.setTextColor(runWsIds[i], muted)
+                    val deep = s.cwd.isNotBlank() && (s.id.isNotBlank() || s.path.isNotBlank())
+                    rv.setOnClickPendingIntent(rowId, if (deep) openSessionPendingIntent(context, s) else openPi)
+                } else if (i == shown.size && overflow > 0) {
+                    rv.setViewVisibility(rowId, View.VISIBLE)
+                    rv.setTextViewText(runNameIds[i], "还有 ${overflow + 1} 个会话运行中")
+                    rv.setTextViewText(runWsIds[i], "")
+                    rv.setTextColor(runNameIds[i], muted)
+                    rv.setOnClickPendingIntent(rowId, openPi)
+                } else {
+                    rv.setViewVisibility(rowId, View.GONE)
+                }
+            }
+        }
+
+        private fun openSessionPendingIntent(context: Context, s: WidgetSessionState): PendingIntent {
+            val uri = Uri.Builder()
+                .scheme("pibuddy")
+                .authority("open")
+                .appendQueryParameter("sid", s.id)
+                .appendQueryParameter("cwd", s.cwd)
+                .appendQueryParameter("path", s.path)
+                .build()
+            val intent = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            // requestCode 按 id 哈希分散,避免不同会话的 PendingIntent 互相覆盖
+            val code = 4000 + (s.id.ifBlank { s.path }.hashCode() and 0x3FF)
+            return PendingIntent.getActivity(
+                context,
+                code,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private fun bindFooterAction(
+            context: Context,
+            rv: RemoteViews,
+            label: String,
+            highlighted: Boolean,
+            pi: PendingIntent,
+        ) {
+            rv.setTextViewText(R.id.widget_action, label)
+            rv.setInt(
+                R.id.widget_action,
+                "setBackgroundResource",
+                if (highlighted) R.drawable.widget_opt_rec_bg else R.drawable.widget_chip_bg,
+            )
+            rv.setTextColor(
+                R.id.widget_action,
+                context.getColor(
+                    if (highlighted) R.color.widget_accent_ink else R.color.widget_ink,
+                ),
+            )
+            rv.setOnClickPendingIntent(R.id.widget_action, pi)
+        }
+
+        private fun buildAskHint(ask: WidgetAskState, askCount: Int): String? {
+            val now = System.currentTimeMillis()
+            val deadline = ask.deadline
+            if (deadline != null && deadline > now) {
+                val sec = ((deadline - now + 500) / 1000).coerceAtLeast(1)
+                return if (sec <= 60) "约 ${sec}s 后将自动选择推荐项" else "含自动推荐倒计时 · 点击可立即选择"
+            }
+            if (ask.hint.isNotBlank()) return ask.hint
+            if (askCount > 1) return "当前还有 ${askCount - 1} 张决策卡排队等待"
+            return null
         }
 
         private fun bindAskOptions(
@@ -368,7 +558,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val opts = ask.options
             val recIdx = ask.recommended.coerceIn(0, (opts.size - 1).coerceAtLeast(0))
 
-            // 最多 3 颗胶囊:选项 ≤3 全部直接放上桌面;4 项时优先放前 2 项(若推荐项在后面则把推荐项置顶),末颗放「更多 →」
+            // 最多 3 颗胶囊:选项 ≤3 全部直接放上桌面;4 项时优先放推荐项 + 另一项,末颗放「更多 →」
             data class Slot(val label: String, val value: String?, val recommended: Boolean)
             val slots = mutableListOf<Slot>()
             if (opts.size <= 3) {
@@ -391,6 +581,8 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val recInk = context.getColor(R.color.widget_accent_ink)
             val normalInk = context.getColor(R.color.widget_ink)
             val mutedInk = context.getColor(R.color.widget_ink_muted)
+            // 3 颗横排时略微收紧字号(11.5sp),降低长中文截断率;2 颗时用 12.5sp 更舒展
+            val textSp = if (slots.size >= 3) 11.5f else 12.5f
 
             for (i in slotIds.indices) {
                 val viewId = slotIds[i]
@@ -401,6 +593,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 val slot = slots[i]
                 rv.setViewVisibility(viewId, View.VISIBLE)
                 rv.setTextViewText(viewId, slot.label)
+                rv.setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, textSp)
                 rv.setInt(
                     viewId,
                     "setBackgroundResource",
@@ -474,6 +667,19 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             if (state.status == "ask" && ask != null) {
                 val sName = ask.sessionName
                 return if (sName.isNotBlank() && sName != ws) "$ws · $sName" else ws
+            }
+            // 多会话并发:顶栏按工作区去重汇总,不偏向某一个会话
+            if (state.status == "running" && state.runningSessions.size > 1) {
+                val labels = state.runningSessions
+                    .map { WidgetStore.workspaceLabel(it.cwd) }
+                    .filter { it.isNotBlank() && it != "工作区" }
+                    .distinct()
+                return when (labels.size) {
+                    0 -> "${state.runningSessions.size} 个会话"
+                    1 -> labels[0]
+                    2 -> "${labels[0]} · ${labels[1]}"
+                    else -> "${labels.size} 个工作区"
+                }
             }
             return ws
         }

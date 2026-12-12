@@ -7,6 +7,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 sealed interface AnswerResult {
@@ -18,7 +19,7 @@ sealed interface AnswerResult {
 /**
  * 桌面小组件轻量 HTTP 客户端:纯 HttpURLConnection,不引入第三方网络库,不启动 Flutter 引擎。
  * 优先走 `GET /api/status`;遇到尚未重启的老服务端(404)自动降级到 `/api/workspaces` +
- * `/api/events`(首帧 hello 即断) + `/api/sessions/:id/messages`,保证装包立即可用。
+ * `/api/sessions?cwd=` + `/api/events`(首帧 hello 即断) + `/api/sessions/:id/messages`,保证装包立即可用。
  */
 object WidgetClient {
     private const val CONNECT_TIMEOUT_MS = 4500
@@ -30,7 +31,7 @@ object WidgetClient {
         if (direct != null && direct.first == 200 && direct.second != null) {
             return parseStatusEndpoint(direct.second!!, cfg, prev)
         }
-        // 老服务端无 /api/status(404):降级使用现有接口拼出完整运行态与决策卡选项
+        // 老服务端无 /api/status(404):降级使用现有接口拼出完整运行态、并发会话与决策卡选项
         if (direct != null && direct.first == 404) {
             return fetchLegacyStatus(cfg, prev)
         }
@@ -64,18 +65,29 @@ object WidgetClient {
 
     private fun parseStatusEndpoint(j: JSONObject, cfg: WidgetConfig, prev: WidgetState): WidgetState {
         val now = System.currentTimeMillis()
-        val running = j.optInt("running", 0)
-        val sessions = j.optJSONArray("sessions")
+        val sessionsArr = j.optJSONArray("sessions")
+        val runningSessions = buildList {
+            if (sessionsArr != null) {
+                for (i in 0 until sessionsArr.length()) {
+                    val item = sessionsArr.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "").trim()
+                    val name = item.optString("name", "").trim()
+                    val cwd = item.optString("cwd", "").trim()
+                    val path = item.optString("path", "").trim()
+                    if (id.isNotEmpty() || path.isNotEmpty() || cwd.isNotEmpty()) {
+                        add(WidgetSessionState(id = id, name = name, cwd = cwd, path = path))
+                    }
+                }
+            }
+        }
+        val running = maxOf(j.optInt("running", 0), runningSessions.size)
         val asksArr = j.optJSONArray("asks")
         val askCount = asksArr?.length() ?: 0
         val ask = if (asksArr != null && asksArr.length() > 0) {
             parseAskItem(asksArr.optJSONObject(0), cfg.cwd)
         } else null
 
-        val firstRunning = if (sessions != null && sessions.length() > 0) {
-            sessions.optJSONObject(0)
-        } else null
-
+        val firstRunning = runningSessions.firstOrNull()
         val status = when {
             ask != null -> "ask"
             running > 0 -> "running"
@@ -83,16 +95,16 @@ object WidgetClient {
         }
 
         val cwd = ask?.cwd?.ifBlank { null }
-            ?: firstRunning?.optString("cwd", "")?.ifBlank { null }
+            ?: firstRunning?.cwd?.ifBlank { null }
             ?: prev.cwd.ifBlank { cfg.cwd }
         val sid = ask?.sid?.ifBlank { null }
-            ?: firstRunning?.optString("id", "")?.ifBlank { null }
+            ?: firstRunning?.id?.ifBlank { null }
             ?: prev.sessionId
         val sName = ask?.sessionName?.ifBlank { null }
-            ?: firstRunning?.optString("name", "")?.ifBlank { null }
+            ?: firstRunning?.name?.ifBlank { null }
             ?: prev.sessionName
         val sPath = ask?.path?.ifBlank { null }
-            ?: firstRunning?.optString("path", "")?.ifBlank { null }
+            ?: firstRunning?.path?.ifBlank { null }
             ?: prev.sessionPath
 
         return WidgetState(
@@ -103,6 +115,7 @@ object WidgetClient {
             sessionName = sName,
             sessionPath = sPath,
             runningCount = running,
+            runningSessions = runningSessions,
             unreadCount = prev.unreadCount,
             askCount = askCount,
             ask = ask,
@@ -132,19 +145,21 @@ object WidgetClient {
             cwd = cwd,
             path = path,
             title = title,
+            hint = req.optString("message", "").trim(),
             options = opts,
             recommended = rec,
             deadline = deadline,
         )
     }
 
-    /** 老服务端兜底:workspaces 拿运行数 + events 首帧 hello 拿 asks + messages 拿选项 */
+    /** 老服务端兜底:workspaces 拿运行工作区 + /api/sessions?cwd= 拿全部运行中会话 + events 首帧拿 asks */
     private fun fetchLegacyStatus(cfg: WidgetConfig, prev: WidgetState): WidgetState? {
         val now = System.currentTimeMillis()
         val wsResp = tryGetJson(cfg, "/api/workspaces") ?: return null
         if (wsResp.first !in 200..299 || wsResp.second == null) return null
 
         var runningTotal = 0
+        val runningCwds = mutableListOf<Pair<String, Int>>()
         var activeCwd = prev.cwd.ifBlank { cfg.cwd }
         val wsArr = wsResp.second!!.optJSONArray("workspaces")
         if (wsArr != null) {
@@ -152,11 +167,33 @@ object WidgetClient {
                 val w = wsArr.optJSONObject(i) ?: continue
                 val r = w.optInt("running", 0)
                 if (r > 0) {
-                    if (runningTotal == 0) {
-                        val c = w.optString("cwd", "")
-                        if (c.isNotBlank()) activeCwd = c
-                    }
+                    val c = w.optString("cwd", "").trim()
+                    if (runningTotal == 0 && c.isNotEmpty()) activeCwd = c
+                    if (c.isNotEmpty()) runningCwds += c to r
                     runningTotal += r
+                }
+            }
+        }
+
+        // 逐工作区拉取运行中会话(最多查 4 个工作区,控制总耗时在 1s 内)
+        val runningSessions = mutableListOf<WidgetSessionState>()
+        for ((cwd, countInWs) in runningCwds.take(4)) {
+            val list = fetchRunningSessionsInWorkspace(cfg, cwd)
+            if (list.isNotEmpty()) {
+                for (s in list) {
+                    if (runningSessions.none { it.id == s.id && s.id.isNotEmpty() }) {
+                        runningSessions += s
+                    }
+                }
+            } else {
+                // 查不到具体会话时按工作区兜底占位,不丢计数
+                repeat(countInWs.coerceAtMost(3)) {
+                    runningSessions += WidgetSessionState(
+                        id = "",
+                        name = "${WidgetStore.workspaceLabel(cwd)} 运行中",
+                        cwd = cwd,
+                        path = "",
+                    )
                 }
             }
         }
@@ -181,6 +218,7 @@ object WidgetClient {
                         cwd = askCwd,
                         path = askPath,
                         title = detail?.optString("title", "")?.ifBlank { title } ?: title,
+                        hint = detail?.optString("message", "")?.trim() ?: "",
                         options = parseStringList(detail?.optJSONArray("options")),
                         recommended = detail?.optInt("recommended", 0)?.coerceAtLeast(0) ?: 0,
                         deadline = if (detail != null && detail.has("deadline") && !detail.isNull("deadline")) {
@@ -191,25 +229,51 @@ object WidgetClient {
             }
         }
 
+        val effectiveRunning = maxOf(runningTotal, runningSessions.size)
+        val firstRun = runningSessions.firstOrNull()
         val status = when {
             ask != null -> "ask"
-            runningTotal > 0 -> "running"
+            effectiveRunning > 0 -> "running"
             else -> "idle"
         }
-        val finalCwd = ask?.cwd?.ifBlank { null } ?: activeCwd
+        val finalCwd = ask?.cwd?.ifBlank { null }
+            ?: firstRun?.cwd?.ifBlank { null }
+            ?: activeCwd
         return WidgetState(
             status = status,
             cwd = finalCwd,
             workspaceName = WidgetStore.workspaceLabel(finalCwd),
-            sessionId = ask?.sid ?: prev.sessionId,
-            sessionName = ask?.sessionName ?: prev.sessionName,
-            sessionPath = ask?.path ?: prev.sessionPath,
-            runningCount = runningTotal,
+            sessionId = ask?.sid ?: firstRun?.id ?: prev.sessionId,
+            sessionName = ask?.sessionName ?: firstRun?.name ?: prev.sessionName,
+            sessionPath = ask?.path ?: firstRun?.path ?: prev.sessionPath,
+            runningCount = effectiveRunning,
+            runningSessions = runningSessions,
             unreadCount = prev.unreadCount,
             askCount = askCount,
             ask = ask,
             updatedAt = now,
         )
+    }
+
+    private fun fetchRunningSessionsInWorkspace(cfg: WidgetConfig, cwd: String): List<WidgetSessionState> {
+        val q = URLEncoder.encode(cwd, "UTF-8")
+        val resp = tryGetJson(cfg, "/api/sessions?cwd=$q") ?: return emptyList()
+        if (resp.first !in 200..299 || resp.second == null) return emptyList()
+        val arr = resp.second!!.optJSONArray("sessions") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val s = arr.optJSONObject(i) ?: continue
+                if (!s.optBoolean("running", false)) continue
+                add(
+                    WidgetSessionState(
+                        id = s.optString("id", "").trim(),
+                        name = s.optString("name", "").trim(),
+                        cwd = s.optString("cwd", "").trim().ifBlank { cwd },
+                        path = s.optString("path", "").trim(),
+                    ),
+                )
+            }
+        }
     }
 
     /** 短连 /api/events 读完首帧 hello 后立即关闭,不占常驻连接 */

@@ -2,20 +2,38 @@
 <resources>
     <!-- 桌面小组件配色(深色「深空玻璃」:对齐 app/lib/tokens.dart dark) -->
     <color name="widget_surface">#161E38</color>
-    <color name="widget_stroke">#24FFFFFF</color>
-    <color name="widget_ink">#E6EAF6</color>
+    <color name="widget_surface_ask_top">#2B2420</color>
+    <color name="widget_surface_run_top">#142B3E</color>
+    <color name="widget_stroke">#26FFFFFF</color>
+    <color name="widget_stroke_ask">#66FBBF24</color>
+    <color name="widget_stroke_run">#5522D3EE</color>
+    <color name="widget_ink">#EEF2FF</color>
     <color name="widget_ink_muted">#A5B1CC</color>
     <color name="widget_ink_faint">#7484A8</color>
-    <color name="widget_accent">#22D3EE</color>
-    <color name="widget_accent_bg">#2422D3EE</color>
-    <color name="widget_accent_fill">#2422D3EE</color>
-    <color name="widget_accent_stroke">#6622D3EE</color>
-    <color name="widget_accent_ink">#22D3EE</color>
-    <color name="widget_chip_bg">#242F50</color>
-    <color name="widget_opt_bg">#1D2743</color>
-    <color name="widget_opt_stroke">#24FFFFFF</color>
+
+    <!-- 语义状态色与徽章底 -->
     <color name="widget_status_ask">#FBBF24</color>
+    <color name="widget_status_ask_bg">#28FBBF24</color>
     <color name="widget_status_running">#22D3EE</color>
+    <color name="widget_status_running_bg">#2422D3EE</color>
     <color name="widget_status_idle">#34D399</color>
-    <color name="widget_status_offline">#64748B</color>
+    <color name="widget_status_idle_bg">#2434D399</color>
+    <color name="widget_status_offline">#94A3B8</color>
+    <color name="widget_status_offline_bg">#2094A3B8</color>
+
+    <!-- 推荐项(高亮主胶囊)与普通项(次胶囊)含按压态 -->
+    <color name="widget_accent">#22D3EE</color>
+    <color name="widget_accent_fill">#2A22D3EE</color>
+    <color name="widget_accent_fill_pressed">#4422D3EE</color>
+    <color name="widget_accent_stroke">#8022D3EE</color>
+    <color name="widget_accent_ink">#67E8F9</color>
+
+    <color name="widget_opt_bg">#1F2A48</color>
+    <color name="widget_opt_bg_pressed">#2B395E</color>
+    <color name="widget_opt_stroke">#28FFFFFF</color>
+
+    <color name="widget_chip_bg">#232F50</color>
+    <color name="widget_chip_bg_pressed">#30406A</color>
+    <color name="widget_icon_btn_bg">#18FFFFFF</color>
+    <color name="widget_icon_btn_pressed">#30FFFFFF</color>
 </resources>

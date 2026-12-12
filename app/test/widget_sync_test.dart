@@ -189,5 +189,45 @@ void main() {
       );
       expect(a.contentSignature(), b.contentSignature());
     });
+
+    test('未命名会话用 fallbackTitle 兜底,并携带决策卡 hint', () {
+      final snap = buildWidgetSnapshot(
+        configured: true,
+        connected: true,
+        gConnected: true,
+        busy: true,
+        cwd: '/home/sean/pibuddy',
+        sessionId: 's1',
+        sessionName: '',
+        sessionPath: '/tmp/s1.jsonl',
+        fallbackTitle: '优化小组件 UI/UX',
+        pendingReq: UiRequest(
+          id: 'r1',
+          title: '是否直接发布？',
+          message: '所有测试已绿，可一键发版',
+          options: ['发布', '稍后'],
+        ),
+        bgAsks: const {},
+        bgAskMeta: const {},
+        unreadCount: 0,
+        nowMs: 7000,
+      );
+      expect(snap.sessionName, '优化小组件 UI/UX');
+      expect(snap.ask?.hint, '所有测试已绿，可一键发版');
+    });
+  });
+
+  group('summarizeUserPrompt', () {
+    test('取最后一条用户消息,剥离附件路径并截断超长文本', () {
+      final items = <ChatItem>[
+        UserMsg('第一条消息'),
+        UserMsg('[附件] /tmp/a.png\n  帮我看看   这个界面哪里别扭  '),
+      ];
+      expect(summarizeUserPrompt(items), '帮我看看 这个界面哪里别扭');
+
+      final longMsg = List.filled(50, '字').join();
+      expect(summarizeUserPrompt([UserMsg(longMsg)]).length, 41);
+      expect(summarizeUserPrompt([UserMsg(longMsg)]).endsWith('…'), isTrue);
+    });
   });
 }

@@ -15,6 +15,7 @@ class WidgetAsk {
   final String cwd;
   final String path;
   final String title;
+  final String hint;
   final List<String> options;
   final int recommended;
   final int? deadline;
@@ -26,6 +27,7 @@ class WidgetAsk {
     required this.cwd,
     required this.path,
     required this.title,
+    this.hint = '',
     required this.options,
     this.recommended = 0,
     this.deadline,
@@ -38,9 +40,31 @@ class WidgetAsk {
     'cwd': cwd,
     'path': path,
     'title': title,
+    if (hint.isNotEmpty) 'hint': hint,
     'options': options,
     'recommended': recommended,
     if (deadline != null) 'deadline': deadline,
+  };
+}
+
+class WidgetSession {
+  final String id;
+  final String name;
+  final String cwd;
+  final String path;
+
+  const WidgetSession({
+    required this.id,
+    required this.name,
+    required this.cwd,
+    required this.path,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'cwd': cwd,
+    'path': path,
   };
 }
 
@@ -53,6 +77,7 @@ class WidgetSnapshot {
   final String sessionName;
   final String sessionPath;
   final int runningCount;
+  final List<WidgetSession> runningSessions;
   final int unreadCount;
   final int askCount;
   final WidgetAsk? ask;
@@ -66,6 +91,7 @@ class WidgetSnapshot {
     required this.sessionName,
     required this.sessionPath,
     required this.runningCount,
+    this.runningSessions = const [],
     required this.unreadCount,
     required this.askCount,
     this.ask,
@@ -81,6 +107,7 @@ class WidgetSnapshot {
     'sessionName': sessionName,
     'sessionPath': sessionPath,
     'runningCount': runningCount,
+    'runningSessions': [for (final s in runningSessions) s.toJson()],
     'unreadCount': unreadCount,
     'askCount': askCount,
     'ask': ask?.toJson(),
@@ -94,6 +121,7 @@ class WidgetSnapshot {
     'sessionName': sessionName,
     'sessionPath': sessionPath,
     'runningCount': runningCount,
+    'runningSessions': [for (final s in runningSessions) s.toJson()],
     'unreadCount': unreadCount,
     'askCount': askCount,
     if (ask != null) 'ask': ask!.toJson(),
@@ -109,6 +137,20 @@ String workspaceLabel(String cwd) {
   return i >= 0 && i < trimmed.length - 1 ? trimmed.substring(i + 1) : trimmed;
 }
 
+/// 从最近一条用户消息提取可读短标题(剥离 `[附件]` 路径与换行,最多 40 字)
+String summarizeUserPrompt(List<ChatItem> items) {
+  for (var i = items.length - 1; i >= 0; i--) {
+    final it = items[i];
+    if (it is! UserMsg) continue;
+    final clean = parseAttachments(it.text).text
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (clean.isEmpty) continue;
+    return clean.length > 40 ? '${clean.substring(0, 40)}…' : clean;
+  }
+  return '';
+}
+
 /// 纯函数:将控制器当前状态折叠成桌面小组件快照。
 /// 优先级:未配置 → 待决策(当前会话优先,其次后台会话)→ 运行中 → 空闲 / 离线。
 WidgetSnapshot buildWidgetSnapshot({
@@ -120,6 +162,7 @@ WidgetSnapshot buildWidgetSnapshot({
   required String? sessionId,
   required String sessionName,
   required String? sessionPath,
+  String fallbackTitle = '',
   required UiRequest? pendingReq,
   required Map<String, String> bgAsks,
   required Map<String, Map<String, String>> bgAskMeta,
@@ -149,15 +192,20 @@ WidgetSnapshot buildWidgetSnapshot({
   }
   final askCount = askIds.length;
 
+  final effectiveName = sessionName.trim().isNotEmpty
+      ? sessionName.trim()
+      : fallbackTitle.trim();
+
   WidgetAsk? activeAsk;
   if (pendingReq != null && sessionId != null && sessionId.isNotEmpty) {
     activeAsk = WidgetAsk(
       sid: sessionId,
       reqId: pendingReq.id,
-      sessionName: sessionName,
+      sessionName: effectiveName,
       cwd: cwd,
       path: sessionPath ?? '',
       title: pendingReq.title,
+      hint: (pendingReq.message ?? '').trim(),
       options: pendingReq.options,
       recommended: pendingReq.recommended,
       deadline: pendingReq.deadline,
@@ -191,14 +239,25 @@ WidgetSnapshot buildWidgetSnapshot({
     status = 'offline';
   }
 
+  final runningList = <WidgetSession>[
+    if (busy && sessionId != null && sessionId.isNotEmpty)
+      WidgetSession(
+        id: sessionId,
+        name: effectiveName,
+        cwd: cwd,
+        path: sessionPath ?? '',
+      ),
+  ];
+
   return WidgetSnapshot(
     status: status,
     cwd: activeAsk?.cwd ?? cwd,
     workspaceName: workspaceLabel(activeAsk?.cwd ?? cwd),
     sessionId: activeAsk?.sid ?? (sessionId ?? ''),
-    sessionName: activeAsk?.sessionName ?? sessionName,
+    sessionName: activeAsk?.sessionName ?? effectiveName,
     sessionPath: activeAsk?.path ?? (sessionPath ?? ''),
-    runningCount: busy ? 1 : 0,
+    runningCount: runningList.length,
+    runningSessions: runningList,
     unreadCount: unreadCount,
     askCount: askCount,
     ask: activeAsk,
@@ -248,6 +307,7 @@ class WidgetSync {
     required String? sessionId,
     required String sessionName,
     required String? sessionPath,
+    String fallbackTitle = '',
     required UiRequest? pendingReq,
     required Map<String, String> bgAsks,
     required Map<String, Map<String, String>> bgAskMeta,
@@ -263,6 +323,7 @@ class WidgetSync {
       sessionId: sessionId,
       sessionName: sessionName,
       sessionPath: sessionPath,
+      fallbackTitle: fallbackTitle,
       pendingReq: pendingReq,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,
