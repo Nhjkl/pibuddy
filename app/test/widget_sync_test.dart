@@ -349,6 +349,94 @@ void main() {
     });
   });
 
+  group('summarizeAssistantAnswer', () {
+    test('跳过仍在流式的回复,清洗 Markdown 为单行并截断超长文本', () {
+      final done = AssistantMsg()
+        ..streaming = false
+        ..text = '## 结果\n- 已修复 **冷启动闪烁**，详见 `tokens.dart` 和 [文档](https://x.y)\n```dart\nfinal a = 1;\n```';
+      final live = AssistantMsg()
+        ..streaming = true
+        ..text = '流式输出中的半句话';
+      expect(
+        summarizeAssistantAnswer([done, live]),
+        '结果 已修复 冷启动闪烁，详见 tokens.dart 和 文档 [代码]',
+      );
+
+      final longReply = AssistantMsg()
+        ..streaming = false
+        ..text = List.filled(140, '结').join();
+      final out = summarizeAssistantAnswer([longReply]);
+      expect(out.length, 121);
+      expect(out.endsWith('…'), isTrue);
+    });
+  });
+
+  group('answer 与 queuedCount 透传', () {
+    test('空闲态携带 answer,运行态携带 queuedCount 并参与去重签名', () {
+      final idle = buildWidgetSnapshot(
+        configured: true,
+        connected: true,
+        gConnected: false,
+        busy: false,
+        cwd: '/w/a',
+        sessionId: 's1',
+        sessionName: '收口任务',
+        sessionPath: '/p/1.jsonl',
+        lastAnswer: '全部 316 个测试通过',
+        queuedCount: 2,
+        pendingReq: null,
+        bgAsks: const {},
+        bgAskMeta: const {},
+        unreadCount: 0,
+        nowMs: 1000,
+      );
+      expect(idle.answer, '全部 316 个测试通过');
+      expect(idle.queuedCount, 0);
+      expect(idle.toJson()['answer'], '全部 316 个测试通过');
+      expect(idle.toJson(), isNot(contains('queuedCount')));
+
+      final running0 = buildWidgetSnapshot(
+        configured: true,
+        connected: true,
+        gConnected: false,
+        busy: true,
+        cwd: '/w/a',
+        sessionId: 's1',
+        sessionName: '编译中',
+        sessionPath: '/p/1.jsonl',
+        lastAnswer: '旧回答不应出现',
+        queuedCount: 0,
+        pendingReq: null,
+        bgAsks: const {},
+        bgAskMeta: const {},
+        unreadCount: 0,
+        nowMs: 1000,
+      );
+      final running2 = buildWidgetSnapshot(
+        configured: true,
+        connected: true,
+        gConnected: false,
+        busy: true,
+        cwd: '/w/a',
+        sessionId: 's1',
+        sessionName: '编译中',
+        sessionPath: '/p/1.jsonl',
+        lastAnswer: '旧回答不应出现',
+        queuedCount: 2,
+        pendingReq: null,
+        bgAsks: const {},
+        bgAskMeta: const {},
+        unreadCount: 0,
+        nowMs: 1000,
+      );
+      expect(running2.answer, '');
+      expect(running2.queuedCount, 2);
+      expect(running2.toJson()['queuedCount'], 2);
+      expect(running2.runningSessions.single.toJson()['queued'], 2);
+      expect(running0.contentSignature(), isNot(running2.contentSignature()));
+    });
+  });
+
   group('diagText', () {
     test('无原生通道时返回空串', () async {
       expect(await WidgetSync.diagText(), '');

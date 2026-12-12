@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { send, authorized, openSse } from "./http.mjs";
-import { pickToolImage } from "./messages.mjs";
+import { pickToolImage, tailSnippet } from "./messages.mjs";
 import { sanitizeTitle, lastUserPrompt } from "./naming.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
@@ -161,11 +161,14 @@ async function route(req, res) {
       if (isRun) {
         // lastUser:用户最后一条指令(小组件列表行按它显示);name 是会话标题,仅作兜底
         // startedAt = 本轮起点(ms,0 = 未知);tool = 正在执行的工具标题(空 = 模型思考中),toolAt = 该工具开始时刻
+        // snippet = 本轮 AI 最新文本片段(无工具时卡片直接显示在写什么);queued = 排队中的后续指令条数
         running.push({
           id, name, lastUser, cwd: e.cwd, path: e.s.sessionFile,
           startedAt: e.runStartedAt || 0,
           tool: e.toolActive > 0 && e.tool ? e.tool.title : "",
           toolAt: e.tool?.at || 0,
+          snippet: tailSnippet(e.curText) || e.lastAnswer || "",
+          queued: e.s.pendingMessageCount || 0,
         });
       } else if (!hasAsk && (name || lastUser)) {
         recent.push({
@@ -177,6 +180,7 @@ async function route(req, res) {
           updatedAt: e.settledAt || e.used || 0,
           settledAt: e.settledAt || 0,
           aborted: Boolean(e.lastAborted),
+          answer: e.lastAnswer || "",
         });
       }
       for (const [, h] of e.askBridge?.pending ?? []) {

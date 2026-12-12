@@ -783,6 +783,8 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         val focusSid = primaryRun?.id?.ifBlank { null } ?: st.sessionId
                         val focusStartedAt = primaryRun?.startedAt?.takeIf { it > 0L } ?: st.runStartedAt
                         val focusTool = primaryRun?.tool?.trim()?.ifBlank { null } ?: st.tool.trim()
+                        val focusSnippet = primaryRun?.snippet?.trim()?.ifBlank { null } ?: st.snippet.trim()
+                        val focusQueued = primaryRun?.queued?.takeIf { it > 0 } ?: st.queuedCount
                         val (title, promptSub) = if (primaryRun != null) {
                             primaryRun.primaryTitle.ifBlank { "AI 任务执行中" } to primaryRun.secondaryText
                         } else {
@@ -793,29 +795,27 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         if (focusTool.isNotBlank()) {
                             rv.setViewVisibility(R.id.widget_tool_pill, View.VISIBLE)
                             rv.setTextViewText(R.id.widget_tool_pill, "⚡ ${focusTool.take(36)}")
+                            val underTool = if (focusSnippet.isNotBlank()) "✎ $focusSnippet" else promptSub
                             if (compact || mode == ListMode.BESIDE_RUNNING) {
                                 // 紧凑卡或大卡焦点+列表态:工具胶囊已承担实时状态,省略副标题避免挤压列表
                                 rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
-                            } else if (promptSub.isNotBlank()) {
+                            } else if (underTool.isNotBlank()) {
                                 rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
                                 rv.setInt(R.id.widget_subtitle, "setMaxLines", 1)
-                                rv.setTextViewText(R.id.widget_subtitle, promptSub)
+                                rv.setTextViewText(R.id.widget_subtitle, underTool)
                             } else {
                                 rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
                             }
                         } else {
                             rv.setViewVisibility(R.id.widget_tool_pill, View.GONE)
                             rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
-                            rv.setTextViewText(
-                                R.id.widget_subtitle,
-                                promptSub.ifBlank {
-                                    if (st.unreadCount > 0) {
-                                        "另有 ${st.unreadCount} 条完成结果待查看"
-                                    } else {
-                                        "正在思考与组织回复，点开看实时输出"
-                                    }
-                                },
-                            )
+                            val runSub = when {
+                                focusSnippet.isNotBlank() -> "✎ $focusSnippet"
+                                promptSub.isNotBlank() -> promptSub
+                                st.unreadCount > 0 -> "另有 ${st.unreadCount} 条完成结果待查看"
+                                else -> "正在思考与组织回复，点开看实时输出"
+                            }
+                            rv.setTextViewText(R.id.widget_subtitle, runSub)
                         }
 
                         // 底栏实时跳秒计时器(零耗电原生 Chronometer)
@@ -823,12 +823,18 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         if (hasChrono) {
                             startElapsedChrono(rv, R.id.widget_chrono, now - focusStartedAt)
                         }
+                        val queueTag = if (focusQueued > 0) "排队 $focusQueued" else ""
+                        val phaseWord = if (focusSnippet.isNotBlank()) "输出中" else "思考中"
                         val meta = when {
-                            hasChrono && mode == ListMode.BESIDE_RUNNING -> "另有 ${listItems.size} 条"
+                            hasChrono && mode == ListMode.BESIDE_RUNNING ->
+                                if (queueTag.isNotEmpty()) "$queueTag · 另有 ${listItems.size} 条" else "另有 ${listItems.size} 条"
+                            hasChrono && queueTag.isNotEmpty() -> "· $queueTag"
                             hasChrono && st.unreadCount > 0 -> "· ${st.unreadCount} 未读"
-                            hasChrono && focusTool.isBlank() -> "思考中"
+                            hasChrono && focusTool.isBlank() -> phaseWord
                             hasChrono -> ""
-                            focusTool.isBlank() && timeLabel.isNotEmpty() -> "思考中 · $timeLabel"
+                            queueTag.isNotEmpty() && timeLabel.isNotEmpty() -> "$queueTag · $timeLabel"
+                            queueTag.isNotEmpty() -> queueTag
+                            focusTool.isBlank() && timeLabel.isNotEmpty() -> "$phaseWord · $timeLabel"
                             timeLabel.isNotEmpty() -> "同步于 $timeLabel"
                             else -> "持续同步中"
                         }
@@ -844,6 +850,14 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         bindStopButton(context, rv, focusSid, offline)
                     }
                     "idle" -> {
+                        val matchedRecent = st.recentSessions.firstOrNull { it.id.isNotBlank() && it.id == st.sessionId }
+                            ?: st.recentSessions.firstOrNull()
+                        val focusAnswer = st.answer.trim().ifBlank { matchedRecent?.answer?.trim() ?: "" }
+                        val wasAborted = matchedRecent?.aborted == true &&
+                            (st.sessionId.isBlank() || matchedRecent.id == st.sessionId)
+                        val answerSub = if (focusAnswer.isNotBlank()) {
+                            (if (wasAborted) "⏹ " else "✓ ") + focusAnswer
+                        } else ""
                         if (st.unreadCount > 0) {
                             val (title, promptSub) = resolveTitleAndPrompt(
                                 st,
@@ -852,7 +866,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             rv.setTextViewText(R.id.widget_title, title)
                             rv.setTextViewText(
                                 R.id.widget_subtitle,
-                                promptSub.ifBlank { "${st.unreadCount} 条最新回复等待查看" },
+                                answerSub.ifBlank { promptSub.ifBlank { "${st.unreadCount} 条最新回复等待查看" } },
                             )
                             rv.setTextViewText(
                                 R.id.widget_meta,
@@ -864,7 +878,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             rv.setTextViewText(R.id.widget_title, title)
                             rv.setTextViewText(
                                 R.id.widget_subtitle,
-                                promptSub.ifBlank { "服务在线 · 点右下角即可快速派发新任务" },
+                                answerSub.ifBlank { promptSub.ifBlank { "服务在线 · 点右下角即可快速派发新任务" } },
                             )
                             rv.setTextViewText(
                                 R.id.widget_meta,

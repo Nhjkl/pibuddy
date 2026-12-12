@@ -205,7 +205,13 @@ object AskNotifier {
             val nid = notifyId("done|${r.id}")
             val ws = WidgetStore.workspaceLabel(r.cwd)
             val title = if (r.aborted) "任务已中止 · $ws" else "任务完成 · $ws"
-            val what = r.lastUser.ifBlank { r.primaryTitle.ifBlank { "会话已结束，点开查看结果" } }
+            val task = r.lastUser.ifBlank { r.primaryTitle }
+            val answer = r.answer.trim()
+            val summary = answer.ifBlank { task.ifBlank { "会话已结束，点开查看结果" } }
+            val expanded = when {
+                answer.isNotBlank() && task.isNotBlank() -> "$task\n\n$answer"
+                else -> summary
+            }
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(context, DONE_CHANNEL_ID)
             } else {
@@ -215,8 +221,8 @@ object AskNotifier {
             builder
                 .setSmallIcon(R.drawable.ic_stat_pibuddy)
                 .setContentTitle(title)
-                .setContentText(what)
-                .setStyle(Notification.BigTextStyle().bigText(what))
+                .setContentText(summary)
+                .setStyle(Notification.BigTextStyle().bigText(expanded))
                 .setAutoCancel(true)
                 .setContentIntent(buildOpenPendingIntent(context, r.id, r.cwd, r.path, nid))
                 .setCategory(Notification.CATEGORY_STATUS)

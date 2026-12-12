@@ -29,6 +29,9 @@ data class WidgetSessionState(
     val startedAt: Long = 0L, // 本轮起点(ms);0 = 未知(老服务端 / App 推送的快照)
     val tool: String = "", // 正在执行的工具标题(bash 命令 / read 路径);空 = 模型思考中
     val aborted: Boolean = false, // 最近列表:上一轮是被中止的
+    val snippet: String = "", // 运行中 AI 最新输出尾部片段(供小组件无工具时直读进度)
+    val answer: String = "", // 已完成会话的 AI 回答摘要(供小组件与完成通知直读结论)
+    val queued: Int = 0, // 运行中会话排队等待执行的后续指令条数
 ) {
     /** 已运行时长的紧凑写法:12s / 3m05s / 1h12m;起点未知返回空串 */
     fun elapsedLabel(now: Long): String = WidgetStore.elapsedLabel(startedAt, now)
@@ -83,6 +86,9 @@ data class WidgetState(
     val updatedAt: Long,
     val runStartedAt: Long = 0L, // 单卡「已运行多久」;与 runningSessions[0] 同源
     val tool: String = "",
+    val snippet: String = "", // 单卡运行态 AI 最新输出片段
+    val answer: String = "", // 单卡空闲/已完成 AI 回答摘要
+    val queuedCount: Int = 0, // 单卡运行态排队中的后续指令条数
     val offlineFrom: String = "", // 掉线前的状态(ask | running | idle):离线卡片据此保留原内容
     val offlineReason: String = "", // 掉线原因(人话);空 = 未细分
     val offlineKind: String = "", // 掉线类别(FailKind 名):决定离线卡片是「重试」还是「打开 App 处理」
@@ -340,6 +346,9 @@ object WidgetStore {
                 lastUser = incoming.lastUser.ifBlank { prev.lastUser },
                 runStartedAt = prev.runStartedAt,
                 tool = prev.tool,
+                snippet = prev.snippet,
+                answer = prev.answer,
+                queuedCount = prev.queuedCount,
             )
         }
         val curSid = incoming.sessionId
@@ -354,12 +363,14 @@ object WidgetStore {
                         val old = prevById[s.id]
                         if (old != null && old.lastUser.isNotBlank()) s.copy(lastUser = old.lastUser) else s
                     } else s
-                    // App 快照不带运行起点/当前工具(那是服务端 /api/status 才有的):沿用上次已知值,紧随其后的服务端拉取会校正
+                    // App 快照不带运行起点/当前工具/实时片段(那是服务端 /api/status 才有的):沿用上次已知值,紧随其后的服务端拉取会校正
                     val old = if (s.id.isNotBlank()) prevById[s.id] else null
-                    if (filled.startedAt == 0L && filled.tool.isBlank() && old != null &&
-                        (old.startedAt > 0L || old.tool.isNotBlank())
-                    ) {
-                        filled = filled.copy(startedAt = old.startedAt, tool = old.tool)
+                    if (old != null) {
+                        filled = filled.copy(
+                            startedAt = if (filled.startedAt > 0L) filled.startedAt else old.startedAt,
+                            tool = filled.tool.ifBlank { old.tool },
+                            snippet = filled.snippet.ifBlank { old.snippet },
+                        )
                     }
                     add(filled.copy(kind = WidgetSessionState.KIND_RUNNING))
                 }
@@ -369,11 +380,13 @@ object WidgetStore {
             }
         }
         val runningIds = mergedSessions.mapNotNull { it.id.ifBlank { null } }.toSet()
+        val prevRecentById = prev.recentSessions.associateBy { it.id }
         // 保留已知最近会话,同时把当前非运行会话置顶进最近列表,避免大卡空闲态闪空
         val mergedRecent = buildList<WidgetSessionState> {
             if (curSid.isNotBlank() && curSid !in runningIds &&
                 (incoming.sessionName.isNotBlank() || incoming.lastUser.isNotBlank())
             ) {
+                val oldRec = prevRecentById[curSid]
                 add(
                     WidgetSessionState(
                         id = curSid,
@@ -383,6 +396,10 @@ object WidgetStore {
                         lastUser = incoming.lastUser,
                         kind = WidgetSessionState.KIND_RECENT,
                         updatedAt = incoming.updatedAt,
+                        aborted = oldRec?.aborted ?: false,
+                        answer = incoming.answer.ifBlank {
+                            oldRec?.answer ?: if (curSid == prev.sessionId) prev.answer else ""
+                        },
                     ),
                 )
             }
@@ -418,6 +435,7 @@ object WidgetStore {
             }
         }
         val curRun = if (resolvedSid.isBlank()) null else mergedSessions.firstOrNull { it.id == resolvedSid }
+        val curRec = if (resolvedSid.isBlank()) null else mergedRecent.firstOrNull { it.id == resolvedSid }
         return incoming.copy(
             status = effectiveStatus,
             runningCount = effectiveCount,
@@ -432,6 +450,13 @@ object WidgetStore {
             asks = if (incoming.ask != null) mergedAsks else emptyList(),
             runStartedAt = curRun?.startedAt ?: 0L,
             tool = curRun?.tool ?: "",
+            snippet = curRun?.snippet ?: "",
+            queuedCount = curRun?.queued ?: 0,
+            answer = if (effectiveStatus == "idle") {
+                incoming.answer.ifBlank {
+                    curRec?.answer ?: if (resolvedSid.isNotBlank() && resolvedSid == prev.sessionId) prev.answer else ""
+                }
+            } else "",
         )
     }
 
@@ -589,6 +614,9 @@ object WidgetStore {
             put("updatedAt", s.updatedAt)
             if (s.runStartedAt > 0L) put("runStartedAt", s.runStartedAt)
             if (s.tool.isNotEmpty()) put("tool", s.tool)
+            if (s.snippet.isNotEmpty()) put("snippet", s.snippet)
+            if (s.answer.isNotEmpty()) put("answer", s.answer)
+            if (s.queuedCount > 0) put("queuedCount", s.queuedCount)
             if (s.offlineFrom.isNotEmpty()) put("offlineFrom", s.offlineFrom)
             if (s.offlineReason.isNotEmpty()) put("offlineReason", s.offlineReason)
             if (s.offlineKind.isNotEmpty()) put("offlineKind", s.offlineKind)
@@ -615,6 +643,9 @@ object WidgetStore {
                 if (r.startedAt > 0L) put("startedAt", r.startedAt)
                 if (r.tool.isNotEmpty()) put("tool", r.tool)
                 if (r.aborted) put("aborted", true)
+                if (r.snippet.isNotEmpty()) put("snippet", r.snippet)
+                if (r.answer.isNotEmpty()) put("answer", r.answer)
+                if (r.queued > 0) put("queued", r.queued)
             })
         }
     }
@@ -667,6 +698,9 @@ object WidgetStore {
             updatedAt = j.optLong("updatedAt", 0L),
             runStartedAt = j.optLong("runStartedAt", 0L),
             tool = j.optString("tool", "").trim(),
+            snippet = j.optString("snippet", "").trim(),
+            answer = j.optString("answer", "").trim(),
+            queuedCount = j.optInt("queuedCount", 0).coerceAtLeast(0),
             offlineFrom = j.optString("offlineFrom", ""),
             offlineReason = j.optString("offlineReason", ""),
             offlineKind = j.optString("offlineKind", ""),
@@ -699,6 +733,9 @@ object WidgetStore {
                         startedAt = item.optLong("startedAt", 0L),
                         tool = item.optString("tool", "").trim(),
                         aborted = item.optBoolean("aborted", false),
+                        snippet = item.optString("snippet", "").trim(),
+                        answer = item.optString("answer", "").trim(),
+                        queued = item.optInt("queued", 0).coerceAtLeast(0),
                     ),
                 )
             }

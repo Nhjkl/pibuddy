@@ -262,6 +262,12 @@ object WidgetClient {
             else -> prev.lastUser
         }
 
+        val sAnswer = if (status == "idle") {
+            recentSessions.firstOrNull { sid.isNotBlank() && it.id == sid }?.answer?.ifBlank { null }
+                ?: recentSessions.firstOrNull()?.answer?.ifBlank { null }
+                ?: if (sid.isNotBlank() && sid == prev.sessionId) prev.answer else ""
+        } else ""
+
         return WidgetState(
             status = status,
             cwd = cwd,
@@ -280,6 +286,9 @@ object WidgetClient {
             updatedAt = now,
             runStartedAt = firstRunning?.startedAt ?: 0L,
             tool = firstRunning?.tool ?: "",
+            snippet = firstRunning?.snippet ?: "",
+            answer = sAnswer,
+            queuedCount = firstRunning?.queued ?: 0,
         )
     }
 
@@ -306,6 +315,9 @@ object WidgetClient {
                         startedAt = item.optLong("startedAt", 0L),
                         tool = item.optString("tool", "").trim(),
                         aborted = item.optBoolean("aborted", false),
+                        snippet = item.optString("snippet", "").trim(),
+                        answer = item.optString("answer", "").trim(),
+                        queued = item.optInt("queued", 0).coerceAtLeast(0),
                     ),
                 )
             }

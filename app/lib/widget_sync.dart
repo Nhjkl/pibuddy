@@ -58,6 +58,7 @@ class WidgetSession {
   final String lastUser;
   final String cwd;
   final String path;
+  final int queued;
 
   const WidgetSession({
     required this.id,
@@ -65,6 +66,7 @@ class WidgetSession {
     this.lastUser = '',
     required this.cwd,
     required this.path,
+    this.queued = 0,
   });
 
   Map<String, dynamic> toJson() => {
@@ -73,6 +75,7 @@ class WidgetSession {
     if (lastUser.isNotEmpty) 'lastUser': lastUser,
     'cwd': cwd,
     'path': path,
+    if (queued > 0) 'queued': queued,
   };
 }
 
@@ -87,6 +90,12 @@ class WidgetSnapshot {
 
   /// 当前会话的用户最后一条指令(单会话卡片副标题)
   final String lastUser;
+
+  /// 空闲/已完成态的 AI 回答单行摘要(让桌面直接看到结论)
+  final String answer;
+
+  /// 运行态排队中的后续指令数
+  final int queuedCount;
   final int runningCount;
   final List<WidgetSession> runningSessions;
   final int unreadCount;
@@ -102,6 +111,8 @@ class WidgetSnapshot {
     required this.sessionName,
     required this.sessionPath,
     this.lastUser = '',
+    this.answer = '',
+    this.queuedCount = 0,
     required this.runningCount,
     this.runningSessions = const [],
     required this.unreadCount,
@@ -119,6 +130,8 @@ class WidgetSnapshot {
     'sessionName': sessionName,
     'sessionPath': sessionPath,
     'lastUser': lastUser,
+    'answer': answer,
+    'queuedCount': queuedCount,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
     'unreadCount': unreadCount,
@@ -134,6 +147,8 @@ class WidgetSnapshot {
     'sessionName': sessionName,
     'sessionPath': sessionPath,
     if (lastUser.isNotEmpty) 'lastUser': lastUser,
+    if (answer.isNotEmpty) 'answer': answer,
+    if (queuedCount > 0) 'queuedCount': queuedCount,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
     'unreadCount': unreadCount,
@@ -165,6 +180,27 @@ String summarizeUserPrompt(List<ChatItem> items) {
   return '';
 }
 
+/// 从最近一条已完成 AI 回复提取单行结论摘要(去 Markdown 语法,最多 [maxLen] 字)
+String summarizeAssistantAnswer(List<ChatItem> items, {int maxLen = 120}) {
+  for (var i = items.length - 1; i >= 0; i--) {
+    final it = items[i];
+    if (it is! AssistantMsg || it.streaming) continue;
+    final clean = it.text
+        .replaceAll(RegExp(r'```[\s\S]*?```'), ' [代码] ')
+        .replaceAll(RegExp(r'```[^\n]*'), ' ')
+        .replaceAllMapped(RegExp(r'`([^`]+)`'), (m) => m.group(1) ?? '')
+        .replaceAllMapped(RegExp(r'!\[([^\]]*)\]\([^)]*\)'), (m) => m.group(1) ?? '')
+        .replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]*\)'), (m) => m.group(1) ?? '')
+        .replaceAll(RegExp(r'^\s{0,3}(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)', multiLine: true), '')
+        .replaceAll(RegExp(r'[*_~]+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (clean.isEmpty) continue;
+    return clean.length > maxLen ? '${clean.substring(0, maxLen)}…' : clean;
+  }
+  return '';
+}
+
 /// 纯函数:将控制器当前状态折叠成桌面小组件快照。
 /// 优先级:未配置 → 待决策(当前会话优先,其次后台会话)→ 运行中 → 空闲 / 离线。
 WidgetSnapshot buildWidgetSnapshot({
@@ -178,6 +214,8 @@ WidgetSnapshot buildWidgetSnapshot({
   required String? sessionPath,
   String fallbackTitle = '',
   String lastUserPrompt = '',
+  String lastAnswer = '',
+  int queuedCount = 0,
   required UiRequest? pendingReq,
   required Map<String, String> bgAsks,
   required Map<String, Map<String, String>> bgAskMeta,
@@ -259,6 +297,7 @@ WidgetSnapshot buildWidgetSnapshot({
   }
 
   final trimmedLastUser = lastUserPrompt.trim();
+  final safeQueued = busy && queuedCount > 0 ? queuedCount : 0;
   final runningList = <WidgetSession>[
     if (busy && sessionId != null && sessionId.isNotEmpty)
       WidgetSession(
@@ -267,6 +306,7 @@ WidgetSnapshot buildWidgetSnapshot({
         lastUser: trimmedLastUser,
         cwd: cwd,
         path: sessionPath ?? '',
+        queued: safeQueued,
       ),
   ];
 
@@ -280,6 +320,8 @@ WidgetSnapshot buildWidgetSnapshot({
     lastUser: (activeAsk == null || activeAsk.sid == sessionId)
         ? trimmedLastUser
         : '',
+    answer: status == 'idle' ? lastAnswer.trim() : '',
+    queuedCount: safeQueued,
     runningCount: runningList.length,
     runningSessions: runningList,
     unreadCount: unreadCount,
@@ -333,6 +375,8 @@ class WidgetSync {
     required String? sessionPath,
     String fallbackTitle = '',
     String lastUserPrompt = '',
+    String lastAnswer = '',
+    int queuedCount = 0,
     required UiRequest? pendingReq,
     required Map<String, String> bgAsks,
     required Map<String, Map<String, String>> bgAskMeta,
@@ -351,6 +395,8 @@ class WidgetSync {
       sessionPath: sessionPath,
       fallbackTitle: fallbackTitle,
       lastUserPrompt: lastUserPrompt,
+      lastAnswer: lastAnswer,
+      queuedCount: queuedCount,
       pendingReq: pendingReq,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,

@@ -226,6 +226,9 @@ class WidgetPreviewActivity : Activity() {
                 tool: String = "",
                 updatedAgo: Long = 0,
                 aborted: Boolean = false,
+                snippet: String = "",
+                answer: String = "",
+                queued: Int = 0,
             ) = WidgetSessionState(
                 id = id,
                 name = title,
@@ -237,6 +240,9 @@ class WidgetPreviewActivity : Activity() {
                 startedAt = if (startedAgo > 0) now - startedAgo else 0,
                 tool = tool,
                 aborted = aborted,
+                snippet = snippet,
+                answer = answer,
+                queued = queued,
             )
             val title = "结合 iQOO 原子组件的功能探索"
             val prompt = "把原子组件做得更好用，改完直接发版，不用问我"
@@ -303,18 +309,22 @@ class WidgetPreviewActivity : Activity() {
                 recommended = 0,
                 deadline = null,
             )
-            val r1 = s("s1", title, prompt, startedAgo = 185_000, tool = "flutter test")
+            val r1 = s("s1", title, prompt, startedAgo = 185_000, tool = "flutter test", queued = 2)
             val r2 = s("s2", "修复登录后偶发白屏", "跑一下 flutter test，全绿就发版", startedAgo = 1_200_000, tool = "read app/lib/chat_controller.dart")
-            val r3 = s("s3", "", "帮我把 README 里的接口表按域名分组，再补一行示例", startedAgo = 3_600_000)
+            val r3 = s("s3", "", "帮我把 README 里的接口表按域名分组，再补一行示例", startedAgo = 3_600_000, snippet = "已将 18 个路由按会话/工作区/脚本三组归类，正在补 curl 示例")
             val rec = listOf(
-                s("s4", "整理设计 token", "把圆角和间距统一到 tokens.dart", WidgetSessionState.KIND_RECENT, updatedAgo = 1_800_000),
-                s("s5", "调研 OriginOS 小组件规范", "查一下官方文档对字号和间距的要求", WidgetSessionState.KIND_RECENT, updatedAgo = 7_200_000),
+                s("s4", "整理设计 token", "把圆角和间距统一到 tokens.dart", WidgetSessionState.KIND_RECENT, updatedAgo = 1_800_000, answer = "已把 9 处散落圆角合并进 T.radius，flutter test 316/316 通过"),
+                s("s5", "调研 OriginOS 小组件规范", "查一下官方文档对字号和间距的要求", WidgetSessionState.KIND_RECENT, updatedAgo = 7_200_000, answer = "4×2 建议 24dp 圆角 + 16dp 留白，标题 15sp、次要信息 12sp"),
             )
             return when (name) {
-                "idle" -> base
-                "running" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", runningSessions = listOf(r1))
-                "running_think" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 12_000, tool = "", runningSessions = listOf(s("s1", title, prompt, startedAgo = 12_000)))
-                "running_beside" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", runningSessions = listOf(r1), recentSessions = rec)
+                "idle" -> base.copy(answer = "已发布 v1.2.112，APK 9.7MB，316/316 测试全绿")
+                "running" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", queuedCount = 2, runningSessions = listOf(r1))
+                "running_think" -> base.copy(
+                    status = "running", runningCount = 1, runStartedAt = now - 12_000, tool = "",
+                    snippet = "已定位到冷启动首帧闪烁来自未缓存的主题亮度，正在改 tokens.dart",
+                    runningSessions = listOf(s("s1", title, prompt, startedAgo = 12_000, snippet = "已定位到冷启动首帧闪烁来自未缓存的主题亮度，正在改 tokens.dart")),
+                )
+                "running_beside" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", queuedCount = 2, runningSessions = listOf(r1), recentSessions = rec)
                 "list" -> base.copy(status = "running", runningCount = 3, runningSessions = listOf(r1, r2, r3), recentSessions = rec)
                 "ask" -> base.copy(status = "ask", askCount = 1, ask = ask, asks = listOf(ask))
                 "ask_short" -> base.copy(status = "ask", askCount = 1, ask = askShort, asks = listOf(askShort))
@@ -322,7 +332,7 @@ class WidgetPreviewActivity : Activity() {
                 "ask_list" -> base.copy(status = "ask", askCount = 1, ask = ask, asks = listOf(ask), runningCount = 2, runningSessions = listOf(r2, r3))
                 "ask_many" -> base.copy(status = "ask", askCount = 1, ask = askMany, asks = listOf(askMany))
                 "ask_queue" -> base.copy(status = "ask", askCount = 2, ask = ask, asks = listOf(ask, ask2))
-                "done" -> base.copy(unreadCount = 2, recentSessions = rec)
+                "done" -> base.copy(unreadCount = 2, answer = "已完成 4 项小组件布局优化并提交，等待发版", recentSessions = rec)
                 "offline_running" -> base.copy(
                     status = "offline", offlineFrom = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", runningSessions = listOf(r1),
                     offlineReason = "连不上 192.168.201.18:8788，服务未启动或网络不通", offlineKind = "UNREACHABLE",

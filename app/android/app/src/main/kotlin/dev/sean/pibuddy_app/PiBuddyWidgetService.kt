@@ -33,12 +33,17 @@ class PiBuddyWidgetService : RemoteViewsService() {
             return labels.size > 1
         }
 
-        /** 行尾状态标签:待决策 / 已运行时长(服务端给了开跑时刻时) / 相对时间 */
+        /** 行尾状态标签:待决策 / 已运行时长(+排队数) / 相对时间 */
         fun kindLabel(item: WidgetSessionState, now: Long): String = when (item.kind) {
             WidgetSessionState.KIND_ASK -> "待决策"
             WidgetSessionState.KIND_RUNNING -> {
                 val elapsed = WidgetStore.elapsedLabel(item.startedAt, now)
-                if (elapsed.isNotEmpty()) "已跑 $elapsed" else "运行中"
+                when {
+                    elapsed.isNotEmpty() && item.queued > 0 -> "已跑 $elapsed · +${item.queued}"
+                    elapsed.isNotEmpty() -> "已跑 $elapsed"
+                    item.queued > 0 -> "排队 ${item.queued}"
+                    else -> "运行中"
+                }
             }
             WidgetSessionState.KIND_RECENT -> if (item.aborted) "已中止" else relativeTime(item.updatedAt, now)
             else -> relativeTime(item.updatedAt, now)
@@ -72,9 +77,13 @@ class PiBuddyWidgetService : RemoteViewsService() {
             row.setTextViewText(R.id.widget_run_item_name, title)
 
             val activeTool = if (session.kind == WidgetSessionState.KIND_RUNNING) session.tool.trim() else ""
+            val activeSnippet = if (session.kind == WidgetSessionState.KIND_RUNNING) session.snippet.trim() else ""
+            val recentAnswer = if (session.kind == WidgetSessionState.KIND_RECENT) session.answer.trim() else ""
             val sub = when {
                 activeTool.isNotEmpty() -> "⚡ ${activeTool.take(36)}"
+                activeSnippet.isNotEmpty() -> "✎ $activeSnippet"
                 session.kind == WidgetSessionState.KIND_ASK -> session.lastUser
+                recentAnswer.isNotEmpty() -> (if (session.aborted) "⏹ " else "✓ ") + recentAnswer
                 else -> session.secondaryText
             }
             if (sub.isNotBlank()) {

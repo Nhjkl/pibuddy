@@ -120,3 +120,48 @@ export function toolTitle(tc) {
   if (a.query) return `${tc.name}: ${a.query}`;
   return tc.name || "tool";
 }
+
+// 剥离 markdown 装饰压成干净单行文本(桌面小组件 / 通知栏直读摘要共用)
+function stripMarkdownToLine(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  return raw
+    .replace(/```[\s\S]*?```/g, (m) => {
+      // 纯代码回复压成首行片段而非整块删除,避免摘要变空
+      const body = m.replace(/^```[^\n]*\n?/, "").replace(/```$/, "").trim();
+      return body ? ` ${body.split("\n")[0]} ` : " ";
+    })
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[*_`~>]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function compactSummary(raw, maxLen = 120) {
+  const cleaned = stripMarkdownToLine(raw);
+  if (!cleaned) return "";
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}…` : cleaned;
+}
+
+// 流式输出尾部片段:小组件每次轮询看到模型最新在写的那段话
+export function tailSnippet(raw, maxLen = 96) {
+  const cleaned = stripMarkdownToLine(raw);
+  if (!cleaned) return "";
+  if (cleaned.length <= maxLen) return cleaned;
+  let tail = cleaned.slice(-maxLen);
+  const cut = tail.search(/[\s，。；、,.;]/);
+  if (cut > 0 && cut < 20) tail = tail.slice(cut + 1);
+  return `…${tail.trimStart()}`;
+}
+
+// 从会话内存消息末尾提取最近一条非空 assistant 文本摘要(打开历史会话时初始化 lastAnswer)
+export function lastAssistantAnswer(messages, maxLen = 120) {
+  if (!Array.isArray(messages)) return "";
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m?.role !== "assistant") continue;
+    const s = compactSummary(extractText(m.content), maxLen);
+    if (s) return s;
+  }
+  return "";
+}

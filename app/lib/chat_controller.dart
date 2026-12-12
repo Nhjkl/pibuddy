@@ -249,6 +249,8 @@ class ChatController extends ChangeNotifier {
       sessionPath: _safeCurPath,
       fallbackTitle: sessionName.trim().isEmpty ? lastPrompt : '',
       lastUserPrompt: lastPrompt,
+      lastAnswer: busy ? '' : summarizeAssistantAnswer(items),
+      queuedCount: pendingQ.length,
       pendingReq: pendingReq,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,
