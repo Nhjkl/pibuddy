@@ -10,6 +10,7 @@ import '../notify.dart';
 import '../scripts.dart';
 import '../tokens.dart';
 import '../util.dart';
+import '../widget_sync.dart';
 import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
@@ -123,8 +124,9 @@ class _ChatScreenState extends State<ChatScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    // 切回前台时若已断线,立即重连不等退避
+    // 切回前台时若已断线,立即重连不等退避;退到后台时顺手让桌面小组件对齐最新多会话列表
     if (s == AppLifecycleState.resumed) c.reconnectNow();
+    if (s == AppLifecycleState.paused) WidgetSync.refreshNow();
   }
 
   @override

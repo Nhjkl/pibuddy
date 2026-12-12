@@ -341,6 +341,12 @@ class WidgetSync {
     );
   }
 
+  /// App 退到后台时触发小组件静默对齐服务端最新多会话列表(原生侧 2s 节流且无小组件即跳过)
+  static void refreshNow() {
+    if (!_supported) return;
+    unawaited(_ch.invokeMethod<void>('refreshNow').catchError((Object _) {}));
+  }
+
   /// 查询当前桌面已放置的小组件实例数(非 Android 或通道未注册返回 0)
   static Future<int> widgetCount() async {
     if (!_supported) return 0;

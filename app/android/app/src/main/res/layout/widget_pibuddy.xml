@@ -108,173 +108,28 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- 多会话并发运行列表 (2 个以上会话同时运行时替代单标题,每行独立可点直跳对应会话) -->
-    <LinearLayout
+    <!-- 多会话并发运行列表 (2 个以上会话同时运行时替代单标题,可纵向滚动查看全部并分别直跳) -->
+    <ListView
         android:id="@+id/widget_running_list"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginBottom="4dp"
         android:layout_weight="1"
-        android:gravity="center_vertical"
-        android:orientation="vertical"
-        android:paddingTop="4dp"
-        android:paddingBottom="2dp"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/widget_run_row_0"
-            android:layout_width="match_parent"
-            android:layout_height="28dp"
-            android:background="@drawable/widget_session_row_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingLeft="9dp"
-            android:paddingRight="8dp">
-
-            <ImageView
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:contentDescription="@null"
-                android:src="@drawable/widget_dot_running" />
-
-            <TextView
-                android:id="@+id/widget_run_name_0"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="7dp"
-                android:layout_marginRight="6dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_ink"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_run_ws_0"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="84dp"
-                android:textColor="@color/widget_ink_faint"
-                android:textSize="10.5sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="4dp"
-                android:text="›"
-                android:textColor="@color/widget_ink_faint"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_run_row_1"
-            android:layout_width="match_parent"
-            android:layout_height="28dp"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/widget_session_row_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingLeft="9dp"
-            android:paddingRight="8dp">
-
-            <ImageView
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:contentDescription="@null"
-                android:src="@drawable/widget_dot_running" />
-
-            <TextView
-                android:id="@+id/widget_run_name_1"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="7dp"
-                android:layout_marginRight="6dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_ink"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_run_ws_1"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="84dp"
-                android:textColor="@color/widget_ink_faint"
-                android:textSize="10.5sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="4dp"
-                android:text="›"
-                android:textColor="@color/widget_ink_faint"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_run_row_2"
-            android:layout_width="match_parent"
-            android:layout_height="28dp"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/widget_session_row_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingLeft="9dp"
-            android:paddingRight="8dp"
-            android:visibility="gone">
-
-            <ImageView
-                android:id="@+id/widget_run_dot_2"
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:contentDescription="@null"
-                android:src="@drawable/widget_dot_running" />
-
-            <TextView
-                android:id="@+id/widget_run_name_2"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="7dp"
-                android:layout_marginRight="6dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_ink"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_run_ws_2"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="84dp"
-                android:textColor="@color/widget_ink_faint"
-                android:textSize="10.5sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="4dp"
-                android:text="›"
-                android:textColor="@color/widget_ink_faint"
-                android:textSize="13sp" />
-        </LinearLayout>
-    </LinearLayout>
+        android:divider="@android:color/transparent"
+        android:dividerHeight="4dp"
+        android:fadingEdgeLength="8dp"
+        android:listSelector="@android:color/transparent"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none"
+        android:visibility="gone" />
 
     <!-- 运行态微光指示条 (仅 running 态显示) -->
     <ImageView
         android:id="@+id/widget_running_bar"
         android:layout_width="match_parent"
         android:layout_height="2.5dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginBottom="6dp"
         android:contentDescription="@null"
         android:src="@drawable/widget_running_bar"
         android:visibility="gone" />

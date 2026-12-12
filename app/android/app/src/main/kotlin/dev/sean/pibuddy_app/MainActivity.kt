@@ -67,6 +67,10 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "refreshNow" -> {
+                        PiBuddyWidgetProvider.refreshIfHasWidgets(applicationContext)
+                        result.success(null)
+                    }
                     "widgetCount" -> {
                         result.success(PiBuddyWidgetProvider.widgetCount(applicationContext))
                     }
@@ -87,13 +91,17 @@ class MainActivity : FlutterActivity() {
         links?.invokeMethod("onLink", p)
     }
 
-    /// ACTION_VIEW(pibuddy:// 链接)→ dataString;SEND/PROCESS_TEXT(分享/选中文字)
-    /// → "share:<文本>";其余(普通启动)→ null
+    /// ACTION_VIEW(pibuddy:// 链接)→ dataString(兜底读 EXTRA_WIDGET_LINK,兼容部分 ROM ListView FillInIntent 剥离 data);
+    /// SEND/PROCESS_TEXT(分享/选中文字)→ "share:<文本>";其余(普通启动)→ null
     private fun payloadOf(intent: Intent?): String? = when (intent?.action) {
-        Intent.ACTION_VIEW -> intent.dataString
+        Intent.ACTION_VIEW -> intent.dataString ?: intent.getStringExtra(EXTRA_WIDGET_LINK)
         Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { "share:$it" }
         Intent.ACTION_PROCESS_TEXT -> intent.getStringExtra(Intent.EXTRA_PROCESS_TEXT)?.let { "share:$it" }
-        else -> null
+        else -> intent?.getStringExtra(EXTRA_WIDGET_LINK)
+    }
+
+    companion object {
+        const val EXTRA_WIDGET_LINK = "dev.sean.pibuddy_app.WIDGET_LINK"
     }
 
     /// effect: light(发送/轻交互) | medium(重要到达) | heavy(告警,双击)

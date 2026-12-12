@@ -32,9 +32,13 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val state = WidgetStore.loadState(context)
-        val views = buildViews(context, state)
+        val listMode = isListMode(state)
         for (id in appWidgetIds) {
-            appWidgetManager.updateAppWidget(id, views)
+            appWidgetManager.updateAppWidget(id, buildViews(context, state, id))
+        }
+        if (listMode && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            @Suppress("DEPRECATION")
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_running_list)
         }
         // 已配置服务器时顺手后台拉一次最新态
         val cfg = WidgetStore.loadConfig(context)
@@ -153,6 +157,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         private const val EXTRA_VALUE = "value"
 
         private val executor = Executors.newSingleThreadExecutor()
+        @Volatile
+        private var lastBgRefreshAt = 0L
+
+        private fun isListMode(state: WidgetState): Boolean =
+            state.status == "running" && state.runningSessions.size > 1
 
         /** 当前桌面上已放置的小组件数量 */
         fun widgetCount(context: Context): Int {
@@ -209,9 +218,21 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             refreshFromServerInBackground(context)
         }
 
+        /**
+         * App 切到后台时主动向服务端对齐一次最新并发会话列表(2s 节流,无小组件则跳过)。
+         */
+        fun refreshIfHasWidgets(context: Context) {
+            if (!hasWidgets(context)) return
+            val now = System.currentTimeMillis()
+            if (now - lastBgRefreshAt < 2000L) return
+            lastBgRefreshAt = now
+            refreshFromServerInBackground(context)
+        }
+
         private fun refreshFromServerInBackground(context: Context) {
             val cfg = WidgetStore.loadConfig(context)
             if (!cfg.configured) return
+            lastBgRefreshAt = System.currentTimeMillis()
             executor.execute {
                 val cur = WidgetStore.loadState(context)
                 val next = WidgetClient.fetchStatus(cfg, cur) ?: return@execute
@@ -224,15 +245,20 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, PiBuddyWidgetProvider::class.java))
             if (ids.isEmpty()) return
-            val views = buildViews(context, state, banner)
+            val listMode = isListMode(state)
             for (id in ids) {
-                mgr.updateAppWidget(id, views)
+                mgr.updateAppWidget(id, buildViews(context, state, id, banner))
+            }
+            if (listMode && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                @Suppress("DEPRECATION")
+                mgr.notifyAppWidgetViewDataChanged(ids, R.id.widget_running_list)
             }
         }
 
         private fun buildViews(
             context: Context,
             state: WidgetState,
+            appWidgetId: Int,
             banner: String? = null,
         ): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_pibuddy)
@@ -256,11 +282,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setOnClickPendingIntent(R.id.widget_footer, openPi)
             rv.setOnClickPendingIntent(R.id.widget_banner, openPi)
 
-            // 多会话并发:中区整块换成可点行列表(行各自独立,不冒泡到 widget_body)
-            val listMode = state.status == "running" && state.runningSessions.size > 1
+            // 多会话并发:中区整块换成可滚动 ListView(展示全部运行中会话,每行独立直跳对应会话)
+            val listMode = isListMode(state)
             rv.setViewVisibility(R.id.widget_running_list, if (listMode) View.VISIBLE else View.GONE)
             rv.setViewVisibility(R.id.widget_body, if (listMode) View.GONE else View.VISIBLE)
-            if (listMode) bindRunningList(context, rv, state, openPi)
+            if (listMode) bindRunningList(context, rv, state, appWidgetId)
 
             // 按状态切换语义卡片底板、状态徽章与运行微光条
             val cardBgRes: Int
@@ -367,9 +393,9 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         if (state.runningSessions.size > 1) {
                             rv.setTextViewText(
                                 R.id.widget_meta,
-                                if (timeLabel.isNotEmpty()) "${state.runningSessions.size} 个会话同步执行 · $timeLabel" else "${state.runningSessions.size} 个会话同步执行",
+                                if (timeLabel.isNotEmpty()) "${state.runningSessions.size} 个会话运行中 · $timeLabel" else "${state.runningSessions.size} 个会话运行中",
                             )
-                            bindFooterAction(context, rv, "查看全部 →", highlighted = true, pi = openPi)
+                            bindFooterAction(context, rv, "打开 →", highlighted = false, pi = openPi)
                             return rv
                         }
                         rv.setTextViewText(
@@ -443,75 +469,45 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             return rv
         }
 
-        private val runRowIds = intArrayOf(
-            R.id.widget_run_row_0, R.id.widget_run_row_1, R.id.widget_run_row_2,
-        )
-        private val runNameIds = intArrayOf(
-            R.id.widget_run_name_0, R.id.widget_run_name_1, R.id.widget_run_name_2,
-        )
-        private val runWsIds = intArrayOf(
-            R.id.widget_run_ws_0, R.id.widget_run_ws_1, R.id.widget_run_ws_2,
-        )
-
         /**
-         * 并发会话行:最多 3 行;超出时末行降级为「还有 N 个」汇总入口。
-         * 无 id/path 的占位项(旧服务端按工作区兜底)不可直跳,整行退回打开 App。
+         * 并发会话可滚动 ListView:展示全部运行中会话(无行数截断),每行通过 FillInIntent
+         * 直跳对应会话。Android 12+ 使用 RemoteCollectionItems 内联推送,避免 ROM 杀后台后
+         * RemoteViewsService 绑定滞后;旧系统走 PiBuddyWidgetService 兜底。
          */
         private fun bindRunningList(
             context: Context,
             rv: RemoteViews,
             state: WidgetState,
-            openPi: PendingIntent,
+            appWidgetId: Int,
         ) {
-            val sessions = state.runningSessions
-            val overflow = sessions.size - runRowIds.size
-            val shown = if (overflow > 0) sessions.take(runRowIds.size - 1) else sessions.take(runRowIds.size)
-            val muted = context.getColor(R.color.widget_ink_faint)
-            val ink = context.getColor(R.color.widget_ink)
-
-            for (i in runRowIds.indices) {
-                val rowId = runRowIds[i]
-                if (i < shown.size) {
-                    val s = shown[i]
-                    val ws = WidgetStore.workspaceLabel(s.cwd)
-                    rv.setViewVisibility(rowId, View.VISIBLE)
-                    rv.setTextViewText(runNameIds[i], s.name.ifBlank { "未命名会话" })
-                    rv.setTextViewText(runWsIds[i], ws)
-                    rv.setTextColor(runNameIds[i], ink)
-                    rv.setTextColor(runWsIds[i], muted)
-                    val deep = s.cwd.isNotBlank() && (s.id.isNotBlank() || s.path.isNotBlank())
-                    rv.setOnClickPendingIntent(rowId, if (deep) openSessionPendingIntent(context, s) else openPi)
-                } else if (i == shown.size && overflow > 0) {
-                    rv.setViewVisibility(rowId, View.VISIBLE)
-                    rv.setTextViewText(runNameIds[i], "还有 ${overflow + 1} 个会话运行中")
-                    rv.setTextViewText(runWsIds[i], "")
-                    rv.setTextColor(runNameIds[i], muted)
-                    rv.setOnClickPendingIntent(rowId, openPi)
-                } else {
-                    rv.setViewVisibility(rowId, View.GONE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val builder = RemoteViews.RemoteCollectionItems.Builder()
+                    .setHasStableIds(true)
+                    .setViewTypeCount(1)
+                val used = HashSet<Long>(state.runningSessions.size)
+                state.runningSessions.forEachIndexed { index, session ->
+                    val itemId = PiBuddyWidgetService.stableId(session, index, used)
+                    builder.addItem(itemId, PiBuddyWidgetService.buildSessionRow(context, session))
                 }
+                rv.setRemoteAdapter(R.id.widget_running_list, builder.build())
+            } else {
+                val svc = Intent(context, PiBuddyWidgetService::class.java).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+                }
+                @Suppress("DEPRECATION")
+                rv.setRemoteAdapter(R.id.widget_running_list, svc)
             }
-        }
 
-        private fun openSessionPendingIntent(context: Context, s: WidgetSessionState): PendingIntent {
-            val uri = Uri.Builder()
-                .scheme("pibuddy")
-                .authority("open")
-                .appendQueryParameter("sid", s.id)
-                .appendQueryParameter("cwd", s.cwd)
-                .appendQueryParameter("path", s.path)
-                .build()
-            val intent = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).apply {
+            // 模板必须为显式 Intent + FLAG_MUTABLE(API 31+),否则系统不会把行内的 FillInIntent 合并进去
+            val templateIntent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
-            // requestCode 按 id 哈希分散,避免不同会话的 PendingIntent 互相覆盖
-            val code = 4000 + (s.id.ifBlank { s.path }.hashCode() and 0x3FF)
-            return PendingIntent.getActivity(
-                context,
-                code,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val templatePi = PendingIntent.getActivity(context, 4001, templateIntent, flags)
+            rv.setPendingIntentTemplate(R.id.widget_running_list, templatePi)
         }
 
         private fun bindFooterAction(

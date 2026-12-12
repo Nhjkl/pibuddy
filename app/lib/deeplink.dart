@@ -21,6 +21,9 @@ class Deeplinker {
   static final List<Dispatch> _cold = [];
   static final List<SessionTarget> _coldOpen = [];
 
+  /// 冷启动已带直跳会话目标(如桌面小组件点具体会话):跳过默认恢复上次会话,避免两者竞态抢写
+  static bool get hasPendingOpen => _coldOpen.isNotEmpty;
+
   static Future<void> init() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {

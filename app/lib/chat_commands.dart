@@ -72,7 +72,7 @@ extension ChatCommands on ChatController {
       needsSetup = true;
       _notify();
     } else {
-      applySettings(restoreLast: true);
+      applySettings(restoreLast: !Deeplinker.hasPendingOpen);
     }
     if (!kIsWeb) unawaited(checkVersion()); // Android 启动静默查新版(web 永远是最新)
     Notifier.onOpen = openAsk; // 通知点击回跳(含冷启动 payload)
@@ -144,8 +144,21 @@ extension ChatCommands on ChatController {
         }
       }
       if (hit == null) {
-        notice = AppNotice('该会话已不存在,无法打开');
-        _notify();
+        if (path == null || path.isEmpty) {
+          notice = AppNotice('该会话已不存在,无法打开');
+          _notify();
+          return;
+        }
+        // 列表仅取最近 50 条或为临时会话目录时可能未命中:有明确 path 直接让服务端打开
+        final nr = await api!.post('/api/sessions', {'cwd': cwd, 'path': path});
+        await useSession(
+          nr['id'] as String,
+          '后台会话',
+          temp: cwd == ChatController.tempCwd,
+          running: nr['running'] == true,
+          cwd: cwd,
+          path: path,
+        );
         return;
       }
       final hs = (hit['settledAt'] ?? 0) as num;
@@ -156,6 +169,7 @@ extension ChatCommands on ChatController {
       await useSession(
         nr['id'] as String,
         (hit['name'] ?? '后台会话') as String,
+        temp: cwd == ChatController.tempCwd,
         running: nr['running'] == true,
         cwd: cwd,
         path: hit['path'] as String?,

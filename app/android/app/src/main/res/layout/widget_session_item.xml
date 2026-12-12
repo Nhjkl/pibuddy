@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_run_item_root"
+    android:layout_width="match_parent"
+    android:layout_height="30dp"
+    android:background="@drawable/widget_session_row_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingLeft="9dp"
+    android:paddingRight="8dp">
+
+    <ImageView
+        android:id="@+id/widget_run_item_dot"
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:contentDescription="@null"
+        android:src="@drawable/widget_dot_running" />
+
+    <TextView
+        android:id="@+id/widget_run_item_name"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="7dp"
+        android:layout_marginRight="6dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_ink"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_run_item_ws"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="84dp"
+        android:textColor="@color/widget_ink_faint"
+        android:textSize="10.5sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="4dp"
+        android:text="›"
+        android:textColor="@color/widget_ink_faint"
+        android:textSize="13sp" />
+</LinearLayout>

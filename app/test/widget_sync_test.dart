@@ -230,4 +230,44 @@ void main() {
       expect(summarizeUserPrompt([UserMsg(longMsg)]).endsWith('…'), isTrue);
     });
   });
+
+  group('WidgetSnapshot.runningSessions', () {
+    test('序列化包含全部运行会话,列表变化时 contentSignature 改变', () {
+      final a = WidgetSnapshot(
+        status: 'running',
+        cwd: '/w/a',
+        workspaceName: 'a',
+        sessionId: 's1',
+        sessionName: '会话一',
+        sessionPath: '/p/1.jsonl',
+        runningCount: 2,
+        runningSessions: const [
+          WidgetSession(id: 's1', name: '会话一', cwd: '/w/a', path: '/p/1.jsonl'),
+          WidgetSession(id: 's2', name: '会话二', cwd: '/w/b', path: '/p/2.jsonl'),
+        ],
+        unreadCount: 0,
+        askCount: 0,
+        updatedAt: 1000,
+      );
+      final b = WidgetSnapshot(
+        status: 'running',
+        cwd: '/w/a',
+        workspaceName: 'a',
+        sessionId: 's1',
+        sessionName: '会话一',
+        sessionPath: '/p/1.jsonl',
+        runningCount: 3,
+        runningSessions: const [
+          WidgetSession(id: 's1', name: '会话一', cwd: '/w/a', path: '/p/1.jsonl'),
+          WidgetSession(id: 's2', name: '会话二', cwd: '/w/b', path: '/p/2.jsonl'),
+          WidgetSession(id: 's3', name: '会话三', cwd: '/w/c', path: '/p/3.jsonl'),
+        ],
+        unreadCount: 0,
+        askCount: 0,
+        updatedAt: 1000,
+      );
+      expect((a.toJson()['runningSessions'] as List).length, 2);
+      expect(a.contentSignature(), isNot(b.contentSignature()));
+    });
+  });
 }

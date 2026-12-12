@@ -175,9 +175,9 @@ object WidgetClient {
             }
         }
 
-        // 逐工作区拉取运行中会话(最多查 4 个工作区,控制总耗时在 1s 内)
+        // 逐工作区拉取运行中会话(最多查 12 个工作区,覆盖常见多项目并发场景)
         val runningSessions = mutableListOf<WidgetSessionState>()
-        for ((cwd, countInWs) in runningCwds.take(4)) {
+        for ((cwd, countInWs) in runningCwds.take(12)) {
             val list = fetchRunningSessionsInWorkspace(cfg, cwd)
             if (list.isNotEmpty()) {
                 for (s in list) {
@@ -187,7 +187,7 @@ object WidgetClient {
                 }
             } else {
                 // 查不到具体会话时按工作区兜底占位,不丢计数
-                repeat(countInWs.coerceAtMost(3)) {
+                repeat(countInWs) {
                     runningSessions += WidgetSessionState(
                         id = "",
                         name = "${WidgetStore.workspaceLabel(cwd)} 运行中",

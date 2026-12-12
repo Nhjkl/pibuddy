@@ -60,6 +60,11 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pibuddy_widget_info" />
         </receiver>
+        <!-- 多会话并发列表 RemoteViewsService (Android 12 以下兜底;12+ 走 RemoteCollectionItems) -->
+        <service
+            android:name=".PiBuddyWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
