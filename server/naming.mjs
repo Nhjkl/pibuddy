@@ -34,6 +34,23 @@ export function sanitizeTitle(raw) {
   return t || "新会话"; // 全是标签/符号 → 兜底名,不显示原始 XML
 }
 
+// 会话最后一条用户指令(桌面小组件列表行按它显示,不按标题):倒序找首条有正文的用户消息,
+// 剥 skill/think 噪声与 `[附件] 路径`、压平换行,限 max 字;没有(刚建尚未发首条)返回 ""
+export function lastUserPrompt(messages, max = 40) {
+  if (!Array.isArray(messages)) return "";
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m || m.role !== "user") continue;
+    const cleaned = stripTitleNoise(extractText(m.content ?? ""))
+      .replace(/\[附件\]\s+\/\S+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) continue;
+    return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned;
+  }
+  return "";
+}
+
 // 读 jsonl 尾部(最多 bytes 字节)并逐行解析,返回 { size, entries }:entries 按文件顺序(旧→新)。
 // 首行可能从半行开始,解析失败自然丢弃;pre 为原始行的子串预过滤(免整段 JSON.parse),不要则传 null
 export async function readTail(fh, bytes, pre = null) {

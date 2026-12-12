@@ -74,8 +74,9 @@ object WidgetClient {
                     val name = item.optString("name", "").trim()
                     val cwd = item.optString("cwd", "").trim()
                     val path = item.optString("path", "").trim()
+                    val lastUser = item.optString("lastUser", "").trim()
                     if (id.isNotEmpty() || path.isNotEmpty() || cwd.isNotEmpty()) {
-                        add(WidgetSessionState(id = id, name = name, cwd = cwd, path = path))
+                        add(WidgetSessionState(id = id, name = name, cwd = cwd, path = path, lastUser = lastUser))
                     }
                 }
             }

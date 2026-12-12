@@ -236,6 +236,9 @@ class ChatController extends ChangeNotifier {
 
   /// 将当前运行态/决策卡状态同步给 Android 桌面小组件(签名未变时内部 no-op)
   void _syncWidget() {
+    // 桌面列表行按用户最后一条指令显示(不是会话标题);未命名会话的标题也拿它兜底
+    final lastPrompt =
+        busy || sessionName.trim().isEmpty ? summarizeUserPrompt(items) : '';
     WidgetSync.syncSnapshot(
       configured: settings.serverUrl.isNotEmpty && settings.token.isNotEmpty,
       connected: connected,
@@ -245,9 +248,8 @@ class ChatController extends ChangeNotifier {
       sessionId: sessionId,
       sessionName: sessionName,
       sessionPath: _safeCurPath,
-      fallbackTitle: sessionName.trim().isEmpty
-          ? summarizeUserPrompt(items)
-          : '',
+      fallbackTitle: sessionName.trim().isEmpty ? lastPrompt : '',
+      lastUserPrompt: busy ? lastPrompt : '',
       pendingReq: pendingReq,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,

@@ -26,16 +26,15 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/widget_ink"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/widget_run_item_ws"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
+        android:ellipsize="middle"
         android:maxLines="1"
-        android:maxWidth="84dp"
+        android:maxWidth="64dp"
         android:textColor="@color/widget_ink_faint"
         android:textSize="10.5sp" />
 

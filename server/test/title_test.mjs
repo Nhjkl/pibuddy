@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeTitle, stripTitleNoise } from '../naming.mjs';
+import { sanitizeTitle, stripTitleNoise, lastUserPrompt } from '../naming.mjs';
 
 // ---------- A4:标题/预览剥离 <skill> 注入块与 XML 标记 ----------
 
@@ -19,6 +19,38 @@ test('sanitizeTitle: 全是标签/标点 → 兜底「新会话」而不是原�
   assert.equal(sanitizeTitle(''), '新会话');
   assert.equal(sanitizeTitle(null), '新会话');
   assert.equal(sanitizeTitle('<div><br/></div>'), '新会话');
+});
+
+// ---------- 桌面小组件列表行:显示用户最后一条指令,不是会话标题 ----------
+
+test('lastUserPrompt: 取最后一条用户消息,压平换行,忽略其后的助手/工具消息', () => {
+  const msgs = [
+    { role: 'user', content: '第一\n  条指令' },
+    { role: 'assistant', content: [{ type: 'text', text: '好的' }] },
+    { role: 'user', content: [{ type: 'text', text: '把小组件改成列表' }] },
+    { role: 'toolResult', toolCallId: 'c1', content: [{ type: 'text', text: 'x'.repeat(200) }] },
+    { role: 'assistant', content: [{ type: 'text', text: '正在改' }] },
+  ];
+  assert.equal(lastUserPrompt(msgs), '把小组件改成列表');
+});
+
+test('lastUserPrompt: 剥 [附件] 路径与 <skill> 块;超 40 字截断加省略号', () => {
+  assert.equal(lastUserPrompt([{ role: 'user', content: '[附件] /tmp/a.png\n帮我看看   这个界面' }]), '帮我看看 这个界面');
+  assert.equal(
+    lastUserPrompt([{ role: 'user', content: '<skill name="x" location="/y/SKILL.md">全文</skill>\n仔细看一下' }]),
+    '仔细看一下',
+  );
+  const out = lastUserPrompt([{ role: 'user', content: '字'.repeat(50) }]);
+  assert.equal(out.length, 41);
+  assert.ok(out.endsWith('…'));
+});
+
+test('lastUserPrompt: 没有用户消息 / 正文剥空 / 非数组 → 空串(调用方退回标题)', () => {
+  assert.equal(lastUserPrompt([]), '');
+  assert.equal(lastUserPrompt(null), '');
+  assert.equal(lastUserPrompt([{ role: 'assistant', content: '只有助手' }]), '');
+  assert.equal(lastUserPrompt([{ role: 'user', content: '[附件] /tmp/a.png' }]), '');
+  assert.equal(lastUserPrompt([{ role: 'user', content: [{ type: 'image', data: 'q' }] }]), '');
 });
 
 test('sanitizeTitle: 普通标题原样保留(去首尾引号标点,截 24 字)', () => {

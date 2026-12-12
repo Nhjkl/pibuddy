@@ -15,10 +15,15 @@ data class WidgetConfig(
 
 data class WidgetSessionState(
     val id: String,
-    val name: String,
+    val name: String, // 会话标题
     val cwd: String,
     val path: String,
-)
+    val lastUser: String = "", // 用户最后一条指令(服务端 /api/status 给);列表行按它显示
+) {
+    /** 列表行显示名:用户最后一条指令优先,没有(刚建尚未发首条/老服务端)才退回会话标题 */
+    val label: String
+        get() = lastUser.ifBlank { name }
+}
 
 data class WidgetAskState(
     val sid: String,
@@ -183,6 +188,7 @@ object WidgetStore {
                         put("name", r.name)
                         put("cwd", r.cwd)
                         put("path", r.path)
+                        if (r.lastUser.isNotEmpty()) put("lastUser", r.lastUser)
                     })
                 }
             })
@@ -245,8 +251,9 @@ object WidgetStore {
                     val name = item.optString("name", "").trim()
                     val rCwd = item.optString("cwd", "").trim()
                     val path = item.optString("path", "").trim()
+                    val lastUser = item.optString("lastUser", "").trim()
                     if (id.isNotEmpty() || path.isNotEmpty() || rCwd.isNotEmpty()) {
-                        add(WidgetSessionState(id = id, name = name, cwd = rCwd, path = path))
+                        add(WidgetSessionState(id = id, name = name, cwd = rCwd, path = path, lastUser = lastUser))
                     }
                 }
             }

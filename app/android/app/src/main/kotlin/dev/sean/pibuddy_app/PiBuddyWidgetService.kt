@@ -17,11 +17,20 @@ class PiBuddyWidgetService : RemoteViewsService() {
         RunningSessionsFactory(applicationContext)
 
     companion object {
-        fun buildSessionRow(context: Context, session: WidgetSessionState): RemoteViews {
+        /**
+         * 并发会话都在同一工作区时列表行不再逐行标工作区(顶栏已显示),把宽度全让给指令文本。
+         * 跨工作区时每行右侧保留工作区短名以示区分
+         */
+        fun showWorkspaceColumn(sessions: List<WidgetSessionState>): Boolean {
+            val labels = sessions.map { WidgetStore.workspaceLabel(it.cwd) }.filter { it.isNotBlank() }.toSet()
+            return labels.size > 1
+        }
+
+        fun buildSessionRow(context: Context, session: WidgetSessionState, showWs: Boolean): RemoteViews {
             val row = RemoteViews(context.packageName, R.layout.widget_session_item)
-            row.setTextViewText(R.id.widget_run_item_name, session.name.ifBlank { "未命名会话" })
+            row.setTextViewText(R.id.widget_run_item_name, session.label.ifBlank { "未命名会话" })
             val ws = WidgetStore.workspaceLabel(session.cwd)
-            if (ws.isNotBlank() && ws != "工作区") {
+            if (showWs && ws.isNotBlank() && ws != "工作区") {
                 row.setViewVisibility(R.id.widget_run_item_ws, View.VISIBLE)
                 row.setTextViewText(R.id.widget_run_item_ws, ws)
             } else {
@@ -88,7 +97,11 @@ private class RunningSessionsFactory(
     override fun getViewAt(position: Int): RemoteViews {
         val s = sessions.getOrNull(position)
             ?: return RemoteViews(context.packageName, R.layout.widget_session_item)
-        return PiBuddyWidgetService.buildSessionRow(context, s)
+        return PiBuddyWidgetService.buildSessionRow(
+            context,
+            s,
+            PiBuddyWidgetService.showWorkspaceColumn(sessions),
+        )
     }
 
     override fun getLoadingView(): RemoteViews? = null

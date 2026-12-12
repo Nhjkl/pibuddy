@@ -56,6 +56,7 @@ systemctl --user status pibuddy              # 本机常驻方式:systemd 用户
 | POST | `/api/scripts/runs/:runId/abort` | 停止运行(SIGTERM 进程组),返 `{ok:true}` |
 | GET | `/api/scripts/file?cwd=&path=` | 下载某脚本 `@output` 白名单内的产物(其它路径 404) |
 | GET | `/api/sessions?cwd=...` | 列出工作目录的历史会话 |
+| GET | `/api/status` | 桌面小组件用的一次性总览(单请求、零磁盘 IO):`{running, sessions:[{id,name,lastUser,cwd,path}], asks:[{id,name,cwd,path,req}], ts}`;`sessions` = 内存中正在跑的会话(含临时会话),`lastUser` = 用户最后一条指令(≤40 字,小组件列表行按它显示,`name` 仅兜底);`asks[].req` = 未决决策卡原样 |
 | POST | `/api/sessions` `{cwd, path?}` | 新建会话;带 `path` 则恢复历史会话 |
 | GET | `/api/sessions/:id/messages` | 消息快照 `{messages,lastSeq,running,queued}`;含 `pendingUi[]`(未决决策卡,断线重连恢复用) |
 | GET | `/api/sessions/:id/events` | 会话 SSE:首帧 `hello {id,busy,queued,lastSeq}`,事件 `busy/delta/thinking/tool_begin/toolResult/assistant/user/queue/done/error/ui_request/ui_hold/ui_resolve/session_name/model`;每帧带自增 `seq`(重连按 lastSeq 去重重放) |

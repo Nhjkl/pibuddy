@@ -485,9 +485,10 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                     .setHasStableIds(true)
                     .setViewTypeCount(1)
                 val used = HashSet<Long>(state.runningSessions.size)
+                val showWs = PiBuddyWidgetService.showWorkspaceColumn(state.runningSessions)
                 state.runningSessions.forEachIndexed { index, session ->
                     val itemId = PiBuddyWidgetService.stableId(session, index, used)
-                    builder.addItem(itemId, PiBuddyWidgetService.buildSessionRow(context, session))
+                    builder.addItem(itemId, PiBuddyWidgetService.buildSessionRow(context, session, showWs))
                 }
                 rv.setRemoteAdapter(R.id.widget_running_list, builder.build())
             } else {

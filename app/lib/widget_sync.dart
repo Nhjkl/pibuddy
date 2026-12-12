@@ -49,13 +49,19 @@ class WidgetAsk {
 
 class WidgetSession {
   final String id;
+
+  /// 会话标题;仅作兜底,列表行按 [lastUser] 显示
   final String name;
+
+  /// 用户最后一条指令(桌面列表行的显示名)
+  final String lastUser;
   final String cwd;
   final String path;
 
   const WidgetSession({
     required this.id,
     required this.name,
+    this.lastUser = '',
     required this.cwd,
     required this.path,
   });
@@ -63,6 +69,7 @@ class WidgetSession {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    if (lastUser.isNotEmpty) 'lastUser': lastUser,
     'cwd': cwd,
     'path': path,
   };
@@ -163,6 +170,7 @@ WidgetSnapshot buildWidgetSnapshot({
   required String sessionName,
   required String? sessionPath,
   String fallbackTitle = '',
+  String lastUserPrompt = '',
   required UiRequest? pendingReq,
   required Map<String, String> bgAsks,
   required Map<String, Map<String, String>> bgAskMeta,
@@ -244,6 +252,7 @@ WidgetSnapshot buildWidgetSnapshot({
       WidgetSession(
         id: sessionId,
         name: effectiveName,
+        lastUser: lastUserPrompt,
         cwd: cwd,
         path: sessionPath ?? '',
       ),
@@ -308,6 +317,7 @@ class WidgetSync {
     required String sessionName,
     required String? sessionPath,
     String fallbackTitle = '',
+    String lastUserPrompt = '',
     required UiRequest? pendingReq,
     required Map<String, String> bgAsks,
     required Map<String, Map<String, String>> bgAskMeta,
@@ -324,6 +334,7 @@ class WidgetSync {
       sessionName: sessionName,
       sessionPath: sessionPath,
       fallbackTitle: fallbackTitle,
+      lastUserPrompt: lastUserPrompt,
       pendingReq: pendingReq,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,

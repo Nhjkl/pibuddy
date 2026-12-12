@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { send, authorized, openSse } from "./http.mjs";
 import { pickToolImage } from "./messages.mjs";
-import { sanitizeTitle } from "./naming.mjs";
+import { sanitizeTitle, lastUserPrompt } from "./naming.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
 import { createSkills, syncSkillsToSessions, flushDirtySkills } from "./skills.mjs";
@@ -145,7 +145,8 @@ async function route(req, res) {
     for (const [id, e] of core.live) {
       const name = pickName(e);
       if (e.s.isStreaming) {
-        running.push({ id, name, cwd: e.cwd, path: e.s.sessionFile });
+        // lastUser:用户最后一条指令(小组件列表行按它显示);name 是会话标题,仅作兜底
+        running.push({ id, name, lastUser: lastUserPrompt(e.s.messages), cwd: e.cwd, path: e.s.sessionFile });
       }
       for (const [, h] of e.askBridge?.pending ?? []) {
         asks.push({ id, name, cwd: e.cwd, path: e.s.sessionFile, req: h.req });

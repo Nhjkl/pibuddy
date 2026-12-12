@@ -269,5 +269,34 @@ void main() {
       expect((a.toJson()['runningSessions'] as List).length, 2);
       expect(a.contentSignature(), isNot(b.contentSignature()));
     });
+
+    test('运行中会话行带用户最后一条指令 lastUser(桌面列表按它显示,不按标题)', () {
+      WidgetSnapshot build(String lastUserPrompt) => buildWidgetSnapshot(
+        configured: true,
+        connected: true,
+        gConnected: false,
+        busy: true,
+        cwd: '/w/a',
+        sessionId: 's1',
+        sessionName: '优化小组件 UI/UX',
+        sessionPath: '/p/1.jsonl',
+        lastUserPrompt: lastUserPrompt,
+        pendingReq: null,
+        bgAsks: const {},
+        bgAskMeta: const {},
+        unreadCount: 0,
+        nowMs: 1000,
+      );
+
+      final withPrompt = build('把列表小组件改成显示最后一条指令');
+      final row = withPrompt.runningSessions.single.toJson();
+      expect(row['name'], '优化小组件 UI/UX'); // 标题仍随行,原生侧只作兜底
+      expect(row['lastUser'], '把列表小组件改成显示最后一条指令');
+
+      // 没有用户消息(刚建尚未发首条)时不出 lastUser 键,原生侧退回标题
+      final withoutPrompt = build('');
+      expect(withoutPrompt.runningSessions.single.toJson(), isNot(contains('lastUser')));
+      expect(withoutPrompt.contentSignature(), isNot(withPrompt.contentSignature()));
+    });
   });
 }
