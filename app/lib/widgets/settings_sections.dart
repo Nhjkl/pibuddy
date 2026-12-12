@@ -275,6 +275,30 @@ class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
     );
   }
 
+  /// 息屏/开机后的自动同步依赖系统后台权限:国产 ROM 默认全关,这里给一份逐项核对清单
+  Future<void> _showBgGuide() async {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('通知与后台同步'),
+        content: const Text(
+          '让小组件在息屏、开机后也能自动同步：\n\n'
+          '1. 通知权限：系统设置 → 应用 → PiBuddy → 通知，允许通知（任务完成与决策卡提醒都走这里）\n'
+          '2. 自启动：iQOO / vivo 需在 设置 → 应用 → PiBuddy → 允许自启动，否则开机后小组件要等下次打开 App 才刷新\n'
+          '3. 后台耗电管理：设为「允许后台高耗电」或不限制，息屏后自动刷新才会继续\n'
+          '4. 多任务界面把 PiBuddy 下拉锁定，避免被一键清理\n\n'
+          '全部放开后，息屏时卡片约 1～2 分钟刷新一次；亮屏解锁会立即刷新。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -300,6 +324,15 @@ class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
             '小组件诊断',
             '刷新失败、后台异常与自动重连记录',
             _showDiag,
+          ),
+          _hairline(context),
+          _entryRow(
+            context,
+            Icons.notifications_active_outlined,
+            cs.tertiary,
+            '通知与后台同步',
+            '息屏、开机后自动刷新的系统设置清单',
+            _showBgGuide,
           ),
         ],
       ),

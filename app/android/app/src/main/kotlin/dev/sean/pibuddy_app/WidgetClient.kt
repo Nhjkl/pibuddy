@@ -4,13 +4,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.content.Context
 import android.os.SystemClock
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
+import javax.net.ssl.SSLException
 
 sealed interface AnswerResult {
     data object Ok : AnswerResult
@@ -23,10 +26,22 @@ sealed interface QuickPromptResult {
     data class Error(val message: String) : QuickPromptResult
 }
 
+/** 拉取失败的分类:决定离线卡片给用户看的原因与动作(重试 / 打开 App 处理) */
+enum class FailKind { UNREACHABLE, AUTH, OUTDATED, SERVER, BAD_RESPONSE }
+
+data class FetchFailure(val kind: FailKind, val detail: String)
+
+data class WorkspaceInfo(
+    val cwd: String,
+    val name: String,
+    val running: Int,
+    val modified: Long,
+    val pinned: Boolean,
+)
+
 /**
  * 桌面小组件/通知栏/快速派活共用轻量 HTTP 客户端:纯 HttpURLConnection,不启动 Flutter 引擎。
- * 优先走 `GET /api/status`;遇到尚未重启的老服务端(404)自动降级到 `/api/workspaces` +
- * `/api/sessions?cwd=` + `/api/events`(首帧 hello 即断) + `/api/sessions/:id/messages`。
+ * 运行态只走 `GET /api/status`;服务端版本过旧(404)时直接按「需重启服务」提示,不再拼接旧接口。
  */
 object WidgetClient {
     private const val CONNECT_TIMEOUT_MS = 4500
@@ -37,10 +52,21 @@ object WidgetClient {
     private const val FAST_RETRY_AFTER_MS = 1200L
     private const val FAST_RETRY_WINDOW_MS = 1500L
 
-    /** 最近一次请求失败的原因(异常类名 / HTTP 状态码),只给小组件诊断日志用,不影响任何逻辑分支 */
+    /** 最近一次请求失败的原始原因(异常类名 / HTTP 状态码),只给小组件诊断日志用 */
     @Volatile
     var lastError: String = ""
         private set
+
+    /** 最近一次拉取失败的分类与人话原因,离线卡片据此提示 */
+    @Volatile
+    var lastFailure: FetchFailure? = null
+        private set
+
+    private fun fail(kind: FailKind, detail: String): Nothing? {
+        lastFailure = FetchFailure(kind, detail)
+        lastError = detail
+        return null
+    }
 
     /**
      * 息屏唤醒后 Wi-Fi / VPN 常要 1~2s 才真正通,首个请求会立刻失败(连接被拒 / 不可达)。
@@ -55,40 +81,61 @@ object WidgetClient {
             SystemClock.sleep(FAST_RETRY_AFTER_MS)
             direct = tryGetJson(cfg, "/api/status", FAST_CONNECT_TIMEOUT_MS, FAST_READ_TIMEOUT_MS)
         }
-        if (direct != null && direct.first == 200 && direct.second != null) {
-            return parseStatusEndpoint(direct.second!!, cfg, prev)
+        if (direct == null) return null // 网络层失败:tryGetJson 已记下 UNREACHABLE 与原因
+        val code = direct.first
+        val body = direct.second
+        if (code == 200 && body != null) {
+            return try {
+                parseStatusEndpoint(body, cfg, prev)
+            } catch (e: Throwable) {
+                fail(FailKind.BAD_RESPONSE, "服务端响应无法解析（${e.javaClass.simpleName}）")
+            }
         }
-        // 老服务端无 /api/status(404):降级使用现有接口拼出完整运行态、并发会话与决策卡选项
-        if (direct != null && direct.first == 404) {
-            return fetchLegacyStatus(cfg, prev)
+        val err = body?.optString("error", "")?.trim().orEmpty()
+        return when (code) {
+            401, 403 -> fail(FailKind.AUTH, "Token 已失效或被修改（HTTP $code），请在 App 里重新保存连接")
+            404 -> fail(FailKind.OUTDATED, "服务端版本过旧（没有 /api/status），请在电脑上重启 pibuddy 服务")
+            in 500..599 -> fail(FailKind.SERVER, "服务端出错（HTTP $code${if (err.isNotEmpty()) " $err" else ""}）")
+            else -> fail(FailKind.SERVER, "HTTP $code${if (err.isNotEmpty()) " $err" else ""}")
         }
-        if (direct != null) lastError = "HTTP ${direct.first} ${direct.second?.opt("error") ?: ""}".trim()
-        return null
     }
 
-    fun submitAnswer(cfg: WidgetConfig, sid: String, reqId: String, value: String): AnswerResult {
+    fun submitAnswer(
+        cfg: WidgetConfig,
+        sid: String,
+        reqId: String,
+        value: String,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): AnswerResult {
         if (!cfg.configured) return AnswerResult.Error("未配置服务器")
         val body = JSONObject().apply {
             put("id", reqId)
             put("value", value.trim())
         }.toString()
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = openConn(cfg, "POST", "/api/sessions/$sid/ui_response")
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
-            val code = conn.responseCode
-            when (code) {
-                in 200..299 -> AnswerResult.Ok
-                410 -> AnswerResult.Expired
-                else -> AnswerResult.Error("HTTP $code")
-            }
-        } catch (_: Throwable) {
-            AnswerResult.Error("网络不可达")
-        } finally {
-            conn?.disconnect()
+        val resp = tryPostJson(cfg, "/api/sessions/$sid/ui_response", body, connectTimeoutMs, readTimeoutMs)
+            ?: return AnswerResult.Error(lastFailure?.detail ?: "网络不可达")
+        return when (resp.first) {
+            in 200..299 -> AnswerResult.Ok
+            410 -> AnswerResult.Expired
+            else -> AnswerResult.Error(resp.second?.optString("error", "")?.ifBlank { null } ?: "HTTP ${resp.first}")
         }
+    }
+
+    /**
+     * 终止会话当前轮。服务端语义:摘队列 → 中止当前轮 → 排队中的 followUp 重排续跑
+     * (所以还有排队消息时会话不会真的停下)。返回 false 时带原因。
+     */
+    fun abortSession(cfg: WidgetConfig, sid: String): Pair<Boolean, String> {
+        if (!cfg.configured) return false to "未配置服务器"
+        if (sid.isBlank()) return false to "没有可停止的会话"
+        val resp = tryPostJson(cfg, "/api/sessions/$sid/abort", "")
+            ?: return false to (lastFailure?.detail ?: "网络不可达")
+        if (resp.first !in 200..299) {
+            val err = resp.second?.optString("error", "")?.ifBlank { null }
+            return false to (err ?: "HTTP ${resp.first}")
+        }
+        return true to ""
     }
 
     /**
@@ -116,7 +163,7 @@ object WidgetClient {
                 else if (cwd.isNotBlank()) put("cwd", cwd.trim())
             }.toString()
             val created = tryPostJson(cfg, "/api/sessions", createBody)
-                ?: return QuickPromptResult.Error("无法连接服务器")
+                ?: return QuickPromptResult.Error("无法连接服务器（${lastFailure?.detail ?: "网络中断"}）")
             if (created.first !in 200..299 || created.second == null) {
                 val err = created.second?.optString("error", "")?.ifBlank { null }
                 return QuickPromptResult.Error(err ?: "打开会话失败 (HTTP ${created.first})")
@@ -140,6 +187,34 @@ object WidgetClient {
             return QuickPromptResult.Error(err ?: "派发失败 (HTTP ${sent.first})")
         }
         return QuickPromptResult.Ok(sessionId = sid, cwd = actualCwd, path = path)
+    }
+
+    /** 派活浮层的工作区选择:置顶优先、运行中优先,其后按最近修改倒序;最多 24 个 */
+    fun listWorkspaces(cfg: WidgetConfig): List<WorkspaceInfo>? {
+        if (!cfg.configured) return null
+        val resp = tryGetJson(cfg, "/api/workspaces") ?: return null
+        if (resp.first !in 200..299 || resp.second == null) return null
+        val arr = resp.second!!.optJSONArray("workspaces") ?: return emptyList()
+        val out = ArrayList<WorkspaceInfo>()
+        for (i in 0 until arr.length()) {
+            val w = arr.optJSONObject(i) ?: continue
+            val cwd = w.optString("cwd", "").trim()
+            if (cwd.isEmpty()) continue
+            out += WorkspaceInfo(
+                cwd = cwd,
+                name = w.optString("name", "").trim().ifBlank { WidgetStore.workspaceLabel(cwd) },
+                running = w.optInt("running", 0),
+                modified = w.optLong("modified", 0L),
+                pinned = w.optBoolean("pinned", false),
+            )
+        }
+        return out
+            .sortedWith(
+                compareByDescending<WorkspaceInfo> { it.pinned }
+                    .thenByDescending { it.running > 0 }
+                    .thenByDescending { it.modified },
+            )
+            .take(24)
     }
 
     private fun parseStatusEndpoint(j: JSONObject, cfg: WidgetConfig, prev: WidgetState): WidgetState {
@@ -198,11 +273,13 @@ object WidgetClient {
             runningCount = running,
             runningSessions = runningSessions,
             recentSessions = recentSessions,
-            unreadCount = prev.unreadCount,
+            unreadCount = prev.unreadCount, // 服务端不知道哪些结果用户看过:沿用本地账本,完成边沿由调用方 +1
             askCount = askCount,
             ask = ask,
             asks = asks,
             updatedAt = now,
+            runStartedAt = firstRunning?.startedAt ?: 0L,
+            tool = firstRunning?.tool ?: "",
         )
     }
 
@@ -226,6 +303,9 @@ object WidgetClient {
                         lastUser = lastUser,
                         kind = kind,
                         updatedAt = updatedAt,
+                        startedAt = item.optLong("startedAt", 0L),
+                        tool = item.optString("tool", "").trim(),
+                        aborted = item.optBoolean("aborted", false),
                     ),
                 )
             }
@@ -261,231 +341,40 @@ object WidgetClient {
         )
     }
 
-    /** 老服务端兜底:workspaces 拿运行工作区 + /api/sessions?cwd= 拿全部运行中与最近会话 + events 首帧拿 asks */
-    private fun fetchLegacyStatus(cfg: WidgetConfig, prev: WidgetState): WidgetState? {
-        val now = System.currentTimeMillis()
-        val wsResp = tryGetJson(cfg, "/api/workspaces") ?: return null
-        if (wsResp.first !in 200..299 || wsResp.second == null) return null
-
-        var runningTotal = 0
-        val runningCwds = mutableListOf<Pair<String, Int>>()
-        var activeCwd = prev.cwd.ifBlank { cfg.cwd }
-        val wsArr = wsResp.second!!.optJSONArray("workspaces")
-        if (wsArr != null) {
-            for (i in 0 until wsArr.length()) {
-                val w = wsArr.optJSONObject(i) ?: continue
-                val r = w.optInt("running", 0)
-                if (r > 0) {
-                    val c = w.optString("cwd", "").trim()
-                    if (runningTotal == 0 && c.isNotEmpty()) activeCwd = c
-                    if (c.isNotEmpty()) runningCwds += c to r
-                    runningTotal += r
-                }
-            }
-        }
-
-        val runningSessions = mutableListOf<WidgetSessionState>()
-        val recentSessions = mutableListOf<WidgetSessionState>()
-        val queriedCwds = mutableSetOf<String>()
-        for ((cwd, countInWs) in runningCwds.take(6)) {
-            queriedCwds += cwd
-            val (runs, recs) = fetchSessionsInWorkspace(cfg, cwd)
-            if (runs.isNotEmpty()) {
-                for (s in runs) {
-                    if (runningSessions.none { it.id == s.id && s.id.isNotEmpty() }) runningSessions += s
-                }
-            } else {
-                repeat(countInWs) {
-                    runningSessions += WidgetSessionState(
-                        id = "",
-                        name = "${WidgetStore.workspaceLabel(cwd)} 运行中",
-                        cwd = cwd,
-                        path = "",
-                        kind = WidgetSessionState.KIND_RUNNING,
-                    )
-                }
-            }
-            for (r in recs) {
-                if (recentSessions.size < 6 && recentSessions.none { it.id == r.id && r.id.isNotEmpty() }) {
-                    recentSessions += r
-                }
-            }
-        }
-        // 空闲态也给当前工作区补几条最近会话,让 4×4 大卡在老服务端下也能展示最近任务流
-        if (recentSessions.isEmpty() && activeCwd.isNotBlank() && activeCwd !in queriedCwds) {
-            val (_, recs) = fetchSessionsInWorkspace(cfg, activeCwd)
-            recentSessions += recs.take(5)
-        }
-
-        val helloAsks = fetchHelloAsks(cfg)
-        val askCount = helloAsks?.length() ?: 0
-        val asks = mutableListOf<WidgetAskState>()
-        if (helloAsks != null && helloAsks.length() > 0) {
-            val first = helloAsks.optJSONObject(0)
-            if (first != null) {
-                val sid = first.optString("id", "")
-                val reqId = first.optString("reqId", "")
-                val title = first.optString("title", "")
-                val askCwd = first.optString("cwd", "").ifBlank { activeCwd }
-                val askPath = first.optString("path", "")
-                val detail = if (sid.isNotBlank()) fetchPendingUi(cfg, sid) else null
-                if (sid.isNotBlank() && title.isNotBlank()) {
-                    asks += WidgetAskState(
-                        sid = sid,
-                        reqId = detail?.optString("id", "")?.ifBlank { reqId } ?: reqId,
-                        sessionName = WidgetStore.workspaceLabel(askCwd),
-                        cwd = askCwd,
-                        path = askPath,
-                        title = detail?.optString("title", "")?.ifBlank { title } ?: title,
-                        hint = detail?.optString("message", "")?.trim() ?: "",
-                        options = parseStringList(detail?.optJSONArray("options")),
-                        recommended = detail?.optInt("recommended", 0)?.coerceAtLeast(0) ?: 0,
-                        deadline = if (detail != null && detail.has("deadline") && !detail.isNull("deadline")) {
-                            detail.optLong("deadline")
-                        } else null,
-                    )
-                }
-            }
-        }
-
-        val ask = asks.firstOrNull()
-        val effectiveRunning = maxOf(runningTotal, runningSessions.size)
-        val firstRun = runningSessions.firstOrNull()
-        val status = when {
-            ask != null -> "ask"
-            effectiveRunning > 0 -> "running"
-            else -> "idle"
-        }
-        val finalCwd = ask?.cwd?.ifBlank { null }
-            ?: firstRun?.cwd?.ifBlank { null }
-            ?: activeCwd
-        val finalSid = ask?.sid ?: firstRun?.id ?: prev.sessionId
-        return WidgetState(
-            status = status,
-            cwd = finalCwd,
-            workspaceName = WidgetStore.workspaceLabel(finalCwd),
-            sessionId = finalSid,
-            sessionName = ask?.sessionName ?: firstRun?.name ?: prev.sessionName,
-            sessionPath = ask?.path ?: firstRun?.path ?: prev.sessionPath,
-            lastUser = if (finalSid.isNotBlank() && finalSid == prev.sessionId) prev.lastUser else "",
-            runningCount = effectiveRunning,
-            runningSessions = runningSessions,
-            recentSessions = recentSessions.ifEmpty { prev.recentSessions },
-            unreadCount = prev.unreadCount,
-            askCount = askCount,
-            ask = ask,
-            asks = asks,
-            updatedAt = now,
-        )
-    }
-
-    private fun fetchSessionsInWorkspace(
-        cfg: WidgetConfig,
-        cwd: String,
-    ): Pair<List<WidgetSessionState>, List<WidgetSessionState>> {
-        val q = URLEncoder.encode(cwd, "UTF-8")
-        val resp = tryGetJson(cfg, "/api/sessions?cwd=$q") ?: return emptyList<WidgetSessionState>() to emptyList()
-        if (resp.first !in 200..299 || resp.second == null) return emptyList<WidgetSessionState>() to emptyList()
-        val arr = resp.second!!.optJSONArray("sessions") ?: return emptyList<WidgetSessionState>() to emptyList()
-        val running = mutableListOf<WidgetSessionState>()
-        val recent = mutableListOf<WidgetSessionState>()
-        for (i in 0 until arr.length()) {
-            val s = arr.optJSONObject(i) ?: continue
-            val isRun = s.optBoolean("running", false)
-            val id = s.optString("id", "").trim()
-            val name = s.optString("name", "").trim()
-            val firstMsg = s.optString("firstMessage", "").trim()
-            val itemCwd = s.optString("cwd", "").trim().ifBlank { cwd }
-            val path = s.optString("path", "").trim()
-            if (isRun) {
-                running += WidgetSessionState(
-                    id = id,
-                    name = name.ifBlank { firstMsg },
-                    cwd = itemCwd,
-                    path = path,
-                    kind = WidgetSessionState.KIND_RUNNING,
-                )
-            } else if (recent.size < 5 && (name.isNotBlank() || firstMsg.isNotBlank())) {
-                recent += WidgetSessionState(
-                    id = id,
-                    name = name.ifBlank { firstMsg },
-                    lastUser = if (name.isNotBlank() && firstMsg.isNotBlank()) firstMsg else "",
-                    cwd = itemCwd,
-                    path = path,
-                    kind = WidgetSessionState.KIND_RECENT,
-                )
-            }
-        }
-        return running to recent
-    }
-
-    /** 短连 /api/events 读完首帧 hello 后立即关闭,不占常驻连接 */
-    private fun fetchHelloAsks(cfg: WidgetConfig): JSONArray? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = openConn(cfg, "GET", "/api/events")
-            conn.setRequestProperty("Accept", "text/event-stream")
-            if (conn.responseCode !in 200..299) return null
-            BufferedReader(InputStreamReader(conn.inputStream, StandardCharsets.UTF_8)).use { br ->
-                var lines = 0
-                while (lines < 16) {
-                    val line = br.readLine() ?: break
-                    lines++
-                    if (line.startsWith("data:")) {
-                        val payload = line.removePrefix("data:").trim()
-                        val j = JSONObject(payload)
-                        if (j.optString("t") == "hello") {
-                            return j.optJSONArray("asks")
-                        }
-                        break
-                    }
-                }
-            }
-            null
-        } catch (e: Throwable) {
-            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
-            null
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-    private fun fetchPendingUi(cfg: WidgetConfig, sid: String): JSONObject? {
-        val resp = tryGetJson(cfg, "/api/sessions/$sid/messages") ?: return null
-        if (resp.first !in 200..299 || resp.second == null) return null
-        val pu = resp.second!!.optJSONArray("pendingUi") ?: return null
-        return if (pu.length() > 0) pu.optJSONObject(0) else null
-    }
-
     /** 会话是否仍在服务端内存里(已加载);网络异常按已加载处理,让 /message 报真实错误 */
     private fun sessionLoaded(cfg: WidgetConfig, sid: String): Boolean {
         val resp = tryGetJson(cfg, "/api/sessions/$sid/model") ?: return true
         return resp.first in 200..299
     }
 
-    /** 派活浮层候选会话:运行中优先,其后按最近活跃;只用于选目标,不渲染 */
+    /**
+     * 派活浮层候选会话:运行中优先,其后按最近活跃;只用于选目标,不渲染。
+     * /api/status.recent 只含内存里还活着的会话,空闲工作区的历史会话退回 /api/sessions?cwd= 补齐。
+     */
     fun listSessions(cfg: WidgetConfig, ctx: Context, cwd: String): List<WidgetSessionState> {
         val st = fetchStatus(cfg, WidgetStore.loadState(ctx))
         val running = st?.runningSessions.orEmpty()
         val recent = st?.recentSessions.orEmpty()
+        val inCwd = running.filter { it.cwd.isBlank() || cwd.isBlank() || it.cwd == cwd } +
+            recent.filter { it.cwd.isBlank() || cwd.isBlank() || it.cwd == cwd }
         val out = ArrayList<WidgetSessionState>()
-        for (s in running + recent) {
+        for (s in inCwd) {
             if (s.id.isBlank() && s.path.isBlank()) continue
             if (out.any { it.id == s.id && it.id.isNotBlank() }) continue
             out += s.copy(kind = if (running.any { r -> r.id == s.id && s.id.isNotBlank() }) WidgetSessionState.KIND_RUNNING else WidgetSessionState.KIND_RECENT)
         }
-        if (out.isNotEmpty()) return out
-        // 老服务端没有 /api/status.recent:退回 /api/sessions?cwd=
+        if (out.size >= 5) return out.take(5)
+        // 该工作区没有在跑/刚收尾的会话:用历史会话列表补几条最近打开过的
         val q = URLEncoder.encode(cwd, "UTF-8")
-        val resp = tryGetJson(cfg, "/api/sessions?cwd=$q") ?: return emptyList()
-        if (resp.first !in 200..299 || resp.second == null) return emptyList()
-        val arr = resp.second!!.optJSONArray("sessions") ?: return emptyList()
-        val list = ArrayList<WidgetSessionState>()
+        val resp = tryGetJson(cfg, "/api/sessions?cwd=$q") ?: return out
+        if (resp.first !in 200..299 || resp.second == null) return out
+        val arr = resp.second!!.optJSONArray("sessions") ?: return out
         for (i in 0 until arr.length()) {
+            if (out.size >= 5) break
             val s = arr.optJSONObject(i) ?: continue
             val id = s.optString("id", "").trim()
-            if (id.isEmpty()) continue
-            list += WidgetSessionState(
+            if (id.isEmpty() || out.any { it.id == id }) continue
+            out += WidgetSessionState(
                 id = id,
                 name = s.optString("name", "").trim().ifBlank { s.optString("firstMessage", "").trim() },
                 cwd = s.optString("cwd", "").trim().ifBlank { cwd },
@@ -494,7 +383,7 @@ object WidgetClient {
                 kind = if (s.optBoolean("running", false)) WidgetSessionState.KIND_RUNNING else WidgetSessionState.KIND_RECENT,
             )
         }
-        return list
+        return out
     }
 
     private fun tryGetJson(
@@ -508,26 +397,49 @@ object WidgetClient {
             conn = openConn(cfg, "GET", path, connectTimeoutMs, readTimeoutMs)
             readJsonResponse(conn)
         } catch (e: Throwable) {
-            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
+            fail(FailKind.UNREACHABLE, describeNetworkError(cfg, e))
             null
         } finally {
             conn?.disconnect()
         }
     }
 
-    private fun tryPostJson(cfg: WidgetConfig, path: String, body: String): Pair<Int, JSONObject?>? {
+    private fun tryPostJson(
+        cfg: WidgetConfig,
+        path: String,
+        body: String,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): Pair<Int, JSONObject?>? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = openConn(cfg, "POST", path)
+            conn = openConn(cfg, "POST", path, connectTimeoutMs, readTimeoutMs)
             conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            if (body.isNotEmpty()) conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
             readJsonResponse(conn)
         } catch (e: Throwable) {
-            lastError = "${e.javaClass.simpleName}: ${e.message}".take(160)
+            fail(FailKind.UNREACHABLE, describeNetworkError(cfg, e))
             null
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    /** 把网络异常翻译成用户能据此行动的一句话(地址错 / 服务没起 / VPN 没通 / 证书问题) */
+    private fun describeNetworkError(cfg: WidgetConfig, e: Throwable): String {
+        val host = try {
+            val u = URI(cfg.serverUrl.trim())
+            if (u.port > 0) "${u.host}:${u.port}" else u.host
+        } catch (_: Throwable) {
+            cfg.serverUrl.trim()
+        }.orEmpty().ifBlank { "服务器" }
+        return when (e) {
+            is UnknownHostException -> "服务器地址无法解析：${e.message?.substringBefore(':') ?: host}"
+            is ConnectException -> "连不上 $host，服务未启动或网络不通"
+            is SocketTimeoutException -> "连接 $host 超时，网络或 VPN 未就绪"
+            is SSLException -> "TLS 握手失败：${e.message?.take(60) ?: host}"
+            else -> "${e.javaClass.simpleName}: ${e.message}".take(160)
         }
     }
 

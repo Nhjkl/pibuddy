@@ -5,12 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.ListPopupWindow
 import android.widget.TextView
 import android.widget.Toast
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
@@ -30,7 +35,14 @@ class QuickPromptActivity : Activity() {
 
     // 派发目标:null = 新任务(POST /api/sessions 新建会话);非 null = 追加到已有会话(POST /api/sessions {path} 加载后 /message)
     private var targetSession: WidgetSessionState? = null
-    private var targetCandidates: List<WidgetSessionState> = emptyList()
+
+    // 目标工作区的候选会话:null = 还没拉到(先用本地缓存),空列表 = 拉到了但该工作区没有会话
+    private var targetCandidates: List<WidgetSessionState>? = null
+    private var workspaces: List<WorkspaceInfo>? = null
+    private var picker: ListPopupWindow? = null
+
+    // 查询走独立线程:避免慢查询排在提交前面拖住「派发中…」;随浮层实例关闭而关闭
+    private val lookupExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     // 半透明窗口(translucent)下 adjustResize 不生效:键盘会直接盖住浮层。
     // API 30+ 直接取 IME inset 把浮层顶起;更老系统退回比较根布局可见高度变化。
@@ -66,6 +78,13 @@ class QuickPromptActivity : Activity() {
         } catch (e: Throwable) {
             showFatal(e)
         }
+    }
+
+    override fun onDestroy() {
+        picker?.dismiss()
+        picker = null
+        lookupExecutor.shutdown()
+        super.onDestroy()
     }
 
     private fun showFatal(e: Throwable) {
@@ -105,7 +124,8 @@ class QuickPromptActivity : Activity() {
         statusView = findViewById(R.id.qp_status)
         wsBadge = findViewById(R.id.qp_workspace)
 
-        wsBadge.text = WidgetStore.workspaceLabel(targetCwd)
+        showWorkspaceLabel()
+        wsBadge.setOnClickListener { showWorkspacePicker() }
 
         findViewById<View>(R.id.qp_scrim).setOnClickListener {
             if (!sending) finish()
@@ -117,33 +137,9 @@ class QuickPromptActivity : Activity() {
             openMainApp()
         }
 
-        // 进入时顺手拉一次候选会话列表(最近活跃 + 运行中),失败则只用本地缓存
         renderTargets()
-        if (cfg.configured) {
-            executor.execute {
-                val fresh = WidgetClient.listSessions(cfg, applicationContext, targetCwd)
-                runOnUiThread {
-                    if (isFinishing || isDestroyed || sending) return@runOnUiThread
-                    if (fresh.isNotEmpty()) {
-                        targetCandidates = fresh
-                        renderTargets()
-                    }
-                }
-            }
-        }
-
-        // 快捷芯片:点一下填入输入框,光标移至末尾方便直接发或补充细节
-        val chips = listOf(R.id.qp_chip_1, R.id.qp_chip_2, R.id.qp_chip_3)
-        for (id in chips) {
-            val chip = findViewById<TextView>(id)
-            chip.setOnClickListener {
-                if (sending) return@setOnClickListener
-                val text = chip.text.toString()
-                inputView.setText(text)
-                inputView.setSelection(text.length)
-                statusView.visibility = View.GONE
-            }
-        }
+        renderChips()
+        if (cfg.configured) loadCandidates()
 
         if (!cfg.configured) {
             showError("尚未配置服务器，请先点右上角「完整对话」完成连接")
@@ -174,6 +170,141 @@ class QuickPromptActivity : Activity() {
         }, 60)
     }
 
+    private fun showWorkspaceLabel() {
+        wsBadge.text = "${WidgetStore.workspaceLabel(targetCwd)} ˅"
+    }
+
+    /** 点顶栏工作区胶囊切换派发目标:列表一次拉取后缓存在本实例,切换后候选会话与快捷指令都跟着换 */
+    private fun showWorkspacePicker() {
+        if (sending) return
+        val cfg = WidgetStore.loadConfig(this)
+        if (!cfg.configured) {
+            openMainApp()
+            return
+        }
+        val cached = workspaces
+        if (cached != null) {
+            presentWorkspacePicker(cached)
+            return
+        }
+        wsBadge.text = "${WidgetStore.workspaceLabel(targetCwd)} …"
+        lookupExecutor.execute {
+            val list = WidgetClient.listWorkspaces(cfg)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || sending) return@runOnUiThread
+                showWorkspaceLabel()
+                if (list.isNullOrEmpty()) {
+                    showError("工作区列表拉取失败，请确认服务在线后重试")
+                } else {
+                    workspaces = list
+                    presentWorkspacePicker(list)
+                }
+            }
+        }
+    }
+
+    private fun presentWorkspacePicker(list: List<WorkspaceInfo>) {
+        val labels = list.map { "${it.name}  ${it.cwd}" }
+        val popup = ListPopupWindow(this).apply {
+            setAdapter(ArrayAdapter(this@QuickPromptActivity, R.layout.qp_ws_item, android.R.id.text1, labels))
+            anchorView = wsBadge
+            width = minOf(dp(320), resources.displayMetrics.widthPixels - dp(48))
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+            isModal = false
+            setOnItemClickListener { _, _, position, _ ->
+                dismiss()
+                picker = null
+                pickWorkspace(list[position])
+            }
+        }
+        picker = popup
+        popup.show()
+    }
+
+    private fun pickWorkspace(w: WorkspaceInfo) {
+        if (w.cwd == targetCwd) return
+        targetCwd = w.cwd
+        targetSession = null
+        targetCandidates = null
+        showWorkspaceLabel()
+        renderTargets()
+        renderChips()
+        loadCandidates()
+        inputView.requestFocus()
+    }
+
+    /** 候选会话按目标工作区拉:失败或为空就只剩本地缓存里同工作区的会话 */
+    private fun loadCandidates() {
+        val cfg = WidgetStore.loadConfig(this)
+        if (!cfg.configured) return
+        val cwd = targetCwd
+        lookupExecutor.execute {
+            val fresh = WidgetClient.listSessions(cfg, applicationContext, cwd)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || sending || cwd != targetCwd) return@runOnUiThread
+                targetCandidates = fresh
+                renderTargets()
+            }
+        }
+    }
+
+    private fun cachedCandidates(): List<WidgetSessionState> {
+        val st = WidgetStore.loadState(this)
+        return (st.runningSessions + st.recentSessions)
+            .filter { s -> (s.id.isNotBlank() || s.path.isNotBlank()) && (s.cwd.isBlank() || s.cwd == targetCwd) }
+    }
+
+    /**
+     * 快捷指令芯片:最近在这个工作区派发过的指令(最多 3 条,长按删除);没有历史时退回三条常用模板。
+     * 派活是高频重复动作,同一工作区要发的指令往往大同小异,历史比固定模板更省打字。
+     */
+    private fun renderChips() {
+        val row = findViewById<WrapRow>(R.id.qp_chips)
+        row.removeAllViews()
+        val history = WidgetStore.recentPrompts(this, targetCwd).take(3)
+        if (history.isEmpty()) {
+            for (t in DEFAULT_CHIPS) row.addView(promptChip(t, removable = false))
+            return
+        }
+        for (t in history) row.addView(promptChip(t, removable = true))
+        val prefs = getPreferences(MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_CHIP_HINT_SHOWN, false)) {
+            prefs.edit().putBoolean(KEY_CHIP_HINT_SHOWN, true).apply()
+            Toast.makeText(this, "长按指令芯片可删除", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun promptChip(text: String, removable: Boolean): TextView {
+        val tv = TextView(this)
+        tv.text = if (text.length > 16) text.take(16) + "…" else text
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        tv.setTextColor(getColor(R.color.widget_ink_muted))
+        tv.setBackgroundResource(R.drawable.widget_chip_bg)
+        tv.maxLines = 1
+        tv.ellipsize = android.text.TextUtils.TruncateAt.END
+        tv.maxWidth = dp(220)
+        tv.minimumHeight = dp(28)
+        tv.gravity = Gravity.CENTER
+        tv.setPadding(dp(10), 0, dp(10), 0)
+        tv.setOnClickListener { fillInput(text) }
+        if (removable) {
+            tv.setOnLongClickListener {
+                if (sending) return@setOnLongClickListener true
+                WidgetStore.removeRecentPrompt(this, targetCwd, text)
+                renderChips()
+                true
+            }
+        }
+        return tv
+    }
+
+    private fun fillInput(text: String) {
+        if (sending) return
+        inputView.setText(text)
+        inputView.setSelection(text.length)
+        statusView.visibility = View.GONE
+    }
+
     private fun submit() {
         if (sending) return
         val cfg = WidgetStore.loadConfig(this)
@@ -188,6 +319,8 @@ class QuickPromptActivity : Activity() {
         }
 
         sending = true
+        picker?.dismiss()
+        picker = null
         statusView.visibility = View.GONE
         sendBtn.isEnabled = false
         sendBtn.text = "派发中…"
@@ -199,8 +332,10 @@ class QuickPromptActivity : Activity() {
         executor.execute {
             val result = WidgetClient.createAndSendPrompt(cfg, cwd, text, target?.id?.ifBlank { null }, target?.path?.ifBlank { null })
             if (result is QuickPromptResult.Ok) {
+                WidgetStore.addRecentPrompt(appCtx, result.cwd, text)
                 val summary = if (text.length > 40) "${text.substring(0, 40)}…" else text
                 val prev = WidgetStore.loadState(appCtx)
+                val now = System.currentTimeMillis()
                 val newRun = WidgetSessionState(
                     id = result.sessionId,
                     name = target?.name?.takeIf { it.isNotBlank() } ?: summary,
@@ -208,7 +343,8 @@ class QuickPromptActivity : Activity() {
                     path = result.path,
                     lastUser = summary,
                     kind = WidgetSessionState.KIND_RUNNING,
-                    updatedAt = System.currentTimeMillis(),
+                    startedAt = now,
+                    updatedAt = now,
                 )
                 val mergedRuns = listOf(newRun) + prev.runningSessions.filterNot { it.id == result.sessionId }
                 val next = prev.copy(
@@ -220,9 +356,11 @@ class QuickPromptActivity : Activity() {
                     sessionName = target?.name?.takeIf { it.isNotBlank() } ?: summary,
                     sessionPath = result.path,
                     lastUser = summary,
+                    runStartedAt = now,
+                    tool = "",
                     runningCount = maxOf(prev.runningCount + 1, mergedRuns.size),
                     runningSessions = mergedRuns,
-                    updatedAt = System.currentTimeMillis(),
+                    updatedAt = now,
                 )
                 WidgetStore.saveState(appCtx, next)
                 PiBuddyWidgetProvider.renderAll(appCtx, next)
@@ -251,10 +389,9 @@ class QuickPromptActivity : Activity() {
         val row = findViewById<WrapRow>(R.id.qp_targets)
         row.removeAllViews()
         val cur = targetSession
-        val candidates = targetCandidates.ifEmpty {
-            val st = WidgetStore.loadState(this)
-            (st.runningSessions + st.recentSessions).filter { it.id.isNotBlank() || it.path.isNotBlank() }
-        }.distinctBy { it.id.ifBlank { it.path } }.take(5)
+        val candidates = (targetCandidates ?: cachedCandidates())
+            .distinctBy { it.id.ifBlank { it.path } }
+            .take(5)
 
         row.addView(targetChip("＋ 新任务", null, cur == null))
         for (s in candidates) {
@@ -288,7 +425,7 @@ class QuickPromptActivity : Activity() {
         tv.isSelected = selected
         tv.maxLines = 1
         tv.ellipsize = android.text.TextUtils.TruncateAt.END
-        tv.maxWidth = (200 * resources.displayMetrics.density).toInt()
+        tv.maxWidth = dp(200)
         tv.setPadding(dp(12), dp(7), dp(12), dp(7))
         tv.setOnClickListener {
             if (sending) return@setOnClickListener
@@ -317,6 +454,10 @@ class QuickPromptActivity : Activity() {
 
     companion object {
         const val EXTRA_CWD = "cwd"
+        private const val KEY_CHIP_HINT_SHOWN = "chip_hint_shown"
+        private val DEFAULT_CHIPS = listOf("查一下项目状态", "跑一下测试", "看最近改动")
+
+        /** 提交专用线程(与实例级的 [lookupExecutor] 分开) */
         private val executor = Executors.newSingleThreadExecutor()
     }
 }

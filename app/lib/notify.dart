@@ -30,7 +30,7 @@ class Notifier {
       }
       final ok = await p.initialize(
         const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings('ic_stat_pibuddy'),
         ),
         onDidReceiveNotificationResponse: (r) => onOpen?.call(r.payload ?? ''),
       );

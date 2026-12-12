@@ -26,7 +26,13 @@ data class WidgetSessionState(
     val lastUser: String = "", // 用户最后一条指令(副标题)
     val kind: String = KIND_RUNNING, // ask | running | recent
     val updatedAt: Long = 0L,
+    val startedAt: Long = 0L, // 本轮起点(ms);0 = 未知(老服务端 / App 推送的快照)
+    val tool: String = "", // 正在执行的工具标题(bash 命令 / read 路径);空 = 模型思考中
+    val aborted: Boolean = false, // 最近列表:上一轮是被中止的
 ) {
+    /** 已运行时长的紧凑写法:12s / 3m05s / 1h12m;起点未知返回空串 */
+    fun elapsedLabel(now: Long): String = WidgetStore.elapsedLabel(startedAt, now)
+
     /** 列表行主标题:优先会话标题,未命名或与更长指令为同句截断时用指令 */
     val primaryTitle: String
         get() = when {
@@ -75,6 +81,11 @@ data class WidgetState(
     val ask: WidgetAskState?,
     val asks: List<WidgetAskState> = emptyList(),
     val updatedAt: Long,
+    val runStartedAt: Long = 0L, // 单卡「已运行多久」;与 runningSessions[0] 同源
+    val tool: String = "",
+    val offlineFrom: String = "", // 掉线前的状态(ask | running | idle):离线卡片据此保留原内容
+    val offlineReason: String = "", // 掉线原因(人话);空 = 未细分
+    val offlineKind: String = "", // 掉线类别(FailKind 名):决定离线卡片是「重试」还是「打开 App 处理」
 )
 
 /**
@@ -92,6 +103,13 @@ object WidgetStore {
     private const val KEY_OFFLINE_RETRY_AT = "offline_retry_at" // SystemClock.elapsedRealtime 基准
     private const val KEY_DIAG = "diag"
     private const val DIAG_MAX = 40
+    private const val KEY_SEEN_DONE = "seen_done" // 「会话@收尾时刻」:已计过未读/已通知的完成事件
+    private const val KEY_SEEN_ASKS = "seen_asks" // 「会话|请求id」:原生轮询已补过通知的决策卡
+    private const val SEEN_MAX = 120
+    private const val KEY_PENDING_ABORT = "pending_abort" // 「会话id@elapsedRealtime」:小组件「停止」二次确认窗口
+    private const val KEY_VERIFY_AT = "verify_at" // elapsedRealtime:横幅后核实服务的最短刷新时刻
+    private const val KEY_RECENT_PROMPTS = "recent_prompts" // {cwd: [最近派发的指令]}
+    private const val RECENT_PROMPTS_MAX = 8
 
     /**
      * 离线自动重连阶梯:4s → 8s → 16s → 32s → 64s → 2m → 5m(封顶;手动刷新与恢复在线时归零)。
@@ -136,6 +154,105 @@ object WidgetStore {
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** 已运行时长的紧凑写法:12s / 3m05s / 1h12m;起点未知或时钟异常返回空串 */
+    fun elapsedLabel(startedAt: Long, now: Long): String {
+        if (startedAt <= 0L || now <= startedAt) return ""
+        val s = (now - startedAt) / 1000L
+        return when {
+            s < 60L -> "${s}s"
+            s < 3_600L -> "${s / 60L}m${"%02d".format(s % 60L)}s"
+            else -> "${s / 3_600L}h${(s % 3_600L) / 60L}m"
+        }
+    }
+
+    /** 去重账本(最新在前,最多 [SEEN_MAX] 条):key 未见过则记下并返回 true */
+    private fun markSeenIfNew(ctx: Context, key: String, rawKey: String): Boolean {
+        val p = prefs(ctx)
+        val arr = try {
+            JSONArray(p.getString(rawKey, "[]") ?: "[]")
+        } catch (_: Throwable) {
+            JSONArray()
+        }
+        for (i in 0 until arr.length()) {
+            if (arr.optString(i) == key) return false
+        }
+        val next = JSONArray().put(key)
+        for (i in 0 until arr.length()) {
+            if (next.length() >= SEEN_MAX) break
+            next.put(arr.optString(i))
+        }
+        p.edit().putString(rawKey, next.toString()).apply()
+        return true
+    }
+
+    fun markDoneSeenIfNew(ctx: Context, sid: String, settledAt: Long): Boolean =
+        markSeenIfNew(ctx, "$sid@$settledAt", KEY_SEEN_DONE)
+
+    fun markAskSeenIfNew(ctx: Context, sid: String, reqId: String): Boolean =
+        markSeenIfNew(ctx, "$sid|$reqId", KEY_SEEN_ASKS)
+
+    fun pendingAbort(ctx: Context): Pair<String, Long> {
+        val raw = prefs(ctx).getString(KEY_PENDING_ABORT, "") ?: ""
+        val sid = raw.substringBefore('@', "")
+        val at = raw.substringAfter('@', "0").toLongOrNull() ?: 0L
+        return sid to at
+    }
+
+    fun setPendingAbort(ctx: Context, sid: String, atElapsed: Long) {
+        prefs(ctx).edit().putString(KEY_PENDING_ABORT, "$sid@$atElapsed").apply()
+    }
+
+    fun clearPendingAbort(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_PENDING_ABORT).apply()
+    }
+
+    /** 横幅(已选择 ✓ / 提交失败)之后核实服务端真实态的时刻;排常规轮询时不得晚于它 */
+    fun setVerifyAt(ctx: Context, atElapsed: Long) {
+        prefs(ctx).edit().putLong(KEY_VERIFY_AT, atElapsed).apply()
+    }
+
+    fun clearVerifyAt(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_VERIFY_AT).apply()
+    }
+
+    fun verifyInMs(ctx: Context): Long {
+        val at = prefs(ctx).getLong(KEY_VERIFY_AT, 0L)
+        if (at <= 0L) return Long.MAX_VALUE
+        return at - SystemClock.elapsedRealtime()
+    }
+
+    /** 某工作区最近派发过的指令(最新在前),派活浮层用作快捷芯片 */
+    fun recentPrompts(ctx: Context, cwd: String): List<String> {
+        val raw = prefs(ctx).getString(KEY_RECENT_PROMPTS, "{}") ?: return emptyList()
+        return try {
+            val arr = JSONObject(raw).optJSONArray(cwd) ?: return emptyList()
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun addRecentPrompt(ctx: Context, cwd: String, text: String) {
+        val t = text.trim().replace('\n', ' ')
+        if (t.isEmpty() || cwd.isBlank()) return
+        mutatePrompts(ctx, cwd) { listOf(t) + it.filter { s -> s != t } }
+    }
+
+    fun removeRecentPrompt(ctx: Context, cwd: String, text: String) {
+        mutatePrompts(ctx, cwd) { list -> list.filter { s -> s != text } }
+    }
+
+    private fun mutatePrompts(ctx: Context, cwd: String, f: (List<String>) -> List<String>) {
+        try {
+            val p = prefs(ctx)
+            val obj = JSONObject(p.getString(KEY_RECENT_PROMPTS, "{}") ?: "{}")
+            val next = JSONArray()
+            for (s in f(recentPrompts(ctx, cwd)).take(RECENT_PROMPTS_MAX)) next.put(s)
+            obj.put(cwd, next)
+            p.edit().putString(KEY_RECENT_PROMPTS, obj.toString()).apply()
+        } catch (_: Throwable) {}
+    }
 
     fun saveConfig(ctx: Context, url: String, token: String, cwd: String) {
         prefs(ctx).edit()
@@ -203,8 +320,27 @@ object WidgetStore {
      * 避免切到空闲会话时瞬间抹掉仍在后台跑的其它会话或大卡最近列表。
      */
     fun mergeFromApp(prev: WidgetState, incoming: WidgetState): WidgetState {
-        if (incoming.status == "unconfigured" || incoming.status == "offline") {
+        if (incoming.status == "unconfigured") {
             return incoming
+        }
+        if (incoming.status == "offline") {
+            // App 的事件流断了不代表服务端不可达:保留掉线前已知的列表/决策卡/标题(首次掉线由 syncFromApp 探测后落盘)
+            return incoming.copy(
+                offlineFrom = prev.offlineFrom,
+                offlineReason = prev.offlineReason,
+                offlineKind = prev.offlineKind,
+                runningSessions = prev.runningSessions,
+                recentSessions = prev.recentSessions,
+                unreadCount = prev.unreadCount,
+                ask = prev.ask,
+                asks = prev.asks,
+                askCount = prev.askCount,
+                sessionName = incoming.sessionName.ifBlank { prev.sessionName },
+                sessionPath = incoming.sessionPath.ifBlank { prev.sessionPath },
+                lastUser = incoming.lastUser.ifBlank { prev.lastUser },
+                runStartedAt = prev.runStartedAt,
+                tool = prev.tool,
+            )
         }
         val curSid = incoming.sessionId
         val others = prev.runningSessions.filter { s ->
@@ -214,10 +350,17 @@ object WidgetStore {
         val mergedSessions = buildList<WidgetSessionState> {
             for (s in incoming.runningSessions) {
                 if (none { it.id == s.id && s.id.isNotBlank() }) {
-                    val filled = if (s.lastUser.isBlank() && s.id.isNotBlank()) {
+                    var filled = if (s.lastUser.isBlank() && s.id.isNotBlank()) {
                         val old = prevById[s.id]
                         if (old != null && old.lastUser.isNotBlank()) s.copy(lastUser = old.lastUser) else s
                     } else s
+                    // App 快照不带运行起点/当前工具(那是服务端 /api/status 才有的):沿用上次已知值,紧随其后的服务端拉取会校正
+                    val old = if (s.id.isNotBlank()) prevById[s.id] else null
+                    if (filled.startedAt == 0L && filled.tool.isBlank() && old != null &&
+                        (old.startedAt > 0L || old.tool.isNotBlank())
+                    ) {
+                        filled = filled.copy(startedAt = old.startedAt, tool = old.tool)
+                    }
                     add(filled.copy(kind = WidgetSessionState.KIND_RUNNING))
                 }
             }
@@ -274,6 +417,7 @@ object WidgetStore {
                 if (none { it.reqId == a.reqId && it.sid == a.sid }) add(a)
             }
         }
+        val curRun = if (resolvedSid.isBlank()) null else mergedSessions.firstOrNull { it.id == resolvedSid }
         return incoming.copy(
             status = effectiveStatus,
             runningCount = effectiveCount,
@@ -286,6 +430,8 @@ object WidgetStore {
             workspaceName = workspaceLabel(resolvedCwd),
             sessionPath = if (useFirstRun) firstRun!!.path else incoming.sessionPath,
             asks = if (incoming.ask != null) mergedAsks else emptyList(),
+            runStartedAt = curRun?.startedAt ?: 0L,
+            tool = curRun?.tool ?: "",
         )
     }
 
@@ -362,6 +508,18 @@ object WidgetStore {
         return false
     }
 
+    /** 大卡决策卡态:决策卡问题与选项占主体,其下列表只放「其它」任务(其它待决策 → 运行中 → 最近) */
+    fun itemsBesideAsk(state: WidgetState, ask: WidgetAskState): List<WidgetSessionState> =
+        unifiedTaskItems(state).filterNot { it.id.isNotBlank() && it.id == ask.sid }
+
+    /** 掉线后是否还有值得保留展示的内容(没有就退回通用离线卡并说明原因) */
+    fun hasOfflineContent(state: WidgetState): Boolean =
+        state.ask != null ||
+            state.runningSessions.isNotEmpty() ||
+            state.recentSessions.isNotEmpty() ||
+            state.unreadCount > 0 ||
+            (state.offlineFrom == "running" && (state.sessionName.isNotBlank() || state.lastUser.isNotBlank()))
+
     fun loadState(ctx: Context): WidgetState {
         val raw = prefs(ctx).getString(KEY_SNAPSHOT, null)
         if (!raw.isNullOrBlank()) {
@@ -425,6 +583,11 @@ object WidgetStore {
             put("unreadCount", s.unreadCount)
             put("askCount", s.askCount)
             put("updatedAt", s.updatedAt)
+            if (s.runStartedAt > 0L) put("runStartedAt", s.runStartedAt)
+            if (s.tool.isNotEmpty()) put("tool", s.tool)
+            if (s.offlineFrom.isNotEmpty()) put("offlineFrom", s.offlineFrom)
+            if (s.offlineReason.isNotEmpty()) put("offlineReason", s.offlineReason)
+            if (s.offlineKind.isNotEmpty()) put("offlineKind", s.offlineKind)
             if (s.ask != null) put("ask", encodeAsk(s.ask))
             if (s.asks.isNotEmpty()) {
                 put("asks", JSONArray().apply {
@@ -445,6 +608,9 @@ object WidgetStore {
                 if (r.lastUser.isNotEmpty()) put("lastUser", r.lastUser)
                 if (r.kind != WidgetSessionState.KIND_RUNNING) put("kind", r.kind)
                 if (r.updatedAt > 0L) put("updatedAt", r.updatedAt)
+                if (r.startedAt > 0L) put("startedAt", r.startedAt)
+                if (r.tool.isNotEmpty()) put("tool", r.tool)
+                if (r.aborted) put("aborted", true)
             })
         }
     }
@@ -495,6 +661,11 @@ object WidgetStore {
             ask = ask ?: asks.firstOrNull(),
             asks = asks,
             updatedAt = j.optLong("updatedAt", 0L),
+            runStartedAt = j.optLong("runStartedAt", 0L),
+            tool = j.optString("tool", "").trim(),
+            offlineFrom = j.optString("offlineFrom", ""),
+            offlineReason = j.optString("offlineReason", ""),
+            offlineKind = j.optString("offlineKind", ""),
         )
     } catch (_: Throwable) {
         null
@@ -521,6 +692,9 @@ object WidgetStore {
                         lastUser = lastUser,
                         kind = kind,
                         updatedAt = updatedAt,
+                        startedAt = item.optLong("startedAt", 0L),
+                        tool = item.optString("tool", "").trim(),
+                        aborted = item.optBoolean("aborted", false),
                     ),
                 )
             }

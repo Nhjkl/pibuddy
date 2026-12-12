@@ -160,7 +160,13 @@ async function route(req, res) {
       const hasAsk = (e.askBridge?.pending?.size ?? 0) > 0;
       if (isRun) {
         // lastUser:用户最后一条指令(小组件列表行按它显示);name 是会话标题,仅作兜底
-        running.push({ id, name, lastUser, cwd: e.cwd, path: e.s.sessionFile });
+        // startedAt = 本轮起点(ms,0 = 未知);tool = 正在执行的工具标题(空 = 模型思考中),toolAt = 该工具开始时刻
+        running.push({
+          id, name, lastUser, cwd: e.cwd, path: e.s.sessionFile,
+          startedAt: e.runStartedAt || 0,
+          tool: e.toolActive > 0 && e.tool ? e.tool.title : "",
+          toolAt: e.tool?.at || 0,
+        });
       } else if (!hasAsk && (name || lastUser)) {
         recent.push({
           id,

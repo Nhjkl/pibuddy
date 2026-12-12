@@ -23,6 +23,10 @@ object AskNotifier {
     const val KEY_REMOTE_REPLY = "pibuddy_ask_reply"
     private const val TAG = "pibuddy_ask"
 
+    /** 任务完成提醒:独立通道(默认重要性,不像决策卡那样高优先鸣响),tag 也分开以便精准替换 */
+    private const val DONE_CHANNEL_ID = "done"
+    private const val DONE_TAG = "pibuddy_done"
+
     /** 确定性 32-bit FNV-1a 正整数通知 ID(不依赖语言内置 hashCode) */
     fun notifyId(sid: String): Int {
         var h = 0x811c9dc5.toInt()
@@ -45,11 +49,7 @@ object AskNotifier {
         recommended: Int,
     ) {
         if (sid.isBlank() || title.isBlank()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
+        if (!canNotify(context)) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         ensureChannel(nm)
 
@@ -66,7 +66,7 @@ object AskNotifier {
         }
 
         builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_pibuddy)
             .setContentTitle(header)
             .setContentText(title)
             .setAutoCancel(true)
@@ -178,7 +178,7 @@ object AskNotifier {
             Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
         }
         builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_pibuddy)
             .setContentTitle("决策卡提交失败")
             .setContentText("$reason，点击进入会话回答")
             .setAutoCancel(true)
@@ -186,6 +186,55 @@ object AskNotifier {
         try {
             nm.notify(TAG, nid, builder.build())
         } catch (_: Throwable) {}
+    }
+
+    /** Android 13+ 未授权通知时静默跳过(小组件轮询补发的通知同样要过这道门) */
+    private fun canNotify(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * App 不在前台时由小组件轮询补发的「任务完成」通知(App 在前台时界面自己会提示,不重复打扰)。
+     * 同一会话只保留最新一条:通知 id 按 sid 派生;点击直跳该会话。
+     */
+    fun showDone(context: Context, r: WidgetSessionState) {
+        if (r.id.isBlank() || !canNotify(context)) return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            ensureDoneChannel(nm)
+            val nid = notifyId("done|${r.id}")
+            val ws = WidgetStore.workspaceLabel(r.cwd)
+            val title = if (r.aborted) "任务已中止 · $ws" else "任务完成 · $ws"
+            val what = r.lastUser.ifBlank { r.primaryTitle.ifBlank { "会话已结束，点开查看结果" } }
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, DONE_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
+            }
+            builder
+                .setSmallIcon(R.drawable.ic_stat_pibuddy)
+                .setContentTitle(title)
+                .setContentText(what)
+                .setStyle(Notification.BigTextStyle().bigText(what))
+                .setAutoCancel(true)
+                .setContentIntent(buildOpenPendingIntent(context, r.id, r.cwd, r.path, nid))
+                .setCategory(Notification.CATEGORY_STATUS)
+            nm.notify(DONE_TAG, nid, builder.build())
+        } catch (_: Throwable) {}
+    }
+
+    private fun ensureDoneChannel(nm: NotificationManager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (nm.getNotificationChannel(DONE_CHANNEL_ID) != null) return
+        val ch = NotificationChannel(
+            DONE_CHANNEL_ID,
+            "任务完成",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "后台任务跑完(或被中止)时提醒，点开直达对应会话"
+        }
+        nm.createNotificationChannel(ch)
     }
 
     /** 按会话 sid 精准取消单条决策卡通知(不误伤其他会话) */

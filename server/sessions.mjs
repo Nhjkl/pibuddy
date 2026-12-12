@@ -114,7 +114,9 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
 
     const { session } = await createAgentSession(opts);
     const id = session.sessionId;
-    const entry = { s: session, sm, settingsManager, clients: new Set(), cwd: workdir, naming: false, prompting: false, settledAt: 0, lastAborted: false, seq: 0, used: Date.now() };
+    // runStartedAt/tool/toolActive 只喂 /api/status(桌面小组件显示「已运行多久、正在执行什么工具」):
+    // 本轮起点在 runPrompt 记;toolActive 按工具调用/返回计数,全部返回后清空(此时模型在思考)
+    const entry = { s: session, sm, settingsManager, clients: new Set(), cwd: workdir, naming: false, prompting: false, settledAt: 0, lastAborted: false, seq: 0, used: Date.now(), runStartedAt: 0, tool: null, toolActive: 0 };
     // mode:"rpc" 必须显式声明,否则 hasUI=false,ask_user 会被静默吞掉(默认 print 模式的坑);
     // uiContext 把工具里的 ctx.ui.select 接到 SSE 决策卡,空 {} 则 MCP 的 select 也会无声消失
     await session.bindExtensions({ uiContext: makeUiContext(entry, id, { broadcast, gSend }), mode: "rpc" }); // 触发 session_start,后台连接 MCP 服务器(首个 prompt 最多等 10s 直连工具)
@@ -128,6 +130,8 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
         else if (e?.type === "thinking_delta" && e.delta) broadcast(id, { t: "thinking", text: e.delta });
         else if (e?.type === "toolcall_end") {
           const tc = e.toolCall || {};
+          entry.toolActive += 1;
+          entry.tool = { title: toolTitle(tc), name: tc.name || "", at: Date.now() };
           broadcast(id, { t: "tool_begin", id: tc.id, name: tc.name || "", title: toolTitle(tc), preview: toolPreview(tc) });
         }
       } else if (event.type === "message_end") {
@@ -138,7 +142,11 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
             message: m,
             usage: m.usage ? { input: m.usage.input, cacheRead: m.usage.cacheRead, cacheWrite: m.usage.cacheWrite, output: m.usage.output } : undefined,
           });
-        else if (m?.role === "toolResult") broadcast(id, { t: "toolResult", message: m });
+        else if (m?.role === "toolResult") {
+          broadcast(id, { t: "toolResult", message: m });
+          entry.toolActive = Math.max(0, entry.toolActive - 1);
+          if (entry.toolActive === 0) entry.tool = null;
+        }
         else if (m?.role === "user")
           // 用户消息回显:SDK 落盘的最终文本(/skill: 已展开成 <skill> 块),客户端据此把
           // 发出时落的原文气泡对齐成与重载后一致(发出即见 skill 折叠)
@@ -155,6 +163,9 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
         entry.prompting = false;
         entry.settledAt = settled.at;
         entry.lastAborted = settled.aborted;
+        entry.runStartedAt = 0; // 中止时工具可能不返回:计数在这里兜底清零
+        entry.toolActive = 0;
+        entry.tool = null;
         // 会话流的 done 也带 at/aborted:正在看这个会话的客户端据此推进 seen(与标记行同源),
         // 否则切走后的下一次扫描会把亲眼看着跑完的会话再报成未读;旧客户端忽略多余字段
         broadcast(id, { t: "done", ...settled });
@@ -184,6 +195,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
     if (!entry) throw new Error("session not loaded");
     touch(entry);
     entry.prompting = true; // 同步标记运行态:消除 prompt() 异步拉起前 /api/status 瞬时读到 running=0 的竞态
+    if (!entry.s.isStreaming) entry.runStartedAt = Date.now(); // 空闲时发起才算新一轮;忙时追加的 followUp/steer 不重置起点
     broadcast(id, { t: "busy", v: true }); // 轮次真开始:不依赖 hello 时序,客户端终止键靠它
     const mode = steer && entry.s.isStreaming ? "steer" : "followUp"; // 空闲时插话降级为普通发送
     try {

@@ -14,10 +14,14 @@ import android.widget.RemoteViewsService
  */
 class PiBuddyWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
-        RunningSessionsFactory(applicationContext, unified = intent.getBooleanExtra(EXTRA_UNIFIED, false))
+        RunningSessionsFactory(applicationContext, intent.getStringExtra(EXTRA_MODE) ?: MODE_RUNNING)
 
     companion object {
-        const val EXTRA_UNIFIED = "unified"
+        /** 列表形态(与 PiBuddyWidgetProvider.listModeFor 一致):决定工厂从快照里取哪一组条目 */
+        const val EXTRA_MODE = "mode"
+        const val MODE_RUNNING = "running"
+        const val MODE_UNIFIED = "unified"
+        const val MODE_BESIDE_ASK = "beside_ask"
 
         /**
          * 列表行不再逐行标工作区时把宽度全让给文本:全部同一工作区时顶栏已显示。
@@ -28,10 +32,14 @@ class PiBuddyWidgetService : RemoteViewsService() {
             return labels.size > 1
         }
 
-        /** 行尾状态标签:待决策 / 运行中 / 相对时间 */
+        /** 行尾状态标签:待决策 / 已运行时长(服务端给了开跑时刻时) / 相对时间 */
         fun kindLabel(item: WidgetSessionState, now: Long): String = when (item.kind) {
             WidgetSessionState.KIND_ASK -> "待决策"
-            WidgetSessionState.KIND_RUNNING -> "运行中"
+            WidgetSessionState.KIND_RUNNING -> {
+                val elapsed = WidgetStore.elapsedLabel(item.startedAt, now)
+                if (elapsed.isNotEmpty()) "已跑 $elapsed" else "运行中"
+            }
+            WidgetSessionState.KIND_RECENT -> if (item.aborted) "已中止" else relativeTime(item.updatedAt, now)
             else -> relativeTime(item.updatedAt, now)
         }
 
@@ -125,7 +133,7 @@ class PiBuddyWidgetService : RemoteViewsService() {
 
 private class RunningSessionsFactory(
     private val context: Context,
-    private val unified: Boolean,
+    private val mode: String,
 ) : RemoteViewsService.RemoteViewsFactory {
     private var items: List<WidgetSessionState> = emptyList()
     private var ids: LongArray = LongArray(0)
@@ -140,7 +148,11 @@ private class RunningSessionsFactory(
 
     private fun reload() {
         val state = WidgetStore.loadState(context)
-        val list = if (unified) WidgetStore.unifiedTaskItems(state) else state.runningSessions
+        val list = when (mode) {
+            PiBuddyWidgetService.MODE_UNIFIED -> WidgetStore.unifiedTaskItems(state)
+            PiBuddyWidgetService.MODE_BESIDE_ASK -> state.ask?.let { WidgetStore.itemsBesideAsk(state, it) } ?: emptyList()
+            else -> state.runningSessions
+        }
         val used = HashSet<Long>(list.size)
         items = list
         ids = LongArray(list.size) { i -> PiBuddyWidgetService.stableId(list[i], i, used) }

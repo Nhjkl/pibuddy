@@ -35,6 +35,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isAlive = true
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
@@ -47,10 +48,22 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        isAlive = false
+        isForeground = false
         try {
             unregisterReceiver(unlockReceiver)
         } catch (_: IllegalArgumentException) {}
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isForeground = true
+    }
+
+    override fun onPause() {
+        isForeground = false
+        super.onPause()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -129,6 +142,8 @@ class MainActivity : FlutterActivity() {
                             .filter { it.isNotEmpty() }
                         val rec = (call.argument<Number>("recommended")?.toInt() ?: 0)
                         if (sid.isNotBlank()) {
+                            // 先登记:小组件轮询补通知时据此去重,同一条决策卡不弹两次
+                            WidgetStore.markAskSeenIfNew(applicationContext, sid, reqId)
                             AskNotifier.showAsk(
                                 context = applicationContext,
                                 sid = sid,
@@ -174,6 +189,16 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         const val EXTRA_WIDGET_LINK = "dev.sean.pibuddy_app.WIDGET_LINK"
+
+        /// App(Activity)是否存活:不存活时 Dart 侧没人记未读,由小组件轮询自己累加「已完成」计数
+        @Volatile
+        var isAlive: Boolean = false
+            private set
+
+        /// App 是否在前台:前台时通知由界面与 Dart 事件流负责,小组件轮询不重复弹
+        @Volatile
+        var isForeground: Boolean = false
+            private set
     }
 
     /// effect: light(发送/轻交互) | medium(重要到达) | heavy(告警,双击)

@@ -83,7 +83,8 @@
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <!-- 中区: 决策卡问题 / 当前运行态主副标题 (整块点击直跳会话) -->
+    <!-- 中区: 决策卡问题 / 当前运行态主副标题 (整块点击直跳会话);
+         任务列表是中区的第三个子视图:纯列表形态收起标题区,决策卡下方列表则保留标题区 -->
     <LinearLayout
         android:id="@+id/widget_body"
         android:layout_width="match_parent"
@@ -117,23 +118,23 @@
             android:text="随时查看任务状态与挂起决策卡"
             android:textColor="@color/widget_ink_muted"
             android:textSize="12sp" />
-    </LinearLayout>
 
-    <!-- 多会话并发运行列表 (2 个以上会话同时运行时替代单标题,可纵向滚动查看全部并分别直跳) -->
-    <ListView
-        android:id="@+id/widget_running_list"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="5dp"
-        android:layout_marginBottom="4dp"
-        android:layout_weight="1"
-        android:divider="@android:color/transparent"
-        android:dividerHeight="4dp"
-        android:fadingEdgeLength="8dp"
-        android:listSelector="@android:color/transparent"
-        android:requiresFadingEdge="vertical"
-        android:scrollbars="none"
-        android:visibility="gone" />
+            <!-- 多会话并发运行列表 (可纵向滚动查看全部并分别直跳;2 个以上会话运行 / 大卡任务合流 / 决策卡下方的其它会话) -->
+        <ListView
+            android:id="@+id/widget_running_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="5dp"
+            android:layout_marginBottom="4dp"
+            android:layout_weight="1"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="4dp"
+            android:fadingEdgeLength="8dp"
+            android:listSelector="@android:color/transparent"
+            android:requiresFadingEdge="vertical"
+            android:scrollbars="none"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <!-- 运行态微光指示条 (仅 running 态显示) -->
     <ImageView
@@ -236,6 +237,23 @@
             android:text="服务在线"
             android:textColor="@color/widget_ink_faint"
             android:textSize="11.5sp" />
+
+        <!-- 次动作(默认隐藏):运行中单会话卡放「停止」 -->
+        <TextView
+            android:id="@+id/widget_action2"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginRight="7dp"
+            android:background="@drawable/widget_chip_bg"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="停止"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="11.5sp"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/widget_action"

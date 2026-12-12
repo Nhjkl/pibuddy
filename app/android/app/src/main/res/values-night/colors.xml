@@ -37,4 +37,9 @@
     <color name="widget_chip_stroke">#33EEF2FF</color>
     <color name="widget_icon_btn_bg">#18FFFFFF</color>
     <color name="widget_icon_btn_pressed">#30FFFFFF</color>
+    <!-- 「确认停止?」按钮(危险动作)配色 -->
+    <color name="widget_danger">#F87171</color>
+    <color name="widget_danger_fill">#1CB91C1C</color>
+    <color name="widget_danger_fill_pressed">#2CEF4444</color>
+    <color name="widget_danger_stroke">#80F87171</color>
 </resources>
