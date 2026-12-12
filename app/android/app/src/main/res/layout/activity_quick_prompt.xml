@@ -21,11 +21,19 @@
         android:focusable="true"
         android:orientation="vertical"
         android:paddingLeft="18dp"
-        android:paddingTop="16dp"
+        android:paddingTop="10dp"
         android:paddingRight="18dp"
         android:paddingBottom="16dp">
 
-        <!-- 顶栏: 标题 + 当前工作区胶囊(点击切换) + 打开主 App -->
+        <!-- 顶部抓手条 -->
+        <View
+            android:layout_width="36dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/widget_handle_bg" />
+
+        <!-- 顶栏: 标题 + 当前工作区胶囊(点击内联展开切换,不弹系统下拉) + 打开主 App -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -43,20 +51,19 @@
             <TextView
                 android:id="@+id/qp_workspace"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="28dp"
                 android:layout_marginLeft="8dp"
                 android:background="@drawable/widget_badge_running"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="140dp"
-                android:paddingLeft="8dp"
-                android:paddingTop="3dp"
-                android:paddingRight="10dp"
-                android:paddingBottom="3dp"
-                android:text="PiBuddy ˅"
                 android:contentDescription="切换派发的工作区"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:maxWidth="150dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="PiBuddy ˅"
                 android:textColor="@color/widget_status_running"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
 
             <View
@@ -77,22 +84,39 @@
                 android:textSize="11.5sp" />
         </LinearLayout>
 
-        <!-- 派发到:胶囊直接平铺在浮层里(首个=新任务,其后=运行中/最近会话),点一下切换,不多一步弹窗 -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="派发到"
-            android:textColor="@color/widget_ink_faint"
-            android:textSize="11.5sp" />
-
-        <dev.sean.pibuddy_app.WrapRow
-            android:id="@+id/qp_targets"
+        <!-- 内联工作区单行横向快切栏(点击顶栏工作区胶囊切换显隐,不抢键盘焦点) -->
+        <HorizontalScrollView
+            android:id="@+id/qp_ws_scroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" />
+            android:layout_marginTop="10dp"
+            android:scrollbars="none"
+            android:visibility="gone">
 
-        <!-- 选中目标会话的上下文:上次指令 / 是否排队,确认派对了地方 -->
+            <LinearLayout
+                android:id="@+id/qp_ws_row"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <!-- 派发到: 单行横向滚动胶囊(首个=新任务,其后=运行中/最近会话),定高不挤键盘 -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="11dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/qp_targets"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <!-- 选中目标会话的上下文: 上次指令 / 是否排队,确认派对了地方 -->
         <TextView
             android:id="@+id/qp_target_hint"
             android:layout_width="match_parent"
@@ -100,24 +124,32 @@
             android:layout_marginTop="6dp"
             android:ellipsize="end"
             android:lineSpacingExtra="2dp"
-            android:maxLines="2"
+            android:maxLines="1"
             android:textColor="@color/widget_ink_faint"
             android:textSize="11.5sp"
             android:visibility="gone" />
 
-        <!-- 快捷指令芯片:最近在本工作区派发过的指令,代码动态生成(WrapRow 自动换行) -->
-        <dev.sean.pibuddy_app.WrapRow
-            android:id="@+id/qp_chips"
+        <!-- 快捷指令芯片: 单行横向滚动,支持本工作区历史(长按删除)或常用模板 -->
+        <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp" />
+            android:layout_marginTop="9dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/qp_chips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
         <!-- 多行输入框 -->
         <EditText
             android:id="@+id/qp_input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="11dp"
             android:background="@drawable/widget_input_bg"
             android:gravity="top|start"
             android:hint="给 PiBuddy 派发新任务，发送后在后台执行…"
@@ -133,7 +165,8 @@
             android:textColorHint="@color/widget_ink_faint"
             android:textSize="14sp" />
 
-        <!-- 错误/提示行 -->        <TextView
+        <!-- 错误/提示行 -->
+        <TextView
             android:id="@+id/qp_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -142,7 +175,7 @@
             android:textSize="12sp"
             android:visibility="gone" />
 
-        <!-- 底栏: 取消 + 发送 -->
+        <!-- 底栏: 提示 + 取消 + 发送 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -157,14 +190,14 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="将在桌面卡片实时跟踪进度"
+                android:text="派发后在桌面卡片实时跟踪"
                 android:textColor="@color/widget_ink_faint"
                 android:textSize="11.5sp" />
 
             <TextView
                 android:id="@+id/qp_cancel"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="36dp"
                 android:layout_marginRight="8dp"
                 android:background="@drawable/widget_chip_bg"
                 android:gravity="center"
@@ -177,8 +210,9 @@
             <TextView
                 android:id="@+id/qp_send"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="36dp"
                 android:background="@drawable/widget_send_bg"
+                android:enabled="false"
                 android:gravity="center"
                 android:paddingLeft="18dp"
                 android:paddingRight="18dp"

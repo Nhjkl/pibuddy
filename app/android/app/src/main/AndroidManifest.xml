@@ -81,6 +81,15 @@
             android:taskAffinity=""
             android:theme="@style/QuickPromptTheme"
             android:windowSoftInputMode="adjustResize|stateVisible" />
+        <!-- 桌面决策卡完整查看与自定义回复原生浮层(不启动 Flutter 引擎) -->
+        <activity
+            android:name=".QuickAskActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/QuickPromptTheme"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
         <!-- 多会话/任务合流列表 RemoteViewsService (Android 12 以下兜底;12+ 走 RemoteCollectionItems) -->
         <service
             android:name=".PiBuddyWidgetService"

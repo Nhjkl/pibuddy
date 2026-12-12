@@ -4,15 +4,16 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.ArrayAdapter
 import android.widget.EditText
-import android.widget.ListPopupWindow
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.ExecutorService
@@ -22,15 +23,21 @@ import java.util.concurrent.Executors
  * 桌面小组件「+」秒开原生派活浮层:
  * 不加载 Flutter 引擎,毫秒级拉起键盘输入指令,直接 POST /api/sessions + /message 后退出,
  * 并立即把桌面小组件切入运行态实时跟踪进度。
+ *
+ * 布局定高不挤键盘:工作区/目标会话/历史指令均为单行横向滑动胶囊,工作区切换内联展开不抢焦点。
  */
 class QuickPromptActivity : Activity() {
     private lateinit var inputView: EditText
     private lateinit var sendBtn: TextView
     private lateinit var statusView: TextView
     private lateinit var wsBadge: TextView
+    private lateinit var wsScroll: View
+    private lateinit var wsRow: LinearLayout
 
     private var sending = false
+    private var configured = false
     private var targetCwd = ""
+    private var wsExpanded = false
     private lateinit var sheet: View
 
     // 派发目标:null = 新任务(POST /api/sessions 新建会话);非 null = 追加到已有会话(POST /api/sessions {path} 加载后 /message)
@@ -39,7 +46,6 @@ class QuickPromptActivity : Activity() {
     // 目标工作区的候选会话:null = 还没拉到(先用本地缓存),空列表 = 拉到了但该工作区没有会话
     private var targetCandidates: List<WidgetSessionState>? = null
     private var workspaces: List<WorkspaceInfo>? = null
-    private var picker: ListPopupWindow? = null
 
     // 查询走独立线程:避免慢查询排在提交前面拖住「派发中…」;随浮层实例关闭而关闭
     private val lookupExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -56,7 +62,7 @@ class QuickPromptActivity : Activity() {
         insets
     }
 
-    private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
+    private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ ->
         if (android.os.Build.VERSION.SDK_INT < 30) {
             if (rootHeight == 0) rootHeight = bottom
             applyKeyboardInset(rootHeight - bottom)
@@ -66,7 +72,7 @@ class QuickPromptActivity : Activity() {
     private fun applyKeyboardInset(keyboardPx: Int) {
         val lift = keyboardPx.coerceAtLeast(0)
         if (sheet.translationY == -lift.toFloat()) return
-        sheet.animate().translationY(-lift.toFloat()).setDuration(200).start()
+        sheet.animate().translationY(-lift.toFloat()).setDuration(180).start()
         if (lift == 0) rootHeight = 0
     }
 
@@ -81,25 +87,23 @@ class QuickPromptActivity : Activity() {
     }
 
     override fun onDestroy() {
-        picker?.dismiss()
-        picker = null
         lookupExecutor.shutdown()
         super.onDestroy()
     }
 
     private fun showFatal(e: Throwable) {
-        val wrap = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(40, 120, 40, 120)
             setBackgroundColor(0xEE161E38.toInt())
         }
-        wrap.addView(android.widget.TextView(this).apply {
+        wrap.addView(TextView(this).apply {
             text = "派活浮层初始化失败"
             setTextColor(0xFFEEF2FF.toInt())
             textSize = 18f
             setPadding(0, 0, 0, 24)
         })
-        wrap.addView(android.widget.TextView(this).apply {
+        wrap.addView(TextView(this).apply {
             text = "${e.javaClass.simpleName}: ${e.message}\n\n点任意处关闭，并发一条消息给 PiBuddy 附上这段文字即可定位修复。"
             setTextColor(0xFFA5B1CC.toInt())
             textSize = 13f
@@ -112,6 +116,7 @@ class QuickPromptActivity : Activity() {
         setContentView(R.layout.activity_quick_prompt)
 
         val cfg = WidgetStore.loadConfig(this)
+        configured = cfg.configured
         val state = WidgetStore.loadState(this)
         sheet = findViewById(R.id.qp_sheet)
         (sheet.parent as View).addOnLayoutChangeListener(layoutListener)
@@ -123,9 +128,11 @@ class QuickPromptActivity : Activity() {
         sendBtn = findViewById(R.id.qp_send)
         statusView = findViewById(R.id.qp_status)
         wsBadge = findViewById(R.id.qp_workspace)
+        wsScroll = findViewById(R.id.qp_ws_scroll)
+        wsRow = findViewById(R.id.qp_ws_row)
 
         showWorkspaceLabel()
-        wsBadge.setOnClickListener { showWorkspacePicker() }
+        wsBadge.setOnClickListener { toggleWorkspaceDrawer() }
 
         findViewById<View>(R.id.qp_scrim).setOnClickListener {
             if (!sending) finish()
@@ -139,16 +146,23 @@ class QuickPromptActivity : Activity() {
 
         renderTargets()
         renderChips()
-        if (cfg.configured) loadCandidates()
+        if (configured) loadCandidates()
 
-        if (!cfg.configured) {
+        if (!configured) {
             showError("尚未配置服务器，请先点右上角「完整对话」完成连接")
-            sendBtn.isEnabled = false
         }
+
+        inputView.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                syncSendButton()
+            }
+        })
+        syncSendButton()
 
         inputView.setOnFocusChangeListener { v, hasFocus ->
             if (!hasFocus && !sending) {
-                // 失焦即收起键盘,同步撤掉顶起偏移,避免浮层悬空
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
                 imm.hideSoftInputFromWindow(v.windowToken, 0)
                 applyKeyboardInset(0)
@@ -170,62 +184,97 @@ class QuickPromptActivity : Activity() {
         }, 60)
     }
 
-    private fun showWorkspaceLabel() {
-        wsBadge.text = "${WidgetStore.workspaceLabel(targetCwd)} ˅"
+    private fun syncSendButton() {
+        val hasText = !inputView.text?.toString()?.trim().isNullOrEmpty()
+        sendBtn.isEnabled = configured && !sending && hasText
+        sendBtn.alpha = if (sendBtn.isEnabled) 1f else 0.45f
     }
 
-    /** 点顶栏工作区胶囊切换派发目标:列表一次拉取后缓存在本实例,切换后候选会话与快捷指令都跟着换 */
-    private fun showWorkspacePicker() {
+    private fun showWorkspaceLabel() {
+        val arrow = if (wsExpanded) "˄" else "˅"
+        wsBadge.text = "${WidgetStore.workspaceLabel(targetCwd)} $arrow"
+    }
+
+    /** 内联展开/收起工作区横向胶囊栏,不弹系统弹窗也不抢输入框焦点 */
+    private fun toggleWorkspaceDrawer() {
         if (sending) return
-        val cfg = WidgetStore.loadConfig(this)
-        if (!cfg.configured) {
+        if (!configured) {
             openMainApp()
+            return
+        }
+        if (wsExpanded) {
+            wsExpanded = false
+            wsScroll.visibility = View.GONE
+            showWorkspaceLabel()
             return
         }
         val cached = workspaces
         if (cached != null) {
-            presentWorkspacePicker(cached)
+            wsExpanded = true
+            renderWorkspacePills(cached)
+            wsScroll.visibility = View.VISIBLE
+            showWorkspaceLabel()
             return
         }
         wsBadge.text = "${WidgetStore.workspaceLabel(targetCwd)} …"
+        val cfg = WidgetStore.loadConfig(this)
         lookupExecutor.execute {
             val list = WidgetClient.listWorkspaces(cfg)
             runOnUiThread {
                 if (isFinishing || isDestroyed || sending) return@runOnUiThread
-                showWorkspaceLabel()
                 if (list.isNullOrEmpty()) {
+                    showWorkspaceLabel()
                     showError("工作区列表拉取失败，请确认服务在线后重试")
                 } else {
                     workspaces = list
-                    presentWorkspacePicker(list)
+                    wsExpanded = true
+                    renderWorkspacePills(list)
+                    wsScroll.visibility = View.VISIBLE
+                    showWorkspaceLabel()
                 }
             }
         }
     }
 
-    private fun presentWorkspacePicker(list: List<WorkspaceInfo>) {
-        val labels = list.map { "${it.name}  ${it.cwd}" }
-        val popup = ListPopupWindow(this).apply {
-            setAdapter(ArrayAdapter(this@QuickPromptActivity, R.layout.qp_ws_item, android.R.id.text1, labels))
-            anchorView = wsBadge
-            width = minOf(dp(320), resources.displayMetrics.widthPixels - dp(48))
-            height = ViewGroup.LayoutParams.WRAP_CONTENT
-            isModal = false
-            setOnItemClickListener { _, _, position, _ ->
-                dismiss()
-                picker = null
-                pickWorkspace(list[position])
+    private fun renderWorkspacePills(list: List<WorkspaceInfo>) {
+        wsRow.removeAllViews()
+        list.forEachIndexed { idx, w ->
+            val selected = w.cwd == targetCwd
+            val tv = TextView(this).apply {
+                text = w.name.ifBlank { WidgetStore.workspaceLabel(w.cwd) }
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(getColor(if (selected) R.color.widget_accent_ink else R.color.widget_ink_muted))
+                setBackgroundResource(R.drawable.widget_target_bg)
+                isSelected = selected
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = dp(180)
+                minimumHeight = dp(30)
+                gravity = Gravity.CENTER
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (idx > 0) marginStart = dp(7)
+                }
+                setOnClickListener { pickWorkspace(w) }
             }
+            wsRow.addView(tv)
         }
-        picker = popup
-        popup.show()
     }
 
     private fun pickWorkspace(w: WorkspaceInfo) {
-        if (w.cwd == targetCwd) return
+        wsExpanded = false
+        wsScroll.visibility = View.GONE
+        if (w.cwd == targetCwd) {
+            showWorkspaceLabel()
+            return
+        }
         targetCwd = w.cwd
         targetSession = null
         targetCandidates = null
+        statusView.visibility = View.GONE
         showWorkspaceLabel()
         renderTargets()
         renderChips()
@@ -255,48 +304,57 @@ class QuickPromptActivity : Activity() {
     }
 
     /**
-     * 快捷指令芯片:最近在这个工作区派发过的指令(最多 3 条,长按删除);没有历史时退回三条常用模板。
-     * 派活是高频重复动作,同一工作区要发的指令往往大同小异,历史比固定模板更省打字。
+     * 快捷指令芯片:单行横向滑动,最近在本工作区派发过的指令(最多 5 条,长按删除);
+     * 没有历史时退回三条常用模板。
      */
     private fun renderChips() {
-        val row = findViewById<WrapRow>(R.id.qp_chips)
+        val row = findViewById<LinearLayout>(R.id.qp_chips)
         row.removeAllViews()
-        val history = WidgetStore.recentPrompts(this, targetCwd).take(3)
+        val history = WidgetStore.recentPrompts(this, targetCwd).take(5)
         if (history.isEmpty()) {
-            for (t in DEFAULT_CHIPS) row.addView(promptChip(t, removable = false))
+            DEFAULT_CHIPS.forEachIndexed { idx, t ->
+                row.addView(promptChip(t, removable = false, leftGap = idx > 0))
+            }
             return
         }
-        for (t in history) row.addView(promptChip(t, removable = true))
+        history.forEachIndexed { idx, t ->
+            row.addView(promptChip(t, removable = true, leftGap = idx > 0))
+        }
         val prefs = getPreferences(MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_CHIP_HINT_SHOWN, false)) {
             prefs.edit().putBoolean(KEY_CHIP_HINT_SHOWN, true).apply()
-            Toast.makeText(this, "长按指令芯片可删除", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "长按历史指令芯片可删除", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun promptChip(text: String, removable: Boolean): TextView {
-        val tv = TextView(this)
-        tv.text = if (text.length > 16) text.take(16) + "…" else text
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        tv.setTextColor(getColor(R.color.widget_ink_muted))
-        tv.setBackgroundResource(R.drawable.widget_chip_bg)
-        tv.maxLines = 1
-        tv.ellipsize = android.text.TextUtils.TruncateAt.END
-        tv.maxWidth = dp(220)
-        tv.minimumHeight = dp(28)
-        tv.gravity = Gravity.CENTER
-        tv.setPadding(dp(10), 0, dp(10), 0)
-        tv.setOnClickListener { fillInput(text) }
-        if (removable) {
-            tv.setOnLongClickListener {
-                if (sending) return@setOnLongClickListener true
-                WidgetStore.removeRecentPrompt(this, targetCwd, text)
-                renderChips()
-                true
+    private fun promptChip(text: String, removable: Boolean, leftGap: Boolean): TextView =
+        TextView(this).apply {
+            this.text = if (text.length > 16) text.take(16) + "…" else text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(getColor(R.color.widget_ink_muted))
+            setBackgroundResource(R.drawable.widget_chip_bg)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(200)
+            minimumHeight = dp(28)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (leftGap) marginStart = dp(7)
+            }
+            setOnClickListener { fillInput(text) }
+            if (removable) {
+                setOnLongClickListener {
+                    if (sending) return@setOnLongClickListener true
+                    WidgetStore.removeRecentPrompt(this@QuickPromptActivity, targetCwd, text)
+                    renderChips()
+                    true
+                }
             }
         }
-        return tv
-    }
 
     private fun fillInput(text: String) {
         if (sending) return
@@ -319,12 +377,13 @@ class QuickPromptActivity : Activity() {
         }
 
         sending = true
-        picker?.dismiss()
-        picker = null
+        wsExpanded = false
+        wsScroll.visibility = View.GONE
+        showWorkspaceLabel()
         statusView.visibility = View.GONE
-        sendBtn.isEnabled = false
         sendBtn.text = "派发中…"
         inputView.isEnabled = false
+        syncSendButton()
 
         val appCtx = applicationContext
         val cwd = targetCwd
@@ -352,7 +411,6 @@ class QuickPromptActivity : Activity() {
                     cwd = result.cwd,
                     workspaceName = WidgetStore.workspaceLabel(result.cwd),
                     sessionId = result.sessionId,
-                    // 已有会话保留原标题,新会话才用指令首句当标题
                     sessionName = target?.name?.takeIf { it.isNotBlank() } ?: summary,
                     sessionPath = result.path,
                     lastUser = summary,
@@ -374,9 +432,9 @@ class QuickPromptActivity : Activity() {
                     is QuickPromptResult.Error -> {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         sending = false
-                        sendBtn.isEnabled = true
                         sendBtn.text = "发送"
                         inputView.isEnabled = true
+                        syncSendButton()
                         showError(result.message)
                     }
                 }
@@ -384,20 +442,20 @@ class QuickPromptActivity : Activity() {
         }
     }
 
-    /** 目标胶囊:首枚「＋ 新任务」,其后运行中(带圆点)→最近会话;单选,选中即高亮 */
+    /** 目标胶囊:单行横向滑动,首枚「＋ 新任务」,其后运行中(带 ▶)→最近会话;单选,选中即高亮 */
     private fun renderTargets() {
-        val row = findViewById<WrapRow>(R.id.qp_targets)
+        val row = findViewById<LinearLayout>(R.id.qp_targets)
         row.removeAllViews()
         val cur = targetSession
         val candidates = (targetCandidates ?: cachedCandidates())
             .distinctBy { it.id.ifBlank { it.path } }
-            .take(5)
+            .take(6)
 
-        row.addView(targetChip("＋ 新任务", null, cur == null))
+        row.addView(targetChip("＋ 新任务", null, cur == null, leftGap = false))
         for (s in candidates) {
             val label = s.primaryTitle.ifBlank { "未命名会话" }
             val selected = cur != null && (cur.id.ifBlank { cur.path }) == s.id.ifBlank { s.path }
-            row.addView(targetChip(label, s, selected))
+            row.addView(targetChip(label, s, selected, leftGap = true))
         }
 
         val hint = findViewById<TextView>(R.id.qp_target_hint)
@@ -407,33 +465,39 @@ class QuickPromptActivity : Activity() {
             inputView.hint = "给 PiBuddy 派发新任务，发送后在后台执行…"
         } else {
             hint.text = buildString {
-                append(WidgetStore.workspaceLabel(t.cwd))
+                if (t.kind == WidgetSessionState.KIND_RUNNING) append("运行中(排队为 followUp)") else append("追问该会话")
                 if (t.lastUser.isNotBlank()) append(" · 上次：").append(t.lastUser)
-                if (t.kind == WidgetSessionState.KIND_RUNNING) append(" · 运行中，发送后排队为 followUp")
             }
             hint.visibility = View.VISIBLE
             inputView.hint = "追加指令到「${t.primaryTitle.ifBlank { "该会话" }}」…"
         }
     }
 
-    private fun targetChip(label: String, s: WidgetSessionState?, selected: Boolean): TextView {
-        val tv = TextView(this)
-        tv.text = if (s != null && s.kind == WidgetSessionState.KIND_RUNNING) "▶ $label" else label
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        tv.setTextColor(if (selected) getColor(R.color.widget_accent_ink) else getColor(R.color.widget_ink_muted))
-        tv.setBackgroundResource(R.drawable.widget_target_bg)
-        tv.isSelected = selected
-        tv.maxLines = 1
-        tv.ellipsize = android.text.TextUtils.TruncateAt.END
-        tv.maxWidth = dp(200)
-        tv.setPadding(dp(12), dp(7), dp(12), dp(7))
-        tv.setOnClickListener {
-            if (sending) return@setOnClickListener
-            targetSession = s
-            renderTargets()
+    private fun targetChip(label: String, s: WidgetSessionState?, selected: Boolean, leftGap: Boolean): TextView =
+        TextView(this).apply {
+            text = if (s != null && s.kind == WidgetSessionState.KIND_RUNNING) "▶ $label" else label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(if (selected) getColor(R.color.widget_accent_ink) else getColor(R.color.widget_ink_muted))
+            setBackgroundResource(R.drawable.widget_target_bg)
+            isSelected = selected
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(180)
+            minimumHeight = dp(32)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (leftGap) marginStart = dp(7)
+            }
+            setOnClickListener {
+                if (sending) return@setOnClickListener
+                targetSession = s
+                renderTargets()
+            }
         }
-        return tv
-    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 

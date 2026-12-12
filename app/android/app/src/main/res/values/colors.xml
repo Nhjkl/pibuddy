@@ -39,6 +39,22 @@
     <color name="widget_chip_stroke">#1A0F172A</color>
     <color name="widget_icon_btn_bg">#120F172A</color>
     <color name="widget_icon_btn_pressed">#260F172A</color>
+    <color name="widget_add_btn_bg">#1E06B6D4</color>
+    <color name="widget_add_btn_pressed">#3806B6D4</color>
+
+    <!-- 列表行语义柔和底(无硬框,以空间与柔和色相分出待决策/运行中/最近三层重心) -->
+    <color name="widget_row_ask_bg">#1CF59E0B</color>
+    <color name="widget_row_ask_pressed">#30F59E0B</color>
+    <color name="widget_row_run_bg">#1706B6D4</color>
+    <color name="widget_row_run_pressed">#2B06B6D4</color>
+    <color name="widget_row_recent_bg">#0C0F172A</color>
+    <color name="widget_row_recent_pressed">#1A0F172A</color>
+
+    <!-- 运行中实时工具胶囊 & 浮层抓手 -->
+    <color name="widget_tool_bg">#1706B6D4</color>
+    <color name="widget_tool_ink">#0E7490</color>
+    <color name="widget_handle">#280F172A</color>
+
     <!-- 「确认停止?」按钮(危险动作)配色 -->
     <color name="widget_danger">#B91C1C</color>
     <color name="widget_danger_fill">#1EFECACA</color>

@@ -3,26 +3,26 @@
     android:id="@+id/widget_run_item_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/widget_session_row_bg"
+    android:background="@drawable/widget_row_recent_bg"
     android:gravity="center_vertical"
-    android:minHeight="36dp"
+    android:minHeight="40dp"
     android:orientation="horizontal"
-    android:paddingLeft="10dp"
-    android:paddingTop="6dp"
-    android:paddingRight="8dp"
-    android:paddingBottom="6dp">
+    android:paddingLeft="11dp"
+    android:paddingTop="7dp"
+    android:paddingRight="9dp"
+    android:paddingBottom="7dp">
 
     <ImageView
         android:id="@+id/widget_run_item_dot"
-        android:layout_width="6dp"
-        android:layout_height="6dp"
+        android:layout_width="7dp"
+        android:layout_height="7dp"
         android:contentDescription="@null"
         android:src="@drawable/widget_dot_running" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="8dp"
+        android:layout_marginLeft="9dp"
         android:layout_marginRight="6dp"
         android:layout_weight="1"
         android:orientation="vertical">
@@ -62,7 +62,7 @@
                 android:layout_marginLeft="6dp"
                 android:maxLines="1"
                 android:textColor="@color/widget_ink_faint"
-                android:textSize="10sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
@@ -71,7 +71,7 @@
             android:id="@+id/widget_run_item_sub"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="2.5dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/widget_ink_muted"

@@ -22,6 +22,7 @@ class PiBuddyWidgetService : RemoteViewsService() {
         const val MODE_RUNNING = "running"
         const val MODE_UNIFIED = "unified"
         const val MODE_BESIDE_ASK = "beside_ask"
+        const val MODE_BESIDE_RUNNING = "beside_running"
 
         /**
          * 列表行不再逐行标工作区时把宽度全让给文本:全部同一工作区时顶栏已显示。
@@ -57,15 +58,34 @@ class PiBuddyWidgetService : RemoteViewsService() {
         fun buildSessionRow(context: Context, session: WidgetSessionState, showWs: Boolean): RemoteViews {
             val now = System.currentTimeMillis()
             val row = RemoteViews(context.packageName, R.layout.widget_session_item)
+            val rowBg = when (session.kind) {
+                WidgetSessionState.KIND_ASK -> R.drawable.widget_row_ask_bg
+                WidgetSessionState.KIND_RUNNING -> R.drawable.widget_row_run_bg
+                else -> R.drawable.widget_row_recent_bg
+            }
+            row.setInt(R.id.widget_run_item_root, "setBackgroundResource", rowBg)
+
             val title = when {
                 session.kind == WidgetSessionState.KIND_ASK -> session.name.ifBlank { "等待你的选择" }
                 else -> session.primaryTitle.ifBlank { if (session.kind == WidgetSessionState.KIND_RECENT) "最近会话" else "未命名会话" }
             }
             row.setTextViewText(R.id.widget_run_item_name, title)
-            val sub = if (session.kind == WidgetSessionState.KIND_ASK) session.lastUser else session.secondaryText
+
+            val activeTool = if (session.kind == WidgetSessionState.KIND_RUNNING) session.tool.trim() else ""
+            val sub = when {
+                activeTool.isNotEmpty() -> "⚡ ${activeTool.take(36)}"
+                session.kind == WidgetSessionState.KIND_ASK -> session.lastUser
+                else -> session.secondaryText
+            }
             if (sub.isNotBlank()) {
                 row.setViewVisibility(R.id.widget_run_item_sub, View.VISIBLE)
                 row.setTextViewText(R.id.widget_run_item_sub, sub)
+                row.setTextColor(
+                    R.id.widget_run_item_sub,
+                    context.getColor(
+                        if (activeTool.isNotEmpty()) R.color.widget_tool_ink else R.color.widget_ink_muted,
+                    ),
+                )
             } else {
                 row.setViewVisibility(R.id.widget_run_item_sub, View.GONE)
             }
@@ -151,6 +171,10 @@ private class RunningSessionsFactory(
         val list = when (mode) {
             PiBuddyWidgetService.MODE_UNIFIED -> WidgetStore.unifiedTaskItems(state)
             PiBuddyWidgetService.MODE_BESIDE_ASK -> state.ask?.let { WidgetStore.itemsBesideAsk(state, it) } ?: emptyList()
+            PiBuddyWidgetService.MODE_BESIDE_RUNNING -> {
+                val primarySid = state.runningSessions.firstOrNull()?.id?.ifBlank { null } ?: state.sessionId
+                WidgetStore.itemsBesideRunning(state, primarySid)
+            }
             else -> state.runningSessions
         }
         val used = HashSet<Long>(list.size)

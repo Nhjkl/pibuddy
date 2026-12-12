@@ -4,4 +4,13 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- 仅 debug 构建:小组件尺寸预览 + 截图导出(adb 启动),不进 release -->
+    <application>
+        <activity
+            android:name=".WidgetPreviewActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+    </application>
 </manifest>

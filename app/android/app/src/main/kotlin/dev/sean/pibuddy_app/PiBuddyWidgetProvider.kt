@@ -84,11 +84,14 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         cancelFollowUpAlarm(context)
     }
 
-    /** 列表区形态:无列表 / 4×2 并发运行列表 / 大卡统一任务合流 / 决策卡下方的其它会话 */
-    private enum class ListMode { NONE, RUNNING, UNIFIED, BESIDE_ASK }
+    /** 列表区形态:无列表 / 4×2 并发运行列表 / 大卡空闲任务流 / 大卡运行焦点下方其它会话 / 决策卡下方其它会话 */
+    private enum class ListMode { NONE, RUNNING, UNIFIED, BESIDE_RUNNING, BESIDE_ASK }
 
     companion object {
-        private const val LARGE_MIN_HEIGHT_DP = 180
+        /** 4×3/4×4 大卡最小高度阈值(dp):OriginOS 4×2 高格约 224dp,250dp 确保 4×2 走焦点单卡、4×3(336dp)+ 走焦点+任务流 */
+        private const val LARGE_MIN_HEIGHT_DP = 250
+        /** AOSP 紧凑 4×2 高度上限(dp):约 110dp,空间极紧,决策卡保持单行横排 */
+        private const val COMPACT_MAX_HEIGHT_DP = 155
         /** 轮询间隔:亮屏 30s(盯着桌面看进度,完成/决策卡最坏晚半分钟),息屏 150s(Doze 下还会被压到维护窗口) */
         private const val POLL_SCREEN_ON_MS = 30_000L
         private const val POLL_SCREEN_OFF_MS = 150_000L
@@ -454,21 +457,29 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             return if (unread != next.unreadCount) next.copy(unreadCount = unread) else next
         }
 
-        private fun isLargeWidget(context: Context, appWidgetId: Int): Boolean {
+        private fun widgetHeightDp(context: Context, appWidgetId: Int): Int {
             val opts = try {
                 AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
             } catch (_: Throwable) {
-                return false
+                return 0
             }
-            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            return minH >= LARGE_MIN_HEIGHT_DP
+            return opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        }
+
+        private fun isLargeWidget(context: Context, appWidgetId: Int): Boolean =
+            widgetHeightDp(context, appWidgetId) >= LARGE_MIN_HEIGHT_DP
+
+        private fun isCompactWidget(context: Context, appWidgetId: Int): Boolean {
+            val h = widgetHeightDp(context, appWidgetId)
+            return h in 1 until COMPACT_MAX_HEIGHT_DP
         }
 
         /**
          * 计算某小组件实例的列表形态与条目:
-         * - 决策卡:小卡走单卡;大卡把其它会话(其它决策卡 / 运行中 / 最近)排在其下方;
+         * - 决策卡:4×2 走单卡;4×3/4×4 大卡把其它会话(其它决策卡 / 运行中 / 最近)排在决策卡下方;
          * - 离线 / 未配置:走单卡形态;
-         * - 4×3/4×4 大卡:展示「待决策 → 运行中 → 最近」合流任务列表(至少 1 条即显示,消灭大卡留白);
+         * - 4×3/4×4 大卡运行中:顶部保留焦点运行任务(含实时工具/计时/停止钮),下方排其它运行与最近会话;
+         * - 4×3/4×4 大卡空闲:展示最近会话合流列表(至少 1 条即显示,消灭大卡留白);
          * - 4×2 小卡:仅在 2 个以上并发运行会话时展示运行列表。
          */
         private fun listModeFor(
@@ -484,6 +495,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             }
             if (state.status == "unconfigured" || state.status == "offline") return ListMode.NONE to emptyList()
             if (isLargeWidget(context, appWidgetId)) {
+                if (state.status == "running") {
+                    val primarySid = state.runningSessions.firstOrNull()?.id?.ifBlank { null } ?: state.sessionId
+                    val beside = WidgetStore.itemsBesideRunning(state, primarySid)
+                    return if (beside.isNotEmpty()) ListMode.BESIDE_RUNNING to beside else ListMode.NONE to emptyList()
+                }
                 val unified = WidgetStore.unifiedTaskItems(state)
                 if (unified.isNotEmpty()) return ListMode.UNIFIED to unified
                 return ListMode.NONE to emptyList()
@@ -523,6 +539,8 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 WidgetStore.hasOfflineContent(state)
             val st = if (keepContent) state.copy(status = state.offlineFrom) else state
             val large = isLargeWidget(context, appWidgetId)
+            val compact = isCompactWidget(context, appWidgetId)
+            val now = System.currentTimeMillis()
 
             // 顶栏「+」原生秒开派活浮层
             val addIntent = Intent(context, QuickPromptActivity::class.java).apply {
@@ -559,20 +577,30 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
 
             val (mode, listItems) = listModeFor(context, appWidgetId, st)
             val listMode = mode != ListMode.NONE
-            // 列表是中区的一个子视图:纯列表形态收起标题区,决策卡下方列表则保留(各收成一行)
+            // 列表是中区的一个子视图:纯列表形态收起标题区,焦点+列表形态保留顶部焦点区
             rv.setViewVisibility(R.id.widget_body, View.VISIBLE)
             rv.setViewVisibility(R.id.widget_running_list, if (listMode) View.VISIBLE else View.GONE)
             val titleGone = mode == ListMode.RUNNING || mode == ListMode.UNIFIED
+            val besideMode = mode == ListMode.BESIDE_ASK || mode == ListMode.BESIDE_RUNNING
             rv.setViewVisibility(R.id.widget_title, if (titleGone) View.GONE else View.VISIBLE)
             if (titleGone) rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
             // RemoteViews 是在桌面已有的视图上 reapply:本轮没显式设置的属性会沿用上一轮的值,
-            // 所以所有会随状态切换的属性每轮都要复位(透明度/停止钮/标题区位置/行数)
+            // 所以所有会随状态切换的属性每轮都要复位(透明度/停止钮/工具胶囊/纵向选项/计时器/标题区位置与行数)
             rv.setFloat(R.id.widget_body, "setAlpha", 1f)
             rv.setViewVisibility(R.id.widget_action2, View.GONE)
-            rv.setInt(R.id.widget_body, "setGravity", if (titleGone) Gravity.TOP else Gravity.CENTER_VERTICAL)
-            val besideAsk = mode == ListMode.BESIDE_ASK
-            rv.setInt(R.id.widget_title, "setMaxLines", if (besideAsk) 1 else 2)
-            rv.setInt(R.id.widget_subtitle, "setMaxLines", if (besideAsk) 1 else 2)
+            rv.setViewVisibility(R.id.widget_tool_pill, View.GONE)
+            rv.setViewVisibility(R.id.widget_options_stack, View.GONE)
+            rv.setViewVisibility(R.id.widget_options, View.GONE)
+            rv.setViewVisibility(R.id.widget_opt_reply, View.GONE)
+            stopChrono(rv, R.id.widget_badge_chrono)
+            stopChrono(rv, R.id.widget_chrono)
+            rv.setInt(
+                R.id.widget_body,
+                "setGravity",
+                if (titleGone || besideMode) Gravity.TOP else Gravity.CENTER_VERTICAL,
+            )
+            rv.setInt(R.id.widget_title, "setMaxLines", if (besideMode || compact) 1 else 2)
+            rv.setInt(R.id.widget_subtitle, "setMaxLines", if (besideMode || compact) 1 else 2)
             if (listMode) bindSessionList(context, rv, mode, listItems, appWidgetId)
 
             // 按状态切换语义卡片底板、状态徽章与运行微光条
@@ -634,37 +662,91 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val clockLabel = clockTime(st.updatedAt)
             val ask = st.ask
             if (st.status == "ask" && ask != null) {
+                val quickAskPi = buildQuickAskPendingIntent(context, ask)
+                val hasCountdown = !offline && ask.deadline != null && ask.deadline > now
+                if (hasCountdown) {
+                    startCountDownChrono(rv, R.id.widget_badge_chrono, ask.deadline!! - now)
+                }
+
+                val useStack = ask.options.isNotEmpty() && ask.reqId.isNotBlank() &&
+                    shouldStackAskOptions(ask, large, compact)
                 rv.setTextViewText(R.id.widget_title, ask.title.ifBlank { "等待你的选择" })
-                val askSub = buildAskHint(ask, st.askCount)
-                if (askSub != null) {
-                    rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
-                    rv.setTextViewText(R.id.widget_subtitle, askSub)
+                if (useStack && !large) {
+                    // 4×2 纵向选项时标题收成 1 行、省略重复副标题,把空间完整让给不截断的选项胶囊
+                    rv.setInt(R.id.widget_title, "setMaxLines", 1)
+                    rv.setInt(R.id.widget_body, "setGravity", Gravity.TOP)
+                    val compactHint = ask.hint.takeIf { it.isNotBlank() && ask.options.size <= 2 }
+                    if (compactHint != null) {
+                        rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
+                        rv.setInt(R.id.widget_subtitle, "setMaxLines", 1)
+                        rv.setTextViewText(R.id.widget_subtitle, compactHint)
+                    } else {
+                        rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+                    }
                 } else {
-                    rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+                    val askSub = buildAskHint(ask, st.askCount, hasBadgeChrono = hasCountdown)
+                    if (askSub != null) {
+                        rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
+                        rv.setTextViewText(R.id.widget_subtitle, askSub)
+                    } else {
+                        rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+                    }
                 }
 
                 if (!banner.isNullOrBlank()) {
                     rv.setViewVisibility(R.id.widget_options, View.GONE)
+                    rv.setViewVisibility(R.id.widget_options_stack, View.GONE)
                     rv.setViewVisibility(R.id.widget_footer, View.GONE)
                     rv.setViewVisibility(R.id.widget_banner, View.VISIBLE)
                     rv.setTextViewText(R.id.widget_banner, banner)
+                } else if (useStack) {
+                    rv.setViewVisibility(R.id.widget_banner, View.GONE)
+                    rv.setViewVisibility(R.id.widget_options, View.GONE)
+                    rv.setViewVisibility(R.id.widget_options_stack, View.VISIBLE)
+                    bindAskStackOptions(context, rv, ask, quickAskPi)
+                    if (large) {
+                        rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
+                        val footMeta = when {
+                            hasCountdown -> "倒计时结束将自动选推荐"
+                            st.askCount > 1 -> "另有 ${st.askCount - 1} 张决策卡排队"
+                            ask.options.size > 3 -> "共 ${ask.options.size} 个选项 · 可自定义回复"
+                            else -> "点选立即生效 · 可自定义回复"
+                        }
+                        rv.setTextViewText(R.id.widget_meta, footMeta)
+                        bindFooterAction(
+                            context,
+                            rv,
+                            R.id.widget_action,
+                            if (ask.options.size > 3) "全部 / 回复" else "自定义回复",
+                            highlighted = false,
+                            pi = quickAskPi,
+                        )
+                    } else {
+                        // 4×2 堆叠 2 个长选项时收起底栏避免纵向裁切,点标题区秒开原生回复浮层
+                        rv.setViewVisibility(R.id.widget_footer, View.GONE)
+                        rv.setOnClickPendingIntent(R.id.widget_body, quickAskPi)
+                    }
                 } else if (ask.options.isNotEmpty() && ask.reqId.isNotBlank()) {
                     rv.setViewVisibility(R.id.widget_banner, View.GONE)
                     rv.setViewVisibility(R.id.widget_footer, View.GONE)
+                    rv.setViewVisibility(R.id.widget_options_stack, View.GONE)
                     rv.setViewVisibility(R.id.widget_options, View.VISIBLE)
-                    bindAskOptions(context, rv, ask, openPi)
+                    rv.setOnClickPendingIntent(R.id.widget_body, quickAskPi)
+                    bindAskOptions(context, rv, ask, compact, quickAskPi)
                 } else {
                     rv.setViewVisibility(R.id.widget_banner, View.GONE)
                     rv.setViewVisibility(R.id.widget_options, View.GONE)
+                    rv.setViewVisibility(R.id.widget_options_stack, View.GONE)
                     rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
                     rv.setTextViewText(
                         R.id.widget_meta,
-                        if (timeLabel.isNotEmpty()) "点击进入查看全部选项 · $timeLabel" else "点击进入查看全部选项",
+                        if (timeLabel.isNotEmpty()) "点击查看完整选项 · $timeLabel" else "点击查看完整选项",
                     )
                     bindFooterAction(context, rv, R.id.widget_action, "去选择 →", highlighted = true, pi = openPi)
                 }
             } else {
                 rv.setViewVisibility(R.id.widget_options, View.GONE)
+                rv.setViewVisibility(R.id.widget_options_stack, View.GONE)
                 if (!titleGone) rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
                 if (!banner.isNullOrBlank()) {
                     rv.setViewVisibility(R.id.widget_footer, View.GONE)
@@ -691,38 +773,64 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         context,
                         rv,
                         R.id.widget_action,
-                        if (st.status == "running") "打开 →" else "派发任务",
-                        highlighted = st.status == "idle" && st.unreadCount == 0,
+                        if (st.status == "running") "打开 →" else if (st.unreadCount > 0) "查看结果 →" else "＋ 派活",
+                        highlighted = st.status == "idle",
                         pi = if (st.status == "idle" && st.unreadCount == 0) addPi else openPi,
                     )
                 } else when (st.status) {
                     "running" -> {
-                        val (title, promptSub) = resolveTitleAndPrompt(st, "AI 任务执行中")
-                        rv.setTextViewText(R.id.widget_title, title)
-                        rv.setTextViewText(
-                            R.id.widget_subtitle,
-                            promptSub.ifBlank {
-                                if (st.unreadCount > 0) {
-                                    "另有 ${st.unreadCount} 条完成结果待查看"
-                                } else {
-                                    "正在后台持续处理，点开看实时输出"
-                                }
-                            },
-                        )
-                        val elapsed = WidgetStore.elapsedLabel(st.runStartedAt, System.currentTimeMillis())
-                        val extra = when {
-                            st.unreadCount > 0 ->
-                                if (timeLabel.isNotEmpty()) "另有 ${st.unreadCount} 条未读 · $timeLabel" else "另有 ${st.unreadCount} 条未读"
-                            timeLabel.isNotEmpty() -> "已同步 · $timeLabel"
-                            else -> "持续同步中"
+                        val primaryRun = st.runningSessions.firstOrNull()
+                        val focusSid = primaryRun?.id?.ifBlank { null } ?: st.sessionId
+                        val focusStartedAt = primaryRun?.startedAt?.takeIf { it > 0L } ?: st.runStartedAt
+                        val focusTool = primaryRun?.tool?.trim()?.ifBlank { null } ?: st.tool.trim()
+                        val (title, promptSub) = if (primaryRun != null) {
+                            primaryRun.primaryTitle.ifBlank { "AI 任务执行中" } to primaryRun.secondaryText
+                        } else {
+                            resolveTitleAndPrompt(st, "AI 任务执行中")
                         }
-                        // 小卡底栏要同时放下「停止」与「查看进度」,元信息只留最短的时长
-                        val tool = st.tool.trim()
+                        rv.setTextViewText(R.id.widget_title, title)
+
+                        if (focusTool.isNotBlank()) {
+                            rv.setViewVisibility(R.id.widget_tool_pill, View.VISIBLE)
+                            rv.setTextViewText(R.id.widget_tool_pill, "⚡ ${focusTool.take(36)}")
+                            if (compact || mode == ListMode.BESIDE_RUNNING) {
+                                // 紧凑卡或大卡焦点+列表态:工具胶囊已承担实时状态,省略副标题避免挤压列表
+                                rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+                            } else if (promptSub.isNotBlank()) {
+                                rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
+                                rv.setInt(R.id.widget_subtitle, "setMaxLines", 1)
+                                rv.setTextViewText(R.id.widget_subtitle, promptSub)
+                            } else {
+                                rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+                            }
+                        } else {
+                            rv.setViewVisibility(R.id.widget_tool_pill, View.GONE)
+                            rv.setViewVisibility(R.id.widget_subtitle, View.VISIBLE)
+                            rv.setTextViewText(
+                                R.id.widget_subtitle,
+                                promptSub.ifBlank {
+                                    if (st.unreadCount > 0) {
+                                        "另有 ${st.unreadCount} 条完成结果待查看"
+                                    } else {
+                                        "正在思考与组织回复，点开看实时输出"
+                                    }
+                                },
+                            )
+                        }
+
+                        // 底栏实时跳秒计时器(零耗电原生 Chronometer)
+                        val hasChrono = !offline && focusStartedAt > 0L
+                        if (hasChrono) {
+                            startElapsedChrono(rv, R.id.widget_chrono, now - focusStartedAt)
+                        }
                         val meta = when {
-                            !large -> if (elapsed.isNotEmpty()) "已运行 $elapsed" else timeLabel
-                            elapsed.isNotEmpty() && tool.isNotBlank() -> "正在执行：${tool.take(28)} · $elapsed"
-                            elapsed.isNotEmpty() -> "已运行 $elapsed · $extra"
-                            else -> extra
+                            hasChrono && mode == ListMode.BESIDE_RUNNING -> "另有 ${listItems.size} 条"
+                            hasChrono && st.unreadCount > 0 -> "· ${st.unreadCount} 未读"
+                            hasChrono && focusTool.isBlank() -> "思考中"
+                            hasChrono -> ""
+                            focusTool.isBlank() && timeLabel.isNotEmpty() -> "思考中 · $timeLabel"
+                            timeLabel.isNotEmpty() -> "同步于 $timeLabel"
+                            else -> "持续同步中"
                         }
                         rv.setTextViewText(R.id.widget_meta, meta)
                         bindFooterAction(
@@ -733,7 +841,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             highlighted = true,
                             pi = openPi,
                         )
-                        bindStopButton(context, rv, state, offline)
+                        bindStopButton(context, rv, focusSid, offline)
                     }
                     "idle" -> {
                         if (st.unreadCount > 0) {
@@ -756,13 +864,13 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                             rv.setTextViewText(R.id.widget_title, title)
                             rv.setTextViewText(
                                 R.id.widget_subtitle,
-                                promptSub.ifBlank { "服务在线 · 点右上角 + 快速派发新任务" },
+                                promptSub.ifBlank { "服务在线 · 点右下角即可快速派发新任务" },
                             )
                             rv.setTextViewText(
                                 R.id.widget_meta,
-                                if (clockLabel.isNotEmpty()) "上次同步 · $clockLabel" else "服务在线",
+                                if (clockLabel.isNotEmpty()) "在线 · $clockLabel" else "服务在线",
                             )
-                            bindFooterAction(context, rv, R.id.widget_action, "打开 →", highlighted = false, pi = openPi)
+                            bindFooterAction(context, rv, R.id.widget_action, "＋ 派活", highlighted = true, pi = addPi)
                         }
                     }
                     "unconfigured" -> {
@@ -792,9 +900,44 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            if (offline && keepContent) applyOfflineOverlay(context, rv, st, refreshPi)
+            if (offline && keepContent) applyOfflineOverlay(context, rv, state, st, refreshPi, launcherPi)
 
             return rv
+        }
+
+        private fun stopChrono(rv: RemoteViews, viewId: Int) {
+            rv.setViewVisibility(viewId, View.GONE)
+            rv.setChronometer(viewId, SystemClock.elapsedRealtime(), null, false)
+        }
+
+        private fun startElapsedChrono(rv: RemoteViews, viewId: Int, elapsedMs: Long) {
+            val base = SystemClock.elapsedRealtime() - elapsedMs.coerceAtLeast(0L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                rv.setChronometerCountDown(viewId, false)
+            }
+            rv.setChronometer(viewId, base, "%s", true)
+            rv.setViewVisibility(viewId, View.VISIBLE)
+        }
+
+        private fun startCountDownChrono(rv: RemoteViews, viewId: Int, remainMs: Long) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+            val base = SystemClock.elapsedRealtime() + remainMs.coerceAtLeast(0L)
+            rv.setChronometerCountDown(viewId, true)
+            rv.setChronometer(viewId, base, "%s", true)
+            rv.setViewVisibility(viewId, View.VISIBLE)
+        }
+
+        /**
+         * 纵向堆叠判定:
+         * - 极窄卡(≤155dp):永不堆叠,走横排
+         * - 大卡(≥250dp):始终全宽纵向堆叠(3×32dp + 底栏约 235dp,完整不裁切)
+         * - 4×2(156–249dp):仅在 ≤2 项且存在超 8 字长选项时纵向堆叠 2 行(配无底栏约 160dp);
+         *   3+ 项走横排(附带「回复 / 全部(N)」按钮直开 QuickAskActivity),避免 4×2 纵向溢出裁切。
+         */
+        private fun shouldStackAskOptions(ask: WidgetAskState, large: Boolean, compact: Boolean): Boolean {
+            if (compact) return false
+            if (large) return true
+            return ask.options.size <= 2 && ask.options.any { it.length > 8 }
         }
 
         private data class OfflineCopy(
@@ -841,15 +984,35 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        /** 离线保留内容时底栏的精炼原因,避免把具体故障吞成笼统的「连接中断」 */
+        private fun shortOfflineHint(state: WidgetState): String = when (state.offlineKind) {
+            FailKind.AUTH.name -> "Token 已失效"
+            FailKind.OUTDATED.name -> "服务端需重启"
+            FailKind.SERVER.name -> "服务端出错"
+            FailKind.BAD_RESPONSE.name -> "响应异常"
+            else -> {
+                val r = state.offlineReason
+                when {
+                    r.contains("超时") -> "连接超时"
+                    r.contains("解析") -> "地址无法解析"
+                    r.contains("TLS") -> "证书校验失败"
+                    r.contains("连不上") -> "服务未启动"
+                    else -> "连接中断"
+                }
+            }
+        }
+
         /**
-         * 掉线叠加层:保留掉线前的标题/列表(压暗),徽章改「未连接」,收起无法使用的选项与停止钮,
-         * 底栏换成「重试 →」与下一次自动重试的时刻。
+         * 掉线叠加层:保留掉线前的标题/列表(压暗),徽章改「未连接」,收起无法使用的选项、停止钮与计时器,
+         * 底栏给出精炼故障原因与可执行的恢复动作(Token 失效直达 App,其它一键重试)。
          */
         private fun applyOfflineOverlay(
             context: Context,
             rv: RemoteViews,
+            raw: WidgetState,
             st: WidgetState,
             refreshPi: PendingIntent,
+            launcherPi: PendingIntent,
         ) {
             rv.setInt(android.R.id.background, "setBackgroundResource", R.drawable.widget_bg)
             rv.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.widget_badge_offline)
@@ -857,41 +1020,56 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setTextViewText(R.id.widget_status, "未连接")
             rv.setTextColor(R.id.widget_status, context.getColor(R.color.widget_status_offline))
             rv.setViewVisibility(R.id.widget_running_bar, View.GONE)
+            rv.setViewVisibility(R.id.widget_action2, View.GONE)
+            stopChrono(rv, R.id.widget_badge_chrono)
+            stopChrono(rv, R.id.widget_chrono)
             rv.setFloat(R.id.widget_body, "setAlpha", 0.6f)
 
             val clock = clockTime(System.currentTimeMillis())
+            val hint = shortOfflineHint(raw)
+            val needsApp = raw.offlineKind == FailKind.AUTH.name
+            val meta = if (clock.isNotEmpty()) "$hint · $clock" else "$hint · 自动重试中"
             when (st.status) {
                 "ask" -> {
                     rv.setViewVisibility(R.id.widget_options, View.GONE)
+                    rv.setViewVisibility(R.id.widget_options_stack, View.GONE)
                     rv.setViewVisibility(R.id.widget_banner, View.GONE)
                     rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
-                    rv.setTextViewText(
-                        R.id.widget_meta,
-                        if (clock.isNotEmpty()) "连接中断 · 自动重试中 · $clock" else "连接中断 · 自动重试中",
+                    rv.setOnClickPendingIntent(R.id.widget_body, if (needsApp) launcherPi else refreshPi)
+                    rv.setTextViewText(R.id.widget_meta, meta)
+                    bindFooterAction(
+                        context,
+                        rv,
+                        R.id.widget_action,
+                        if (needsApp) "去 App →" else "重试 →",
+                        highlighted = true,
+                        pi = if (needsApp) launcherPi else refreshPi,
                     )
-                    bindFooterAction(context, rv, R.id.widget_action, "重试 →", highlighted = true, pi = refreshPi)
                 }
                 "running" -> {
                     rv.setViewVisibility(R.id.widget_banner, View.GONE)
                     rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
-                    rv.setTextViewText(
-                        R.id.widget_meta,
-                        if (clock.isNotEmpty()) "连接中断 · 自动重试中 · $clock" else "连接中断 · 自动重试中",
+                    rv.setTextViewText(R.id.widget_meta, meta)
+                    bindFooterAction(
+                        context,
+                        rv,
+                        R.id.widget_action,
+                        if (needsApp) "去 App →" else "重试 →",
+                        highlighted = true,
+                        pi = if (needsApp) launcherPi else refreshPi,
                     )
-                    bindFooterAction(context, rv, R.id.widget_action, "重试 →", highlighted = true, pi = refreshPi)
                 }
                 else -> {
-                    // 空闲:保留原动作(查看结果 / 派发任务),只把元信息换成连接状态
-                    rv.setTextViewText(
-                        R.id.widget_meta,
-                        if (clock.isNotEmpty()) "未连接 · 自动重试中 · $clock" else "未连接 · 自动重试中",
-                    )
+                    rv.setTextViewText(R.id.widget_meta, meta)
+                    if (needsApp) {
+                        bindFooterAction(context, rv, R.id.widget_action, "去 App →", highlighted = true, pi = launcherPi)
+                    }
                 }
             }
         }
 
         /**
-         * 可滚动任务列表(4×2 并发运行列表 / 4×4 统一任务合流列表 / 决策卡下方的其它会话)。
+         * 可滚动任务列表(4×2 并发运行列表 / 4×4 焦点下方其它任务 / 4×4 空闲最近会话 / 决策卡下方的其它会话)。
          * Android 12+ 使用 RemoteCollectionItems 随本次 RemoteViews 内联推送,避免 ROM 杀后台后 RemoteViewsService 滞后。
          */
         private fun bindSessionList(
@@ -920,6 +1098,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         when (mode) {
                             ListMode.UNIFIED -> PiBuddyWidgetService.MODE_UNIFIED
                             ListMode.BESIDE_ASK -> PiBuddyWidgetService.MODE_BESIDE_ASK
+                            ListMode.BESIDE_RUNNING -> PiBuddyWidgetService.MODE_BESIDE_RUNNING
                             else -> PiBuddyWidgetService.MODE_RUNNING
                         },
                     )
@@ -939,8 +1118,8 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setPendingIntentTemplate(R.id.widget_running_list, templatePi)
         }
 
-        private fun bindStopButton(context: Context, rv: RemoteViews, state: WidgetState, offline: Boolean) {
-            val sid = state.sessionId.trim()
+        private fun bindStopButton(context: Context, rv: RemoteViews, rawSid: String, offline: Boolean) {
+            val sid = rawSid.trim()
             if (offline || sid.isEmpty()) return // 布局默认隐藏:离线时无法 abort,多会话列表也不提供逐条停止
             val (pendingSid, pendingAt) = WidgetStore.pendingAbort(context)
             val confirming = pendingSid == sid &&
@@ -956,7 +1135,10 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 R.id.widget_action2,
                 context.getColor(if (confirming) R.color.widget_danger else R.color.widget_ink_muted),
             )
-            if (confirming) rv.setTextViewText(R.id.widget_meta, "再次点击确认停止当前任务")
+            if (confirming) {
+                stopChrono(rv, R.id.widget_chrono)
+                rv.setTextViewText(R.id.widget_meta, "再次点击确认停止任务")
+            }
             val abortIntent = Intent(context, WidgetActionReceiver::class.java).apply {
                 action = WidgetActionReceiver.ACTION_ABORT
                 putExtra(WidgetActionReceiver.EXTRA_SID, sid)
@@ -994,33 +1176,31 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setOnClickPendingIntent(viewId, pi)
         }
 
-        private fun buildAskHint(ask: WidgetAskState, askCount: Int): String? {
-            val now = System.currentTimeMillis()
-            val deadline = ask.deadline
-            if (deadline != null && deadline > now) {
-                val sec = ((deadline - now + 500) / 1000).coerceAtLeast(1)
-                return if (sec <= 60) "约 ${sec}s 后将自动选择推荐项" else "含自动推荐倒计时 · 点击可立即选择"
-            }
+        private fun buildAskHint(ask: WidgetAskState, askCount: Int, hasBadgeChrono: Boolean): String? {
             if (ask.hint.isNotBlank()) return ask.hint
+            if (!hasBadgeChrono) {
+                val now = System.currentTimeMillis()
+                val deadline = ask.deadline
+                if (deadline != null && deadline > now) {
+                    val sec = ((deadline - now + 500) / 1000).coerceAtLeast(1)
+                    return if (sec <= 60) "约 ${sec}s 后将自动选择推荐项" else "含自动推荐倒计时 · 点击可立即选择"
+                }
+            }
             if (askCount > 1) return "当前还有 ${askCount - 1} 张决策卡排队等待"
             return null
         }
 
-        private fun bindAskOptions(
-            context: Context,
-            rv: RemoteViews,
-            ask: WidgetAskState,
-            openPi: PendingIntent,
-        ) {
-            val slotIds = intArrayOf(R.id.widget_opt_0, R.id.widget_opt_1, R.id.widget_opt_2)
+        private data class AskSlot(val label: String, val value: String?, val recommended: Boolean)
+
+        private fun buildAskSlots(ask: WidgetAskState, moreLabel: String): List<AskSlot> {
             val opts = ask.options
             val recIdx = ask.recommended.coerceIn(0, (opts.size - 1).coerceAtLeast(0))
-
-            data class Slot(val label: String, val value: String?, val recommended: Boolean)
-            val slots = mutableListOf<Slot>()
+            val slots = mutableListOf<AskSlot>()
             if (opts.size <= 3) {
                 for (i in opts.indices) {
-                    slots += Slot(opts[i], opts[i], i == recIdx)
+                    val isRec = i == recIdx
+                    val text = if (isRec) "★ ${opts[i]}" else opts[i]
+                    slots += AskSlot(text, opts[i], isRec)
                 }
             } else {
                 val chosenIndices = LinkedHashSet<Int>()
@@ -1030,11 +1210,85 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                     chosenIndices.add(i)
                 }
                 for (i in chosenIndices) {
-                    slots += Slot(opts[i], opts[i], i == recIdx)
+                    val isRec = i == recIdx
+                    val text = if (isRec) "★ ${opts[i]}" else opts[i]
+                    slots += AskSlot(text, opts[i], isRec)
                 }
-                slots += Slot("更多 →", null, false)
+                slots += AskSlot(moreLabel, null, false)
             }
+            return slots
+        }
 
+        private fun answerPendingIntent(context: Context, ask: WidgetAskState, slotIndex: Int, value: String): PendingIntent {
+            val ansIntent = Intent(context, WidgetActionReceiver::class.java).apply {
+                action = WidgetActionReceiver.ACTION_ANSWER
+                data = Uri.parse("pibuddy-widget://answer/${ask.reqId}/$slotIndex")
+                putExtra(WidgetActionReceiver.EXTRA_SID, ask.sid)
+                putExtra(WidgetActionReceiver.EXTRA_REQ_ID, ask.reqId)
+                putExtra(WidgetActionReceiver.EXTRA_VALUE, value)
+                putExtra(WidgetActionReceiver.EXTRA_CWD, ask.cwd)
+                putExtra(WidgetActionReceiver.EXTRA_PATH, ask.path)
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                2000 + slotIndex,
+                ansIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        /** 决策卡纵向全宽选项(最多 3 条,每条完整展示不截断;超过 3 条时末项直开原生 QuickAskActivity) */
+        private fun bindAskStackOptions(
+            context: Context,
+            rv: RemoteViews,
+            ask: WidgetAskState,
+            quickAskPi: PendingIntent,
+        ) {
+            val slotIds = intArrayOf(R.id.widget_stack_opt_0, R.id.widget_stack_opt_1, R.id.widget_stack_opt_2)
+            val slots = buildAskSlots(ask, "查看全部 ${ask.options.size} 个选项 / 自定义回复 →")
+            val recInk = context.getColor(R.color.widget_accent_ink)
+            val normalInk = context.getColor(R.color.widget_ink)
+            val mutedInk = context.getColor(R.color.widget_ink_muted)
+
+            for (i in slotIds.indices) {
+                val viewId = slotIds[i]
+                if (i >= slots.size) {
+                    rv.setViewVisibility(viewId, View.GONE)
+                    continue
+                }
+                val slot = slots[i]
+                rv.setViewVisibility(viewId, View.VISIBLE)
+                rv.setTextViewText(viewId, slot.label)
+                rv.setInt(
+                    viewId,
+                    "setBackgroundResource",
+                    if (slot.recommended) R.drawable.widget_opt_rec_bg else R.drawable.widget_opt_bg,
+                )
+                rv.setTextColor(
+                    viewId,
+                    when {
+                        slot.recommended -> recInk
+                        slot.value == null -> mutedInk
+                        else -> normalInk
+                    },
+                )
+                rv.setOnClickPendingIntent(
+                    viewId,
+                    if (slot.value == null) quickAskPi else answerPendingIntent(context, ask, i, slot.value),
+                )
+            }
+        }
+
+        /** 决策卡横排短选项(仅在选项简短或极窄卡片上使用;附带原生自定义回复按钮) */
+        private fun bindAskOptions(
+            context: Context,
+            rv: RemoteViews,
+            ask: WidgetAskState,
+            compact: Boolean,
+            quickAskPi: PendingIntent,
+        ) {
+            val slotIds = intArrayOf(R.id.widget_opt_0, R.id.widget_opt_1, R.id.widget_opt_2)
+            val slots = buildAskSlots(ask, "全部(${ask.options.size})")
             val recInk = context.getColor(R.color.widget_accent_ink)
             val normalInk = context.getColor(R.color.widget_ink)
             val mutedInk = context.getColor(R.color.widget_ink_muted)
@@ -1063,27 +1317,35 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                         else -> normalInk
                     },
                 )
-                if (slot.value == null) {
-                    rv.setOnClickPendingIntent(viewId, openPi)
-                } else {
-                    val ansIntent = Intent(context, WidgetActionReceiver::class.java).apply {
-                        action = WidgetActionReceiver.ACTION_ANSWER
-                        data = Uri.parse("pibuddy-widget://answer/${ask.reqId}/$i")
-                        putExtra(WidgetActionReceiver.EXTRA_SID, ask.sid)
-                        putExtra(WidgetActionReceiver.EXTRA_REQ_ID, ask.reqId)
-                        putExtra(WidgetActionReceiver.EXTRA_VALUE, slot.value)
-                        putExtra(WidgetActionReceiver.EXTRA_CWD, ask.cwd)
-                        putExtra(WidgetActionReceiver.EXTRA_PATH, ask.path)
-                    }
-                    val pi = PendingIntent.getBroadcast(
-                        context,
-                        2000 + i,
-                        ansIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    )
-                    rv.setOnClickPendingIntent(viewId, pi)
-                }
+                rv.setOnClickPendingIntent(
+                    viewId,
+                    if (slot.value == null) quickAskPi else answerPendingIntent(context, ask, i, slot.value),
+                )
             }
+
+            // 2 个短选项(或非极窄卡 3 个极短选项)右侧附带「回复」钮直开原生 QuickAskActivity
+            val showReply = slots.size <= 2 || (!compact && slots.size == 3 && ask.options.all { it.length <= 4 })
+            if (showReply) {
+                rv.setViewVisibility(R.id.widget_opt_reply, View.VISIBLE)
+                rv.setOnClickPendingIntent(R.id.widget_opt_reply, quickAskPi)
+            } else {
+                rv.setViewVisibility(R.id.widget_opt_reply, View.GONE)
+            }
+        }
+
+        private fun buildQuickAskPendingIntent(context: Context, ask: WidgetAskState): PendingIntent {
+            val intent = Intent(context, QuickAskActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                data = Uri.parse("pibuddy-widget://quick-ask/${ask.reqId}")
+                putExtra(QuickAskActivity.EXTRA_SID, ask.sid)
+                putExtra(QuickAskActivity.EXTRA_REQ_ID, ask.reqId)
+            }
+            return PendingIntent.getActivity(
+                context,
+                1004,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
         }
 
         private fun buildOpenPendingIntent(context: Context, state: WidgetState): PendingIntent {

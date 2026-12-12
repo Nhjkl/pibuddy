@@ -5,10 +5,10 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_ask"
     android:orientation="vertical"
-    android:paddingLeft="16dp"
-    android:paddingTop="13dp"
-    android:paddingRight="14dp"
-    android:paddingBottom="13dp">
+    android:paddingLeft="15dp"
+    android:paddingTop="12dp"
+    android:paddingRight="13dp"
+    android:paddingBottom="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -23,9 +23,9 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingLeft="8dp"
-            android:paddingTop="3dp"
+            android:paddingTop="3.5dp"
             android:paddingRight="9dp"
-            android:paddingBottom="3dp">
+            android:paddingBottom="3.5dp">
 
             <ImageView
                 android:layout_width="7dp"
@@ -56,11 +56,20 @@
             android:textSize="11.5sp" />
 
         <ImageView
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginRight="6dp"
+            android:background="@drawable/widget_add_btn_bg"
+            android:contentDescription="@null"
+            android:padding="7.5dp"
+            android:src="@drawable/ic_widget_add" />
+
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@drawable/widget_icon_btn_bg"
             android:contentDescription="@null"
-            android:padding="7dp"
+            android:padding="8dp"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
@@ -70,7 +79,7 @@
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="vertical"
-        android:paddingTop="4dp"
+        android:paddingTop="5dp"
         android:paddingBottom="4dp">
 
         <TextView
@@ -79,10 +88,20 @@
             android:ellipsize="end"
             android:lineSpacingExtra="2dp"
             android:maxLines="2"
-            android:text="测试已全部通过，是否现在发布新版本？"
+            android:text="测试全部通过，是否现在发布新版本？"
             android:textColor="@color/widget_ink"
-            android:textSize="14.5sp"
+            android:textSize="15.5sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="构建 arm64 APK 并自动校验接口"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -98,7 +117,7 @@
             android:background="@drawable/widget_opt_rec_bg"
             android:gravity="center"
             android:maxLines="1"
-            android:text="立即发布"
+            android:text="★ 立即发布"
             android:textColor="@color/widget_accent_ink"
             android:textSize="12.5sp"
             android:textStyle="bold" />
@@ -106,7 +125,7 @@
         <TextView
             android:layout_width="0dp"
             android:layout_height="36dp"
-            android:layout_marginLeft="7dp"
+            android:layout_marginLeft="6dp"
             android:layout_weight="1"
             android:background="@drawable/widget_opt_bg"
             android:gravity="center"
@@ -114,5 +133,18 @@
             android:text="稍后再说"
             android:textColor="@color/widget_ink"
             android:textSize="12.5sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginLeft="6dp"
+            android:background="@drawable/widget_chip_bg"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:text="回复"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="11.5sp" />
     </LinearLayout>
 </LinearLayout>

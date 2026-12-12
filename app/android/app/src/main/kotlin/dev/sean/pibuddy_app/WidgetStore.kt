@@ -512,6 +512,10 @@ object WidgetStore {
     fun itemsBesideAsk(state: WidgetState, ask: WidgetAskState): List<WidgetSessionState> =
         unifiedTaskItems(state).filterNot { it.id.isNotBlank() && it.id == ask.sid }
 
+    /** 大卡运行焦点态:顶部展示主运行任务详情(含工具与停止钮),下方列表展示其余运行中与最近任务 */
+    fun itemsBesideRunning(state: WidgetState, primarySid: String): List<WidgetSessionState> =
+        unifiedTaskItems(state).filterNot { primarySid.isNotBlank() && it.id == primarySid }
+
     /** 掉线后是否还有值得保留展示的内容(没有就退回通用离线卡并说明原因) */
     fun hasOfflineContent(state: WidgetState): Boolean =
         state.ask != null ||

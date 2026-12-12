@@ -5,12 +5,12 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:paddingLeft="16dp"
-    android:paddingTop="13dp"
-    android:paddingRight="14dp"
-    android:paddingBottom="13dp">
+    android:paddingLeft="15dp"
+    android:paddingTop="12dp"
+    android:paddingRight="13dp"
+    android:paddingBottom="12dp">
 
-    <!-- 顶栏: 语义状态徽章 + 工作区/会话作用域 + 32dp 按压态刷新钮 -->
+    <!-- 顶栏: 语义状态徽章(含实时计时器) + 工作区作用域 + 主动作「+」派活钮 + 刷新钮 -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
@@ -26,9 +26,9 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingLeft="8dp"
-            android:paddingTop="3dp"
+            android:paddingTop="3.5dp"
             android:paddingRight="9dp"
-            android:paddingBottom="3dp">
+            android:paddingBottom="3.5dp">
 
             <ImageView
                 android:id="@+id/widget_dot"
@@ -44,10 +44,22 @@
                 android:layout_marginLeft="5dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="空闲就绪"
+                android:text="在线就绪"
                 android:textColor="@color/widget_status_idle"
                 android:textSize="11sp"
                 android:textStyle="bold" />
+
+            <!-- 原生实时倒计时/正计时(零耗电跳秒,仅在决策卡含倒计时时启用) -->
+            <Chronometer
+                android:id="@+id/widget_badge_chrono"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="5dp"
+                android:maxLines="1"
+                android:textColor="@color/widget_status_ask"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </LinearLayout>
 
         <TextView
@@ -65,26 +77,25 @@
 
         <ImageView
             android:id="@+id/widget_quick_add"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginRight="6dp"
-            android:background="@drawable/widget_icon_btn_bg"
+            android:background="@drawable/widget_add_btn_bg"
             android:contentDescription="@string/widget_add_desc"
-            android:padding="7dp"
+            android:padding="7.5dp"
             android:src="@drawable/ic_widget_add" />
 
         <ImageView
             android:id="@+id/widget_refresh"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@drawable/widget_icon_btn_bg"
             android:contentDescription="@string/widget_refresh_desc"
-            android:padding="7dp"
+            android:padding="8dp"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <!-- 中区: 决策卡问题 / 当前运行态主副标题 (整块点击直跳会话);
-         任务列表是中区的第三个子视图:纯列表形态收起标题区,决策卡下方列表则保留标题区 -->
+    <!-- 中区: 主标题 / 实时工具胶囊 / 副标题 / 纵向全宽选项 / 任务合流列表 -->
     <LinearLayout
         android:id="@+id/widget_body"
         android:layout_width="match_parent"
@@ -92,7 +103,7 @@
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="vertical"
-        android:paddingTop="4dp"
+        android:paddingTop="5dp"
         android:paddingBottom="4dp">
 
         <TextView
@@ -104,8 +115,26 @@
             android:maxLines="2"
             android:text="打开 PiBuddy 连接服务器"
             android:textColor="@color/widget_ink"
-            android:textSize="14.5sp"
+            android:textSize="15.5sp"
             android:textStyle="bold" />
+
+        <!-- 运行中实时活动胶囊(正在执行的工具名,4×2 与 4×4 均可见) -->
+        <TextView
+            android:id="@+id/widget_tool_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:background="@drawable/widget_tool_pill_bg"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingLeft="8dp"
+            android:paddingTop="2.5dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="2.5dp"
+            android:textColor="@color/widget_tool_ink"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/widget_subtitle"
@@ -119,16 +148,70 @@
             android:textColor="@color/widget_ink_muted"
             android:textSize="12sp" />
 
-            <!-- 多会话并发运行列表 (可纵向滚动查看全部并分别直跳;2 个以上会话运行 / 大卡任务合流 / 决策卡下方的其它会话) -->
+        <!-- 决策卡纵向全宽选项区(长选项或 4×3/4×4 大卡时启用,完整展示不截断) -->
+        <LinearLayout
+            android:id="@+id/widget_options_stack"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="7dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_stack_opt_0"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:background="@drawable/widget_opt_rec_bg"
+                android:ellipsize="end"
+                android:gravity="center_vertical|start"
+                android:maxLines="1"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:textColor="@color/widget_accent_ink"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_stack_opt_1"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:layout_marginTop="5dp"
+                android:background="@drawable/widget_opt_bg"
+                android:ellipsize="end"
+                android:gravity="center_vertical|start"
+                android:maxLines="1"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:textColor="@color/widget_ink"
+                android:textSize="12.5sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_stack_opt_2"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:layout_marginTop="5dp"
+                android:background="@drawable/widget_opt_bg"
+                android:ellipsize="end"
+                android:gravity="center_vertical|start"
+                android:maxLines="1"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:textColor="@color/widget_ink"
+                android:textSize="12.5sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 任务列表(4×2 并发运行 / 大卡焦点下方其它任务 / 决策卡下方其它任务 / 空闲最近任务) -->
         <ListView
             android:id="@+id/widget_running_list"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="5dp"
-            android:layout_marginBottom="4dp"
+            android:layout_marginTop="7dp"
+            android:layout_marginBottom="2dp"
             android:layout_weight="1"
             android:divider="@android:color/transparent"
-            android:dividerHeight="4dp"
+            android:dividerHeight="5dp"
             android:fadingEdgeLength="8dp"
             android:listSelector="@android:color/transparent"
             android:requiresFadingEdge="vertical"
@@ -136,17 +219,18 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 运行态微光指示条 (仅 running 态显示) -->
+    <!-- 运行态微光指示条(仅 running 态显示) -->
     <ImageView
         android:id="@+id/widget_running_bar"
         android:layout_width="match_parent"
         android:layout_height="2.5dp"
+        android:layout_marginTop="2dp"
         android:layout_marginBottom="6dp"
         android:contentDescription="@null"
         android:src="@drawable/widget_running_bar"
         android:visibility="gone" />
 
-    <!-- 底部形态一: 决策卡快捷选项行 (36dp 拇指热区,带按压态反馈) -->
+    <!-- 底部形态一: 决策卡短选项横排行(36dp 拇指热区 + 轻量自定义回复入口) -->
     <LinearLayout
         android:id="@+id/widget_options"
         android:layout_width="match_parent"
@@ -174,7 +258,7 @@
             android:id="@+id/widget_opt_1"
             android:layout_width="0dp"
             android:layout_height="36dp"
-            android:layout_marginLeft="7dp"
+            android:layout_marginLeft="6dp"
             android:layout_weight="1"
             android:background="@drawable/widget_opt_bg"
             android:ellipsize="end"
@@ -189,7 +273,7 @@
             android:id="@+id/widget_opt_2"
             android:layout_width="0dp"
             android:layout_height="36dp"
-            android:layout_marginLeft="7dp"
+            android:layout_marginLeft="6dp"
             android:layout_weight="1"
             android:background="@drawable/widget_opt_bg"
             android:ellipsize="end"
@@ -200,9 +284,24 @@
             android:textColor="@color/widget_ink"
             android:textSize="11.5sp"
             android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/widget_opt_reply"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginLeft="6dp"
+            android:background="@drawable/widget_chip_bg"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:text="回复"
+            android:textColor="@color/widget_ink_muted"
+            android:textSize="11.5sp"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 底部形态二: 等高反馈胶囊条 (提交中 / 已选择 ✓ / 刷新中,防止布局跳动) -->
+    <!-- 底部形态二: 等高反馈胶囊条(提交中 / 已选择 ✓ / 刷新中,防止布局跳动) -->
     <TextView
         android:id="@+id/widget_banner"
         android:layout_width="match_parent"
@@ -218,13 +317,25 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
-    <!-- 底部形态三: 非决策卡态元信息 + 右侧语义快捷动作按钮 -->
+    <!-- 底部形态三: 实时计时器 + 元信息 + 语义快捷动作按钮 -->
     <LinearLayout
         android:id="@+id/widget_footer"
         android:layout_width="match_parent"
         android:layout_height="32dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <!-- 运行中实时正计时(如 03:05,零耗电跳秒) -->
+        <Chronometer
+            android:id="@+id/widget_chrono"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginRight="6dp"
+            android:maxLines="1"
+            android:textColor="@color/widget_status_running"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/widget_meta"
@@ -238,18 +349,18 @@
             android:textColor="@color/widget_ink_faint"
             android:textSize="11.5sp" />
 
-        <!-- 次动作(默认隐藏):运行中单会话卡放「停止」 -->
+        <!-- 次动作(默认隐藏):运行中放「停止/确认停止?」,决策卡纵向态放「自定义回复」 -->
         <TextView
             android:id="@+id/widget_action2"
             android:layout_width="wrap_content"
             android:layout_height="30dp"
-            android:layout_marginRight="7dp"
+            android:layout_marginRight="6dp"
             android:background="@drawable/widget_chip_bg"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
+            android:paddingLeft="11dp"
+            android:paddingRight="11dp"
             android:text="停止"
             android:textColor="@color/widget_ink_muted"
             android:textSize="11.5sp"
