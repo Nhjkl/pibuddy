@@ -9,7 +9,6 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
@@ -61,6 +60,36 @@ class QuickPromptActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 浮层是桌面唯一的「无反馈即失败」入口:任何初始化异常都要显示出来,不能闪退成「点了没反应」
+        try {
+            setup()
+        } catch (e: Throwable) {
+            showFatal(e)
+        }
+    }
+
+    private fun showFatal(e: Throwable) {
+        val wrap = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(40, 120, 40, 120)
+            setBackgroundColor(0xEE161E38.toInt())
+        }
+        wrap.addView(android.widget.TextView(this).apply {
+            text = "派活浮层初始化失败"
+            setTextColor(0xFFEEF2FF.toInt())
+            textSize = 18f
+            setPadding(0, 0, 0, 24)
+        })
+        wrap.addView(android.widget.TextView(this).apply {
+            text = "${e.javaClass.simpleName}: ${e.message}\n\n点任意处关闭，并发一条消息给 PiBuddy 附上这段文字即可定位修复。"
+            setTextColor(0xFFA5B1CC.toInt())
+            textSize = 13f
+        })
+        wrap.setOnClickListener { finish() }
+        setContentView(wrap)
+    }
+
+    private fun setup() {
         setContentView(R.layout.activity_quick_prompt)
 
         val cfg = WidgetStore.loadConfig(this)
@@ -224,7 +253,7 @@ class QuickPromptActivity : Activity() {
         val candidates = targetCandidates.ifEmpty {
             val st = WidgetStore.loadState(this)
             (st.runningSessions + st.recentSessions).filter { it.id.isNotBlank() || it.path.isNotBlank() }
-        }.distinctBy { it.id.ifBlank { it.path } }.take(8)
+        }.distinctBy { it.id.ifBlank { it.path } }.take(5)
 
         row.addView(targetChip("＋ 新任务", null, cur == null))
         for (s in candidates) {
@@ -237,6 +266,7 @@ class QuickPromptActivity : Activity() {
         val t = targetSession
         if (t == null) {
             hint.visibility = View.GONE
+            inputView.hint = "给 PiBuddy 派发新任务，发送后在后台执行…"
         } else {
             hint.text = buildString {
                 append(WidgetStore.workspaceLabel(t.cwd))
@@ -244,6 +274,7 @@ class QuickPromptActivity : Activity() {
                 if (t.kind == WidgetSessionState.KIND_RUNNING) append(" · 运行中，发送后排队为 followUp")
             }
             hint.visibility = View.VISIBLE
+            inputView.hint = "追加指令到「${t.primaryTitle.ifBlank { "该会话" }}」…"
         }
     }
 
