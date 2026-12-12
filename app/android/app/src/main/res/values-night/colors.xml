@@ -34,6 +34,7 @@
 
     <color name="widget_chip_bg">#232F50</color>
     <color name="widget_chip_bg_pressed">#30406A</color>
+    <color name="widget_chip_stroke">#33EEF2FF</color>
     <color name="widget_icon_btn_bg">#18FFFFFF</color>
     <color name="widget_icon_btn_pressed">#30FFFFFF</color>
 </resources>

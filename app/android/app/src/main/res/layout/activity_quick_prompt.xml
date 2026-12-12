@@ -76,39 +76,32 @@
                 android:textSize="11.5sp" />
         </LinearLayout>
 
-        <!-- 派发到:新任务 / 指定已有会话(点胶囊切换) -->
+        <!-- 派发到:胶囊直接平铺在浮层里(首个=新任务,其后=运行中/最近会话),点一下切换,不多一步弹窗 -->
         <TextView
-            android:id="@+id/qp_target"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@drawable/widget_target_bg"
-            android:drawableRight="@drawable/ic_widget_chevron_down"
-            android:drawablePadding="4dp"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:maxLines="1"
-            android:maxWidth="300dp"
-            android:paddingLeft="12dp"
-            android:paddingTop="7dp"
-            android:paddingRight="10dp"
-            android:paddingBottom="7dp"
-            android:text="派发到：新任务"
-            android:textColor="@color/widget_accent_ink"
-            android:textSize="12.5sp"
-            android:textStyle="bold" />
+            android:text="派发到"
+            android:textColor="@color/widget_ink_faint"
+            android:textSize="11.5sp" />
 
-        <!-- 指定会话时展示目标会话最近上下文,确认派对了地方 -->
+        <dev.sean.pibuddy_app.WrapRow
+            android:id="@+id/qp_targets"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" />
+
+        <!-- 选中目标会话的上下文:上次指令 / 是否排队,确认派对了地方 -->
         <TextView
             android:id="@+id/qp_target_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:ellipsize="end"
             android:lineSpacingExtra="2dp"
-            android:maxLines="3"
+            android:maxLines="2"
             android:textColor="@color/widget_ink_faint"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:visibility="gone" />
 
         <!-- 常用快捷模板芯片 -->

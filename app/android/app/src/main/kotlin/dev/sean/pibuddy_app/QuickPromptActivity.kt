@@ -3,12 +3,13 @@ package dev.sean.pibuddy_app
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
@@ -86,12 +87,9 @@ class QuickPromptActivity : Activity() {
         findViewById<View>(R.id.qp_open_app).setOnClickListener {
             openMainApp()
         }
-        findViewById<View>(R.id.qp_target).setOnClickListener {
-            if (!sending) showTargetPicker()
-        }
-        applyTarget()
 
         // 进入时顺手拉一次候选会话列表(最近活跃 + 运行中),失败则只用本地缓存
+        renderTargets()
         if (cfg.configured) {
             executor.execute {
                 val fresh = WidgetClient.listSessions(cfg, applicationContext, targetCwd)
@@ -99,7 +97,7 @@ class QuickPromptActivity : Activity() {
                     if (isFinishing || isDestroyed || sending) return@runOnUiThread
                     if (fresh.isNotEmpty()) {
                         targetCandidates = fresh
-                        applyTarget()
+                        renderTargets()
                     }
                 }
             }
@@ -218,57 +216,57 @@ class QuickPromptActivity : Activity() {
         }
     }
 
-    private fun applyTarget() {
-        val t = targetSession
-        val tv = findViewById<TextView>(R.id.qp_target)
+    /** 目标胶囊:首枚「＋ 新任务」,其后运行中(带圆点)→最近会话;单选,选中即高亮 */
+    private fun renderTargets() {
+        val row = findViewById<WrapRow>(R.id.qp_targets)
+        row.removeAllViews()
+        val cur = targetSession
+        val candidates = targetCandidates.ifEmpty {
+            val st = WidgetStore.loadState(this)
+            (st.runningSessions + st.recentSessions).filter { it.id.isNotBlank() || it.path.isNotBlank() }
+        }.distinctBy { it.id.ifBlank { it.path } }.take(8)
+
+        row.addView(targetChip("＋ 新任务", null, cur == null))
+        for (s in candidates) {
+            val label = s.primaryTitle.ifBlank { "未命名会话" }
+            val selected = cur != null && (cur.id.ifBlank { cur.path }) == s.id.ifBlank { s.path }
+            row.addView(targetChip(label, s, selected))
+        }
+
         val hint = findViewById<TextView>(R.id.qp_target_hint)
+        val t = targetSession
         if (t == null) {
-            tv.text = "派发到：新任务"
             hint.visibility = View.GONE
         } else {
-            tv.text = "派发到：${WidgetStore.workspaceLabel(t.cwd)} · ${t.primaryTitle.ifBlank { "未命名会话" }}"
             hint.text = buildString {
-                if (t.lastUser.isNotBlank()) append("上次指令：").append(t.lastUser)
-                if (t.kind == WidgetSessionState.KIND_RUNNING) {
-                    if (isNotEmpty()) append('\n')
-                    append("运行中 · 发送后会排队为 followUp")
-                }
+                append(WidgetStore.workspaceLabel(t.cwd))
+                if (t.lastUser.isNotBlank()) append(" · 上次：").append(t.lastUser)
+                if (t.kind == WidgetSessionState.KIND_RUNNING) append(" · 运行中，发送后排队为 followUp")
             }
-            hint.visibility = if (hint.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            hint.visibility = View.VISIBLE
         }
     }
 
-    private fun showTargetPicker() {
-        val cached = targetCandidates.ifEmpty {
-            val st = WidgetStore.loadState(this)
-            (st.runningSessions.filter { it.id.isNotBlank() || it.path.isNotBlank() } +
-              st.recentSessions.filter { it.id.isNotBlank() || it.path.isNotBlank() })
-                .distinctBy { it.id.ifBlank { it.path } }
+    private fun targetChip(label: String, s: WidgetSessionState?, selected: Boolean): TextView {
+        val tv = TextView(this)
+        tv.text = if (s != null && s.kind == WidgetSessionState.KIND_RUNNING) "▶ $label" else label
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        tv.setTextColor(if (selected) getColor(R.color.widget_accent_ink) else getColor(R.color.widget_ink_muted))
+        tv.setBackgroundResource(R.drawable.widget_target_bg)
+        tv.isSelected = selected
+        tv.maxLines = 1
+        tv.ellipsize = android.text.TextUtils.TruncateAt.END
+        tv.maxWidth = (200 * resources.displayMetrics.density).toInt()
+        tv.setPadding(dp(12), dp(7), dp(12), dp(7))
+        tv.setOnClickListener {
+            if (sending) return@setOnClickListener
+            targetSession = s
+            renderTargets()
         }
-        val labels = ArrayList<String>()
-        val items = ArrayList<WidgetSessionState?>()
-        labels.add("＋ 新任务（${WidgetStore.workspaceLabel(targetCwd)}）")
-        items.add(null)
-        for (s in cached.distinctBy { it.id.ifBlank { it.path } }.take(12)) {
-            val ws = WidgetStore.workspaceLabel(s.cwd)
-            val title = s.primaryTitle.ifBlank { "未命名会话" }
-            val tag = when (s.kind) {
-                WidgetSessionState.KIND_RUNNING -> " ▶ 运行中"
-                WidgetSessionState.KIND_ASK -> " ? 待决策"
-                else -> ""
-            }
-            labels.add("[$ws] $title$tag")
-            items.add(s)
-        }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("派发到哪个会话？")
-            .setItems(labels.toTypedArray()) { _, which ->
-                targetSession = items[which]
-                applyTarget()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        return tv
     }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun showError(msg: String) {
         statusView.text = msg
