@@ -24,8 +24,10 @@ import java.io.File
  *
  * 用法:
  *   adb shell am start -n dev.sean.pibuddy_app/.WidgetPreviewActivity --es preset running
- *   preset: idle | running | running_think | list | ask | ask_list | ask_many | done |
- *           offline_running | offline_empty | unconfigured(逗号分隔时依次导出 PNG)
+ *   preset: idle | running | running_think | running_beside | list | ask | ask_short | ask_long2 |
+ *           ask_list | ask_many | ask_queue | done | offline_running | offline_ask | offline_auth |
+ *           offline_empty | unconfigured
+ *   shoot:  逗号分隔的 preset 列表,或 "all" 一键导出全部预设到 files/shots/<preset>-<宽x高>.png
  *   banner: 可选,叠一条临时横幅文案
  *   state_b64: 可选,WidgetStore 快照 JSON 的 base64,覆盖 preset
  *
@@ -48,7 +50,9 @@ class WidgetPreviewActivity : Activity() {
         host = AppWidgetHost(this, 0x5151)
         host.startListening()
         val mgr = AppWidgetManager.getInstance(this)
-        val info = mgr.installedProviders.firstOrNull { it.provider.className == PiBuddyWidgetProvider::class.java }
+        val info = mgr.installedProviders.firstOrNull {
+            it.provider.className == PiBuddyWidgetProvider::class.java.name
+        }
         if (info == null) {
             toast("没有找到小组件 provider")
             finish()
@@ -102,7 +106,12 @@ class WidgetPreviewActivity : Activity() {
     private fun apply(intent: Intent) {
         val shoot = intent.getStringExtra("shoot")
         if (!shoot.isNullOrBlank()) {
-            shoot(shoot.split(',').map { it.trim() }.filter { it.isNotEmpty() })
+            val targets = if (shoot.trim().equals("all", ignoreCase = true)) {
+                ALL_PRESETS
+            } else {
+                shoot.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            }
+            shoot(targets)
             return
         }
         val raw = intent.getStringExtra("state_b64")
@@ -185,6 +194,26 @@ class WidgetPreviewActivity : Activity() {
             Triple("紧凑 4×2 250×110dp", 250, 110),
         )
 
+        val ALL_PRESETS = listOf(
+            "idle",
+            "running",
+            "running_think",
+            "running_beside",
+            "list",
+            "ask",
+            "ask_short",
+            "ask_long2",
+            "ask_list",
+            "ask_many",
+            "ask_queue",
+            "done",
+            "offline_running",
+            "offline_ask",
+            "offline_auth",
+            "offline_empty",
+            "unconfigured",
+        )
+
         fun preset(name: String): WidgetState? {
             val now = System.currentTimeMillis()
             val cwd = "/home/sean/.local/learn/pibuddy"
@@ -237,6 +266,43 @@ class WidgetPreviewActivity : Activity() {
                 recommended = 0,
                 deadline = now + 45_000,
             )
+            val askShort = ask.copy(
+                reqId = "r_short",
+                title = "测试全绿，直接发版 v1.2.113 吗？",
+                hint = "会更新版本号并构建 arm64 APK",
+                options = listOf("立即发版", "先不发"),
+                recommended = 0,
+            )
+            val askLong2 = ask.copy(
+                reqId = "r_long2",
+                title = "4×2 卡片长选项展示方式",
+                hint = "仅 2 个较长选项时的默认排版",
+                options = listOf("纵向全宽展示不截断（推荐）", "维持双列横排省略尾部文字"),
+                recommended = 0,
+            )
+            val askMany = ask.copy(
+                reqId = "r_many",
+                options = listOf(
+                    "保留旧内容并变灰",
+                    "直接显示离线卡",
+                    "两种都做，设置里切换",
+                    "离线时隐藏整个小组件",
+                    "每次掉线都发一条通知",
+                ),
+                recommended = 2,
+            )
+            val ask2 = WidgetAskState(
+                sid = "s2",
+                reqId = "r2",
+                sessionName = "修复登录后偶发白屏",
+                cwd = cwd,
+                path = "/home/sean/.pi/agent/sessions/pibuddy/s2.jsonl",
+                title = "顺手清理旧版缓存迁移代码吗？",
+                hint = "可删约 120 行无用分支",
+                options = listOf("一起清理", "留着下次"),
+                recommended = 0,
+                deadline = null,
+            )
             val r1 = s("s1", title, prompt, startedAgo = 185_000, tool = "flutter test")
             val r2 = s("s2", "修复登录后偶发白屏", "跑一下 flutter test，全绿就发版", startedAgo = 1_200_000, tool = "read app/lib/chat_controller.dart")
             val r3 = s("s3", "", "帮我把 README 里的接口表按域名分组，再补一行示例", startedAgo = 3_600_000)
@@ -248,18 +314,26 @@ class WidgetPreviewActivity : Activity() {
                 "idle" -> base
                 "running" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", runningSessions = listOf(r1))
                 "running_think" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 12_000, tool = "", runningSessions = listOf(s("s1", title, prompt, startedAgo = 12_000)))
+                "running_beside" -> base.copy(status = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", runningSessions = listOf(r1), recentSessions = rec)
                 "list" -> base.copy(status = "running", runningCount = 3, runningSessions = listOf(r1, r2, r3), recentSessions = rec)
                 "ask" -> base.copy(status = "ask", askCount = 1, ask = ask, asks = listOf(ask))
+                "ask_short" -> base.copy(status = "ask", askCount = 1, ask = askShort, asks = listOf(askShort))
+                "ask_long2" -> base.copy(status = "ask", askCount = 1, ask = askLong2, asks = listOf(askLong2))
                 "ask_list" -> base.copy(status = "ask", askCount = 1, ask = ask, asks = listOf(ask), runningCount = 2, runningSessions = listOf(r2, r3))
-                "ask_many" -> base.copy(
-                    status = "ask", askCount = 1,
-                    ask = ask.copy(options = listOf("保留旧内容并变灰", "直接显示离线卡", "两种都做，设置里切换", "离线时隐藏整个小组件", "每次掉线都发一条通知"), recommended = 2),
-                    asks = listOf(ask),
-                )
+                "ask_many" -> base.copy(status = "ask", askCount = 1, ask = askMany, asks = listOf(askMany))
+                "ask_queue" -> base.copy(status = "ask", askCount = 2, ask = ask, asks = listOf(ask, ask2))
                 "done" -> base.copy(unreadCount = 2, recentSessions = rec)
                 "offline_running" -> base.copy(
                     status = "offline", offlineFrom = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", runningSessions = listOf(r1),
                     offlineReason = "连不上 192.168.201.18:8788，服务未启动或网络不通", offlineKind = "UNREACHABLE",
+                )
+                "offline_ask" -> base.copy(
+                    status = "offline", offlineFrom = "ask", askCount = 1, ask = ask, asks = listOf(ask),
+                    offlineReason = "连接超时，正在自动重试", offlineKind = "UNREACHABLE",
+                )
+                "offline_auth" -> base.copy(
+                    status = "offline", offlineFrom = "running", runningCount = 1, runStartedAt = now - 185_000, tool = "flutter test", runningSessions = listOf(r1),
+                    offlineReason = "Token 已失效，请在 App 设置里重新保存连接", offlineKind = "AUTH",
                 )
                 "offline_empty" -> base.copy(
                     status = "offline", offlineFrom = "idle", sessionName = "", lastUser = "", sessionId = "", recentSessions = emptyList(),
