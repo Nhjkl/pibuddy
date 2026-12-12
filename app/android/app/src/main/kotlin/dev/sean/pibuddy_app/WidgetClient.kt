@@ -90,10 +90,11 @@ object WidgetClient {
         val path = created.second!!.optString("sessionFile", "").trim()
         if (sid.isEmpty()) return QuickPromptResult.Error("服务端未返回会话 ID")
 
-        val promptBody = JSONObject().apply {
+        // 服务端派发接口是 /message(运行中会排队为 followUp),不是 /prompt
+        val msgBody = JSONObject().apply {
             put("text", cleanText)
         }.toString()
-        val sent = tryPostJson(cfg, "/api/sessions/$sid/prompt", promptBody)
+        val sent = tryPostJson(cfg, "/api/sessions/$sid/message", msgBody)
             ?: return QuickPromptResult.Error("派发失败，网络中断")
         if (sent.first !in 200..299) {
             val err = sent.second?.optString("error", "")?.ifBlank { null }

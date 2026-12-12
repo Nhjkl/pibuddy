@@ -3,6 +3,7 @@ package dev.sean.pibuddy_app
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -14,7 +15,7 @@ import java.util.concurrent.Executors
 
 /**
  * 桌面小组件「+」秒开原生派活浮层:
- * 不加载 Flutter 引擎,毫秒级拉起键盘输入指令,直接 POST /api/sessions + /prompt 后退出,
+ * 不加载 Flutter 引擎,毫秒级拉起键盘输入指令,直接 POST /api/sessions + /message 后退出,
  * 并立即把桌面小组件切入运行态实时跟踪进度。
  */
 class QuickPromptActivity : Activity() {
@@ -25,6 +26,33 @@ class QuickPromptActivity : Activity() {
 
     private var sending = false
     private var targetCwd = ""
+    private lateinit var sheet: View
+
+    // 半透明窗口(translucent)下 adjustResize 不生效:键盘会直接盖住浮层。
+    // API 30+ 直接取 IME inset 把浮层顶起;更老系统退回比较根布局可见高度变化。
+    private var rootHeight = 0
+    private val insetListener = View.OnApplyWindowInsetsListener { _, insets ->
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+            val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+            applyKeyboardInset(ime - nav)
+        }
+        insets
+    }
+
+    private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            if (rootHeight == 0) rootHeight = bottom
+            applyKeyboardInset(rootHeight - bottom)
+        }
+    }
+
+    private fun applyKeyboardInset(keyboardPx: Int) {
+        val lift = keyboardPx.coerceAtLeast(0)
+        if (sheet.translationY == -lift.toFloat()) return
+        sheet.animate().translationY(-lift.toFloat()).setDuration(200).start()
+        if (lift == 0) rootHeight = 0
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +60,9 @@ class QuickPromptActivity : Activity() {
 
         val cfg = WidgetStore.loadConfig(this)
         val state = WidgetStore.loadState(this)
+        sheet = findViewById(R.id.qp_sheet)
+        (sheet.parent as View).addOnLayoutChangeListener(layoutListener)
+        (sheet.parent as View).setOnApplyWindowInsetsListener(insetListener)
         targetCwd = intent.getStringExtra(EXTRA_CWD)?.trim().orEmpty()
             .ifBlank { state.cwd.ifBlank { cfg.cwd } }
 
@@ -68,6 +99,15 @@ class QuickPromptActivity : Activity() {
         if (!cfg.configured) {
             showError("尚未配置服务器，请先点右上角「完整对话」完成连接")
             sendBtn.isEnabled = false
+        }
+
+        inputView.setOnFocusChangeListener { v, hasFocus ->
+            if (!hasFocus && !sending) {
+                // 失焦即收起键盘,同步撤掉顶起偏移,避免浮层悬空
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                imm.hideSoftInputFromWindow(v.windowToken, 0)
+                applyKeyboardInset(0)
+            }
         }
 
         sendBtn.setOnClickListener { submit() }
