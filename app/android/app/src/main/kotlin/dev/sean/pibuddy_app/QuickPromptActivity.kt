@@ -28,6 +28,10 @@ class QuickPromptActivity : Activity() {
     private var targetCwd = ""
     private lateinit var sheet: View
 
+    // 派发目标:null = 新任务(POST /api/sessions 新建会话);非 null = 追加到已有会话(POST /api/sessions {path} 加载后 /message)
+    private var targetSession: WidgetSessionState? = null
+    private var targetCandidates: List<WidgetSessionState> = emptyList()
+
     // 半透明窗口(translucent)下 adjustResize 不生效:键盘会直接盖住浮层。
     // API 30+ 直接取 IME inset 把浮层顶起;更老系统退回比较根布局可见高度变化。
     private var rootHeight = 0
@@ -81,6 +85,24 @@ class QuickPromptActivity : Activity() {
         }
         findViewById<View>(R.id.qp_open_app).setOnClickListener {
             openMainApp()
+        }
+        findViewById<View>(R.id.qp_target).setOnClickListener {
+            if (!sending) showTargetPicker()
+        }
+        applyTarget()
+
+        // 进入时顺手拉一次候选会话列表(最近活跃 + 运行中),失败则只用本地缓存
+        if (cfg.configured) {
+            executor.execute {
+                val fresh = WidgetClient.listSessions(cfg, applicationContext, targetCwd)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || sending) return@runOnUiThread
+                    if (fresh.isNotEmpty()) {
+                        targetCandidates = fresh
+                        applyTarget()
+                    }
+                }
+            }
         }
 
         // 快捷芯片:点一下填入输入框,光标移至末尾方便直接发或补充细节
@@ -146,8 +168,9 @@ class QuickPromptActivity : Activity() {
 
         val appCtx = applicationContext
         val cwd = targetCwd
+        val target = targetSession
         executor.execute {
-            val result = WidgetClient.createAndSendPrompt(cfg, cwd, text)
+            val result = WidgetClient.createAndSendPrompt(cfg, cwd, text, target?.id?.ifBlank { null }, target?.path?.ifBlank { null })
             if (result is QuickPromptResult.Ok) {
                 val summary = if (text.length > 40) "${text.substring(0, 40)}…" else text
                 val prev = WidgetStore.loadState(appCtx)
@@ -193,6 +216,58 @@ class QuickPromptActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun applyTarget() {
+        val t = targetSession
+        val tv = findViewById<TextView>(R.id.qp_target)
+        val hint = findViewById<TextView>(R.id.qp_target_hint)
+        if (t == null) {
+            tv.text = "派发到：新任务"
+            hint.visibility = View.GONE
+        } else {
+            tv.text = "派发到：${WidgetStore.workspaceLabel(t.cwd)} · ${t.primaryTitle.ifBlank { "未命名会话" }}"
+            hint.text = buildString {
+                if (t.lastUser.isNotBlank()) append("上次指令：").append(t.lastUser)
+                if (t.kind == WidgetSessionState.KIND_RUNNING) {
+                    if (isNotEmpty()) append('\n')
+                    append("运行中 · 发送后会排队为 followUp")
+                }
+            }
+            hint.visibility = if (hint.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun showTargetPicker() {
+        val cached = targetCandidates.ifEmpty {
+            val st = WidgetStore.loadState(this)
+            (st.runningSessions.filter { it.id.isNotBlank() || it.path.isNotBlank() } +
+              st.recentSessions.filter { it.id.isNotBlank() || it.path.isNotBlank() })
+                .distinctBy { it.id.ifBlank { it.path } }
+        }
+        val labels = ArrayList<String>()
+        val items = ArrayList<WidgetSessionState?>()
+        labels.add("＋ 新任务（${WidgetStore.workspaceLabel(targetCwd)}）")
+        items.add(null)
+        for (s in cached.distinctBy { it.id.ifBlank { it.path } }.take(12)) {
+            val ws = WidgetStore.workspaceLabel(s.cwd)
+            val title = s.primaryTitle.ifBlank { "未命名会话" }
+            val tag = when (s.kind) {
+                WidgetSessionState.KIND_RUNNING -> " ▶ 运行中"
+                WidgetSessionState.KIND_ASK -> " ? 待决策"
+                else -> ""
+            }
+            labels.add("[$ws] $title$tag")
+            items.add(s)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("派发到哪个会话？")
+            .setItems(labels.toTypedArray()) { _, which ->
+                targetSession = items[which]
+                applyTarget()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun showError(msg: String) {

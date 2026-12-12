@@ -2,6 +2,7 @@ package dev.sean.pibuddy_app
 
 import org.json.JSONArray
 import org.json.JSONObject
+import android.content.Context
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -69,26 +70,42 @@ object WidgetClient {
     }
 
     /**
-     * 桌面快速派活:新建会话并直接提交 prompt(不冷启动 Flutter 引擎)。
+     * 桌面快速派活:sid/path 均为空时新建会话;否则追加到已有会话(未加载的先 POST /api/sessions {path} 加载),
+     * 然后 POST /message(不冷启动 Flutter 引擎)。
      */
-    fun createAndSendPrompt(cfg: WidgetConfig, cwd: String, text: String): QuickPromptResult {
+    fun createAndSendPrompt(
+        cfg: WidgetConfig,
+        cwd: String,
+        text: String,
+        existingSid: String? = null,
+        existingPath: String? = null,
+    ): QuickPromptResult {
         if (!cfg.configured) return QuickPromptResult.Error("请先打开 PiBuddy 配置服务器")
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return QuickPromptResult.Error("请输入指令内容")
 
-        val createBody = JSONObject().apply {
-            if (cwd.isNotBlank()) put("cwd", cwd.trim())
-        }.toString()
-        val created = tryPostJson(cfg, "/api/sessions", createBody)
-            ?: return QuickPromptResult.Error("无法连接服务器")
-        if (created.first !in 200..299 || created.second == null) {
-            val err = created.second?.optString("error", "")?.ifBlank { null }
-            return QuickPromptResult.Error(err ?: "创建会话失败 (HTTP ${created.first})")
+        var sid = existingSid?.trim().orEmpty()
+        var actualCwd = ""
+        var path = existingPath?.trim().orEmpty()
+        if (sid.isEmpty() || !sessionLoaded(cfg, sid)) {
+            // 已有会话但服务端没加载(或已回收):用 path 重新加载;没 path 就只能新建
+            val createBody = JSONObject().apply {
+                if (path.isNotBlank()) put("path", path)
+                else if (cwd.isNotBlank()) put("cwd", cwd.trim())
+            }.toString()
+            val created = tryPostJson(cfg, "/api/sessions", createBody)
+                ?: return QuickPromptResult.Error("无法连接服务器")
+            if (created.first !in 200..299 || created.second == null) {
+                val err = created.second?.optString("error", "")?.ifBlank { null }
+                return QuickPromptResult.Error(err ?: "打开会话失败 (HTTP ${created.first})")
+            }
+            sid = created.second!!.optString("id", "").trim()
+            actualCwd = created.second!!.optString("cwd", "").trim().ifBlank { cwd.trim() }
+            path = created.second!!.optString("sessionFile", "").trim().ifBlank { path }
+            if (sid.isEmpty()) return QuickPromptResult.Error("服务端未返回会话 ID")
+        } else {
+            actualCwd = cwd.trim()
         }
-        val sid = created.second!!.optString("id", "").trim()
-        val actualCwd = created.second!!.optString("cwd", "").trim().ifBlank { cwd.trim() }
-        val path = created.second!!.optString("sessionFile", "").trim()
-        if (sid.isEmpty()) return QuickPromptResult.Error("服务端未返回会话 ID")
 
         // 服务端派发接口是 /message(运行中会排队为 followUp),不是 /prompt
         val msgBody = JSONObject().apply {
@@ -415,6 +432,46 @@ object WidgetClient {
         if (resp.first !in 200..299 || resp.second == null) return null
         val pu = resp.second!!.optJSONArray("pendingUi") ?: return null
         return if (pu.length() > 0) pu.optJSONObject(0) else null
+    }
+
+    /** 会话是否仍在服务端内存里(已加载);网络异常按已加载处理,让 /message 报真实错误 */
+    private fun sessionLoaded(cfg: WidgetConfig, sid: String): Boolean {
+        val resp = tryGetJson(cfg, "/api/sessions/$sid/model") ?: return true
+        return resp.first in 200..299
+    }
+
+    /** 派活浮层候选会话:运行中优先,其后按最近活跃;只用于选目标,不渲染 */
+    fun listSessions(cfg: WidgetConfig, ctx: Context, cwd: String): List<WidgetSessionState> {
+        val st = fetchStatus(cfg, WidgetStore.loadState(ctx))
+        val running = st?.runningSessions.orEmpty()
+        val recent = st?.recentSessions.orEmpty()
+        val out = ArrayList<WidgetSessionState>()
+        for (s in running + recent) {
+            if (s.id.isBlank() && s.path.isBlank()) continue
+            if (out.any { it.id == s.id && it.id.isNotBlank() }) continue
+            out += s.copy(kind = if (running.any { r -> r.id == s.id && s.id.isNotBlank() }) WidgetSessionState.KIND_RUNNING else WidgetSessionState.KIND_RECENT)
+        }
+        if (out.isNotEmpty()) return out
+        // 老服务端没有 /api/status.recent:退回 /api/sessions?cwd=
+        val q = URLEncoder.encode(cwd, "UTF-8")
+        val resp = tryGetJson(cfg, "/api/sessions?cwd=$q") ?: return emptyList()
+        if (resp.first !in 200..299 || resp.second == null) return emptyList()
+        val arr = resp.second!!.optJSONArray("sessions") ?: return emptyList()
+        val list = ArrayList<WidgetSessionState>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            val id = s.optString("id", "").trim()
+            if (id.isEmpty()) continue
+            list += WidgetSessionState(
+                id = id,
+                name = s.optString("name", "").trim().ifBlank { s.optString("firstMessage", "").trim() },
+                cwd = s.optString("cwd", "").trim().ifBlank { cwd },
+                path = s.optString("path", "").trim(),
+                lastUser = s.optString("preview", "").trim(),
+                kind = if (s.optBoolean("running", false)) WidgetSessionState.KIND_RUNNING else WidgetSessionState.KIND_RECENT,
+            )
+        }
+        return list
     }
 
     private fun tryGetJson(cfg: WidgetConfig, path: String): Pair<Int, JSONObject?>? {

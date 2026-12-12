@@ -76,6 +76,41 @@
                 android:textSize="11.5sp" />
         </LinearLayout>
 
+        <!-- 派发到:新任务 / 指定已有会话(点胶囊切换) -->
+        <TextView
+            android:id="@+id/qp_target"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/widget_target_bg"
+            android:drawableRight="@drawable/ic_widget_chevron_down"
+            android:drawablePadding="4dp"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:maxWidth="300dp"
+            android:paddingLeft="12dp"
+            android:paddingTop="7dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="7dp"
+            android:text="派发到：新任务"
+            android:textColor="@color/widget_accent_ink"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <!-- 指定会话时展示目标会话最近上下文,确认派对了地方 -->
+        <TextView
+            android:id="@+id/qp_target_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:lineSpacingExtra="2dp"
+            android:maxLines="3"
+            android:textColor="@color/widget_ink_faint"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <!-- 常用快捷模板芯片 -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -143,8 +178,7 @@
             android:textColorHint="@color/widget_ink_faint"
             android:textSize="14sp" />
 
-        <!-- 错误/提示行 -->
-        <TextView
+        <!-- 错误/提示行 -->        <TextView
             android:id="@+id/qp_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
