@@ -225,6 +225,7 @@ export function createSessionRoutes(deps) {
             const q = entry.s.clearQueue();
             settleAllPendingUi(entry); // 同步解决挂着的提问(按取消):必须在 abort 前完成,否则模型可能在取消后、中止前继续跑
             await entry.s.abort();
+            if (q.followUp.length === 0) entry.prompting = false;
             for (const t of q.followUp) runPrompt(id, t);
             return { requeued: q.followUp.length };
           });

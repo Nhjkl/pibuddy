@@ -3,6 +3,7 @@ package dev.sean.pibuddy_app
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
 
 data class WidgetConfig(
     val serverUrl: String,
@@ -19,6 +20,8 @@ data class WidgetSessionState(
     val cwd: String,
     val path: String,
     val lastUser: String = "", // 用户最后一条指令(副标题)
+    val kind: String = KIND_RUNNING, // ask | running | recent
+    val updatedAt: Long = 0L,
 ) {
     /** 列表行主标题:优先会话标题,未命名或与更长指令为同句截断时用指令 */
     val primaryTitle: String
@@ -31,6 +34,12 @@ data class WidgetSessionState(
     /** 列表行副标题:用户最后一条指令;与主标题实质相同时省略,避免重复 */
     val secondaryText: String
         get() = if (lastUser.isBlank() || WidgetStore.isSamePrompt(primaryTitle, lastUser)) "" else lastUser
+
+    companion object {
+        const val KIND_ASK = "ask"
+        const val KIND_RUNNING = "running"
+        const val KIND_RECENT = "recent"
+    }
 }
 
 data class WidgetAskState(
@@ -56,15 +65,18 @@ data class WidgetState(
     val lastUser: String = "",
     val runningCount: Int,
     val runningSessions: List<WidgetSessionState> = emptyList(),
+    val recentSessions: List<WidgetSessionState> = emptyList(),
     val unreadCount: Int,
     val askCount: Int,
     val ask: WidgetAskState?,
+    val asks: List<WidgetAskState> = emptyList(),
     val updatedAt: Long,
 )
 
 /**
  * 桌面小组件独立存储(`pibuddy_widget` SharedPreferences):
  * 与 Flutter SharedPreferences 解耦,避免依赖插件前缀或底层迁移细节。
+ * 维护单调递增 `stateGen` 代际号,拦截慢速后台拉取反写覆盖更新的前台推送。
  */
 object WidgetStore {
     private const val PREFS = "pibuddy_widget"
@@ -72,6 +84,10 @@ object WidgetStore {
     private const val KEY_TOKEN = "token"
     private const val KEY_CWD = "cwd"
     private const val KEY_SNAPSHOT = "snapshot_json"
+
+    private val stateGen = AtomicLong(0L)
+
+    fun currentGen(): Long = stateGen.get()
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -94,6 +110,7 @@ object WidgetStore {
     }
 
     fun saveSnapshotJson(ctx: Context, rawJson: String) {
+        stateGen.incrementAndGet()
         prefs(ctx).edit().putString(KEY_SNAPSHOT, rawJson).apply()
     }
 
@@ -101,9 +118,16 @@ object WidgetStore {
         saveSnapshotJson(ctx, encodeState(state))
     }
 
+    /** 仅当期间无更新的本地写入时落盘(防止发消息后旧的后台拉取把 running 覆盖回 idle) */
+    fun saveStateIfGenMatches(ctx: Context, expectedGen: Long, state: WidgetState): Boolean {
+        if (!stateGen.compareAndSet(expectedGen, expectedGen + 1)) return false
+        prefs(ctx).edit().putString(KEY_SNAPSHOT, encodeState(state)).apply()
+        return true
+    }
+
     /**
-     * 合并来自 App(仅知当前会话)的快照与本地已知的多会话并发列表:
-     * 避免切到空闲会话时瞬间抹掉仍在后台跑的其它会话(随后由后台刷新向服务端对齐真实列表)。
+     * 合并来自 App(仅知当前会话)的快照与本地已知的多会话并发/最近列表:
+     * 避免切到空闲会话时瞬间抹掉仍在后台跑的其它会话或大卡最近列表。
      */
     fun mergeFromApp(prev: WidgetState, incoming: WidgetState): WidgetState {
         if (incoming.status == "unconfigured" || incoming.status == "offline") {
@@ -121,11 +145,37 @@ object WidgetStore {
                         val old = prevById[s.id]
                         if (old != null && old.lastUser.isNotBlank()) s.copy(lastUser = old.lastUser) else s
                     } else s
-                    add(filled)
+                    add(filled.copy(kind = WidgetSessionState.KIND_RUNNING))
                 }
             }
             for (s in others) {
-                if (none { it.id == s.id }) add(s)
+                if (none { it.id == s.id }) add(s.copy(kind = WidgetSessionState.KIND_RUNNING))
+            }
+        }
+        val runningIds = mergedSessions.mapNotNull { it.id.ifBlank { null } }.toSet()
+        // 保留已知最近会话,同时把当前非运行会话置顶进最近列表,避免大卡空闲态闪空
+        val mergedRecent = buildList<WidgetSessionState> {
+            if (curSid.isNotBlank() && curSid !in runningIds &&
+                (incoming.sessionName.isNotBlank() || incoming.lastUser.isNotBlank())
+            ) {
+                add(
+                    WidgetSessionState(
+                        id = curSid,
+                        name = incoming.sessionName,
+                        cwd = incoming.cwd,
+                        path = incoming.sessionPath,
+                        lastUser = incoming.lastUser,
+                        kind = WidgetSessionState.KIND_RECENT,
+                        updatedAt = incoming.updatedAt,
+                    ),
+                )
+            }
+            for (r in prev.recentSessions) {
+                if (r.id.isNotBlank() && r.id in runningIds) continue
+                if (none { sameSession(it, r) }) {
+                    add(r.copy(kind = WidgetSessionState.KIND_RECENT))
+                }
+                if (size >= 6) break
             }
         }
         val effectiveCount = maxOf(incoming.runningCount, mergedSessions.size)
@@ -144,17 +194,99 @@ object WidgetStore {
             resolvedSid.isNotBlank() && resolvedSid == prev.sessionId -> prev.lastUser
             else -> ""
         }
+        // App 仅知单张 ask 时,尽量保留本地已知的其它排队决策卡
+        val mergedAsks = buildList {
+            if (incoming.ask != null) add(incoming.ask)
+            for (a in prev.asks) {
+                if (none { it.reqId == a.reqId && it.sid == a.sid }) add(a)
+            }
+        }
         return incoming.copy(
             status = effectiveStatus,
             runningCount = effectiveCount,
             runningSessions = mergedSessions,
+            recentSessions = mergedRecent,
             sessionId = resolvedSid,
             sessionName = if (useFirstRun) firstRun!!.name else incoming.sessionName,
             lastUser = resolvedLastUser,
             cwd = resolvedCwd,
             workspaceName = workspaceLabel(resolvedCwd),
             sessionPath = if (useFirstRun) firstRun!!.path else incoming.sessionPath,
+            asks = if (incoming.ask != null) mergedAsks else emptyList(),
         )
+    }
+
+    /**
+     * 乐观摘除已应答的决策卡:答完决策卡后即使后续网络刷新失败,也不会死锁在「已选择 ✓」横幅或旧卡片上。
+     */
+    fun optimisticDismissAsk(prev: WidgetState, sid: String, reqId: String): WidgetState {
+        val remaining = prev.asks.filterNot { it.sid == sid && (reqId.isBlank() || it.reqId == reqId) }
+        val nextAsk = remaining.firstOrNull()
+        val nextStatus = when {
+            nextAsk != null -> "ask"
+            prev.runningCount > 0 || prev.runningSessions.isNotEmpty() -> "running"
+            else -> "idle"
+        }
+        return prev.copy(
+            status = nextStatus,
+            ask = nextAsk,
+            asks = remaining,
+            askCount = remaining.size,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    /**
+     * 4×4 大卡统一任务合流列表:按优先级(待决策 → 运行中 → 最近/当前会话)合并去重,最多 6 条。
+     * 4×2 并发列表仍只取 `state.runningSessions`。
+     */
+    fun unifiedTaskItems(state: WidgetState): List<WidgetSessionState> {
+        val out = mutableListOf<WidgetSessionState>()
+        fun addUnique(item: WidgetSessionState) {
+            if (out.size >= 6) return
+            if (out.none { sameSession(it, item) }) out += item
+        }
+        val allAsks = if (state.asks.isNotEmpty()) state.asks else listOfNotNull(state.ask)
+        for (a in allAsks) {
+            addUnique(
+                WidgetSessionState(
+                    id = a.sid,
+                    name = a.title.ifBlank { a.sessionName.ifBlank { "等待你的选择" } },
+                    cwd = a.cwd,
+                    path = a.path,
+                    lastUser = a.sessionName.takeIf { it.isNotBlank() && it != a.title } ?: a.hint,
+                    kind = WidgetSessionState.KIND_ASK,
+                ),
+            )
+        }
+        for (r in state.runningSessions) {
+            addUnique(r.copy(kind = WidgetSessionState.KIND_RUNNING))
+        }
+        for (rec in state.recentSessions) {
+            addUnique(rec.copy(kind = WidgetSessionState.KIND_RECENT))
+        }
+        if (out.isEmpty() && (state.sessionName.isNotBlank() || state.lastUser.isNotBlank()) &&
+            state.status != "unconfigured" && state.status != "offline"
+        ) {
+            addUnique(
+                WidgetSessionState(
+                    id = state.sessionId,
+                    name = state.sessionName,
+                    cwd = state.cwd,
+                    path = state.sessionPath,
+                    lastUser = state.lastUser,
+                    kind = if (state.status == "running") WidgetSessionState.KIND_RUNNING else WidgetSessionState.KIND_RECENT,
+                    updatedAt = state.updatedAt,
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun sameSession(a: WidgetSessionState, b: WidgetSessionState): Boolean {
+        if (a.id.isNotBlank() && b.id.isNotBlank()) return a.id == b.id
+        if (a.path.isNotBlank() && b.path.isNotBlank()) return a.path == b.path
+        return false
     }
 
     fun loadState(ctx: Context): WidgetState {
@@ -172,9 +304,11 @@ object WidgetStore {
             sessionPath = "",
             runningCount = 0,
             runningSessions = emptyList(),
+            recentSessions = emptyList(),
             unreadCount = 0,
             askCount = 0,
             ask = null,
+            asks = emptyList(),
             updatedAt = 0L,
         )
     }
@@ -213,83 +347,62 @@ object WidgetStore {
             put("sessionPath", s.sessionPath)
             if (s.lastUser.isNotEmpty()) put("lastUser", s.lastUser)
             put("runningCount", s.runningCount)
-            put("runningSessions", JSONArray().apply {
-                for (r in s.runningSessions) {
-                    put(JSONObject().apply {
-                        put("id", r.id)
-                        put("name", r.name)
-                        put("cwd", r.cwd)
-                        put("path", r.path)
-                        if (r.lastUser.isNotEmpty()) put("lastUser", r.lastUser)
-                    })
-                }
-            })
+            put("runningSessions", encodeSessions(s.runningSessions))
+            if (s.recentSessions.isNotEmpty()) put("recentSessions", encodeSessions(s.recentSessions))
             put("unreadCount", s.unreadCount)
             put("askCount", s.askCount)
             put("updatedAt", s.updatedAt)
-            if (s.ask != null) {
-                put("ask", JSONObject().apply {
-                    put("sid", s.ask.sid)
-                    put("reqId", s.ask.reqId)
-                    put("sessionName", s.ask.sessionName)
-                    put("cwd", s.ask.cwd)
-                    put("path", s.ask.path)
-                    put("title", s.ask.title)
-                    if (s.ask.hint.isNotEmpty()) put("hint", s.ask.hint)
-                    put("options", JSONArray(s.ask.options))
-                    put("recommended", s.ask.recommended)
-                    if (s.ask.deadline != null) put("deadline", s.ask.deadline)
+            if (s.ask != null) put("ask", encodeAsk(s.ask))
+            if (s.asks.isNotEmpty()) {
+                put("asks", JSONArray().apply {
+                    for (a in s.asks) put(encodeAsk(a))
                 })
             }
         }
         return obj.toString()
     }
 
+    private fun encodeSessions(list: List<WidgetSessionState>): JSONArray = JSONArray().apply {
+        for (r in list) {
+            put(JSONObject().apply {
+                put("id", r.id)
+                put("name", r.name)
+                put("cwd", r.cwd)
+                put("path", r.path)
+                if (r.lastUser.isNotEmpty()) put("lastUser", r.lastUser)
+                if (r.kind != WidgetSessionState.KIND_RUNNING) put("kind", r.kind)
+                if (r.updatedAt > 0L) put("updatedAt", r.updatedAt)
+            })
+        }
+    }
+
+    private fun encodeAsk(a: WidgetAskState): JSONObject = JSONObject().apply {
+        put("sid", a.sid)
+        put("reqId", a.reqId)
+        put("sessionName", a.sessionName)
+        put("cwd", a.cwd)
+        put("path", a.path)
+        put("title", a.title)
+        if (a.hint.isNotEmpty()) put("hint", a.hint)
+        put("options", JSONArray(a.options))
+        put("recommended", a.recommended)
+        if (a.deadline != null) put("deadline", a.deadline)
+    }
+
     fun decodeState(raw: String): WidgetState? = try {
         val j = JSONObject(raw)
-        val askObj = j.optJSONObject("ask")
-        val ask = if (askObj != null) {
-            val optsArr = askObj.optJSONArray("options")
-            val opts = buildList {
-                if (optsArr != null) {
-                    for (i in 0 until optsArr.length()) {
-                        val v = optsArr.optString(i, "").trim()
-                        if (v.isNotEmpty()) add(v)
-                    }
+        val ask = decodeAsk(j.optJSONObject("ask"))
+        val asksArr = j.optJSONArray("asks")
+        val asks = buildList {
+            if (asksArr != null) {
+                for (i in 0 until asksArr.length()) {
+                    decodeAsk(asksArr.optJSONObject(i))?.let { add(it) }
                 }
             }
-            WidgetAskState(
-                sid = askObj.optString("sid", ""),
-                reqId = askObj.optString("reqId", ""),
-                sessionName = askObj.optString("sessionName", ""),
-                cwd = askObj.optString("cwd", ""),
-                path = askObj.optString("path", ""),
-                title = askObj.optString("title", ""),
-                hint = askObj.optString("hint", ""),
-                options = opts,
-                recommended = askObj.optInt("recommended", 0).coerceAtLeast(0),
-                deadline = if (askObj.has("deadline") && !askObj.isNull("deadline")) {
-                    askObj.optLong("deadline")
-                } else null,
-            )
-        } else null
-
-        val runArr = j.optJSONArray("runningSessions")
-        val runningSessions = buildList<WidgetSessionState> {
-            if (runArr != null) {
-                for (i in 0 until runArr.length()) {
-                    val item = runArr.optJSONObject(i) ?: continue
-                    val id = item.optString("id", "").trim()
-                    val name = item.optString("name", "").trim()
-                    val rCwd = item.optString("cwd", "").trim()
-                    val path = item.optString("path", "").trim()
-                    val lastUser = item.optString("lastUser", "").trim()
-                    if (id.isNotEmpty() || path.isNotEmpty() || rCwd.isNotEmpty()) {
-                        add(WidgetSessionState(id = id, name = name, cwd = rCwd, path = path, lastUser = lastUser))
-                    }
-                }
-            }
+            if (isEmpty() && ask != null) add(ask)
         }
+        val runningSessions = decodeSessions(j.optJSONArray("runningSessions"), WidgetSessionState.KIND_RUNNING)
+        val recentSessions = decodeSessions(j.optJSONArray("recentSessions"), WidgetSessionState.KIND_RECENT)
 
         val cwd = j.optString("cwd", "")
         val rc = maxOf(j.optInt("runningCount", 0), runningSessions.size)
@@ -303,12 +416,68 @@ object WidgetStore {
             lastUser = j.optString("lastUser", "").trim(),
             runningCount = rc,
             runningSessions = runningSessions,
+            recentSessions = recentSessions,
             unreadCount = j.optInt("unreadCount", 0),
-            askCount = j.optInt("askCount", if (ask != null) 1 else 0),
-            ask = ask,
+            askCount = maxOf(j.optInt("askCount", if (ask != null) 1 else 0), asks.size),
+            ask = ask ?: asks.firstOrNull(),
+            asks = asks,
             updatedAt = j.optLong("updatedAt", 0L),
         )
     } catch (_: Throwable) {
         null
+    }
+
+    private fun decodeSessions(arr: JSONArray?, defaultKind: String): List<WidgetSessionState> = buildList {
+        if (arr == null) return@buildList
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id", "").trim()
+            val name = item.optString("name", "").trim()
+            val rCwd = item.optString("cwd", "").trim()
+            val path = item.optString("path", "").trim()
+            val lastUser = item.optString("lastUser", "").trim()
+            val kind = item.optString("kind", defaultKind).ifBlank { defaultKind }
+            val updatedAt = item.optLong("updatedAt", 0L)
+            if (id.isNotEmpty() || path.isNotEmpty() || rCwd.isNotEmpty()) {
+                add(
+                    WidgetSessionState(
+                        id = id,
+                        name = name,
+                        cwd = rCwd,
+                        path = path,
+                        lastUser = lastUser,
+                        kind = kind,
+                        updatedAt = updatedAt,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun decodeAsk(askObj: JSONObject?): WidgetAskState? {
+        if (askObj == null) return null
+        val optsArr = askObj.optJSONArray("options")
+        val opts = buildList {
+            if (optsArr != null) {
+                for (i in 0 until optsArr.length()) {
+                    val v = optsArr.optString(i, "").trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }
+        return WidgetAskState(
+            sid = askObj.optString("sid", ""),
+            reqId = askObj.optString("reqId", ""),
+            sessionName = askObj.optString("sessionName", ""),
+            cwd = askObj.optString("cwd", ""),
+            path = askObj.optString("path", ""),
+            title = askObj.optString("title", ""),
+            hint = askObj.optString("hint", ""),
+            options = opts,
+            recommended = askObj.optInt("recommended", 0).coerceAtLeast(0),
+            deadline = if (askObj.has("deadline") && !askObj.isNull("deadline")) {
+                askObj.optLong("deadline")
+            } else null,
+        )
     }
 }

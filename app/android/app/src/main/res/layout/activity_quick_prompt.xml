@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/qp_scrim"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#80000000"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout
+        android:id="@+id/qp_sheet"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/widget_quick_card_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingLeft="18dp"
+        android:paddingTop="16dp"
+        android:paddingRight="18dp"
+        android:paddingBottom="16dp">
+
+        <!-- 顶栏: 标题 + 当前工作区胶囊 + 打开主 App -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="快速派活"
+                android:textColor="@color/widget_ink"
+                android:textSize="15.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/qp_workspace"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/widget_badge_running"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="140dp"
+                android:paddingLeft="8dp"
+                android:paddingTop="3dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="3dp"
+                android:text="PiBuddy"
+                android:textColor="@color/widget_status_running"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/qp_open_app"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/widget_chip_bg"
+                android:gravity="center"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="完整对话 ↗"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <!-- 常用快捷模板芯片 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/qp_chip_1"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:background="@drawable/widget_chip_bg"
+                android:gravity="center"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="查一下项目状态"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/qp_chip_2"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginLeft="7dp"
+                android:background="@drawable/widget_chip_bg"
+                android:gravity="center"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="跑一下测试"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/qp_chip_3"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginLeft="7dp"
+                android:background="@drawable/widget_chip_bg"
+                android:gravity="center"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="看最近改动"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <!-- 多行输入框 -->
+        <EditText
+            android:id="@+id/qp_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/widget_input_bg"
+            android:gravity="top|start"
+            android:hint="给 PiBuddy 派发新任务，发送后在后台执行…"
+            android:imeOptions="actionSend"
+            android:inputType="textMultiLine|textCapSentences"
+            android:maxLines="5"
+            android:minLines="2"
+            android:paddingLeft="12dp"
+            android:paddingTop="10dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="10dp"
+            android:textColor="@color/widget_ink"
+            android:textColorHint="@color/widget_ink_faint"
+            android:textSize="14sp" />
+
+        <!-- 错误/提示行 -->
+        <TextView
+            android:id="@+id/qp_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="@color/widget_status_ask"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <!-- 底栏: 取消 + 发送 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/qp_hint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="将在桌面卡片实时跟踪进度"
+                android:textColor="@color/widget_ink_faint"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/qp_cancel"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginRight="8dp"
+                android:background="@drawable/widget_chip_bg"
+                android:gravity="center"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
+                android:text="取消"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/qp_send"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/widget_send_bg"
+                android:gravity="center"
+                android:paddingLeft="18dp"
+                android:paddingRight="18dp"
+                android:text="发送"
+                android:textColor="@color/widget_accent_ink"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

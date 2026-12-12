@@ -8,17 +8,19 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 
 /**
- * 桌面小组件多会话并发列表适配器:
+ * 桌面小组件任务合流列表适配器(待决策 / 运行中 / 最近):
  * - Android 12+ 直接由 PiBuddyWidgetProvider 用 RemoteCollectionItems 内联推送,避免 ROM 杀后台后绑定失败;
  * - Android 12 以下走此 RemoteViewsService + RemoteViewsFactory 驱动可滚动 ListView。
  */
 class PiBuddyWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
-        RunningSessionsFactory(applicationContext)
+        RunningSessionsFactory(applicationContext, unified = intent.getBooleanExtra(EXTRA_UNIFIED, false))
 
     companion object {
+        const val EXTRA_UNIFIED = "unified"
+
         /**
-         * 并发会话都在同一工作区时列表行不再逐行标工作区(顶栏已显示),把宽度全让给指令文本。
+         * 列表行不再逐行标工作区时把宽度全让给文本:全部同一工作区时顶栏已显示。
          * 跨工作区时每行右侧保留工作区短名以示区分
          */
         fun showWorkspaceColumn(sessions: List<WidgetSessionState>): Boolean {
@@ -26,10 +28,33 @@ class PiBuddyWidgetService : RemoteViewsService() {
             return labels.size > 1
         }
 
+        /** 行尾状态标签:待决策 / 运行中 / 相对时间 */
+        fun kindLabel(item: WidgetSessionState, now: Long): String = when (item.kind) {
+            WidgetSessionState.KIND_ASK -> "待决策"
+            WidgetSessionState.KIND_RUNNING -> "运行中"
+            else -> relativeTime(item.updatedAt, now)
+        }
+
+        fun relativeTime(ts: Long, now: Long): String {
+            if (ts <= 0L) return "最近"
+            val diff = now - ts
+            return when {
+                diff < 45_000L -> "刚刚"
+                diff < 3_600_000L -> "${(diff / 60_000L).coerceAtLeast(1)}分钟前"
+                diff < 86_400_000L -> "${diff / 3_600_000L}小时前"
+                else -> "最近"
+            }
+        }
+
         fun buildSessionRow(context: Context, session: WidgetSessionState, showWs: Boolean): RemoteViews {
+            val now = System.currentTimeMillis()
             val row = RemoteViews(context.packageName, R.layout.widget_session_item)
-            row.setTextViewText(R.id.widget_run_item_name, session.primaryTitle.ifBlank { "未命名会话" })
-            val sub = session.secondaryText
+            val title = when {
+                session.kind == WidgetSessionState.KIND_ASK -> session.name.ifBlank { "等待你的选择" }
+                else -> session.primaryTitle.ifBlank { if (session.kind == WidgetSessionState.KIND_RECENT) "最近会话" else "未命名会话" }
+            }
+            row.setTextViewText(R.id.widget_run_item_name, title)
+            val sub = if (session.kind == WidgetSessionState.KIND_ASK) session.lastUser else session.secondaryText
             if (sub.isNotBlank()) {
                 row.setViewVisibility(R.id.widget_run_item_sub, View.VISIBLE)
                 row.setTextViewText(R.id.widget_run_item_sub, sub)
@@ -43,6 +68,31 @@ class PiBuddyWidgetService : RemoteViewsService() {
             } else {
                 row.setViewVisibility(R.id.widget_run_item_ws, View.GONE)
             }
+            val tag = kindLabel(session, now)
+            if (tag.isNotBlank()) {
+                row.setViewVisibility(R.id.widget_run_item_tag, View.VISIBLE)
+                row.setTextViewText(R.id.widget_run_item_tag, tag)
+                row.setTextColor(
+                    R.id.widget_run_item_tag,
+                    context.getColor(
+                        when (session.kind) {
+                            WidgetSessionState.KIND_ASK -> R.color.widget_status_ask
+                            WidgetSessionState.KIND_RUNNING -> R.color.widget_status_running
+                            else -> R.color.widget_ink_faint
+                        },
+                    ),
+                )
+            } else {
+                row.setViewVisibility(R.id.widget_run_item_tag, View.GONE)
+            }
+            row.setImageViewResource(
+                R.id.widget_run_item_dot,
+                when (session.kind) {
+                    WidgetSessionState.KIND_ASK -> R.drawable.widget_dot_ask
+                    WidgetSessionState.KIND_RUNNING -> R.drawable.widget_dot_running
+                    else -> R.drawable.widget_dot_idle
+                },
+            )
 
             // 填充到 PendingIntentTemplate 的目标会话直跳链接;无 id/path 的兜底项仅拉起 App
             val fillIn = Intent().apply {
@@ -63,7 +113,7 @@ class PiBuddyWidgetService : RemoteViewsService() {
         }
 
         fun stableId(session: WidgetSessionState, index: Int, used: MutableSet<Long>): Long {
-            val key = session.id.ifBlank { session.path.ifBlank { "${session.cwd}#$index" } }
+            val key = session.id.ifBlank { session.path.ifBlank { "${session.cwd}#${session.kind}#$index" } }
             var id = (key.hashCode().toLong() and 0xFFFFFFFFL) + 1L
             while (!used.add(id)) {
                 id++
@@ -75,8 +125,9 @@ class PiBuddyWidgetService : RemoteViewsService() {
 
 private class RunningSessionsFactory(
     private val context: Context,
+    private val unified: Boolean,
 ) : RemoteViewsService.RemoteViewsFactory {
-    private var sessions: List<WidgetSessionState> = emptyList()
+    private var items: List<WidgetSessionState> = emptyList()
     private var ids: LongArray = LongArray(0)
 
     override fun onCreate() {
@@ -88,26 +139,27 @@ private class RunningSessionsFactory(
     }
 
     private fun reload() {
-        val list = WidgetStore.loadState(context).runningSessions
+        val state = WidgetStore.loadState(context)
+        val list = if (unified) WidgetStore.unifiedTaskItems(state) else state.runningSessions
         val used = HashSet<Long>(list.size)
-        sessions = list
+        items = list
         ids = LongArray(list.size) { i -> PiBuddyWidgetService.stableId(list[i], i, used) }
     }
 
     override fun onDestroy() {
-        sessions = emptyList()
+        items = emptyList()
         ids = LongArray(0)
     }
 
-    override fun getCount(): Int = sessions.size
+    override fun getCount(): Int = items.size
 
     override fun getViewAt(position: Int): RemoteViews {
-        val s = sessions.getOrNull(position)
+        val s = items.getOrNull(position)
             ?: return RemoteViews(context.packageName, R.layout.widget_session_item)
         return PiBuddyWidgetService.buildSessionRow(
             context,
             s,
-            PiBuddyWidgetService.showWorkspaceColumn(sessions),
+            PiBuddyWidgetService.showWorkspaceColumn(items),
         )
     }
 

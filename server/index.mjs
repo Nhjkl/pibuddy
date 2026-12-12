@@ -110,7 +110,17 @@ async function route(req, res) {
     const asks = [];
     for (const [id, e] of core.live) {
       for (const [, h] of e.askBridge?.pending ?? []) {
-        asks.push({ id, reqId: h.req.id, title: h.req.title, cwd: e.cwd, path: e.s.sessionFile });
+        asks.push({
+          id,
+          reqId: h.req.id,
+          title: h.req.title,
+          options: h.req.options,
+          recommended: h.req.recommended,
+          ...(h.req.message ? { message: h.req.message } : {}),
+          ...(h.req.deadline != null ? { deadline: h.req.deadline } : {}),
+          cwd: e.cwd,
+          path: e.s.sessionFile,
+        });
       }
     }
     openSse(req, res, {
@@ -142,17 +152,33 @@ async function route(req, res) {
     };
     const running = [];
     const asks = [];
+    const recent = [];
     for (const [id, e] of core.live) {
       const name = pickName(e);
-      if (e.s.isStreaming) {
+      const lastUser = lastUserPrompt(e.s.messages);
+      const isRun = Boolean(e.s.isStreaming || e.prompting);
+      const hasAsk = (e.askBridge?.pending?.size ?? 0) > 0;
+      if (isRun) {
         // lastUser:用户最后一条指令(小组件列表行按它显示);name 是会话标题,仅作兜底
-        running.push({ id, name, lastUser: lastUserPrompt(e.s.messages), cwd: e.cwd, path: e.s.sessionFile });
+        running.push({ id, name, lastUser, cwd: e.cwd, path: e.s.sessionFile });
+      } else if (!hasAsk && (name || lastUser)) {
+        recent.push({
+          id,
+          name,
+          lastUser,
+          cwd: e.cwd,
+          path: e.s.sessionFile,
+          updatedAt: e.settledAt || e.used || 0,
+          settledAt: e.settledAt || 0,
+          aborted: Boolean(e.lastAborted),
+        });
       }
       for (const [, h] of e.askBridge?.pending ?? []) {
         asks.push({ id, name, cwd: e.cwd, path: e.s.sessionFile, req: h.req });
       }
     }
-    return send(res, 200, { running: running.length, sessions: running, asks, ts: Date.now() });
+    recent.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return send(res, 200, { running: running.length, sessions: running, asks, recent: recent.slice(0, 6), ts: Date.now() });
   }
 
   if (url.pathname === "/api/models" && req.method === "GET") {

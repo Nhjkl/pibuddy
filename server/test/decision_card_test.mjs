@@ -41,6 +41,9 @@ test("requestAsk 广播 ui_request(req) + 全局提醒,pending 挂起,promise �
   assert.equal(globalEvents[0].id, "s1");
   assert.equal(globalEvents[0].reqId, req.id);
   assert.equal(globalEvents[0].title, "用哪个方案?");
+  assert.deepEqual(globalEvents[0].options, ["A", "B"]);
+  assert.equal(globalEvents[0].recommended, 0);
+  assert.equal(globalEvents[0].message, "背景说明");
   assert.equal(bridge.pending.size, 1);
   bridge.settleAll(); // 清理,防句柄泄漏
 });

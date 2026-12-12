@@ -54,6 +54,17 @@
                 android:maxWidth="64dp"
                 android:textColor="@color/widget_ink_faint"
                 android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/widget_run_item_tag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="6dp"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_faint"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </LinearLayout>
 
         <TextView

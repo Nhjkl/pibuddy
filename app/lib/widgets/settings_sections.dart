@@ -261,7 +261,9 @@ class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
         Icons.dashboard_customize_outlined,
         cs.primary,
         '桌面小组件',
-        _count > 0 ? '已添加 $_count 个 · 4×2 运行态与决策卡' : '4×2 运行态与决策卡 · 添加到桌面',
+        _count > 0
+            ? '已添加 $_count 个 · 支持 4×2 / 4×4 拖拽调节'
+            : '4×2 / 4×4 任务流、决策卡与快捷派活',
         _onTap,
       ),
     );

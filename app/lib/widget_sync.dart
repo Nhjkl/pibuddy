@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'notice_ledger.dart';
 
 /// 桌面小组件(Android AppWidget / OriginOS 原子风格卡片)的数据快照。
 /// 与原生 `WidgetStore.kt` 共享同一份 JSON 字段约定。
@@ -180,6 +181,7 @@ WidgetSnapshot buildWidgetSnapshot({
   required UiRequest? pendingReq,
   required Map<String, String> bgAsks,
   required Map<String, Map<String, String>> bgAskMeta,
+  Map<String, BgAskDetail> bgAskDetails = const {},
   required int unreadCount,
   required int nowMs,
 }) {
@@ -228,6 +230,7 @@ WidgetSnapshot buildWidgetSnapshot({
     final first = bgAsks.entries.first;
     final sid = first.key;
     final meta = bgAskMeta[sid] ?? const <String, String>{};
+    final detail = bgAskDetails[sid];
     final askCwd = (meta['cwd'] ?? '').isNotEmpty ? meta['cwd']! : cwd;
     activeAsk = WidgetAsk(
       sid: sid,
@@ -236,8 +239,10 @@ WidgetSnapshot buildWidgetSnapshot({
       cwd: askCwd,
       path: meta['path'] ?? '',
       title: first.value,
-      options: const [], // 原生小组件发现桌面有实例且选项为空时自行补拉完整选项
-      recommended: 0,
+      hint: detail?.hint ?? '',
+      options: detail?.options ?? const [],
+      recommended: detail?.recommended ?? 0,
+      deadline: detail?.deadline,
     );
   }
 
@@ -331,6 +336,7 @@ class WidgetSync {
     required UiRequest? pendingReq,
     required Map<String, String> bgAsks,
     required Map<String, Map<String, String>> bgAskMeta,
+    Map<String, BgAskDetail> bgAskDetails = const {},
     required int unreadCount,
   }) {
     if (!_supported) return;
@@ -348,6 +354,7 @@ class WidgetSync {
       pendingReq: pendingReq,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,
+      bgAskDetails: bgAskDetails,
       unreadCount: unreadCount,
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );

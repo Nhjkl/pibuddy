@@ -41,7 +41,10 @@ class MainActivity : FlutterActivity() {
             .also { ch ->
                 ch.setMethodCallHandler { call, result ->
                     if (call.method == "initial") {
-                        result.success(payloadOf(intent))
+                        val p = payloadOf(intent)
+                        // 消费完冷启动 deep link 后清空 intent,避免横竖屏/Activity 重建反复重放旧跳转
+                        if (p != null) setIntent(Intent(this, MainActivity::class.java))
+                        result.success(p)
                     } else {
                         result.notImplemented()
                     }
@@ -77,6 +80,39 @@ class MainActivity : FlutterActivity() {
                     "requestPin" -> {
                         val (supported, requested) = PiBuddyWidgetProvider.requestPin(applicationContext)
                         result.success(mapOf("supported" to supported, "requested" to requested))
+                    }
+                    "showAskNotification" -> {
+                        val sid = call.argument<String>("sid") ?: ""
+                        val reqId = call.argument<String>("reqId") ?: ""
+                        val title = call.argument<String>("title") ?: ""
+                        val hint = call.argument<String>("hint") ?: ""
+                        val cwd = call.argument<String>("cwd") ?: ""
+                        val path = call.argument<String>("path") ?: ""
+                        val opts = (call.argument<List<*>>("options") ?: emptyList<Any>())
+                            .mapNotNull { it?.toString()?.trim() }
+                            .filter { it.isNotEmpty() }
+                        val rec = (call.argument<Number>("recommended")?.toInt() ?: 0)
+                        if (sid.isNotBlank()) {
+                            AskNotifier.showAsk(
+                                context = applicationContext,
+                                sid = sid,
+                                reqId = reqId,
+                                title = title,
+                                hint = hint,
+                                cwd = cwd,
+                                path = path,
+                                options = opts,
+                                recommended = rec,
+                            )
+                        }
+                        result.success(null)
+                    }
+                    "cancelAskNotification" -> {
+                        val sid = call.arguments as? String
+                        if (!sid.isNullOrBlank()) {
+                            AskNotifier.cancelAsk(applicationContext, sid)
+                        }
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }

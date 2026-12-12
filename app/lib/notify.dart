@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// 决策卡后台提醒(Android):其他会话的 ask_user 提问挂起时弹通知,
-/// 点击回跳到该会话回答。初始化/发送失败一律静默——通知不可用不影响聊天。
+/// 决策卡后台提醒(Android):挂起提问时通过原生 AskNotifier 弹带操作按钮与直接回复的
+/// 交互通知(不进 App 即可点选或文字回复),点击主体直跳对应会话。初始化/发送失败一律静默。
 class Notifier {
   static FlutterLocalNotificationsPlugin? _p;
+  static bool _androidReady = false;
+  static const _widgetCh = MethodChannel('pibuddy/widget');
   static const _idMask = 0x7fffffff; // 通知 id 要求非负 int:sessionId.hashCode 取正
 
   /// 通知点击回跳回调:controller 就绪后注入(load()),参数为 payload
@@ -16,6 +21,7 @@ class Notifier {
 
   static Future<void> init() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    _androidReady = true;
     try {
       final p = FlutterLocalNotificationsPlugin();
       final launch = await p.getNotificationAppLaunchDetails();
@@ -46,20 +52,54 @@ class Notifier {
     }
   }
 
-  /// 后台会话挂起提问:弹通知。app 在前台时不打扰(AppBar 警示点已足够)
+  /// 挂起决策卡后台提醒:app 在前台时不打扰(界面决策卡/AppBar 警示点已足够)。
+  /// Android 优先走原生 AskNotifier(带直接选项按钮与 RemoteInput 快捷文字回复),
+  /// 其余路径静默忽略。
   static void showAsk({
     required String sessionKey,
     required String title,
     required String payload,
-  }) => _post(sessionKey.hashCode & _idMask, 'PiBuddy 等待你的选择', title, (
-    'ask',
-    '决策卡提醒',
-    '其他会话的 ask_user 提问待回答时提醒',
-  ), payload: payload);
+    String reqId = '',
+    String cwd = '',
+    String path = '',
+    String hint = '',
+    List<String> options = const [],
+    int recommended = 0,
+  }) {
+    if (!_androidReady ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      return;
+    }
+    unawaited(
+      _widgetCh
+          .invokeMethod<void>('showAskNotification', {
+            'sid': sessionKey,
+            'reqId': reqId,
+            'title': title,
+            'hint': hint,
+            'cwd': cwd,
+            'path': path,
+            'options': options,
+            'recommended': recommended,
+          })
+          .catchError((Object _) {
+            _post(sessionKey.hashCode & _idMask, 'PiBuddy 等待你的选择', title, (
+              'ask',
+              '决策卡提醒',
+              '其他会话的 ask_user 提问待回答时提醒',
+            ), payload: payload);
+          }),
+    );
+  }
 
-  /// 提问已解决(本端回答/另一端回答/任务收尾):撤掉对应通知
+  /// 提问已解决(本端回答/另一端回答/任务收尾):精准撤掉对应会话的通知
   static Future<void> cancelAsk(String sessionKey) async {
     await _p?.cancel(sessionKey.hashCode & _idMask);
+    if (_androidReady) {
+      try {
+        await _widgetCh.invokeMethod<void>('cancelAskNotification', sessionKey);
+      } catch (_) {}
+    }
   }
 
   /// 项目快捷按钮运行结束的后台提醒(app 在前台时不打扰,由界面 toast 承担);

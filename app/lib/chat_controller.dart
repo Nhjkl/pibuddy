@@ -252,6 +252,7 @@ class ChatController extends ChangeNotifier {
       pendingReq: pendingReq,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,
+      bgAskDetails: ledger.bgAskDetails,
       unreadCount: noticeTotal,
     );
   }

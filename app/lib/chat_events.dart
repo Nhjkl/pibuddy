@@ -179,10 +179,26 @@ extension ChatEvents on ChatController {
       final req = ev['req'];
       if (req is Map) {
         final same = pendingReq?.id == req['id'];
-        pendingReq = UiRequest.fromJson(req.cast<String, dynamic>());
+        final parsed = UiRequest.fromJson(req.cast<String, dynamic>());
+        pendingReq = parsed;
         if (!same) {
           pendingReqLive = true; // 现场到达:倒计时从满格起
           pendingReqHeld = false;
+          final sid = sessionId;
+          if (sid != null && sid.isNotEmpty) {
+            // App 在后台时也为当前会话弹交互通知(前台内部自动静默)
+            Notifier.showAsk(
+              sessionKey: sid,
+              title: parsed.title,
+              reqId: parsed.id,
+              cwd: _cwd,
+              path: _safeCurPath ?? '',
+              hint: (parsed.message ?? '').trim(),
+              options: parsed.options,
+              recommended: parsed.recommended,
+              payload: [sid, parsed.id, _cwd, _safeCurPath ?? ''].join('|'),
+            );
+          }
         }
         _notify();
       }
@@ -196,6 +212,8 @@ extension ChatEvents on ChatController {
       // 唯一终态摘卡:选项/自定义 value、取消、24h 兕底、生命周期 settle 都走这里;
       // 非本卡的 resolve(跨会话/迟到旧卡)直接忽略,reqId 免疫旧回调
       if (pendingReq != null && ev['id'] == pendingReq!.id) {
+        final sid = sessionId;
+        if (sid != null && sid.isNotEmpty) unawaited(Notifier.cancelAsk(sid));
         if (ev['auto'] == true && pendingReqLive) {
           // 服务端倒计时到点:卡上推荐项闪一下再收(让用户看见选了哪个);非现场/其他端直接摘
           final gone = pendingReq!.id;
@@ -270,6 +288,7 @@ extension ChatEvents on ChatController {
       if (auto) 'auto': true,
     };
     pendingReq = null; // 乐观摘卡:发请求前先摘,失败再恢复
+    unawaited(Notifier.cancelAsk(sid));
     _notify();
     try {
       await _chain(() => api!.post('/api/sessions/$sid/ui_response', body));

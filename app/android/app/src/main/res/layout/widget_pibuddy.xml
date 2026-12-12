@@ -64,6 +64,16 @@
             android:textSize="11.5sp" />
 
         <ImageView
+            android:id="@+id/widget_quick_add"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginRight="6dp"
+            android:background="@drawable/widget_icon_btn_bg"
+            android:contentDescription="@string/widget_add_desc"
+            android:padding="7dp"
+            android:src="@drawable/ic_widget_add" />
+
+        <ImageView
             android:id="@+id/widget_refresh"
             android:layout_width="32dp"
             android:layout_height="32dp"

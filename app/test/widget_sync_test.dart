@@ -101,6 +101,39 @@ void main() {
       expect(snap.ask!.options, isEmpty);
     });
 
+    test('后台决策卡携带 bgAskDetails 时直接填充选项、推荐项与倒计时', () {
+      final snap = buildWidgetSnapshot(
+        configured: true,
+        connected: true,
+        gConnected: true,
+        busy: false,
+        cwd: '/home/sean/pibuddy',
+        sessionId: 's1',
+        sessionName: '当前会话',
+        sessionPath: '/tmp/s1.jsonl',
+        pendingReq: null,
+        bgAsks: const {'s2': '是否立即发版？'},
+        bgAskMeta: const {
+          's2': {'cwd': '/home/sean/other-repo', 'path': '/tmp/s2.jsonl', 'reqId': 'req-bg2'},
+        },
+        bgAskDetails: const {
+          's2': (
+            options: ['立即发版', '先只打包'],
+            recommended: 1,
+            hint: '会自动打 arm64 APK',
+            deadline: 55555,
+          ),
+        },
+        unreadCount: 0,
+        nowMs: 3000,
+      );
+      expect(snap.status, 'ask');
+      expect(snap.ask!.options, ['立即发版', '先只打包']);
+      expect(snap.ask!.recommended, 1);
+      expect(snap.ask!.hint, '会自动打 arm64 APK');
+      expect(snap.ask!.deadline, 55555);
+    });
+
     test('无决策卡时按 running → idle → offline 依次回落', () {
       final running = buildWidgetSnapshot(
         configured: true,

@@ -14,6 +14,36 @@ import '../store.dart';
 /// - 后台决策卡:其他会话挂起提问 → bgAsks 徽标 + 系统通知,resolve/收尾摘除。
 ///
 /// 持久化键按服务器地址分(notices.地址 / seen.地址),切服务器换载各自的账。
+/// 后台决策卡的选项与提示详情(供桌面小组件与交互通知直接展示选项,不污染 bgAskMeta 凭据表)
+typedef BgAskDetail = ({
+  List<String> options,
+  int recommended,
+  String hint,
+  int? deadline,
+});
+
+BgAskDetail _parseAskDetail(Map<String, dynamic> m) {
+  final rawOpts = m['options'];
+  final opts = rawOpts is List
+      ? [
+          for (final o in rawOpts)
+            if (o != null && o.toString().trim().isNotEmpty)
+              o.toString().trim(),
+        ]
+      : const <String>[];
+  final rec = m['recommended'] is num ? (m['recommended'] as num).toInt() : 0;
+  final hint = (m['message'] ?? '').toString().trim();
+  final dl = m['deadline'] is num ? (m['deadline'] as num).toInt() : null;
+  return (options: opts, recommended: rec, hint: hint, deadline: dl);
+}
+
+bool _sameAskDetail(BgAskDetail? a, BgAskDetail b) =>
+    a != null &&
+    a.recommended == b.recommended &&
+    a.hint == b.hint &&
+    a.deadline == b.deadline &&
+    listEquals(a.options, b.options);
+
 class NoticeLedger extends ChangeNotifier {
   NoticeLedger({
     required this.api,
@@ -51,6 +81,8 @@ class NoticeLedger extends ChangeNotifier {
   final Map<String, String> bgAsks = {}; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
   final Map<String, Map<String, String>> bgAskMeta =
       {}; // 同上会话的回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
+  final Map<String, BgAskDetail> bgAskDetails =
+      {}; // 同上会话的选项/推荐/提示/倒计时:桌面小组件与通知按钮直用
   bool gConnected =
       false; // 全局事件流在线(hello 起、断开止):reconnectNow 据此立即重连,不等 10s 固定退避
   bool _gSawHello = false; // 进程内收到过 hello:重连对齐补回的"新"卡才弹通知,首连只补徽标
@@ -230,8 +262,10 @@ class NoticeLedger extends ChangeNotifier {
         final cur = sessionId();
         if (ev['t'] == 'ui_request' && gid is String && gid != cur) {
           final title = (ev['title'] ?? '') as String;
-          if (bgAsks[gid] != title) {
+          final detail = _parseAskDetail(ev);
+          if (bgAsks[gid] != title || !_sameAskDetail(bgAskDetails[gid], detail)) {
             bgAsks[gid] = title;
+            bgAskDetails[gid] = detail;
             final meta = bgAskMeta[gid] = {
               'reqId': (ev['reqId'] ?? '') as String,
               'cwd': (ev['cwd'] ?? '') as String,
@@ -240,6 +274,12 @@ class NoticeLedger extends ChangeNotifier {
             Notifier.showAsk(
               sessionKey: gid,
               title: title,
+              reqId: meta['reqId']!,
+              cwd: meta['cwd']!,
+              path: meta['path']!,
+              hint: detail.hint,
+              options: detail.options,
+              recommended: detail.recommended,
               payload: [
                 gid,
                 meta['reqId'],
@@ -254,6 +294,7 @@ class NoticeLedger extends ChangeNotifier {
         if (ev['t'] == 'ui_resolve' && gid is String) {
           if (bgAsks.remove(gid) != null) {
             bgAskMeta.remove(gid);
+            bgAskDetails.remove(gid);
             Notifier.cancelAsk(gid);
             notifyListeners();
           }
@@ -261,6 +302,7 @@ class NoticeLedger extends ChangeNotifier {
         }
         if (ev['t'] == 'task_done' && gid is String && gid != cur) {
           bgAsks.remove(gid); // 任务收尾时卡必然已解决(模型不答不继续),警示点同步摘除
+          bgAskDetails.remove(gid);
           if (bgAskMeta.remove(gid) != null) Notifier.cancelAsk(gid);
           final at = (ev['at'] ?? 0) as num;
           unawaited(
@@ -308,9 +350,15 @@ class NoticeLedger extends ChangeNotifier {
       if (id is! String || id == sessionId()) continue;
       seen.add(id);
       final title = (a['title'] ?? '') as String;
-      if (bgAsks[id] == title && bgAskMeta.containsKey(id)) continue;
+      final detail = _parseAskDetail(a);
+      if (bgAsks[id] == title &&
+          bgAskMeta.containsKey(id) &&
+          _sameAskDetail(bgAskDetails[id], detail)) {
+        continue;
+      }
       final isNew = !bgAsks.containsKey(id);
       bgAsks[id] = title;
+      bgAskDetails[id] = detail;
       final meta = bgAskMeta[id] = {
         'reqId': (a['reqId'] ?? '') as String,
         'cwd': (a['cwd'] ?? '') as String,
@@ -321,6 +369,12 @@ class NoticeLedger extends ChangeNotifier {
         Notifier.showAsk(
           sessionKey: id,
           title: title,
+          reqId: meta['reqId']!,
+          cwd: meta['cwd']!,
+          path: meta['path']!,
+          hint: detail.hint,
+          options: detail.options,
+          recommended: detail.recommended,
           payload: [id, meta['reqId'], meta['cwd'], meta['path']].join('|'),
         );
       }
@@ -330,6 +384,7 @@ class NoticeLedger extends ChangeNotifier {
       if (seen.contains(id)) continue;
       bgAsks.remove(id);
       bgAskMeta.remove(id);
+      bgAskDetails.remove(id);
       Notifier.cancelAsk(id);
       changed = true;
     }

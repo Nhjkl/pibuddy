@@ -48,7 +48,7 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
-        <!-- 桌面运行态与决策卡小组件(4x2):不声明 vivo_widget,否则未上架 vivo 商店的自签包会被 OriginOS 同时从「应用挂件」与「原子组件」隐藏 -->
+        <!-- 桌面运行态与决策卡小组件(4x2/4x4):不声明 vivo_widget,否则未上架 vivo 商店的自签包会被 OriginOS 同时从「应用挂件」与「原子组件」隐藏 -->
         <receiver
             android:name=".PiBuddyWidgetProvider"
             android:exported="true"
@@ -60,7 +60,19 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pibuddy_widget_info" />
         </receiver>
-        <!-- 多会话并发列表 RemoteViewsService (Android 12 以下兜底;12+ 走 RemoteCollectionItems) -->
+        <!-- 小组件与通知栏内部动作接收器(exported=false,阻断外部应用伪造刷新/应答广播) -->
+        <receiver
+            android:name=".WidgetActionReceiver"
+            android:exported="false" />
+        <!-- 桌面「+」秒开原生派活浮层(不启动 Flutter 引擎) -->
+        <activity
+            android:name=".QuickPromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/QuickPromptTheme"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+        <!-- 多会话/任务合流列表 RemoteViewsService (Android 12 以下兜底;12+ 走 RemoteCollectionItems) -->
         <service
             android:name=".PiBuddyWidgetService"
             android:exported="false"

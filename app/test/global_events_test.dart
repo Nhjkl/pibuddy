@@ -103,4 +103,42 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(c2.bgAsks, isEmpty, reason: '没有快照就不 reconcile(版本错配安全)');
   });
+
+  test('全局流 ui_request / hello.asks 同步解析选项详情并在摘卡时清理', () async {
+    fake.globalHello = {
+      't': 'hello',
+      'asks': [
+        {
+          ...s7,
+          'options': ['方案甲', '方案乙'],
+          'recommended': 1,
+          'message': '推荐乙',
+          'deadline': 88888,
+        },
+      ],
+    };
+    final c = mk();
+    addTearDown(c.dispose);
+    await c.applySettings();
+    expect(await until(() => c.bgAsks['s7'] == '选方案'), isTrue);
+    final d7 = c.ledger.bgAskDetails['s7'];
+    expect(d7, isNotNull);
+    expect(d7!.options, ['方案甲', '方案乙']);
+    expect(d7.recommended, 1);
+    expect(d7.hint, '推荐乙');
+    expect(d7.deadline, 88888);
+
+    fake.push({
+      't': 'ui_request',
+      ...s8,
+      'options': ['继续', '取消'],
+      'recommended': 0,
+    });
+    expect(await until(() => c.bgAsks['s8'] == '继续吗'), isTrue);
+    expect(c.ledger.bgAskDetails['s8']?.options, ['继续', '取消']);
+
+    fake.push({'t': 'ui_resolve', 'id': 's8', 'reqId': 'r8'});
+    expect(await until(() => !c.bgAsks.containsKey('s8')), isTrue);
+    expect(c.ledger.bgAskDetails.containsKey('s8'), isFalse);
+  });
 }
