@@ -38,6 +38,14 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 }
                 handleAnswer(context, sid, reqId, value, cwd, path, fromNotify)
             }
+            ACTION_FOLLOW_UP -> {
+                val sid = intent.getStringExtra(EXTRA_SID).orEmpty()
+                val cwd = intent.getStringExtra(EXTRA_CWD).orEmpty()
+                val path = intent.getStringExtra(EXTRA_PATH).orEmpty()
+                val text = RemoteInput.getResultsFromIntent(intent)
+                    ?.getCharSequence(AskNotifier.KEY_DONE_REPLY)?.toString().orEmpty()
+                handleFollowUp(context, sid, cwd, path, text)
+            }
         }
     }
 
@@ -163,10 +171,34 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * 完成通知里的「追问」:追加到原会话(上一轮还在跑就排队),发送后原地改写通知并立刻刷新桌面卡片。
+     * 不做乐观重绘——这条消息要等服务端确认已入队才算发出,失败了得让用户看见原因并保留重试入口。
+     */
+    private fun handleFollowUp(context: Context, sid: String, cwd: String, path: String, text: String) {
+        if (sid.isEmpty() || text.isBlank()) return
+        val cfg = WidgetStore.loadConfig(context)
+        val pending = goAsync()
+        PiBuddyWidgetProvider.runAsync(context, pending) {
+            when (val res = WidgetClient.sendFollowUp(cfg, sid, path, text)) {
+                is FollowUpResult.Ok -> {
+                    WidgetStore.diag(context, "通知栏追问已发送 ${sid.take(8)} queued=${res.queued}")
+                    AskNotifier.showFollowUpSent(context, sid, cwd, path, text.trim(), res.queued)
+                    PiBuddyWidgetProvider.refreshFromServer(context, silentOffline = false)
+                }
+                is FollowUpResult.Error -> {
+                    WidgetStore.diag(context, "通知栏追问失败 ${sid.take(8)} ${res.message}")
+                    AskNotifier.showFollowUpFailed(context, sid, cwd, path, text.trim(), res.message)
+                }
+            }
+        }
+    }
+
     companion object {
         const val ACTION_REFRESH = "dev.sean.pibuddy_app.internal.WIDGET_REFRESH"
         const val ACTION_ANSWER = "dev.sean.pibuddy_app.internal.WIDGET_ANSWER"
         const val ACTION_REPLY = "dev.sean.pibuddy_app.internal.NOTIFY_REPLY"
+        const val ACTION_FOLLOW_UP = "dev.sean.pibuddy_app.internal.NOTIFY_FOLLOW_UP"
         const val ACTION_ALARM_POLL = "dev.sean.pibuddy_app.internal.WIDGET_ALARM_POLL"
         const val ACTION_ABORT = "dev.sean.pibuddy_app.internal.WIDGET_ABORT"
         const val EXTRA_SID = "sid"

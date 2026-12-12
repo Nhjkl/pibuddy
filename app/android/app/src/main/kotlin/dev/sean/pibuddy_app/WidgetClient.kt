@@ -26,6 +26,12 @@ sealed interface QuickPromptResult {
     data class Error(val message: String) : QuickPromptResult
 }
 
+/** 通知栏追问的结果:成功时区分「已在跑」与「已排队(上一轮还没结束)」 */
+sealed interface FollowUpResult {
+    data class Ok(val queued: Boolean) : FollowUpResult
+    data class Error(val message: String) : FollowUpResult
+}
+
 /** 拉取失败的分类:决定离线卡片给用户看的原因与动作(重试 / 打开 App 处理) */
 enum class FailKind { UNREACHABLE, AUTH, OUTDATED, SERVER, BAD_RESPONSE }
 
@@ -187,6 +193,42 @@ object WidgetClient {
             return QuickPromptResult.Error(err ?: "派发失败 (HTTP ${sent.first})")
         }
         return QuickPromptResult.Ok(sessionId = sid, cwd = actualCwd, path = path)
+    }
+
+    /**
+     * 任务完成通知里的「追问」:向原会话追加一条消息(上一轮还在跑则排队为 followUp)。
+     * 会话已被服务端回收(闲置 30 分钟或服务重启)时按会话文件重新加载再发;没有 path 就直接报错——
+     * 追问不能像派活那样落到新建会话里(上下文一换,回答就对不上)。
+     */
+    fun sendFollowUp(cfg: WidgetConfig, sid: String, path: String, text: String): FollowUpResult {
+        if (!cfg.configured) return FollowUpResult.Error("未配置服务器")
+        if (sid.isBlank()) return FollowUpResult.Error("没有可追问的会话")
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) return FollowUpResult.Error("请输入追问内容")
+
+        val msgBody = JSONObject().apply { put("text", cleanText) }.toString()
+        var target = sid
+        var sent = tryPostJson(cfg, "/api/sessions/$target/message", msgBody, 3_000, 5_000)
+            ?: return FollowUpResult.Error(lastFailure?.detail ?: "网络不可达")
+        if (sent.first == 404 && path.isNotBlank()) {
+            // 内存里没这条会话:按会话文件原样加载(同一条历史,不是新建)
+            val loadBody = JSONObject().apply { put("path", path) }.toString()
+            val loaded = tryPostJson(cfg, "/api/sessions", loadBody, 3_000, 5_000)
+                ?: return FollowUpResult.Error(lastFailure?.detail ?: "网络不可达")
+            if (loaded.first !in 200..299 || loaded.second == null) {
+                val err = loaded.second?.optString("error", "")?.ifBlank { null }
+                return FollowUpResult.Error(err ?: "重新加载会话失败 (HTTP ${loaded.first})")
+            }
+            target = loaded.second!!.optString("id", "").trim().ifBlank { sid }
+            sent = tryPostJson(cfg, "/api/sessions/$target/message", msgBody, 3_000, 5_000)
+                ?: return FollowUpResult.Error(lastFailure?.detail ?: "网络不可达")
+        }
+        if (sent.first !in 200..299) {
+            if (sent.first == 404) return FollowUpResult.Error("会话已不在服务端，请点开 PiBuddy 追问")
+            val err = sent.second?.optString("error", "")?.ifBlank { null }
+            return FollowUpResult.Error(err ?: "HTTP ${sent.first}")
+        }
+        return FollowUpResult.Ok(queued = sent.second?.optBoolean("queued", false) == true)
     }
 
     /** 派活浮层的工作区选择:置顶优先、运行中优先,其后按最近修改倒序;最多 24 个 */

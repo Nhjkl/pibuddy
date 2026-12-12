@@ -56,11 +56,11 @@ systemctl --user status pibuddy              # 本机常驻方式:systemd 用户
 | POST | `/api/scripts/runs/:runId/abort` | 停止运行(SIGTERM 进程组),返 `{ok:true}` |
 | GET | `/api/scripts/file?cwd=&path=` | 下载某脚本 `@output` 白名单内的产物(其它路径 404) |
 | GET | `/api/sessions?cwd=...` | 列出工作目录的历史会话 |
-| GET | `/api/status` | 桌面小组件用的一次性总览(单请求、零磁盘 IO):`{running, sessions:[{id,name,lastUser,cwd,path,startedAt,tool,toolAt}], recent:[{id,name,lastUser,cwd,path,updatedAt,settledAt,aborted}], asks:[{id,name,cwd,path,req}], ts}`;`sessions` = 内存中正在跑的会话(含临时会话),`lastUser` = 用户最后一条指令(≤40 字,小组件列表行按它显示,`name` 仅兜底),`startedAt` = 本轮起点 ms(忙时追加的 followUp 不重置),`tool` = 正在执行的工具标题(空 = 模型思考中),`toolAt` = 该工具开始时刻;`recent` = 内存里已收尾的会话;`asks[].req` = 未决决策卡原样 |
+| GET | `/api/status` | 桌面小组件用的一次性总览(单请求、零磁盘 IO):`{running, sessions:[{id,name,lastUser,cwd,path,startedAt,tool,toolAt,snippet,queued}], recent:[{id,name,lastUser,cwd,path,updatedAt,settledAt,aborted,answer}], asks:[{id,name,cwd,path,req}], ts}`;`sessions` = 内存中正在跑的会话(含临时会话),`lastUser` = 用户最后一条指令(≤40 字,小组件列表行按它显示,`name` 仅兜底),`startedAt` = 本轮起点 ms(忙时追加的 followUp 不重置),`tool` = 正在执行的工具标题(空 = 模型思考中),`toolAt` = 该工具开始时刻,`snippet` = 模型此刻正在写的回复尾段(Markdown 压成单行,超 96 字取尾部并前置「…」;不在写文字时回退为上一条结论),`queued` = 排队中的后续指令条数;`recent` = 内存里已收尾的会话,`answer` = 本轮结论摘要(最后一条助手消息正文开头,压单行,超 120 字截断);`asks[].req` = 未决决策卡原样 |
 | POST | `/api/sessions` `{cwd, path?}` | 新建会话;带 `path` 则恢复历史会话 |
 | GET | `/api/sessions/:id/messages` | 消息快照 `{messages,lastSeq,running,queued}`;含 `pendingUi[]`(未决决策卡,断线重连恢复用) |
 | GET | `/api/sessions/:id/events` | 会话 SSE:首帧 `hello {id,busy,queued,lastSeq}`,事件 `busy/delta/thinking/tool_begin/toolResult/assistant/user/queue/done/error/ui_request/ui_hold/ui_resolve/session_name/model`;每帧带自增 `seq`(重连按 lastSeq 去重重放) |
-| POST | `/api/sessions/:id/message` `{text}` | 发消息;忙时返回 `queued:true` 并排队(当前轮后接着跑) |
+| POST | `/api/sessions/:id/message` `{text}` | 发消息;忙时返回 `queued:true` 并排队(当前轮后接着跑);会话已被回收(闲置 30 分钟或服务重启)返 404,需先 `POST /api/sessions {path}` 按会话文件重新加载 |
 | POST | `/api/sessions/:id/ui_response` | 应答决策卡:`{id,value}`(选项/自定义,trim 后 1–1000 字符;`auto:true` = 倒计时到期按推荐项自动应答)、`{id,cancelled:true}`、`{id,manual:true}`(撤倒计时改手动);reqId 无未决返 410 |
 | POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑 |
 | POST | `/api/sessions/:id/rename` `{name}` | 重命名会话;未加载会话带 `?path=` 也可改(文件仍在时) |
@@ -91,6 +91,15 @@ APK:`app/build/app/outputs/flutter-apk/app-release.apk`,或服务端 `/dl/` 里�
 - 设置页:目录浏览器选 cwd、多服务器、错误日志、检查更新
 - MCP 工具自动可用(`~/.pi/agent/mcp.json`,与 pi CLI 共用)
 - web:canvaskit 本地化,不依赖 gstatic;视觉规范集中在 `app/lib/tokens.dart`
+
+### 桌面小组件(原子组件)
+
+- 原生 Kotlin(`app/android/app/src/main/kotlin/dev/sean/pibuddy_app/`),最小 250×110dp、可横向纵向拉伸到 4×3 / 4×4;高卡 = 焦点卡 + 下方会话列表,矮卡 = 紧凑单卡
+- 四种状态:空闲(点「＋」派活)、运行中(任务标题 + `⚡ 工具` 胶囊 + 跳秒计时,无工具时直接显示模型正在写的片段)、待决策(选项纵向排,长选项不截断,倒计时跳秒)、离线(区分未配置 / 鉴权失败 / 服务不可达,附重试)
+- 数据源:`GET /api/status`,亮屏 30 秒、灭屏 150 秒轮询,全空闲时降到 15 分钟;App 在前台时经 `pibuddy/widget` 通道即时同步,不必等轮询
+- 「＋」派活浮层:内联切工作区、选目标会话或新建、历史指令芯片,发送后卡片立刻进运行态
+- 系统通知:决策卡可就地选选项或文字回复;任务完成通知可直接「追问」续聊(上一轮没跑完则排队),都不用进 App
+- 调试预览:debug 包的 `WidgetPreviewActivity` 内置 17 组预设,`adb shell am start -n dev.sean.pibuddy_app/.WidgetPreviewActivity --es shoot all` 批量导出各尺寸 PNG
 
 ### 外部派活(pibuddy:// 链接 / 分享面板 / 选中文字)
 

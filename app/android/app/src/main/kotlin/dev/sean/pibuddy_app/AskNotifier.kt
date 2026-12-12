@@ -13,10 +13,11 @@ import android.net.Uri
 import android.os.Build
 
 /**
- * 原生决策卡后台通知管理(channel = "ask"):
- * - 确定性 FNV-1a ID,按会话 sid 精准展示与取消(多张待决策卡互不误清);
- * - 通知栏直接附带最多 2 个选项按钮(优先推荐项) + 1 个 RemoteInput「自定义回复」,
- *   无需打开 App 即可直接提交 ui_response 并同步刷新桌面小组件。
+ * 原生后台通知,两条通道各管一类卡片,都按会话 sid 精准展示与替换:
+ * - 决策卡(channel "ask"):最多 2 个选项按钮(优先推荐项) + 1 个 RemoteInput「自定义回复」;
+ * - 任务完成(channel "done",不高优鸣响):1 个 RemoteInput「追问」,直接往原会话续一条消息,
+ *   发送后原地改写成「追问已发送」/「追问未发出」(后者保留重试入口)。
+ * 通知 ID 用确定性 FNV-1a(多张卡片互不误清);都不需要打开 App,点击主体才进会话。
  */
 object AskNotifier {
     const val CHANNEL_ID = "ask"
@@ -26,6 +27,12 @@ object AskNotifier {
     /** 任务完成提醒:独立通道(默认重要性,不像决策卡那样高优先鸣响),tag 也分开以便精准替换 */
     private const val DONE_CHANNEL_ID = "done"
     private const val DONE_TAG = "pibuddy_done"
+
+    /** 任务完成通知的「追问」内联输入 */
+    const val KEY_DONE_REPLY = "pibuddy_done_reply"
+
+    /** 「追问已发送」占位通知自己消失的时刻:新一轮跑完前不该一直占着通知栏(桌面卡片已在显示运行态) */
+    private const val SENT_AUTO_HIDE_MS = 45_000L
 
     /** 确定性 32-bit FNV-1a 正整数通知 ID(不依赖语言内置 hashCode) */
     fun notifyId(sid: String): Int {
@@ -212,12 +219,7 @@ object AskNotifier {
                 answer.isNotBlank() && task.isNotBlank() -> "$task\n\n$answer"
                 else -> summary
             }
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(context, DONE_CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
-            }
+            val builder = doneBuilder(context)
             builder
                 .setSmallIcon(R.drawable.ic_stat_pibuddy)
                 .setContentTitle(title)
@@ -226,8 +228,111 @@ object AskNotifier {
                 .setAutoCancel(true)
                 .setContentIntent(buildOpenPendingIntent(context, r.id, r.cwd, r.path, nid))
                 .setCategory(Notification.CATEGORY_STATUS)
+            // 已配置服务器时附带「追问」:通知栏直接打字续聊,不用切回 App
+            if (WidgetStore.loadConfig(context).configured) {
+                builder.addAction(followUpAction(context, r.id, r.cwd, r.path, nid))
+            }
             nm.notify(DONE_TAG, nid, builder.build())
         } catch (_: Throwable) {}
+    }
+
+    /**
+     * 追问已发出:原地替换完成通知——既收掉系统在回复按钮上的转圈,也留一个点击直达会话的入口。
+     * 新一轮跑完后 showDone 按同一通知 id 换成新的完成通知;没等到就到点自己消失。
+     */
+    fun showFollowUpSent(
+        context: Context,
+        sid: String,
+        cwd: String,
+        path: String,
+        text: String,
+        queued: Boolean,
+    ) {
+        if (sid.isBlank() || !canNotify(context)) return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            ensureDoneChannel(nm)
+            val nid = notifyId("done|$sid")
+            val ws = WidgetStore.workspaceLabel(cwd)
+            val state = if (queued) "已排队，当前任务结束后接着处理" else "正在处理，完成后再次提醒"
+            val builder = doneBuilder(context)
+            builder
+                .setSmallIcon(R.drawable.ic_stat_pibuddy)
+                .setContentTitle("追问已发送 · $ws")
+                .setContentText(state)
+                .setStyle(Notification.BigTextStyle().bigText("「${text.take(200)}」$state"))
+                .setAutoCancel(true)
+                .setContentIntent(buildOpenPendingIntent(context, sid, cwd, path, nid))
+                .setCategory(Notification.CATEGORY_MESSAGE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setTimeoutAfter(SENT_AUTO_HIDE_MS)
+            nm.notify(DONE_TAG, nid, builder.build())
+        } catch (_: Throwable) {}
+    }
+
+    /** 追问没发出:保留输入内容与「追问」按钮供重试,点击本体仍可进入会话 */
+    fun showFollowUpFailed(
+        context: Context,
+        sid: String,
+        cwd: String,
+        path: String,
+        text: String,
+        reason: String,
+    ) {
+        if (sid.isBlank() || !canNotify(context)) return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            ensureDoneChannel(nm)
+            val nid = notifyId("done|$sid")
+            val ws = WidgetStore.workspaceLabel(cwd)
+            val builder = doneBuilder(context)
+            builder
+                .setSmallIcon(R.drawable.ic_stat_pibuddy)
+                .setContentTitle("追问未发出 · $ws")
+                .setContentText("发送失败：${reason.take(60)}")
+                .setStyle(
+                    Notification.BigTextStyle().bigText("「${text.take(300)}」\n\n发送失败：$reason\n点「追问」重试，或点开进入会话")
+                )
+                .setAutoCancel(true)
+                .setContentIntent(buildOpenPendingIntent(context, sid, cwd, path, nid))
+                .setCategory(Notification.CATEGORY_MESSAGE)
+            if (WidgetStore.loadConfig(context).configured) {
+                builder.addAction(followUpAction(context, sid, cwd, path, nid))
+            }
+            nm.notify(DONE_TAG, nid, builder.build())
+        } catch (_: Throwable) {}
+    }
+
+    private fun doneBuilder(context: Context): Notification.Builder {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return Notification.Builder(context, DONE_CHANNEL_ID)
+        @Suppress("DEPRECATION")
+        return Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
+    }
+
+    /** 「追问」按钮:通知栏内联输入(RemoteInput 的 PendingIntent 必须可变,系统要往里写结果) */
+    private fun followUpAction(context: Context, sid: String, cwd: String, path: String, nid: Int): Notification.Action {
+        val remoteInput = RemoteInput.Builder(KEY_DONE_REPLY)
+            .setLabel("输入追问…")
+            .build()
+        val intent = Intent(context, WidgetActionReceiver::class.java).apply {
+            action = WidgetActionReceiver.ACTION_FOLLOW_UP
+            data = Uri.parse("pibuddy-notify://followup/$sid")
+            putExtra(WidgetActionReceiver.EXTRA_SID, sid)
+            putExtra(WidgetActionReceiver.EXTRA_CWD, cwd)
+            putExtra(WidgetActionReceiver.EXTRA_PATH, path)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        val pi = PendingIntent.getBroadcast(context, (nid * 7 + 8) and 0x7fffffff, intent, flags)
+        @Suppress("DEPRECATION")
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Notification.Action.Builder(null, "追问", pi)
+        } else {
+            Notification.Action.Builder(0, "追问", pi)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
+        }
+        return builder.addRemoteInput(remoteInput).build()
     }
 
     private fun ensureDoneChannel(nm: NotificationManager) {
