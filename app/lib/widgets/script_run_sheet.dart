@@ -95,8 +95,6 @@ class _RunSheetState extends State<_RunSheet> {
   // 产物下载:服务端按 @output 白名单放行;web 直接下,Android 走浏览器
 }
 
-String _fmtMs(int ms) => fmtMs(ms);
-
 String _tailLines(ScriptRun r, int n) =>
     (r.lines.length <= n ? r.lines : r.lines.sublist(r.lines.length - n))
         .map((l) => l.line)

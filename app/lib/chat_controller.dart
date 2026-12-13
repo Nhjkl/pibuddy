@@ -64,6 +64,10 @@ class ChatController extends ChangeNotifier {
   String? openCwd;
   String get _cwd => openCwd ?? (temp ? tempCwd : settings.cwd);
 
+  /// 草稿/技能/引用的存储键:懒创建期 sessionId 可能为 null。延迟回调里要
+  /// 先取值定格再用,不要存 getter 本身( sessionId 会变)
+  String get draftKey => temp ? 'temp' : (sessionId ?? 'new');
+
   /// 转录归约(事件/快照 → 气泡 + 待发队列):列表状态在 Transcript,这里只留门面与通知
   final Transcript transcript = Transcript();
   List<ChatItem> get items => transcript.items;
@@ -260,10 +264,8 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 立即同步通知一次(不走 [_notify] 的微任务合并)。extension 不是子类,
-  /// 拿不到 @protected 的 notifyListeners,ChatCommands/ChatEvents 里要立即刷时经这里转发
-  void _notifyNow() => notifyListeners();
-
-  /// 供 UI 在直接改字段(如 items 里的展开态)后触发刷新
+  /// 拿不到 @protected 的 notifyListeners;UI 在直接改字段(如 items 里的展开态)
+  /// 后也经这里触发刷新
   void refresh() => notifyListeners();
 
   /// 会话命令链:把网络命令(发送/终止/撤回)按调用顺序串行执行。
@@ -436,7 +438,7 @@ class ChatController extends ChangeNotifier {
     if (sessionId != null && !connected) link.reconnectNow();
     // 草稿键在清空前定格:懒创建期间回调跑的时候 sessionId 可能已变成新 id,
     // 否则 draft.new / draft.temp 删不掉,下次新会话又冒出来
-    final draftKey = temp ? 'temp' : (sessionId ?? 'new');
+    final draftKey = this.draftKey;
     input.clear();
     // 发出即清草稿(文本 + skill tag + 引用 chip 同步清)
     final p = Store.instance;
@@ -650,7 +652,8 @@ class ChatController extends ChangeNotifier {
 
   // ---- usage helpers ----
 
-  Map<String, dynamic>? lastUsage() {
+  /// 最近一条已完成轮次的 usage(流式中的不算)
+  Map<String, dynamic>? _lastDoneUsage() {
     for (final it in items.reversed) {
       if (it is AssistantMsg && it.usage != null && !it.streaming) {
         return it.usage!;
@@ -659,18 +662,16 @@ class ChatController extends ChangeNotifier {
     return null;
   }
 
+  Map<String, dynamic>? lastUsage() => _lastDoneUsage();
+
   /// 最近一轮 usage(下一轮输入≈input+cacheRead+cacheWrite+output)
   int? ctxUsed() {
-    for (final it in items.reversed) {
-      if (it is AssistantMsg && it.usage != null && !it.streaming) {
-        final u = it.usage!;
-        return ((u['input'] ?? 0) as num).toInt() +
-            ((u['cacheRead'] ?? 0) as num).toInt() +
-            ((u['cacheWrite'] ?? 0) as num).toInt() +
-            ((u['output'] ?? 0) as num).toInt();
-      }
-    }
-    return null;
+    final u = _lastDoneUsage();
+    if (u == null) return null;
+    return ((u['input'] ?? 0) as num).toInt() +
+        ((u['cacheRead'] ?? 0) as num).toInt() +
+        ((u['cacheWrite'] ?? 0) as num).toInt() +
+        ((u['output'] ?? 0) as num).toInt();
   }
 
   /// 累计:所有已完成轮次的 (轮数, 输入合计, 输出合计)

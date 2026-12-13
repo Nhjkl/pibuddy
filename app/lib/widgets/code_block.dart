@@ -182,7 +182,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                   Text(
                     omittedLines > 0
                         ? '已省略 $omittedLines 行 · 全屏查看完整'
-                        : '已省略 · 全文 ${fmtNum(widget.code.length)} 字 · 全屏查看',
+                        : '已省略 · 全文 ${fmtTok(widget.code.length)} 字 · 全屏查看',
                     style: TextStyle(
                       fontSize: T.fsMicro,
                       height: 1.3,

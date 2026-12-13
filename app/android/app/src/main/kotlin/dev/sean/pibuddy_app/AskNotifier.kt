@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.app.Activity
 
 /**
  * 原生后台通知,两条通道各管一类卡片,都按会话 sid 精准展示与替换:
@@ -27,6 +28,10 @@ object AskNotifier {
     /** 任务完成提醒:独立通道(默认重要性,不像决策卡那样高优先鸣响),tag 也分开以便精准替换 */
     private const val DONE_CHANNEL_ID = "done"
     private const val DONE_TAG = "pibuddy_done"
+
+    /** 项目快捷按钮结果提醒:与任务完成同刻度,但语义不同(不跳会话、只开 App),通道/Tag 也分开 */
+    private const val RUN_CHANNEL_ID = "runs"
+    private const val RUN_TAG = "pibuddy_runs"
 
     /** 任务完成通知的「追问」内联输入 */
     const val KEY_DONE_REPLY = "pibuddy_done_reply"
@@ -346,6 +351,64 @@ object AskNotifier {
             description = "后台任务跑完(或被中止)时提醒，点开直达对应会话"
         }
         nm.createNotificationChannel(ch)
+    }
+
+    private fun ensureRunsChannel(nm: NotificationManager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (nm.getNotificationChannel(RUN_CHANNEL_ID) != null) return
+        val ch = NotificationChannel(
+            RUN_CHANNEL_ID,
+            "快捷按钮结果",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "项目快捷按钮(发版/构建等)运行结束的结果提醒"
+        }
+        nm.createNotificationChannel(ch)
+    }
+
+    /**
+     * 项目快捷按钮运行结束的后台提醒(此前走 flutter_local_notifications,现统一到原生,
+     * App 内通知只剩一条产线);不路由会话,点击主体普通拉起 App,结果在顶部浮条/运行卡里看。
+     * 同名按钮只保留最新一条(通知 id 按按钮名派生)。
+     */
+    fun showRunDone(context: Context, title: String, body: String) {
+        if (!canNotify(context)) return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            ensureRunsChannel(nm)
+            val nid = notifyId("run|$title")
+            val text = body.ifBlank { title }
+            val launch = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val pin = PendingIntent.getActivity(
+                context,
+                nid,
+                launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, RUN_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
+            }
+            builder
+                .setSmallIcon(R.drawable.ic_stat_pibuddy)
+                .setContentTitle("项目快捷按钮")
+                .setContentText(title)
+                .setStyle(Notification.BigTextStyle().bigText("$title\n$text"))
+                .setAutoCancel(true)
+                .setContentIntent(pin)
+            nm.notify(RUN_TAG, nid, builder.build())
+        } catch (_: Throwable) {}
+    }
+
+    /** 通知运行时权限(Android 13+):须由 Activity 发起,小组件进程调不到;重复调系统自己幂等 */
+    fun requestPermission(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4101)
     }
 
     /** 按会话 sid 精准取消单条决策卡通知(不误伤其他会话) */

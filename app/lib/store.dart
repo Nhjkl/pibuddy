@@ -49,8 +49,6 @@ abstract final class K {
   static const pinnedSessions = 'pinnedSessions';
   static const skillPins = 'skillPins'; // / 面板置顶的 skill 名称列表(按置顶顺序)
   static const skillRecent = 'skillRecent'; // 最近用过的 skill JSON map: {name: epochMs}
-  static const recentCwds =
-      'recentCwds'; // 目录选择器的最近记录;与服务器档案里的 recentCwds 不是一回事
   static const servers = 'servers'; // JSON 数组
   static const activeServerId = 'activeServerId';
   static const serverUrl = 'serverUrl'; // 旧版单值键:只在迁移时读

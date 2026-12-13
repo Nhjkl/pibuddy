@@ -11,11 +11,12 @@ extension ChatCommands on ChatController {
     await scripts.refresh(a, _cwd, force: force);
   }
 
-  /// 空态 chip / 「+」菜单:把服务端预置提示词发进当前会话,让 AI 按规范生成按钮
+  /// 空态 chip / 「+」菜单:把预置提示词发进当前会话,让 AI 按规范生成按钮
   Future<void> generateScripts({bool regenerate = false}) async {
     if (busy || api == null) return;
-    final p = regenerate ? scripts.regeneratePrompt : scripts.generatePrompt;
-    if (p.isEmpty) return;
+    final p = regenerate
+        ? scriptsRegeneratePrompt(scripts.scripts.map((s) => s.title))
+        : scriptsGeneratePrompt;
     await _sendPrompt(p);
   }
 
@@ -75,8 +76,7 @@ extension ChatCommands on ChatController {
       applySettings(restoreLast: !Deeplinker.hasPendingOpen);
     }
     if (!kIsWeb) unawaited(checkVersion()); // Android 启动静默查新版(web 永远是最新)
-    Notifier.onOpen = openAsk; // 通知点击回跳(含冷启动 payload)
-    unawaited(Notifier.consumeLaunch());
+    Notifier.onOpen = openAsk; // 通知点击回跳(深链派发,见 deeplink.dart)
     // 外部派活与桌面小组件直跳(pibuddy://run | pibuddy://open | 分享面板 / 选中文字):
     // 就绪后消费冷启动攒下的
     Deeplinker.onDispatch = dispatchPrompt;
@@ -103,7 +103,7 @@ extension ChatCommands on ChatController {
     if (_disposed || text.isEmpty) return;
     if (cwd != null &&
         cwd.isNotEmpty &&
-        cwd != (openCwd ?? (temp ? ChatController.tempCwd : settings.cwd))) {
+        cwd != _cwd) {
       try {
         await switchWorkspace(cwd);
       } catch (_) {
@@ -238,21 +238,20 @@ extension ChatCommands on ChatController {
     try {
       final r = await api!.get('/api/models');
       if (_disposed) return;
-      // 单条字段缺失只降级(空 name/provider),不因一条坏数据丢掉整个模型列表
-      models = [
-        for (final m in (r['models'] ?? []) as List)
-          if (m is Map && m['id'] is String)
-            {
-              'id': m['id'] as String,
-              'name': (m['name'] ?? '') as String,
-              'provider': (m['provider'] ?? '') as String,
-            },
-      ];
+      // 单遍扫描同时产出模型卡与上下文窗口表;单条字段缺失只降级(空 name/provider),
+      // 不因一条坏数据丢掉整个模型列表
+      final list = <Map<String, String>>[];
       for (final m in (r['models'] ?? []) as List) {
         if (m is! Map || m['id'] is! String) continue;
+        list.add({
+          'id': m['id'] as String,
+          'name': (m['name'] ?? '') as String,
+          'provider': (m['provider'] ?? '') as String,
+        });
         final cw = m['cw'];
         if (cw is num) modelCw[m['id'] as String] = cw.toInt();
       }
+      models = list;
       _notify();
     } catch (_) {}
   }
@@ -342,7 +341,7 @@ TextFormField(
 
   void _onDraftChanged() {
     _draftTimer?.cancel();
-    final key = temp ? 'temp' : (sessionId ?? 'new'); // 捕获当下的 key,避免延迟写入串会话
+    final key = draftKey; // 取值即定格:避免延迟写入串会话
     final txt = input.text;
     final sk = selectedSkill?.name;
     final qs = [for (final q in pendingQuotes) q.toJson()];
@@ -367,7 +366,7 @@ TextFormField(
   Future<void> restoreDraft() async {
     final p = Store.instance;
     if (_disposed) return;
-    final key = temp ? 'temp' : (sessionId ?? 'new');
+    final key = draftKey; // 取值即定格
     final d = await p.getString(K.draft(key)) ?? '';
     // 引用 chip 先于正文装回:正文触发的草稿回写会把它一并带上
     pendingQuotes.clear();
@@ -554,7 +553,7 @@ TextFormField(
     if (cwd.isEmpty) return;
     // 目标已是当前会话所属目录(含点「当前」行):不重置会话;
     // 跨目录场景(设置目录≠会话目录)则把设置同步过去
-    if (cwd == (openCwd ?? (temp ? ChatController.tempCwd : settings.cwd))) {
+    if (cwd == _cwd) {
       if (cwd != settings.cwd) {
         settings.cwd = cwd;
         _touchCwd(cwd);
@@ -665,7 +664,7 @@ TextFormField(
       final home = r?['home'];
       if (home is String && home.isNotEmpty && home != serverHome) {
         serverHome = home;
-        _notifyNow();
+        refresh();
       }
     } catch (_) {}
   }
@@ -740,15 +739,9 @@ TextFormField(
     _notify();
   }
 
-  /// 历史列表里删掉了当前会话 → 回到空态
+  /// 历史列表里删掉了当前会话 → 回到空态(与 newSession 同一条重置链:
+  /// pending 附件/模型选择/草稿一并归位,不然删会话会漏下残留态)
   void clearAfterDelete() {
-    _sessGen++;
-    link.detach();
-    sessionId = null;
-    openCwd = null;
-    sessionName = '新会话';
-    busy = false;
-    _clearTranscript();
-    _notify();
+    unawaited(newSession(temp: temp));
   }
 }

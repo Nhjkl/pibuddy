@@ -6,12 +6,10 @@ plugins {
 
 android {
     namespace = "dev.sean.pibuddy_app"
-    compileSdk = 37 // flutter_local_notifications v23 要求 36+ (flutter 默认 36)
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        // flutter_local_notifications 需要 desugaring(java.time API)
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -49,7 +47,6 @@ android {
 }
 
 dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 kotlin {

@@ -129,7 +129,7 @@ class _PathBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final cwd = c.openCwd ?? (c.temp ? ChatController.tempCwd : c.settings.cwd);
+    final cwd = c.cwdPath;
     final temp = c.temp && c.openCwd == null;
     final path = compactPath(shortHome(cwd, c.serverHome));
     final radius = BorderRadius.circular(T.rInner);

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../models.dart' show packageShortName, packageSourceKind;
 import '../settings.dart';
 import '../tokens.dart';
 
@@ -53,11 +54,8 @@ class PiPackage {
     );
   }
 
-  String get kind {
-    if (source.startsWith('npm:')) return 'npm';
-    if (source.startsWith('git:') || source.contains('://')) return 'git';
-    return 'local';
-  }
+  // 与服务端 sourceKind 同口径;解析集中在 models.dart(安装底单也用同一份)
+  String get kind => packageSourceKind(source) ?? 'local';
 
   /// 只有远程包(npm / git)能走 checkForAvailableUpdates 与 update
   bool get updatable => kind != 'local';
@@ -215,7 +213,7 @@ class _PackageManagePageState extends State<PackageManagePage> {
         if (updates) 'updates': '1',
       };
       final r = updates
-          ? await _api.getLong('/api/packages', q)
+          ? await _api.get('/api/packages', q, const Duration(seconds: 45))
           : await _api.get('/api/packages', q);
       if (!mounted) return;
       final next = PiPackageCatalog.fromJson(r);
@@ -265,9 +263,10 @@ class _PackageManagePageState extends State<PackageManagePage> {
     });
     try {
       final q = Uri.encodeQueryComponent(widget.settings.cwd);
-      final r = await _api.postLong(
+      final r = await _api.post(
         '/api/packages/update?cwd=$q',
         source == null ? const {} : {'source': source},
+        const Duration(seconds: 180), // npm/git 更新是外部命令
       );
       if (!mounted) return;
       final fresh = PiPackageCatalog.fromJson(r);
@@ -329,10 +328,11 @@ class _PackageManagePageState extends State<PackageManagePage> {
     });
     try {
       final q = Uri.encodeQueryComponent(widget.settings.cwd);
-      final r = await _api.postLong('/api/packages/install?cwd=$q', {
-        'source': source,
-        'scope': scope,
-      });
+      final r = await _api.post(
+        '/api/packages/install?cwd=$q',
+        {'source': source, 'scope': scope},
+        const Duration(seconds: 180), // npm/git 安装是外部命令
+      );
       if (!mounted) return;
       final fresh = PiPackageCatalog.fromJson(r);
       final name =
@@ -369,8 +369,9 @@ class _PackageManagePageState extends State<PackageManagePage> {
     try {
       final q = Uri.encodeQueryComponent(widget.settings.cwd);
       final s = Uri.encodeQueryComponent(pkg.source);
-      final r = await _api.deleteLong(
+      final r = await _api.delete(
         '/api/packages?cwd=$q&source=$s&scope=${pkg.scope}',
+        const Duration(seconds: 180), // 卸载会跑 npm uninstall / 删缓存目录
       );
       if (!mounted) return;
       setState(() {

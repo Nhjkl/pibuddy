@@ -28,13 +28,21 @@ String fmtTs(int? ts) {
       : '${d.month}/${d.day} ${two(d.hour)}:${two(d.minute)}';
 }
 
+/// 相对时间(服务端毫秒时间戳 + 客户端钟差修正)。脚本产物历史/运行卡用
+String agoMs(int serverMs, int skewMs) {
+  final d = DateTime.now().millisecondsSinceEpoch + skewMs - serverMs;
+  if (d < 60e3) return '刚刚';
+  if (d < 3600e3) return '${(d / 60e3).floor()} 分钟前';
+  if (d < 86400e3) return '${(d / 3600e3).floor()} 小时前';
+  return '${(d / 86400e3).floor()} 天前';
+}
+
 String fmtTok(int n) => n < 1000
     ? '$n'
     : n < 1000000
     ? '${(n / 1000).toStringAsFixed(n < 10000 ? 1 : 0)}k'
     : '${(n / 1000000).toStringAsFixed(1)}M';
 
-String fmtNum(int n) => n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k' : '$n';
 
 /// 文件大小:1024 进制,KB/MB 保留 1 位小数到两位数为止(1.5 MB / 12 MB)
 String fmtBytes(int n) {
@@ -69,6 +77,17 @@ String fmtDur(int ms) {
   if (s < 60) return '${s}s';
   if (s < 3600) return '${s ~/ 60}m${s % 60 == 0 ? '' : '${s % 60}s'}';
   return '${s ~/ 3600}h${((s % 3600) ~/ 60).toString().padLeft(2, '0')}m';
+}
+
+/// 时长(一次性运行的结果口径):<1s / 84s / 3m12s / 1h5m。
+/// 与 fmtDur 的差异是刻意的:亚秒显示 <1s(「0s」像没跑起来)、整分钟不带尾 0s;
+/// 秒表滚动用 fmtDur。原先 scripts.dart 里另有同名逻辑,已收敛到此
+String fmtMs(int ms) {
+  final s = ms ~/ 1000;
+  if (s < 1) return '<1s';
+  if (s < 60) return '${s}s';
+  final m = s ~/ 60;
+  return m >= 60 ? '${m ~/ 60}h${m % 60}m' : '${m}m${s % 60}s';
 }
 
 const thinkZh = {

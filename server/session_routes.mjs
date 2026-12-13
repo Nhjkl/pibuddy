@@ -1,12 +1,12 @@
-// session_routes.mjs — /api/sessions 域全部路由(列表/创建 + :id 下 11 个子路由)
+// session_routes.mjs — /api/sessions 域全部路由(列表/创建 + :id 下子路由)
 // 纯路由层:不含会话基础设施;live 表、命令锁、openSession/runPrompt、SSE 广播等由 index 经 deps 注入。
-// 兼容旧别名:无 /api 前缀的 /sessions/* 也认(历史客户端)。未命中的 sessions 路径返回 false,由入口统一 404。
+// 只认带 /api 前缀的路径;未命中的 sessions 路径返回 false,由入口统一 404。
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
-import { sanitizeTitle, lastMessagePreview, lastSettledAt, readTail } from "./naming.mjs";
+import { sanitizeTitle, readSessionTail, readTail } from "./naming.mjs";
 
 export function createSessionRoutes(deps) {
   const {
@@ -16,6 +16,17 @@ export function createSessionRoutes(deps) {
     simplifiedMessages, unloadEntry, // 统一卸载:解决卡→断流→dispose→摘表
     invalidateWorkspaces, // 会话文件增删后工作区派生缓存失效
   } = deps;
+
+  // 摘下的队列原样续跑:在跑→steering/followUp 各回原通道;空闲→逐条 runPrompt(含 steering,
+  // 否则插话时中止会丢掉插话内容——abort 只重排 followUp 是旧写法的坑)
+  function requeue(entry, id, q) {
+    if (entry.s.isStreaming) {
+      for (const t of q.steering) entry.s.steer(t);
+      for (const t of q.followUp) entry.s.followUp(t);
+    } else {
+      for (const t of [...q.steering, ...q.followUp]) runPrompt(id, t); // 竞态:已空闲则逐条重跑
+    }
+  }
 
   return {
     async handle(req, res, url, parts) {
@@ -40,10 +51,11 @@ export function createSessionRoutes(deps) {
           }));
         await Promise.all(
           raw.map(async (s) => {
-            s.preview = await lastMessagePreview(s.path);
-            const st = await lastSettledAt(s.path); // 未读凭据:最后一次 PiBuddy 收尾的时间/状态
-            s.settledAt = st.at;
-            s.settledAborted = st.aborted;
+            // 一次读尾部同时取预览与未读凭据(最后一次 PiBuddy 收尾的时间/状态)
+            const t = await readSessionTail(s.path);
+            s.preview = t.preview;
+            s.settledAt = t.at;
+            s.settledAborted = t.aborted;
           }),
         );
         return send(res, 200, { sessions: raw });
@@ -66,8 +78,7 @@ export function createSessionRoutes(deps) {
           const name = sanitizeTitle(String(body?.name || ""));
           if (entry) {
             entry.sm.appendSessionInfo(name);
-            broadcast(id, { t: "session_name", name });
-            gSend({ t: "session_name", id, name });
+            // session_name 事件双发已删:客户端两条流都不消费(见 naming.mjs 同注)
             return send(res, 200, { ok: true, name });
           }
           const file = url.searchParams.get("path") || String(body?.path || "");
@@ -97,7 +108,6 @@ export function createSessionRoutes(deps) {
             } finally {
               await fh.close();
             }
-            gSend({ t: "session_name", id, name });
             return send(res, 200, { ok: true, name });
           } catch (e) {
             return send(res, 500, { error: `rename failed: ${e?.message || e}` });
@@ -176,7 +186,16 @@ export function createSessionRoutes(deps) {
           const body = await readBody(req);
           if (!body.text?.trim()) return send(res, 400, { error: "text required" });
           const steer = body.steer === true;
-          touch(entry);
+          // 幂等入口:未加载则按 id 找回会话文件加载,客户端免去预先 open 的两段式
+          // (旧服务端/未加载时仍返回 404,客户端已有 revive 兼容路径)
+          if (!entry) {
+            const hit = (await sessionList(url.searchParams.get("cwd") || defaultCwd))
+              .find((s) => s.id === id);
+            if (!hit) return send(res, 404, { error: "session not loaded" });
+            await openSession({ path: hit.path });
+          } else {
+            touch(entry);
+          }
           // 锁内同步完成「判队/发起」:与 abort/撤回串行防交错;prompt 轮次本身不持锁,abort 仍可随时插队
           const { queued } = await cmdLock.run(id, () => {
             const e2 = live.get(id);
@@ -225,9 +244,9 @@ export function createSessionRoutes(deps) {
             const q = entry.s.clearQueue();
             settleAllPendingUi(entry); // 同步解决挂着的提问(按取消):必须在 abort 前完成,否则模型可能在取消后、中止前继续跑
             await entry.s.abort();
-            if (q.followUp.length === 0) entry.prompting = false;
-            for (const t of q.followUp) runPrompt(id, t);
-            return { requeued: q.followUp.length };
+            if (q.followUp.length === 0 && q.steering.length === 0) entry.prompting = false;
+            requeue(entry, id, q);
+            return { requeued: q.followUp.length + q.steering.length };
           });
           return send(res, 200, { ok: true, requeued });
         }
@@ -238,21 +257,13 @@ export function createSessionRoutes(deps) {
           const idx = Number(url.searchParams.get("index") ?? -1);
           const out = await cmdLock.run(id, async () => {
             const q = entry.s.clearQueue();
-            const requeue = () => {
-              if (entry.s.isStreaming) {
-                for (const t of q.steering) entry.s.steer(t);
-                for (const t of q.followUp) entry.s.followUp(t);
-              } else {
-                for (const t of [...q.steering, ...q.followUp]) runPrompt(id, t); // 竞态:已空闲则逐条重跑
-              }
-            };
             if (idx < 0 || idx >= q.followUp.length) {
-              requeue(); // 越界:不丢消息,原样放回
+              requeue(entry, id, q); // 越界:不丢消息,原样放回
               return { status: 400, body: { error: "index out of range" } };
             }
             const removed = q.followUp[idx];
             q.followUp = q.followUp.filter((_, i) => i !== idx);
-            requeue();
+            requeue(entry, id, q);
             return { status: 200, body: { ok: true, removed } };
           });
           return send(res, out.status, out.body);

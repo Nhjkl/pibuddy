@@ -196,7 +196,6 @@ extension ChatEvents on ChatController {
               hint: (parsed.message ?? '').trim(),
               options: parsed.options,
               recommended: parsed.recommended,
-              payload: [sid, parsed.id, _cwd, _safeCurPath ?? ''].join('|'),
             );
           }
         }

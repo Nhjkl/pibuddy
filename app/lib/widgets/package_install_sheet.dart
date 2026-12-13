@@ -2,50 +2,6 @@
 // 不在这里发请求:回传 (source, scope) 给管理页,统一走 _runInstall 的进度卡与结果横幅
 part of 'package_manage_page.dart';
 
-/// 来源分类,与服务端 packages.mjs 的 sourceKind 同口径(服务端是权威,这里只为提前拦住明显打错的输入)
-String? packageSourceKind(String s) {
-  s = s.trim();
-  if (s.isEmpty) return null;
-  if (RegExp(r'^npm:@?[A-Za-z0-9_./-]+(?:@[A-Za-z0-9_.^~*-]+)?$').hasMatch(s)) {
-    return 'npm';
-  }
-  if (RegExp(r'^git:\S+$').hasMatch(s) || RegExp(r'^https?://\S+$').hasMatch(s)) {
-    return 'git';
-  }
-  if (s.startsWith('/') || s.startsWith('~')) return 'local';
-  return null;
-}
-
-/// 来源 → 短名(与服务端 packageName 同口径),只用于安装前查重提示
-String packageShortName(String source) {
-  var s = source.trim();
-  if (s.startsWith('npm:')) {
-    s = s.substring(4);
-    final at = s.lastIndexOf('@');
-    return at > 0 ? s.substring(0, at) : s;
-  }
-  final isGit = s.startsWith('git:') || s.contains('://');
-  if (s.startsWith('git:')) s = s.substring(4);
-  final scheme = s.indexOf('://');
-  if (scheme >= 0) s = s.substring(scheme + 3);
-  final hash = s.indexOf('#');
-  if (hash >= 0) s = s.substring(0, hash);
-  final at = s.lastIndexOf('@');
-  if (at > s.lastIndexOf('/')) s = s.substring(0, at);
-  if (s.endsWith('.git')) s = s.substring(0, s.length - 4);
-  final segs = s
-      .split('/')
-      .where((x) => x.isNotEmpty && x != '.' && x != '..')
-      .toList();
-  if (segs.isEmpty) return s;
-  return (isGit && segs.length > 2
-          ? segs.sublist(segs.length - 2)
-          : isGit
-          ? segs
-          : [segs.last])
-      .join('/');
-}
-
 /// 安装请求:(source, scope)
 typedef PackageInstallRequest = (String source, String scope);
 

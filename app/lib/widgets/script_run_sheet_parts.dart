@@ -31,10 +31,10 @@ class _RunSheetHeader extends StatelessWidget {
         ? p.thinking
         : p.danger;
     final statusText = running
-        ? '${stateLabel(r)} · ${_fmtMs(elapsed < 0 ? 0 : elapsed)}'
+        ? '${stateLabel(r)} · ${fmtMs(elapsed < 0 ? 0 : elapsed)}'
         : [
             stateLabel(r),
-            _fmtMs(r.ms),
+            fmtMs(r.ms),
             if (r.steps.isNotEmpty) '${r.steps.length} 步',
             if (r.outputs.isNotEmpty) '${r.outputs.length} 产物',
           ].join(' · ');
@@ -207,7 +207,7 @@ class _RunSheetOutputs extends StatelessWidget {
                 color: o.fresh ? p.success : p.thinking,
               ),
               label: Text(
-                '${o.name} · ${_fmtSize(o.size)}',
+                '${o.name} · ${fmtBytes(o.size)}',
                 style: TextStyle(fontSize: T.fsMicro),
               ),
               visualDensity: VisualDensity.compact,

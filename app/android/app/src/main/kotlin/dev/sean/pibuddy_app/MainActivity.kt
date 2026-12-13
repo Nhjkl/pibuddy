@@ -165,6 +165,13 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "showRunDone" -> {
+                        val title = call.argument<String>("title") ?: ""
+                        val body = call.argument<String>("body") ?: ""
+                        if (title.isNotBlank()) AskNotifier.showRunDone(applicationContext, title, body)
+                        result.success(null)
+                    }
+                    "requestNotifPermission" -> AskNotifier.requestPermission(this)
                     else -> result.notImplemented()
                 }
             }

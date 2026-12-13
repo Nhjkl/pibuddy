@@ -31,7 +31,8 @@ systemctl --user status pibuddy              # 本机常驻方式:systemd 用户
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/version` | 最新 APK 版本(扫 dl 目录文件名推导) |
 | GET | `/api/models` | 可用 chat 模型,返回 `{models:[{id:"provider/id",name,provider,cw(contextWindow)}]}` |
-| GET | `/api/events` | 全局 SSE:`hello`(含会话忙闲快照)+ `busy`/`task_done`/`session_name`/`scripts_changed` 等跨会话事件 |
+| GET | `/api/events` | 全局 SSE:`hello`(含会话忙闲快照;`asks[]` 每项含未决决策卡 `req` 原样,客户端对账后台卡用)+ `busy`/`task_done`/`session_name`/`scripts_changed` 等跨会话事件 |
+| GET | `/api/overview?cwd=...` | 设置页总览聚合(单请求替代 4 路并行 GET):`{skills:{total,enabled,diagnostics}\|null,packages:{total,failures}\|null,mcp:{count},extensions:{count,errors}\|null}`,各段失败为 null(取数复用各自列表缓存,不联网查更新) |
 | GET | `/api/fs?path=...` | 列目录子文件夹(设置页选 cwd 用),返回 `{path,parent,dirs[],error}` |
 | GET | `/api/mcp` | MCP 服务器列表(读 `~/.pi/agent/mcp.json`),返回 `{servers:[{name,type,detail}]}` |
 | GET | `/api/skills?cwd=...` | Skill 全量列表(含被禁用项;与真实会话同源:`DefaultPackageManager.resolve` 两次解析——合并视图 + 忽略项目设置的全局视图——再逐个 `loadSkillsFromDir` 校验;失败退回 `~/.pi/agent/skills` + `<cwd>/.pi/skills` 两目录扫描并全部视为启用;60s 缓存,toggle / 修改 / 删除后失效;`&fresh=1` 绕过缓存——AI 刚建好的 skill 用它立刻可见),返回 `{skills:[{name,description,path,dir,source,scope:user\|project,origin:top-level\|package,package,enabled,inheritedEnabled,projectState:inherit\|load\|unload,valid,disableModelInvocation}],diagnostics:[{path,message}],trusted,cwd,fallback?}` |
@@ -59,8 +60,8 @@ systemctl --user status pibuddy              # 本机常驻方式:systemd 用户
 | GET | `/api/status` | 桌面小组件用的一次性总览(单请求、零磁盘 IO):`{running, sessions:[{id,name,lastUser,cwd,path,startedAt,tool,toolAt,snippet,queued}], recent:[{id,name,lastUser,cwd,path,updatedAt,settledAt,aborted,answer}], asks:[{id,name,cwd,path,req}], ts}`;`sessions` = 内存中正在跑的会话(含临时会话),`lastUser` = 用户最后一条指令(≤40 字,小组件列表行按它显示,`name` 仅兜底),`startedAt` = 本轮起点 ms(忙时追加的 followUp 不重置),`tool` = 正在执行的工具标题(空 = 模型思考中),`toolAt` = 该工具开始时刻,`snippet` = 模型此刻正在写的回复尾段(Markdown 压成单行,超 96 字取尾部并前置「…」;不在写文字时回退为上一条结论),`queued` = 排队中的后续指令条数;`recent` = 内存里已收尾的会话,`answer` = 本轮结论摘要(最后一条助手消息正文开头,压单行,超 120 字截断);`asks[].req` = 未决决策卡原样 |
 | POST | `/api/sessions` `{cwd, path?}` | 新建会话;带 `path` 则恢复历史会话 |
 | GET | `/api/sessions/:id/messages` | 消息快照 `{messages,lastSeq,running,queued}`;含 `pendingUi[]`(未决决策卡,断线重连恢复用) |
-| GET | `/api/sessions/:id/events` | 会话 SSE:首帧 `hello {id,busy,queued,lastSeq}`,事件 `busy/delta/thinking/tool_begin/toolResult/assistant/user/queue/done/error/ui_request/ui_hold/ui_resolve/session_name/model`;每帧带自增 `seq`(重连按 lastSeq 去重重放) |
-| POST | `/api/sessions/:id/message` `{text}` | 发消息;忙时返回 `queued:true` 并排队(当前轮后接着跑);会话已被回收(闲置 30 分钟或服务重启)返 404,需先 `POST /api/sessions {path}` 按会话文件重新加载 |
+| GET | `/api/sessions/:id/events` | 会话 SSE:首帧 `hello {id,busy,queued,lastSeq}`;事件 `busy/delta/thinking/tool_begin/toolResult/assistant/user/queue/done/error/ui_request/ui_hold/ui_resolve/session_name/model`;每帧带自增 `seq`(重连按 lastSeq 去重重放) |
+| POST | `/api/sessions/:id/message` `{text}` | 发消息(幂等入口):会话未加载时按 id 找回会话文件自动加载,客户端无需预先 `POST /api/sessions {path}`;忙时返回 `queued:true` 并排队(当前轮后接着跑);历史里找不到该 id 返 404 |
 | POST | `/api/sessions/:id/ui_response` | 应答决策卡:`{id,value}`(选项/自定义,trim 后 1–1000 字符;`auto:true` = 倒计时到期按推荐项自动应答)、`{id,cancelled:true}`、`{id,manual:true}`(撤倒计时改手动);reqId 无未决返 410 |
 | POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑 |
 | POST | `/api/sessions/:id/rename` `{name}` | 重命名会话;未加载会话带 `?path=` 也可改(文件仍在时) |

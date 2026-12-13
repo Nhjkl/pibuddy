@@ -4,22 +4,25 @@
 // 展示是锦上添花,不能挂——与 skills.mjs 同一套兜底结构。
 import fs from "node:fs";
 import path from "node:path";
-import { DefaultResourceLoader, SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { send } from "./http.mjs";
-import { createInflight } from "./concurrency.mjs";
-import { isProjectTrusted } from "./trust.mjs";
+import { createTtlCache } from "./concurrency.mjs";
+import { makeResourceEnv } from "./resource_env.mjs";
 
 const EXT_TTL = 60_000;
 
-// 展示名:包来源(origin=package)优先用包名(sourceInfo.source 去 npm: 前缀);
-// 文件入口取文件名去 .ts/.js,SDK 自动发现的入口常叫 index.*,取父目录名
-function displayName(e) {
-  const si = e.sourceInfo;
-  if (si?.origin === "package" && si.source) return si.source.replace(/^npm:/, "");
-  const p = e.resolvedPath ?? e.path;
+// 路径 → 展示名:文件名去 .ts/.js;SDK 自动发现的入口常叫 index.*,取父目录名
+function displayNameFromPath(p) {
   const base = path.basename(p).replace(/\.(ts|js)$/, "");
   if (base !== "index") return base;
   return path.basename(path.dirname(p)) || base;
+}
+
+// 展示名:包来源(origin=package)优先用包名(sourceInfo.source 去 npm: 前缀),其余按路径
+function displayName(e) {
+  const si = e.sourceInfo;
+  if (si?.origin === "package" && si.source) return si.source.replace(/^npm:/, "");
+  return displayNameFromPath(e.resolvedPath ?? e.path);
 }
 
 // 两种 scope:sourceInfo.scope 是 user/project/temporary,客户端徽标只认 project/global
@@ -34,12 +37,6 @@ const toClient = (e) => ({
 // —— 兜底扫描:发现规则对齐 SDK collectAutoExtensionEntries(一层深):
 // 顶层 *.ts/*.js;子目录 package.json 的 pi.extensions(字符串数组)→ index.ts → index.js;
 // 跳过点开头目录与 node_modules
-const nameFromPath = (p) => {
-  const base = path.basename(p).replace(/\.(ts|js)$/, "");
-  if (base !== "index") return base;
-  return path.basename(path.dirname(p)) || base;
-};
-
 function resolveEntryDir(dir) {
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
@@ -59,7 +56,7 @@ function resolveEntryDir(dir) {
 export function scanExtensionsDir(dir, scope) {
   const root = resolveEntryDir(dir);
   if (root) {
-    return root.map((p) => ({ name: nameFromPath(p), scope, path: p, tools: [], commands: [] }));
+    return root.map((p) => ({ name: displayNameFromPath(p), scope, path: p, tools: [], commands: [] }));
   }
   const out = [];
   let entries;
@@ -75,7 +72,7 @@ export function scanExtensionsDir(dir, scope) {
       out.push({ name: ent.name.replace(/\.(ts|js)$/, ""), scope, path: full, tools: [], commands: [] });
     } else if (ent.isDirectory()) {
       const hits = resolveEntryDir(full);
-      if (hits) out.push(...hits.map((p) => ({ name: nameFromPath(p), scope, path: p, tools: [], commands: [] })));
+      if (hits) out.push(...hits.map((p) => ({ name: displayNameFromPath(p), scope, path: p, tools: [], commands: [] })));
     }
   }
   return out;
@@ -83,20 +80,13 @@ export function scanExtensionsDir(dir, scope) {
 
 // 返回 handle(req, res, url):命中 /api/extensions 回包并返回 true。缓存与在途表按实例持有(可测、可多实例)
 export function createExtensions({ defaultCwd }) {
-  const cache = new Map(); // cwd -> { at, ext }
-  const inflight = createInflight(); // 同 cwd 并发请求只加载一次
+  const cache = createTtlCache(EXT_TTL); // 失败不落缓存:下次请求重试,成了才缓存 60s
 
   async function listExtensionsFull(cwd) {
-    const hit = cache.get(cwd);
-    if (hit && Date.now() - hit.at < EXT_TTL) return hit.ext;
     try {
-      const ext = await inflight.run(cwd, async () => {
-        const loader = new DefaultResourceLoader({
-          cwd,
-          agentDir: getAgentDir(),
-          // 项目信任与终端 pi 同口径:未信任的项目不加载它的 .pi 配置与项目扩展
-          settingsManager: SettingsManager.create(cwd, getAgentDir(), { projectTrusted: isProjectTrusted(cwd, getAgentDir()) }),
-          // 扩展就是列表本体,必须加载;模板/主题/上下文文件进不了插件列表,白费工夫
+      return await cache.get(cwd, async () => {
+        // 扩展就是列表本体,必须加载;模板/主题/上下文文件进不了插件列表,白费工夫
+        const { resourceLoader: loader } = makeResourceEnv(cwd, {
           noPromptTemplates: true,
           noThemes: true,
           noContextFiles: true,
@@ -108,8 +98,6 @@ export function createExtensions({ defaultCwd }) {
           errors: (r.errors ?? []).map((e) => ({ path: e.path, error: e.error })),
         };
       });
-      cache.set(cwd, { at: Date.now(), ext });
-      return ext;
     } catch {
       return null; // 调用方退回纯文件扫描
     }
@@ -130,5 +118,10 @@ export function createExtensions({ defaultCwd }) {
     return true;
   };
   handleExtensionsApi.clearCache = () => cache.clear();
+  // /api/overview 摘要取数器:复用 listExtensionsFull 缓存
+  handleExtensionsApi.overview = async (cwd) => {
+    const r = await listExtensionsFull(cwd);
+    return r ? { count: r.extensions.length, errors: r.errors.length } : null;
+  };
   return handleExtensionsApi;
 }

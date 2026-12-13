@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show Uint8List;
+import 'package:flutter/foundation.dart' show Uint8List, listEquals;
 
 // ---------------- 消息模型 ----------------
 /// One rendered row in the transcript.
@@ -298,6 +298,33 @@ class UiRequest {
       ? null
       : options[recommended.clamp(0, options.length - 1)];
 
+  /// SSE ui_request / 快照 asks 统一入口:新服务端带 req 对象(与 /api/status
+  /// 同形);旧服务端是平铺投影(reqId/title/options/…),兜底解析
+  factory UiRequest.fromEvent(Map<String, dynamic> ev) {
+    final r = ev['req'];
+    if (r is Map) return UiRequest.fromJson(r.cast<String, dynamic>());
+    return UiRequest(
+      id: (ev['reqId'] ?? '') as String,
+      title: (ev['title'] ?? '') as String,
+      message: ev['message'] is String ? ev['message'] as String : null,
+      options: [
+        for (final o in (ev['options'] ?? const []) as List)
+          if (o is String && o.isNotEmpty) o,
+      ],
+      recommended: ev['recommended'] is int && (ev['recommended'] as int) > 0
+          ? ev['recommended'] as int
+          : 0,
+      deadline: ev['deadline'] is int ? ev['deadline'] as int : null,
+    );
+  }
+
+  /// 内容级相同(不含 id):快照与重放重复投递时免闪烁
+  bool sameContent(UiRequest o) =>
+      (message ?? '').trim() == (o.message ?? '').trim() &&
+      recommended == o.recommended &&
+      deadline == o.deadline &&
+      listEquals(options, o.options);
+
   factory UiRequest.fromJson(Map<String, dynamic> j) => UiRequest(
     id: (j['id'] ?? '') as String,
     title: (j['title'] ?? '') as String,
@@ -371,4 +398,52 @@ List<WorkspaceInfo> orderWorkspaces(
     ..sort((a, b) => b.modified.compareTo(a.modified));
   out.addAll(rest);
   return out;
+}
+
+// ---------------- Pi 包来源解析 ----------------
+// 与服务端 packages.mjs 的 sourceKind/packageName 同口径(服务端是权威,这里为
+// 安装前拦截明显打错的输入 + 各页共用短名显示;原先三处各抄一份,已收敛到此)
+
+/// 来源分类:'npm' | 'git' | 'local';空串/打错的输入返回 null
+String? packageSourceKind(String s) {
+  s = s.trim();
+  if (s.isEmpty) return null;
+  if (RegExp(r'^npm:@?[A-Za-z0-9_./-]+(?:@[A-Za-z0-9_.^~*-]+)?$').hasMatch(s)) {
+    return 'npm';
+  }
+  if (RegExp(r'^git:\S+$').hasMatch(s) || RegExp(r'^https?://\S+$').hasMatch(s)) {
+    return 'git';
+  }
+  if (s.startsWith('/') || s.startsWith('~')) return 'local';
+  return null;
+}
+
+/// 来源 → 短名:npm:pi-tidy → pi-tidy;git:github.com/x/y → x/y;本地路径 → 末段
+String packageShortName(String source) {
+  var s = source.trim();
+  if (s.startsWith('npm:')) {
+    s = s.substring(4);
+    final at = s.lastIndexOf('@');
+    return at > 0 ? s.substring(0, at) : s;
+  }
+  final isGit = s.startsWith('git:') || s.contains('://');
+  if (s.startsWith('git:')) s = s.substring(4);
+  final scheme = s.indexOf('://');
+  if (scheme >= 0) s = s.substring(scheme + 3);
+  final hash = s.indexOf('#');
+  if (hash >= 0) s = s.substring(0, hash);
+  final at = s.lastIndexOf('@');
+  if (at > s.lastIndexOf('/')) s = s.substring(0, at);
+  if (s.endsWith('.git')) s = s.substring(0, s.length - 4);
+  final segs = s
+      .split('/')
+      .where((x) => x.isNotEmpty && x != '.' && x != '..')
+      .toList();
+  if (segs.isEmpty) return s;
+  return (isGit && segs.length > 2
+          ? segs.sublist(segs.length - 2)
+          : isGit
+          ? segs
+          : [segs.last])
+      .join('/');
 }

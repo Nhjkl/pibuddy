@@ -1,6 +1,7 @@
 // misc_routes.mjs — 杂项接口:health / APK 下载(免鉴权)+ version / mcp / fs(鉴权后)
-// handleMiscPublic 在鉴权前调用(health、/dl/*);handleMiscApi 在鉴权后调用(version、mcp、fs)。
-// 返回 true = 已处理。
+// handleMiscPublic 在鉴权前调用(health、/dl/*);handleMiscApi 在鉴权后调用(version、mcp、fs、overview)。
+// 返回 true = 已处理。overview 由 index.mjs 传入各域路由的 overview(cwd) 取数器,
+// 让设置页摘要一次拿全,替代客户端 4 路并行 GET + 各自 TTL。
 
 import fs from "node:fs";
 import path from "node:path";
@@ -25,7 +26,7 @@ export function handleMiscPublic(req, res, url) {
   return false;
 }
 
-export async function handleMiscApi(req, res, url) {
+export async function handleMiscApi(req, res, url, overviews = null) {
   // 最新版本:扫 dl 目录文件名取最大 semver,发新版只需 cp 新 APK 进来
   if (url.pathname === "/api/version" && req.method === "GET") {
     try {
@@ -44,8 +45,8 @@ export async function handleMiscApi(req, res, url) {
     }
   }
 
-  // MCP 服务器列表(设置页展示):直接读 ~/.pi/agent/mcp.json
-  if (url.pathname === "/api/mcp" && req.method === "GET") {
+  // MCP 服务器列表(设置页展示):直接读 ~/.pi/agent/mcp.json;overview 复用同一份
+  async function readMcpServers() {
     const list = [];
     try {
       const raw = JSON.parse(await fs.promises.readFile(path.join(getAgentDir(), "mcp.json"), "utf8"));
@@ -57,7 +58,22 @@ export async function handleMiscApi(req, res, url) {
         });
       }
     } catch {}
-    send(res, 200, { servers: list }); return true;
+    return list;
+  }
+
+  if (url.pathname === "/api/mcp" && req.method === "GET") {
+    send(res, 200, { servers: await readMcpServers() }); return true;
+  }
+
+  // 设置页摘要:四域计数一次拿全;单项失败为 null,客户端按 null 隐藏对应卡片
+  if (url.pathname === "/api/overview" && req.method === "GET") {
+    const cwd = url.searchParams.get("cwd") || undefined;
+    const [skills, packages, extensions] = overviews
+      ? await Promise.all([overviews.skills?.(cwd), overviews.packages?.(cwd), overviews.extensions?.(cwd)])
+      : [null, null, null];
+    let mcp = null;
+    try { mcp = { count: (await readMcpServers()).length }; } catch {}
+    return send(res, 200, { skills, packages, mcp, extensions });
   }
 
   // 目录浏览(设置页选 cwd 用):只返回子目录列表

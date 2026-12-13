@@ -65,6 +65,19 @@ export function openSse(req, res, { hello, onAttach, onHeartbeat, onDetach, hear
   });
 }
 
+/// seq 门协议广播:obj.seq = ++holder.seq 后写给 holder.clients(会话流与脚本
+/// 运行流共用;客户端按 lastSeq 丢弃快照已含的旧事件,重连重放免疫)。写失败
+/// 静默:断开的 res 由 openSse 的 onDetach 摘除
+export function broadcastSeq(holder, obj) {
+  obj.seq = ++holder.seq;
+  const line = `data: ${JSON.stringify(obj)}\n\n`;
+  for (const res of holder.clients) {
+    try {
+      res.write(line);
+    } catch {}
+  }
+}
+
 export function readRaw(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];

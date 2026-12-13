@@ -1,11 +1,11 @@
 // naming.mjs — 会话命名与列表预览
-// stripTitleNoise/sanitizeTitle/lastMessagePreview 为纯逻辑;autoName 会开一次性 in-memory
-// 小会话(与会话同模型、零工具)生成 ≤16 字标题,依赖经 makeAutoName({getModelRuntime,broadcast,gSend}) 注入,不碰会话表/SSE 全局。
+// stripTitleNoise/sanitizeTitle/readSessionTail 为纯逻辑;autoName 会开一次性 in-memory
+// 小会话(与会话同模型、零工具)生成 ≤16 字标题,依赖经 makeAutoName({getModelRuntime}) 注入,不碰会话表/SSE 全局。
 
 import fs from "node:fs";
 import { extractText } from "./messages.mjs";
-import { createAgentSession, SessionManager, DefaultResourceLoader, SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isProjectTrusted } from "./trust.mjs";
+import { createAgentSession, SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { makeResourceEnv } from "./resource_env.mjs";
 
 // ---------- 会话命名工具 ----------
 // 剥掉客户端展开的 <skill …>…</skill> 注入块与 <think> 推理块(闭合块整块丢,含内文);
@@ -51,8 +51,22 @@ export function lastUserPrompt(messages, max = 40) {
   return "";
 }
 
+// 会话显示名(统一口径:列表行、/api/status、全局流同名同源):显式名优先;
+// 没起名的回退首条用户消息首行(剥 [附件] 路径,与列表 firstMessage 口径一致),再没有 → "新会话"
+export function sessionTitle(e) {
+  const named = sanitizeTitle(e?.sm?.getSessionName?.() ?? "");
+  if (named !== "新会话") return named;
+  for (const en of e?.sm?.getEntries?.() ?? []) {
+    if (en?.type !== "message" || en.message?.role !== "user") continue;
+    const raw = extractText(en.message.content ?? "").replace(/\[附件\]\s+\/\S+/g, "");
+    const t = sanitizeTitle(raw);
+    if (t !== "新会话") return t;
+  }
+  return "新会话";
+}
+
 // 读 jsonl 尾部(最多 bytes 字节)并逐行解析,返回 { size, entries }:entries 按文件顺序(旧→新)。
-// 首行可能从半行开始,解析失败自然丢弃;pre 为原始行的子串预过滤(免整段 JSON.parse),不要则传 null
+// 首行可能从半行开始,解析失败自然丢弃;pre 为原始行的子串预过滤(免整段 JSON.parse),字符串或子串数组
 export async function readTail(fh, bytes, pre = null) {
   const size = (await fh.stat()).size;
   const len = Math.min(size, bytes);
@@ -60,7 +74,8 @@ export async function readTail(fh, bytes, pre = null) {
   await fh.read(buf, 0, len, size - len);
   const entries = [];
   for (const line of buf.toString("utf8").split("\n")) {
-    if (!line || (pre && !line.includes(pre))) continue;
+    if (!line) continue;
+    if (pre && !(Array.isArray(pre) ? pre.some((s) => line.includes(s)) : line.includes(pre))) continue;
     try {
       entries.push(JSON.parse(line));
     } catch {}
@@ -68,51 +83,40 @@ export async function readTail(fh, bytes, pre = null) {
   return { size, entries };
 }
 
-// 列表预览:读会话 jsonl 尾部最近一条消息,限 60 字(轻量,每次列表调 50 次内可接受)
-export async function lastMessagePreview(file) {
+// 列表行尾部摘要:一次读 64KB 同时取「最近一条有文本消息的预览(60 字)」与「最后一个
+// pibuddy:settled 标记」——原先 preview/settled 两次各开文件各读一遍,这里合成一遍 IO + 一遍解析。
+// settled 窗口 64KB 的理由:标记可能被后续长对话推出尾部窗口,那就说明这个「新结果」已被看过,
+// 过期与否不影响正确性(客户端以 seen 比对)
+export async function readSessionTail(file) {
   try {
     const fh = await fs.promises.open(file, "r");
     try {
-      const { entries } = await readTail(fh, 8192);
+      const { entries } = await readTail(fh, 65536, ['"type":"message"', "pibuddy:settled"]);
+      let preview = "";
+      let settled = { at: 0, aborted: false };
       for (let i = entries.length - 1; i >= 0; i--) {
         const e = entries[i];
-        if (e?.type !== "message" || !e.message) continue;
-        const text = extractText(e.message.content ?? "").replace(/\s+/g, " ").trim();
-        if (!text) continue;
-        return stripTitleNoise(text).trim().slice(0, 60);
-      }
-    } finally {
-      await fh.close();
-    }
-  } catch {}
-  return "";
-}
-
-// 未读凭据:读 jsonl 尾部最后一个 pibuddy:settled 标记行(agent_settled 时落盘),返回 { at, aborted };
-// 没有/读不到返回 { at: 0 } = 从没在 PiBuddy 里跑完过。标记行可能被后续消息推出尾部窗口,窗口取 64KB 够宽:
-// 收尾后若用户又聊了一长串,说明这个「新结果」已经被看过,过期与否不影响正确性(客户端以 seen 比对)
-export async function lastSettledAt(file) {
-  try {
-    const fh = await fs.promises.open(file, "r");
-    try {
-      const { entries } = await readTail(fh, 65536, "pibuddy:settled");
-      for (let i = entries.length - 1; i >= 0; i--) {
-        const e = entries[i];
-        if (e?.type === "custom" && e.customType === "pibuddy:settled") {
-          return { at: typeof e.data?.at === "number" ? e.data.at : 0, aborted: e.data?.aborted === true };
+        if (!settled.at && e?.type === "custom" && e.customType === "pibuddy:settled") {
+          settled = { at: typeof e.data?.at === "number" ? e.data.at : 0, aborted: e.data?.aborted === true };
         }
+        if (!preview && e?.type === "message" && e.message) {
+          const text = extractText(e.message.content ?? "").replace(/\s+/g, " ").trim();
+          if (text) preview = stripTitleNoise(text).trim().slice(0, 60);
+        }
+        if (preview && settled.at) break;
       }
+      return { preview, ...settled };
     } finally {
       await fh.close();
     }
   } catch {}
-  return { at: 0, aborted: false };
+  return { preview: "", at: 0, aborted: false };
 }
 
 // ---------- 会话自动命名 ----------
 // 首轮 agent_settled 后,用一次性 in-memory 会话(与会话同模型、零工具)生成 ≤16 字标题,
 // appendSessionInfo 写入原生 session_info 条目(pi CLI 与列表接口都能读到),整个生命周期只命名一次
-export function makeAutoName({ getModelRuntime, broadcast, gSend }) {
+export function makeAutoName({ getModelRuntime }) {
   return async function autoName(entry, id) {
     if (entry.naming || !entry.sm) return;
     try {
@@ -136,12 +140,7 @@ export function makeAutoName({ getModelRuntime, broadcast, gSend }) {
       // 纯文本问答,不装配任何工具;noExtensions 排除用户扩展——扩展的 before_provider_request
       // 钩子在 session_start 前处于未初始化状态(pi-redact 此时不放行请求),而命名会话不调
       // bindExtensions,session_start 永不触发,带扩展的钩子会把请求体整个换掉导致 400
-      const loader = new DefaultResourceLoader({
-        cwd: entry.cwd,
-        agentDir: getAgentDir(),
-        settingsManager: SettingsManager.create(entry.cwd, getAgentDir(), { projectTrusted: isProjectTrusted(entry.cwd, getAgentDir()) }),
-        noExtensions: true,
-      });
+      const { resourceLoader: loader } = makeResourceEnv(entry.cwd, { noExtensions: true });
       await loader.reload();
       tmp = (await createAgentSession({
         cwd: entry.cwd,
@@ -165,8 +164,8 @@ export function makeAutoName({ getModelRuntime, broadcast, gSend }) {
       const title = sanitizeTitle(out);
       if (!title) return;
       entry.sm.appendSessionInfo(title);
-      broadcast(id, { t: "session_name", name: title }); // 会话流:在看这个会话的客户端可即时感知
-      gSend({ t: "session_name", id, name: title }); // 全局流:开着的会话列表可即时刷新(客户端暂未处理,忽略无害)
+      // 不发 session_name 事件:客户端(单会话流 + 全局流)都未消费,纯冗余包;
+      // 标题由客户端各自刷新(列表重拉/status 轮询)。要实时改名时在全局流加回一条并接 notice_ledger
     } catch {
       // 生成失败静默跳过:列表会退回 firstMessage 展示
     } finally {

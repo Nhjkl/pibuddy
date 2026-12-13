@@ -212,14 +212,14 @@ test("runner:成功(步骤+产物)/ 失败 / 中止 / 超时", async () => {
     assert.equal(runner.active().length, 0);
     const d = describeScripts(root, runner);
     assert.ok(d.scripts.every((s) => s.running === null));
-    assert.ok(d.generatePrompt.includes("project-scripts"));
-    assert.ok(d.regeneratePrompt.includes("args、bad、ok、slow") || d.regeneratePrompt.includes("测试"));
+    // generatePrompt/regeneratePrompt 改由客户端自持,响应体不再回传固定文案
+    assert.ok(!("generatePrompt" in d) && !("regeneratePrompt" in d));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("describeScripts:GET /api/scripts 的响应体带 dirs(挂 watch 用)、running、两份提示词", () => {
+test("describeScripts:GET /api/scripts 的响应体带 dirs(挂 watch 用)、running;提示词不再回传", () => {
   const root = tmp();
   write(path.join(root, ".agents", "scripts", "check.sh"), "#!/usr/bin/env bash\n# @title 检查\n# @desc 跑测试\necho '## 测试'\n");
   const d = describeScripts(root, null);
@@ -228,8 +228,7 @@ test("describeScripts:GET /api/scripts 的响应体带 dirs(挂 watch 用)、run
   assert.equal(d.scripts.length, 1);
   assert.equal(d.scripts[0].title, "检查");
   assert.equal(d.scripts[0].running, null);
-  assert.match(d.generatePrompt, /project-scripts/);
-  assert.match(d.regeneratePrompt, /检查/);
+  assert.ok(!("generatePrompt" in d) && !("regeneratePrompt" in d));
 });
 
 test("运行环境:PATH 自动补上用户级工具目录(mise shims 等),脚本里 flutter/node 不再 command not found", async () => {

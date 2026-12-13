@@ -1,5 +1,5 @@
 // scripts_routes.mjs — /api/scripts:项目快捷按钮(.agents/scripts 规范)
-//   GET  /api/scripts?cwd=                    → {scripts, generatePrompt, regeneratePrompt, dir, root, disabled}
+//   GET  /api/scripts?cwd=                    → {scripts, dir, root, disabled}(generatePrompt 等固定文案改由客户端自持,不再回传)
 //   POST /api/scripts/run?cwd=&id=           → {runId};body {params?: string[], confirm?: bool};4xx 为 @confirm 确认/disabled/running/缺参数
 //   GET  /api/scripts/runs/:runId            → 附着到运行(SSE,先补快照)
 //   POST /api/scripts/runs/:runId/abort      → 停止

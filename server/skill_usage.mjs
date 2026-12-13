@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { createTtlCache } from "./concurrency.mjs";
 
 const USAGE_TTL = 60_000;
 const CHUNK = 4 << 20;
@@ -19,9 +20,7 @@ const isSkillMd = (p) => typeof p === "string" && /(^|[\\/])SKILL\.md$/i.test(p)
 export function createSkillUsage({ agentDir, ttlMs = USAGE_TTL } = {}) {
   const root = path.join(agentDir, "sessions");
   const files = new Map(); // 文件 → { size, offset, cwd, usage: Map }
-  let cached = null;
-  let at = 0;
-  let inflight = null;
+  const cache = createTtlCache(ttlMs); // 扫描失败不落缓存:下次调用重试;force 绕过 TTL 全量重扫
 
   const bump = (u, ts) => {
     if (ts && (!u.last || ts > u.last)) u.last = ts;
@@ -163,16 +162,7 @@ export function createSkillUsage({ agentDir, ttlMs = USAGE_TTL } = {}) {
   }
 
   async function scan({ force = false } = {}) {
-    if (!force && cached && Date.now() - at < ttlMs) return cached;
-    if (!inflight) {
-      inflight = build()
-        .then((r) => (cached = r))
-        .finally(() => {
-          at = Date.now();
-          inflight = null;
-        });
-    }
-    return inflight;
+    return cache.get("usage", build, { force });
   }
 
   return { scan, root };

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../models.dart' show packageShortName;
 import '../settings.dart';
 import '../skill_info.dart';
 import '../skill_prefs.dart';
@@ -592,7 +593,7 @@ class _SkillRow extends StatelessWidget {
               ],
               if (s.origin == 'package') ...[
                 const SizedBox(width: 6),
-                _Badge(_pkgName(s.package), cs.primary),
+                _Badge(packageShortName(s.package), cs.primary),
               ],
             ],
           ),
@@ -610,14 +611,6 @@ class _SkillRow extends StatelessWidget {
     );
   }
 
-  // npm:pi-tidy → pi-tidy;git:github.com/x/y → x/y;本地路径 → 末两段;都去掉 @版本
-  static String _pkgName(String src) {
-    var s = src.replaceFirst(RegExp(r'^(npm|git):'), '');
-    if (s.contains('://')) s = s.substring(s.indexOf('://') + 3);
-    final segs = s.split('/').where((x) => x.isNotEmpty).toList();
-    final tail = segs.length > 2 ? segs.sublist(segs.length - 2) : segs;
-    return tail.join('/').split('@').first;
-  }
 }
 
 class _Badge extends StatelessWidget {

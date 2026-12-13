@@ -3,7 +3,8 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import readline from "node:readline";
-import { openSse } from "./http.mjs";
+import { openSse, broadcastSeq } from "./http.mjs";
+import { safeDir, truthy } from "./fsutil.mjs";
 
 // 项目脚本(project-scripts 规范)的服务端实现:发现 → 解析头 → 执行 → 推流。
 // 规范本身(给 AI 看的版本)在 ~/.agents/skills/project-scripts/SKILL.md,字段语义以那份为准:
@@ -36,7 +37,6 @@ const intOr = (v, d) => {
   const n = parseInt(String(v ?? "").trim(), 10);
   return Number.isFinite(n) ? n : d;
 };
-const truthy = (v) => v.trim() === "" || /^(1|true|yes|on)$/i.test(v.trim());
 
 // ---------- 头部解析 ----------
 
@@ -182,7 +182,7 @@ export function bodyOf(text, { md = false } = {}) {
 export function scriptDirs(cwd) {
   const dirs = [];
   const home = os.homedir();
-  let cur = safeReal(cwd);
+  let cur = safeDir(cwd);
   if (!cur) return dirs;
   for (;;) {
     if (cur !== home) {
@@ -194,15 +194,6 @@ export function scriptDirs(cwd) {
     cur = parent;
   }
   return dirs;
-}
-
-function safeReal(p) {
-  try {
-    const r = fs.realpathSync(p);
-    return isDir(r) ? r : null;
-  } catch {
-    return null;
-  }
 }
 
 export function globalScriptsDir() {
@@ -493,15 +484,6 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
     };
   }
 
-  function emit(run, obj) {
-    obj.seq = ++run.seq;
-    const data = `data: ${JSON.stringify(obj)}\n\n`;
-    for (const res of run.clients) {
-      try {
-        res.write(data);
-      } catch {}
-    }
-  }
 
   function kill(run) {
     const child = run.child;
@@ -537,7 +519,7 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
       run.dropped++;
     }
     if (++run.win.n > LIVE_RATE) return; // 刷屏保护:文件里有,不推流
-    emit(run, { t: "log", s, line, k });
+    broadcastSeq(run, { t: "log", s, line, k });
   }
 
   function finish(run, { code, signal, error }) {
@@ -571,7 +553,7 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
       run.outputs = run.outputs.slice(0, 30);
       indexRun(run);
     }
-    emit(run, {
+    broadcastSeq(run, {
       t: "done", state: run.state, code: run.code, ms: run.ms, timedOut: run.timedOut, aborted: run.aborted,
       outputs: run.outputs, logFile: run.logFile, error: run.error,
     });
@@ -626,7 +608,7 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
       const sm = /^##\s+(.+?)\s*$/.exec(line);
       if (sm) {
         run.steps.push(sm[1]);
-        emit(run, { t: "step", name: sm[1] });
+        broadcastSeq(run, { t: "step", name: sm[1] });
         return;
       }
       pushLine(run, st, line);
@@ -653,7 +635,7 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
       child: null, timer: null, logStream: null, win: { t: 0, n: 0 },
     };
     runs.set(id, run);
-    emit(run, { t: "start", id, scriptId: script.id, title: script.title, startedAt: run.startedAt, long: !!script.long });
+    broadcastSeq(run, { t: "start", id, scriptId: script.id, title: script.title, startedAt: run.startedAt, long: !!script.long });
     spawnRun(run).catch((err) => finish(run, { code: -1, error: String(err?.message || err) }));
     return run;
   }
@@ -712,26 +694,6 @@ export function createScriptRunner({ runsDir, maxFinished = 30, ttlMs = 30 * 60_
   };
 }
 
-// ---------- 预置提示词(空态 chip / 「+」菜单发给 AI 的消息,与规范同源) ----------
-
-export const GENERATE_PROMPT = [
-  "请按 project-scripts 规范为当前项目配置快捷按钮(先加载 skill:project-scripts,按其中的规则与自检清单执行)。",
-  "要求:",
-  "1. 先扫描项目已有的命令与流程:package.json scripts、Makefile/justfile、CI 配置、README、现有脚本、CLAUDE.md/AGENTS.md 的「常用命令」;已有的优先用 stub 包装,不要重写。",
-  "2. 在 .agents/scripts/ 下生成常用按钮:dev / test / build 等项目有的才建,有发布流程再建 release 并加 @confirm;每个脚本写 @title/@desc,长驻服务标 @long 和 @port,产物标 @output,需要 AI 判断而非确定性执行的流程用 .md + @send。",
-  "3. 写完自检:头部字段合法、bash -n 语法通过、能空跑的(--help 等)跑一次;不要执行有副作用的命令(构建/发布/安装/部署)。",
-  "4. 最后逐个说明生成了哪些按钮、用途、哪些需要参数或确认。按钮会自动出现在 PiBuddy 输入框上方,不用让用户手动刷新。",
-].join("\n");
-
-export function regeneratePrompt(titles) {
-  const list = titles.length ? titles.join("、") : "(无)";
-  return [
-    "请按 project-scripts 规范(先加载 skill:project-scripts)重新扫描当前项目,补齐缺失的快捷按钮。",
-    `现有按钮:${list}。只补缺失的,不删不改已有的(除非明显有错)。`,
-    "写完自检(头部字段合法、bash -n、能空跑的跑一次;不要执行有副作用的命令),然后说明新增了哪些按钮。",
-  ].join("\n");
-}
-
 // GET /api/scripts 的响应体
 export function describeScripts(cwd, runner) {
   const sc = scanScripts(cwd);
@@ -744,7 +706,5 @@ export function describeScripts(cwd, runner) {
       const run = active.find((r) => r.script.file === s.file);
       return { ...s, running: run ? run.id : null };
     }),
-    generatePrompt: GENERATE_PROMPT,
-    regeneratePrompt: regeneratePrompt(sc.scripts.map((s) => s.title)),
   };
 }

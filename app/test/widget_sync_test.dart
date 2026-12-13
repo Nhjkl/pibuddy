@@ -116,11 +116,13 @@ void main() {
         bgAskMeta: const {
           's2': {'cwd': '/home/sean/other-repo', 'path': '/tmp/s2.jsonl', 'reqId': 'req-bg2'},
         },
-        bgAskDetails: const {
-          's2': (
+        bgAskDetails: {
+          's2': UiRequest(
+            id: 'req-bg2',
+            title: '是否立即发版？',
+            message: '会自动打 arm64 APK',
             options: ['立即发版', '先只打包'],
             recommended: 1,
-            hint: '会自动打 arm64 APK',
             deadline: 55555,
           ),
         },

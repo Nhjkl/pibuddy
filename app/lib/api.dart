@@ -95,11 +95,15 @@ class Api {
   }
 
   /// GET 幂等可安全重试:局域网抖动(超时/连接中断)一次性失败太容易误报为“无会话/无模型”
-  Future<Map<String, dynamic>> get(String path, [Map<String, String>? q]) =>
+  Future<Map<String, dynamic>> get(
+    String path, [
+    Map<String, String>? q,
+    Duration timeout = _httpTimeout,
+  ]) =>
       _withRetry(() async {
         final res = await http
             .get(uri(path, q), headers: headers)
-            .timeout(_httpTimeout);
+            .timeout(timeout);
         return _finish(res);
       });
 
@@ -119,35 +123,12 @@ class Api {
     return run();
   }
 
-  /// 长超时 GET(不自动重试):查包更新等联网慢操作
-  Future<Map<String, dynamic>> getLong(
-    String path, [
-    Map<String, String>? q,
-    Duration timeout = const Duration(seconds: 45),
-  ]) async {
-    final res = await http.get(uri(path, q), headers: headers).timeout(timeout);
-    return _finish(res);
-  }
-
+  /// POST/DELETE 带可选 timeout(包安装/卸载等外部命令要 180s;默认 10s)。
+  /// 有副作用(建会话/发消息),不进重试通道
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
-  ]) async {
-    final res = await http
-        .post(
-          uri(path),
-          headers: headers,
-          body: utf8.encode(jsonEncode(body ?? {})),
-        )
-        .timeout(_httpTimeout);
-    return _finish(res);
-  }
-
-  /// 长超时 POST:npm/git 包更新等外部命令(默认 180s)
-  Future<Map<String, dynamic>> postLong(
-    String path, [
-    Map<String, dynamic>? body,
-    Duration timeout = const Duration(seconds: 180),
+    Duration timeout = _httpTimeout,
   ]) async {
     final res = await http
         .post(
@@ -159,17 +140,9 @@ class Api {
     return _finish(res);
   }
 
-  Future<Map<String, dynamic>> delete(String path) async {
-    final res = await http
-        .delete(uri(path), headers: headers)
-        .timeout(_httpTimeout);
-    return _finish(res);
-  }
-
-  /// 长超时 DELETE:卸载包会跑 npm uninstall / 删缓存目录(默认 180s)
-  Future<Map<String, dynamic>> deleteLong(
+  Future<Map<String, dynamic>> delete(
     String path, [
-    Duration timeout = const Duration(seconds: 180),
+    Duration timeout = _httpTimeout,
   ]) async {
     final res = await http
         .delete(uri(path), headers: headers)
@@ -209,33 +182,26 @@ class Api {
     );
   }
 
-  /// 拉取服务器上已上传的图片字节(用于气泡内回显)
-  Future<Uint8List> getFile(String path) async {
+  /// 拉取服务器上的字节资源(已上传图片 /api/file、工具结果图片 /api/toolimg/…)
+  Future<Uint8List> getBytes(String path, [Map<String, String>? q]) async {
     final res = await http
-        .get(
-          uri('/api/file', {'path': path}),
-          headers: {'authorization': 'Bearer ${s.token}'},
-        )
+        .get(uri(path, q), headers: {'authorization': 'Bearer ${s.token}'})
         .timeout(const Duration(seconds: 20));
     if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
     return res.bodyBytes;
   }
 
-  /// 拉取工具结果图片字节(按 toolCallId 定位,服务端从会话消息现抽)
-  /// spec: `sessionId`/`toolCallId`/`idx`
-  Future<Uint8List> getToolImgSpec(String spec) async {
+  /// 已上传图片字节(气泡内回显)
+  Future<Uint8List> getFile(String path) =>
+      getBytes('/api/file', {'path': path});
+
+  /// 工具结果图片字节:spec `sessionId/toolCallId/idx`,服务端从会话消息现抽
+  Future<Uint8List> getToolImgSpec(String spec) {
     final parts = spec.split('/');
     if (parts.length != 3) throw ArgumentError('toolimg spec: $spec');
-    final res = await http
-        .get(
-          uri(
-            '/api/toolimg/${Uri.encodeComponent(parts[0])}/${Uri.encodeComponent(parts[1])}/${Uri.encodeComponent(parts[2])}',
-          ),
-          headers: {'authorization': 'Bearer ${s.token}'},
-        )
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
-    return res.bodyBytes;
+    return getBytes(
+      '/api/toolimg/${Uri.encodeComponent(parts[0])}/${Uri.encodeComponent(parts[1])}/${Uri.encodeComponent(parts[2])}',
+    );
   }
 
   /// SSE stream of session events. Returns a cancel function.

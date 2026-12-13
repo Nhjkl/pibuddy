@@ -4,10 +4,19 @@ part of 'settings_screen.dart';
 
 /// 浏览服务端目录选 cwd:逐级进入,底部确认使用
 /// shortcut: 只列目录不列文件;目录可能很大,一次性 readdir 够快(本地盘)
+/// recents: 最近工作目录(调用方从 ChatController.recentCwds 传入,只读展示)——
+/// 原先这里自存一份 K.recentCwds(容量 5),与档案里的 recentCwds 同事实记两本账,已删;
+/// 记录由 switchWorkspace 统一维护(选完后才更新,下次打开自然出现在顶部)
 class CwdPicker extends StatefulWidget {
   final Settings settings;
   final String initial;
-  const CwdPicker({super.key, required this.settings, required this.initial});
+  final List<String> recents;
+  const CwdPicker({
+    super.key,
+    required this.settings,
+    required this.initial,
+    this.recents = const [],
+  });
 
   @override
   State<CwdPicker> createState() => _CwdPickerState();
@@ -20,27 +29,11 @@ class _CwdPickerState extends State<CwdPicker> {
   String? err;
   String selected = '';
   bool showHidden = false; // 隐藏目录默认折叠
-  List<String> recents = []; // 最近使用过的工作目录
 
   @override
   void initState() {
     super.initState();
     _load(cur);
-    _loadRecents();
-  }
-
-  Future<void> _loadRecents() async {
-    final recents =
-        await Store.instance.getStringList(K.recentCwds) ?? const [];
-    if (mounted) setState(() => this.recents = recents);
-  }
-
-  /// 使用目录时回写最近记录(去重,最多 5 条)
-  Future<void> _rememberRecent(String p) async {
-    if (p.isEmpty || p == '/') return;
-    final next = [p, ...recents.where((r) => r != p)];
-    if (next.length > 5) next.removeRange(5, next.length);
-    await Store.instance.setStringList(K.recentCwds, next);
   }
 
   /// 面包屑只展示尾部两段(完整路径放 Tooltip),避免长路径被截头留尾
@@ -125,16 +118,10 @@ class _CwdPickerState extends State<CwdPicker> {
       ),
       // 最近使用:点击直接选用,省去重新导航
       bottomNavigationBar: _CwdPickerBottom(
-        recents: recents,
-        showRecents: recents.isNotEmpty && cur == widget.initial,
-        onPickRecent: (r) {
-          _rememberRecent(r);
-          Navigator.pop(context, r);
-        },
-        onUseCurrent: () {
-          _rememberRecent(cur);
-          Navigator.pop(context, cur);
-        },
+        recents: widget.recents,
+        showRecents: widget.recents.isNotEmpty && cur == widget.initial,
+        onPickRecent: (r) => Navigator.pop(context, r),
+        onUseCurrent: () => Navigator.pop(context, cur),
       ),
     );
   }

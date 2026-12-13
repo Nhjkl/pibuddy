@@ -23,6 +23,7 @@ class _FakeApi extends Api {
   Future<Map<String, dynamic>> get(
     String path, [
     Map<String, String>? q,
+    Duration timeout = const Duration(seconds: 10),
   ]) async {
     if (path.endsWith('/messages')) {
       if (fail) throw Exception('网络不可达');
@@ -35,6 +36,7 @@ class _FakeApi extends Api {
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   ]) async => {};
 
   @override

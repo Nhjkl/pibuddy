@@ -239,14 +239,13 @@ void main() {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
     });
-    srvA.routes['GET /api/skills'] = (req, _) => FakeServer.json(req, {
-      'skills': [
-        {'name': 'a', 'enabled': true, 'valid': true},
-        {'name': 'b', 'enabled': true, 'valid': true},
-        {'name': 'c', 'enabled': true, 'valid': true},
-        {'name': 'd', 'enabled': false, 'valid': true},
-      ],
+    srvA.routes['GET /api/overview'] = (req, _) => FakeServer.json(req, {
+      'skills': {'total': 4, 'enabled': 3, 'diagnostics': 0},
+      'packages': {'total': 2, 'failures': 0},
+      'mcp': {'count': 2},
+      'extensions': {'count': 1, 'errors': 1},
     });
+    // Pi 包管理页仍走 /api/packages(列表 + updates=1 查更新)
     srvA.routes['GET /api/packages'] = (req, _) {
       final hasUpd = req.uri.queryParameters['updates'] == '1';
       return FakeServer.json(req, {
@@ -276,50 +275,17 @@ void main() {
         'cwd': '/work/a',
       });
     };
-    srvA.routes['GET /api/mcp'] = (req, _) => FakeServer.json(req, {
-      'servers': [
-        {'name': 'figma', 'type': 'http', 'detail': 'https://mcp.figma.com'},
-        {'name': 'chrome', 'type': 'stdio', 'detail': 'npx chrome'},
-      ],
-    });
-    srvA.routes['GET /api/extensions'] = (req, _) => FakeServer.json(req, {
-      'extensions': [
-        {'name': 'ext-1', 'scope': 'global', 'tools': [], 'commands': []},
-      ],
-      'errors': [
-        {'path': '/bad.ts', 'error': 'syntax error'},
-      ],
-    });
 
     // 服务器 B:全部启用 2 个 skill,0 包 + 1 异常,0 MCP,3 插件无错
     srvB.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
     });
-    srvB.routes['GET /api/skills'] = (req, _) => FakeServer.json(req, {
-      'skills': [
-        {'name': 'x', 'enabled': true, 'valid': true},
-        {'name': 'y', 'enabled': true, 'valid': true},
-      ],
-    });
-    srvB.routes['GET /api/packages'] = (req, _) => FakeServer.json(req, {
-      'packages': [],
-      'failures': [
-        {'source': 'npm:broken', 'scope': 'user', 'message': 'missing'},
-      ],
-      'offline': false,
-      'cwd': '/work/b',
-    });
-    srvB.routes['GET /api/mcp'] = (req, _) => FakeServer.json(req, {
-      'servers': [],
-    });
-    srvB.routes['GET /api/extensions'] = (req, _) => FakeServer.json(req, {
-      'extensions': [
-        {'name': 'e1', 'scope': 'global'},
-        {'name': 'e2', 'scope': 'global'},
-        {'name': 'e3', 'scope': 'project'},
-      ],
-      'errors': [],
+    srvB.routes['GET /api/overview'] = (req, _) => FakeServer.json(req, {
+      'skills': {'total': 2, 'enabled': 2, 'diagnostics': 0},
+      'packages': {'total': 0, 'failures': 1},
+      'mcp': {'count': 0},
+      'extensions': {'count': 3, 'errors': 0},
     });
 
     final s1 = ServerProfile(

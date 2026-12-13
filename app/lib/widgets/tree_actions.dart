@@ -209,7 +209,11 @@ extension _TreeActions on _TreeSheetState {
     final dir = await nav.push<String>(
       MaterialPageRoute(
         builder: (_) =>
-            CwdPicker(settings: c.settings, initial: c.settings.cwd),
+            CwdPicker(
+              settings: c.settings,
+              initial: c.settings.cwd,
+              recents: c.recentCwds,
+            ),
       ),
     );
     if (dir != null && dir.trim().isNotEmpty) await c.switchWorkspace(dir);

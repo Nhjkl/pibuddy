@@ -9,14 +9,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DefaultPackageManager, SettingsManager, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
+import { DefaultPackageManager, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
-import { createInflight } from "./concurrency.mjs";
+import { createTtlCache } from "./concurrency.mjs";
 import { skillUsageFor } from "./skill_usage.mjs";
 import { isProjectTrusted, trustProject } from "./trust.mjs";
+import { safeReal, backup, localStamp, settingsFileFor } from "./fsutil.mjs";
+import { makeSettings } from "./resource_env.mjs";
 
 const SKILL_TTL = 60_000;
-const BACKUP_KEEP = 10; // settings.json.bak-<ts> 只留最近这么多份
 const DETAIL_MAX_CHARS = 20_000;
 const DETAIL_MAX_FILES = 200;
 const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__"]);
@@ -27,13 +28,6 @@ const entryTarget = (e) => (isOverride(e) ? e.slice(1) : e);
 const itemScope = (md) => (md.scope === "project" ? "project" : "user");
 const isLocalPath = (s) => path.isAbsolute(s) || s === "." || s.startsWith("./") || s.startsWith("../");
 const topLevelBaseDir = (scope, cwd, agentDir) => (scope === "project" ? path.join(cwd, ".pi") : agentDir);
-const pathKey = (p) => {
-  try {
-    return fs.realpathSync.native(p);
-  } catch {
-    return path.resolve(p);
-  }
-};
 
 // pi config getResourcePatternForScope 同构:写入层 ≠ 来源层(跨层引用)用绝对路径,否则相对 baseDir
 export function patternFor(md, p, scope, cwd, agentDir) {
@@ -126,8 +120,8 @@ export function applyProjectPackageOverride(packages, md, p, state, cwd, agentDi
 function describe(p) {
   try {
     const r = loadSkillsFromDir({ dir: path.dirname(p), source: "probe" });
-    const key = pathKey(p);
-    return { skill: r.skills.find((s) => pathKey(s.filePath) === key) ?? null, diagnostics: r.diagnostics ?? [] };
+    const key = safeReal(p);
+    return { skill: r.skills.find((s) => safeReal(s.filePath) === key) ?? null, diagnostics: r.diagnostics ?? [] };
   } catch (e) {
     return { skill: null, diagnostics: [{ type: "error", path: p, message: String(e?.message || e) }] };
   }
@@ -153,30 +147,6 @@ function walkFiles(dir, base = dir, out = [], depth = 0) {
     }
   }
   return out;
-}
-
-// 改 settings 前留一份带时间戳的备份,同一文件只留最近 BACKUP_KEEP 份(包安装/卸载也走这里)
-export function backup(file) {
-  if (!fs.existsSync(file)) return;
-  const stamp = localStamp();
-  const bak = `${file}.bak-${stamp}`;
-  try {
-    fs.copyFileSync(file, bak);
-    const dir = path.dirname(file);
-    const old = fs
-      .readdirSync(dir)
-      .filter((n) => n.startsWith(`${path.basename(file)}.bak-`))
-      .sort()
-      .slice(0, -BACKUP_KEEP);
-    for (const n of old) fs.rmSync(path.join(dir, n), { force: true });
-  } catch {}
-  return bak;
-}
-
-// 备份/回收站文件名里的时间戳:本地时间 YYYYMMDD-HHMMSS(与 ls -l 看到的一致,不用心算时区)
-export function localStamp(d = new Date()) {
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
 // 改写 SKILL.md frontmatter 的一个键:已有该键就替换/删除那一行,没有就追加;false 等价于删行(缺省即 false);
@@ -207,8 +177,7 @@ function moveToTrash(src, trashDir) {
 
 // 返回 handle(req, res, url):命中 /api/skills* 回包并返回 true。缓存与在途表按实例持有(可测、可多实例)
 export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = () => {} }) {
-  const cache = new Map(); // cwd -> { at, payload }
-  const inflight = createInflight(); // 同 cwd 并发请求只扫一次
+  const cache = createTtlCache(SKILL_TTL); // 解析失败不落缓存,调用方退回纯文件扫描
   const usageScanners = new Map(); // agentDir -> 扫描器(每文件偏移是状态,按 agentDir 各一份;测试会换目录)
 
   async function resolveAll(cwd, agentDir, { project = true, trusted = true } = {}) {
@@ -216,7 +185,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     const pm = new DefaultPackageManager({
       cwd: project ? cwd : agentDir,
       agentDir,
-      settingsManager: SettingsManager.create(project ? cwd : agentDir, agentDir, { projectTrusted: project && trusted }),
+      settingsManager: makeSettings(project ? cwd : agentDir, { trusted: project && trusted }),
     });
     const resolved = await pm.resolve(() => Promise.resolve("skip")); // 缺包不装不报:列表/开关不能被一个坏包挂住
     return resolved;
@@ -236,9 +205,9 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     const agentDir = getAgentDir();
     // 未信任的项目:SDK 不读它的 .pi/settings.json,项目 skill/包也不解析——和真实会话、终端 pi 一致
     const { main, inherited } = await resolveViews(cwd, { trusted: isProjectTrusted(cwd, agentDir) });
-    const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: isProjectTrusted(cwd, agentDir) });
+    const settingsManager = makeSettings(cwd);
     const project = settingsManager.getProjectSettings() ?? {};
-    const inheritedByKey = new Map(inherited.skills.map((r) => [pathKey(r.path), r.enabled]));
+    const inheritedByKey = new Map(inherited.skills.map((r) => [safeReal(r.path), r.enabled]));
     const diagnostics = [];
     const skills = main.skills.map((r) => {
       const md = r.metadata;
@@ -257,7 +226,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
         package: md.origin === "package" ? md.source : undefined,
         enabled: r.enabled,
         // 项目层没写这条时,继承态就是它自己的 enabled;写了才算得出真实继承值
-        inheritedEnabled: inheritedByKey.has(pathKey(r.path)) ? inheritedByKey.get(pathKey(r.path)) : r.enabled,
+        inheritedEnabled: inheritedByKey.has(safeReal(r.path)) ? inheritedByKey.get(safeReal(r.path)) : r.enabled,
         projectState: md.origin === "top-level"
           ? overrideState(project.skills ?? [], topLevelTargets(md, r.path, "project", cwd, agentDir))
           : packageProjectState(md, r.path, project, cwd, agentDir),
@@ -278,18 +247,11 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
   }
 
   async function listFull(cwd, { force = false } = {}) {
-    const hit = cache.get(cwd);
-    if (!force && hit && Date.now() - hit.at < SKILL_TTL) return hit.payload;
-    const payload = await inflight.run(cwd, async () => {
-      try {
-        return await buildPayload(cwd);
-      } catch {
-        return null; // 调用方退回纯文件扫描
-      }
-    });
-    if (!payload) return scanFallback(cwd);
-    cache.set(cwd, { at: Date.now(), payload });
-    return payload;
+    try {
+      return await cache.get(cwd, () => buildPayload(cwd), { force });
+    } catch {
+      return scanFallback(cwd); // 调用方退回纯文件扫描(会漏掉包内 skill,但联想不能挂)
+    }
   }
 
   // 纯扫 ~/.pi/agent/skills + 项目 .pi/skills:会漏掉 ~/.agents/skills、祖先 .agents/skills、包内 skill,但联想不能挂
@@ -321,7 +283,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
 
   async function detail(cwd, p) {
     const payload = await listFull(cwd);
-    const item = payload.skills.find((s) => pathKey(s.path) === pathKey(p));
+    const item = payload.skills.find((s) => safeReal(s.path) === safeReal(p));
     if (!item) return null; // 只给列表里有的 skill 看详情:不做任意路径读取
     const skillPath = item.path;
     let body = "";
@@ -352,15 +314,15 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     if (!p) return { code: 400, error: "path required" };
     const agentDir = getAgentDir();
     const { main, inherited } = await resolveViews(cwd);
-    const hit = main.skills.find((r) => pathKey(r.path) === pathKey(p));
+    const hit = main.skills.find((r) => safeReal(r.path) === safeReal(p));
     if (!hit) return { code: 404, error: "skill not found" };
     const md = hit.metadata;
     // 项目 settings 用裸路径把全局项引进项目后,合并视图里它的 metadata 会变成 project:继承态要靠全局视图判定
-    const inheritedGlobal = itemScope(md) === "user" || inherited.skills.some((r) => pathKey(r.path) === pathKey(p));
+    const inheritedGlobal = itemScope(md) === "user" || inherited.skills.some((r) => safeReal(r.path) === safeReal(p));
     // 项目视图的开关是用户对着本项目明确按的:按下去就等于信任,写 .pi/settings.json 的前提也是已信任
     if (scope === "project") trustProject(cwd, agentDir);
-    const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: scope === "project" || isProjectTrusted(cwd, agentDir) });
-    const settingsFile = scope === "project" ? path.join(cwd, ".pi", "settings.json") : path.join(agentDir, "settings.json");
+    const settingsManager = makeSettings(cwd, { trusted: scope === "project" || isProjectTrusted(cwd, agentDir) });
+    const settingsFile = settingsFileFor(cwd, scope);
     let write;
     if (scope === "user") {
       if (typeof body?.enabled !== "boolean") return { code: 400, error: "enabled (boolean) required" };
@@ -395,7 +357,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
   async function findItem(cwd, p) {
     if (!p) return { code: 400, error: "path required" };
     const payload = await listFull(cwd, { force: true });
-    const item = payload.skills.find((s) => pathKey(s.path) === pathKey(p));
+    const item = payload.skills.find((s) => safeReal(s.path) === safeReal(p));
     return item ? { item } : { code: 404, error: "skill not found" };
   }
 
@@ -432,7 +394,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
       roots.push(path.join(d, ".agents", "skills"));
       if (d === path.dirname(d)) break;
     }
-    return roots.some((r) => pathKey(r) === pathKey(dir));
+    return roots.some((r) => safeReal(r) === safeReal(dir));
   }
 
   // 删除:目录型 skill(<dir>/SKILL.md)整个目录进回收站;skills 根下的裸 .md 只动那个文件;包内 skill 不能删
@@ -502,6 +464,19 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     return false;
   };
   handleSkillsApi.clearCache = () => cache.clear();
+  // /api/overview 摘要取数器:复用 listFull 缓存,只取计数;失败返回 null(客户端隐藏卡片)
+  handleSkillsApi.overview = async (cwd) => {
+    try {
+      const r = await listFull(cwd);
+      return {
+        total: r.skills.length,
+        enabled: r.skills.filter((s) => s.enabled !== false && s.valid !== false).length,
+        diagnostics: r.diagnostics.length,
+      };
+    } catch {
+      return null;
+    }
+  };
   return handleSkillsApi;
 }
 

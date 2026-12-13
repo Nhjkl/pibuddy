@@ -264,6 +264,7 @@ class FakeServer {
 
 /// 可编程的 Api:按回调回 JSON;不配的路径 get/post 都回 {}。
 class FakeApi extends Api {
+  static const _fakeTimeout = Duration(seconds: 10);
   FakeApi([String tag = 'srv'])
     : super(
         Settings()
@@ -288,6 +289,7 @@ class FakeApi extends Api {
   Future<Map<String, dynamic>> get(
     String path, [
     Map<String, String>? q,
+    Duration timeout = _fakeTimeout,
   ]) async {
     gets.add(path);
     getQueries.add(q);
@@ -296,35 +298,19 @@ class FakeApi extends Api {
   }
 
   @override
-  Future<Map<String, dynamic>> getLong(
-    String path, [
-    Map<String, String>? q,
-    Duration timeout = const Duration(seconds: 45),
-  ]) => get(path, q);
-
-  @override
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
+    Duration timeout = _fakeTimeout,
   ]) async {
     posts.add(path);
     return await (onPost?.call(path, body) ?? {});
   }
 
   @override
-  Future<Map<String, dynamic>> postLong(
-    String path, [
-    Map<String, dynamic>? body,
-    Duration timeout = const Duration(seconds: 180),
-  ]) => post(path, body);
-
-  @override
-  Future<Map<String, dynamic>> delete(String path) async {
+  Future<Map<String, dynamic>> delete(String path, [Duration timeout = _fakeTimeout]) async {
     deletes.add(path);
     return await (onDelete?.call(path) ?? {});
   }
 
-  @override
-  Future<Map<String, dynamic>> deleteLong(String path, [Duration timeout = const Duration(seconds: 180)]) =>
-      delete(path);
 }

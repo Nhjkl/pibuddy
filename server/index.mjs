@@ -9,10 +9,9 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { send, authorized, openSse } from "./http.mjs";
-import { pickToolImage, tailSnippet } from "./messages.mjs";
-import { sanitizeTitle, lastUserPrompt } from "./naming.mjs";
 import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
+import { createStatusApi } from "./status.mjs";
 import { createSkills, syncSkillsToSessions, flushDirtySkills } from "./skills.mjs";
 import { createExtensions } from "./extensions.mjs";
 import { createPackages } from "./packages.mjs";
@@ -43,6 +42,8 @@ const hooks = {
   },
 };
 const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks });
+// /api/status 运行态快照(小组件轮询)与 /api/toolimg 工具图片:实现在 status.mjs
+const statusApi = createStatusApi({ live: core.live });
 wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd, unloadEntry: core.unloadEntry });
 // 项目脚本(.agents/scripts 规范):运行器+目录监听收进 scripts_routes.mjs;变了走全局通道 scripts_changed
 scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd, disableScripts: config.disableScripts });
@@ -110,17 +111,8 @@ async function route(req, res) {
     const asks = [];
     for (const [id, e] of core.live) {
       for (const [, h] of e.askBridge?.pending ?? []) {
-        asks.push({
-          id,
-          reqId: h.req.id,
-          title: h.req.title,
-          options: h.req.options,
-          recommended: h.req.recommended,
-          ...(h.req.message ? { message: h.req.message } : {}),
-          ...(h.req.deadline != null ? { deadline: h.req.deadline } : {}),
-          cwd: e.cwd,
-          path: e.s.sessionFile,
-        });
+        // 与 /api/status 同形:带整个 req 对象,客户端只解析一种形状
+        asks.push({ id, reqId: h.req.id, req: h.req, cwd: e.cwd, path: e.s.sessionFile });
       }
     }
     openSse(req, res, {
@@ -131,65 +123,8 @@ async function route(req, res) {
     return;
   }
 
-  // 轻量运行态快照(供手机桌面小组件独立刷新):零磁盘 IO,只读内存 live 表与未决决策卡完整选项
-  if (url.pathname === "/api/status" && req.method === "GET") {
-    const pickName = (e) => {
-      const explicit = sanitizeTitle(e.sm?.getSessionName?.() || "");
-      if (explicit) return explicit;
-      const entries = e.sm?.getEntries?.() || [];
-      for (let i = entries.length - 1; i >= 0; i--) {
-        const m = entries[i]?.type === "message" ? entries[i].message : null;
-        if (!m || m.role !== "user") continue;
-        const raw = typeof m.content === "string"
-          ? m.content
-          : Array.isArray(m.content)
-            ? m.content.filter((c) => c?.type === "text").map((c) => c.text || "").join(" ")
-            : "";
-        const cleaned = sanitizeTitle(raw.replace(/\[附件\]\s+\/\S+/g, "").trim());
-        if (cleaned) return cleaned.length > 36 ? `${cleaned.slice(0, 36)}…` : cleaned;
-      }
-      return "";
-    };
-    const running = [];
-    const asks = [];
-    const recent = [];
-    for (const [id, e] of core.live) {
-      const name = pickName(e);
-      const lastUser = lastUserPrompt(e.s.messages);
-      const isRun = Boolean(e.s.isStreaming || e.prompting);
-      const hasAsk = (e.askBridge?.pending?.size ?? 0) > 0;
-      if (isRun) {
-        // lastUser:用户最后一条指令(小组件列表行按它显示);name 是会话标题,仅作兜底
-        // startedAt = 本轮起点(ms,0 = 未知);tool = 正在执行的工具标题(空 = 模型思考中),toolAt = 该工具开始时刻
-        // snippet = 本轮 AI 最新文本片段(无工具时卡片直接显示在写什么);queued = 排队中的后续指令条数
-        running.push({
-          id, name, lastUser, cwd: e.cwd, path: e.s.sessionFile,
-          startedAt: e.runStartedAt || 0,
-          tool: e.toolActive > 0 && e.tool ? e.tool.title : "",
-          toolAt: e.tool?.at || 0,
-          snippet: tailSnippet(e.curText) || e.lastAnswer || "",
-          queued: e.s.pendingMessageCount || 0,
-        });
-      } else if (!hasAsk && (name || lastUser)) {
-        recent.push({
-          id,
-          name,
-          lastUser,
-          cwd: e.cwd,
-          path: e.s.sessionFile,
-          updatedAt: e.settledAt || e.used || 0,
-          settledAt: e.settledAt || 0,
-          aborted: Boolean(e.lastAborted),
-          answer: e.lastAnswer || "",
-        });
-      }
-      for (const [, h] of e.askBridge?.pending ?? []) {
-        asks.push({ id, name, cwd: e.cwd, path: e.s.sessionFile, req: h.req });
-      }
-    }
-    recent.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    return send(res, 200, { running: running.length, sessions: running, asks, recent: recent.slice(0, 6), ts: Date.now() });
-  }
+  // 轻量运行态快照(小组件轮询)与工具结果图片:实现在 status.mjs
+  if (statusApi(req, res, url)) return;
 
   if (url.pathname === "/api/models" && req.method === "GET") {
     return send(res, 200, { models: await core.chatModels() });
@@ -204,25 +139,9 @@ async function route(req, res) {
   // Pi 包列表 / 更新(P2a):实现在 packages.mjs
   if (await packages.handle(req, res, url)) return;
 
-  if (await handleMiscApi(req, res, url)) return;
+  if (await handleMiscApi(req, res, url, { skills: handleSkillsApi.overview, packages: packages.overview, extensions: handleExtensionsApi.overview })) return;
 
   if (await handleUploadApi(req, res, url)) return;
-
-  // 工具结果图片:按 toolCallId 从内存消息现抽(GET messages 只带 imgs 数量不带字节,防响应撑大)
-  if (url.pathname.startsWith("/api/toolimg/") && req.method === "GET") {
-    const [, , , sessionId, callId, idxStr] = url.pathname.split("/");
-    const entry = sessionId ? core.live.get(sessionId) : null;
-    if (!entry) return send(res, 404, { error: "session not loaded" });
-    const idx = Number.parseInt(idxStr || "0", 10) || 0;
-    const hit = pickToolImage(entry.s.messages, callId, idx);
-    if (!hit) return send(res, 404, { error: "image not found" });
-    res.writeHead(200, {
-      "content-type": hit.mime,
-      "content-length": hit.buffer.length,
-      "cache-control": "private, max-age=86400", // jsonl 里的图不可变,客户端可缓存
-    });
-    return void res.end(hit.buffer);
-  }
 
   // 工作区列表/置顶/隐藏/清空会话:实现在 workspaces.mjs
   if (await wsStore.handle(req, res, url)) return;

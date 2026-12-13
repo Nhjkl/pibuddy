@@ -43,3 +43,29 @@ export function createInflight() {
   };
 }
 
+// TTL 加载缓存：未命中/过期/force 时经 inflight 去重跑 loader 并缓存结果；loader 抛错不落缓存，
+// 下次调用重试。原先五处「Map + at + TTL + 在途去重」样板（skills/extensions/packages/skill_usage/
+// workspaces/模型表）共用这一份；失败不缓存是各调用方「列表不能挂」兜底的前提。
+export function createTtlCache(ms) {
+  const store = new Map(); // key -> { at, value }
+  const inflight = createInflight();
+  return {
+    async get(key, loader, { force = false } = {}) {
+      const hit = store.get(key);
+      if (!force && hit && Date.now() - hit.at < ms) return hit.value;
+      const value = await inflight.run(key, loader);
+      store.set(key, { at: Date.now(), value });
+      return value;
+    },
+    has(key) {
+      return store.has(key);
+    },
+    delete(key) {
+      store.delete(key);
+    },
+    clear() {
+      store.clear();
+    },
+  };
+}
+

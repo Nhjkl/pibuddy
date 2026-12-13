@@ -90,35 +90,19 @@ class Transcript {
       items.add(a);
     }
     a
-      ..text = (m['text'] ?? '') as String
-      ..thinking = (m['thinking'] ?? '') as String
       ..thinkOpen = false
       ..usage = usage
       ..endTs = endTs
       ..streaming = false;
-    _applyStopNote(a, m);
-    // tool calls from the final message (dedupe vs toolcall_end events)
-    _toolsFromMsg(a, m, dedupe: true);
-    // drop only if the turn carries nothing at all (no dot)
-    if (a.text.isEmpty &&
-        a.thinking.isEmpty &&
-        a.stopNote.isEmpty &&
-        a.tools.isEmpty) {
-      items.remove(a);
-    }
+    // tool calls from the final message (dedupe vs toolcall_end events);
+    // 四项全空则丢弃(不留孤点)
+    if (!_fillAssistant(a, m, dedupeTools: true)) items.remove(a);
   }
 
   /// 落一条 toolResult:找到(或补建)工具胶囊并填结果;
   /// 新胶囊依次找宿主:当前流式轮 → 尾部已收尾的轮 → 补一个历史轮(孤儿收容)
   void onToolResult(Map<String, dynamic> m) {
-    _applyToolResult(
-      m,
-      hostOf: () =>
-          streamingTurn() ??
-          (items.isNotEmpty && items.last is AssistantMsg
-              ? items.last as AssistantMsg
-              : _defaultToolHost()),
-    );
+    _applyToolResult(m, hostOf: () => streamingTurn() ?? _defaultToolHost());
   }
 
   /// 轮次级失败:错误气泡入列(收尾仍按队列/运行态收敛,由调用方做)
@@ -251,23 +235,15 @@ class Transcript {
         );
       } else if (role == 'assistant') {
         final a = AssistantMsg(ts: m['ts'] as int?)
-          ..text = (m['text'] ?? '') as String
-          ..thinking = (m['thinking'] ?? '') as String
           ..usage = m['usage'] as Map<String, dynamic>?
           ..streaming = false;
+        if (!_fillAssistant(a, m)) continue;
         // 历史轮的结束时刻:pi 落盘的 durationMs(模型耗时,timestamp 为起点)
         if (a.ts != null && m['durationMs'] is num) {
           a.endTs = a.ts! + (m['durationMs'] as num).toInt();
         }
         if (a.thinking.isNotEmpty) a.thinkSegs = 1; // 历史每条 assistant 消息即一段
-        _applyStopNote(a, m);
-        _toolsFromMsg(a, m);
-        if (a.text.isNotEmpty ||
-            a.thinking.isNotEmpty ||
-            a.stopNote.isNotEmpty ||
-            a.tools.isNotEmpty) {
-          items.add(a);
-        }
+        items.add(a);
       } else if (role == 'toolResult') {
         _applyToolResult(m);
       }
@@ -275,6 +251,21 @@ class Transcript {
   }
 
   // ---- 内部 ----
+
+  /// 填 assistant 消息体(收尾事件与历史加载共用):正文/思考/停止说明/工具胶囊;
+  /// 返回是否值得保留(四项全空 false)
+  bool _fillAssistant(AssistantMsg a, Map<String, dynamic> m,
+      {bool dedupeTools = false}) {
+    a
+      ..text = (m['text'] ?? '') as String
+      ..thinking = (m['thinking'] ?? '') as String;
+    _applyStopNote(a, m);
+    _toolsFromMsg(a, m, dedupe: dedupeTools);
+    return a.text.isNotEmpty ||
+        a.thinking.isNotEmpty ||
+        a.stopNote.isNotEmpty ||
+        a.tools.isNotEmpty;
+  }
 
   /// 添加工具项并登记索引(items 里只经此入口加工具,保证索引完整)
   void _addTool(AssistantMsg host, ToolItem t) {

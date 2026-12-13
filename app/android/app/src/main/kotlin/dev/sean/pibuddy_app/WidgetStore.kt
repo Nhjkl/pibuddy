@@ -36,17 +36,13 @@ data class WidgetSessionState(
     /** 已运行时长的紧凑写法:12s / 3m05s / 1h12m;起点未知返回空串 */
     fun elapsedLabel(now: Long): String = WidgetStore.elapsedLabel(startedAt, now)
 
-    /** 列表行主标题:优先会话标题,未命名或与更长指令为同句截断时用指令 */
+    /** 列表行主标题:服务端已给出截断后的会话标题,未命名才用指令 */
     val primaryTitle: String
-        get() = when {
-            name.isBlank() -> lastUser
-            lastUser.isNotBlank() && WidgetStore.isSamePrompt(name, lastUser) && lastUser.length > name.length -> lastUser
-            else -> name
-        }
+        get() = if (name.isBlank()) lastUser else name
 
-    /** 列表行副标题:用户最后一条指令;与主标题实质相同时省略,避免重复 */
+    /** 列表行副标题:用户最后一条指令;与主标题相同时省略,避免重复 */
     val secondaryText: String
-        get() = if (lastUser.isBlank() || WidgetStore.isSamePrompt(primaryTitle, lastUser)) "" else lastUser
+        get() = if (lastUser.isBlank() || lastUser == primaryTitle) "" else lastUser
 
     companion object {
         const val KIND_ASK = "ask"
@@ -578,23 +574,6 @@ object WidgetStore {
         if (trimmed.isEmpty()) return "工作区"
         val i = trimmed.lastIndexOf('/')
         return if (i >= 0 && i < trimmed.length - 1) trimmed.substring(i + 1) else trimmed
-    }
-
-    /** 判断两段文案是否实质相同(完全一致,或其中一段以省略号截断且为另一段的前缀) */
-    fun isSamePrompt(a: String, b: String): Boolean {
-        val x = a.trim()
-        val y = b.trim()
-        if (x.isEmpty() || y.isEmpty()) return false
-        if (x == y) return true
-        if (x.endsWith("…")) {
-            val prefix = x.dropLast(1).trimEnd()
-            if (prefix.isNotEmpty() && y.startsWith(prefix)) return true
-        }
-        if (y.endsWith("…")) {
-            val prefix = y.dropLast(1).trimEnd()
-            if (prefix.isNotEmpty() && x.startsWith(prefix)) return true
-        }
-        return false
     }
 
     fun encodeState(s: WidgetState): String {

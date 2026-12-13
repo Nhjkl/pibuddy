@@ -7,9 +7,33 @@ import 'package:flutter/widgets.dart'
 
 import 'api.dart';
 
+export 'util.dart' show fmtMs; // 实现收在 util.dart(与 fmtDur 相邻)
+
 /// 项目快捷按钮(.agents/scripts 规范)的客户端模型 + 控制器。
 /// 规范与服务端解析都在 server/project_scripts.mjs;这里只做展示与运行流。
 /// 三类:type=run 在服务端执行并推流;send 是提示词(点=发给 AI);open 是跳转。
+
+// ---------- 预置提示词(空态 chip / 「+」菜单发给 AI 的消息,与规范同源) ----------
+// 文案以 ~/.agents/skills/project-scripts/SKILL.md 为准;原先服务端随 GET /api/scripts
+// 每次回传同一大段固定文案,纯冗余,改客户端自持
+
+final String scriptsGeneratePrompt = [
+  '请按 project-scripts 规范为当前项目配置快捷按钮(先加载 skill:project-scripts,按其中的规则与自检清单执行)。',
+  '要求:',
+  '1. 先扫描项目已有的命令与流程:package.json scripts、Makefile/justfile、CI 配置、README、现有脚本、CLAUDE.md/AGENTS.md 的「常用命令」;已有的优先用 stub 包装,不要重写。',
+  '2. 在 .agents/scripts/ 下生成常用按钮:dev / test / build 等项目有的才建,有发布流程再建 release 并加 @confirm;每个脚本写 @title/@desc,长驻服务标 @long 和 @port,产物标 @output,需要 AI 判断而非确定性执行的流程用 .md + @send。',
+  '3. 写完自检:头部字段合法、bash -n 语法通过、能空跑的(--help 等)跑一次;不要执行有副作用的命令(构建/发布/安装/部署)。',
+  '4. 最后逐个说明生成了哪些按钮、用途、哪些需要参数或确认。按钮会自动出现在 PiBuddy 输入框上方,不用让用户手动刷新。',
+].join('\n');
+
+String scriptsRegeneratePrompt(Iterable<String> titles) {
+  final list = titles.isEmpty ? '(无)' : titles.join('、');
+  return [
+    '请按 project-scripts 规范(先加载 skill:project-scripts)重新扫描当前项目,补齐缺失的快捷按钮。',
+    '现有按钮:$list。只补缺失的,不删不改已有的(除非明显有错)。',
+    '写完自检(头部字段合法、bash -n、能空跑的跑一次;不要执行有副作用的命令),然后说明新增了哪些按钮。',
+  ].join('\n');
+}
 
 class PbParam {
   final String name;
@@ -324,15 +348,6 @@ class ScriptException implements Exception {
   String toString() => message;
 }
 
-/// 时长:84s / 3m12s / 1h5m(浮条、菜单、运行卡、回执共用)
-String fmtMs(int ms) {
-  final s = ms ~/ 1000;
-  if (s < 1) return '<1s'; // 「0s」像没跑起来,亚秒统一显示 <1s
-  if (s < 60) return '${s}s';
-  final m = s ~/ 60;
-  return m >= 60 ? '${m ~/ 60}h${m % 60}m' : '${m}m${s % 60}s';
-}
-
 class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   ScriptController() {
     // 回到前台立刻对账:后台期间流多半已断,不等 45s 心跳超时
@@ -349,8 +364,6 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
   List<PbScript> scripts = [];
   String dir = '';
   String root = '';
-  String generatePrompt = '';
-  String regeneratePrompt = '';
   bool loading = false;
   bool disabled = false; // PIBUDDY_DISABLE_SCRIPTS 总开关:▷ 整个藏起来
   String? error;
@@ -444,8 +457,6 @@ class ScriptController extends ChangeNotifier with WidgetsBindingObserver {
           .toList();
       dir = '${m['dir'] ?? ''}';
       root = '${m['root'] ?? ''}';
-      generatePrompt = '${m['generatePrompt'] ?? ''}';
-      regeneratePrompt = '${m['regeneratePrompt'] ?? ''}';
       disabled = m['disabled'] == true;
       _loadedCwd = cwd;
       // 服务端告知仍在跑的(如重连/换页回来):记为最近运行并接着附着

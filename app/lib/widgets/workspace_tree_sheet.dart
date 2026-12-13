@@ -106,7 +106,7 @@ class _TreeSheetState extends State<_TreeSheet> {
   final Set<String> _sel = {};
 
   String get _cur =>
-      c.openCwd ?? (c.temp ? ChatController.tempCwd : c.settings.cwd);
+      c.cwdPath;
   bool get _searching => _query.trim().isNotEmpty;
   static bool _isTemp(String cwd) => cwd == ChatController.tempCwd;
 

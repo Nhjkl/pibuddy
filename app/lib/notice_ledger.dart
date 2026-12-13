@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'models.dart';
 import 'notices.dart';
 import 'notify.dart';
 import '../store.dart';
@@ -15,34 +16,6 @@ import '../store.dart';
 ///
 /// 持久化键按服务器地址分(notices.地址 / seen.地址),切服务器换载各自的账。
 /// 后台决策卡的选项与提示详情(供桌面小组件与交互通知直接展示选项,不污染 bgAskMeta 凭据表)
-typedef BgAskDetail = ({
-  List<String> options,
-  int recommended,
-  String hint,
-  int? deadline,
-});
-
-BgAskDetail _parseAskDetail(Map<String, dynamic> m) {
-  final rawOpts = m['options'];
-  final opts = rawOpts is List
-      ? [
-          for (final o in rawOpts)
-            if (o != null && o.toString().trim().isNotEmpty)
-              o.toString().trim(),
-        ]
-      : const <String>[];
-  final rec = m['recommended'] is num ? (m['recommended'] as num).toInt() : 0;
-  final hint = (m['message'] ?? '').toString().trim();
-  final dl = m['deadline'] is num ? (m['deadline'] as num).toInt() : null;
-  return (options: opts, recommended: rec, hint: hint, deadline: dl);
-}
-
-bool _sameAskDetail(BgAskDetail? a, BgAskDetail b) =>
-    a != null &&
-    a.recommended == b.recommended &&
-    a.hint == b.hint &&
-    a.deadline == b.deadline &&
-    listEquals(a.options, b.options);
 
 class NoticeLedger extends ChangeNotifier {
   NoticeLedger({
@@ -81,7 +54,7 @@ class NoticeLedger extends ChangeNotifier {
   final Map<String, String> bgAsks = {}; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
   final Map<String, Map<String, String>> bgAskMeta =
       {}; // 同上会话的回跳凭据(sessionId→{reqId,cwd,path}):通知 payload 用
-  final Map<String, BgAskDetail> bgAskDetails =
+  final Map<String, UiRequest> bgAskDetails =
       {}; // 同上会话的选项/推荐/提示/倒计时:桌面小组件与通知按钮直用
   bool gConnected =
       false; // 全局事件流在线(hello 起、断开止):reconnectNow 据此立即重连,不等 10s 固定退避
@@ -136,12 +109,7 @@ class NoticeLedger extends ChangeNotifier {
     for (final n in notices) {
       if (n.sid == id && n.ts > at) at = n.ts;
     }
-    if (_markSeen(id, settledAt: at)) unawaited(_persistSeen());
-    if (notices.any((n) => n.sid == id)) {
-      notices.removeWhere((n) => n.sid == id);
-      notifyListeners();
-      unawaited(_persistNotices());
-    }
+    markNoticeRead(id, at);
   }
 
   /// 会话收尾(其他会话的 task_done / 当前会话的 done):缓存 settledAt 并推进 seen,
@@ -261,32 +229,17 @@ class NoticeLedger extends ChangeNotifier {
         final gid = ev['id'];
         final cur = sessionId();
         if (ev['t'] == 'ui_request' && gid is String && gid != cur) {
-          final title = (ev['title'] ?? '') as String;
-          final detail = _parseAskDetail(ev);
-          if (bgAsks[gid] != title || !_sameAskDetail(bgAskDetails[gid], detail)) {
-            bgAsks[gid] = title;
-            bgAskDetails[gid] = detail;
-            final meta = bgAskMeta[gid] = {
+          final req = UiRequest.fromEvent(ev);
+          if (bgAsks[gid] != req.title ||
+              bgAskDetails[gid]?.sameContent(req) != true) {
+            bgAsks[gid] = req.title;
+            bgAskDetails[gid] = req;
+            bgAskMeta[gid] = {
               'reqId': (ev['reqId'] ?? '') as String,
               'cwd': (ev['cwd'] ?? '') as String,
               'path': (ev['path'] ?? '') as String,
             };
-            Notifier.showAsk(
-              sessionKey: gid,
-              title: title,
-              reqId: meta['reqId']!,
-              cwd: meta['cwd']!,
-              path: meta['path']!,
-              hint: detail.hint,
-              options: detail.options,
-              recommended: detail.recommended,
-              payload: [
-                gid,
-                meta['reqId'],
-                meta['cwd'],
-                meta['path'],
-              ].join('|'),
-            );
+            _notifyAsk(gid);
             notifyListeners();
           }
           return;
@@ -349,34 +302,23 @@ class NoticeLedger extends ChangeNotifier {
       final id = a['id'];
       if (id is! String || id == sessionId()) continue;
       seen.add(id);
-      final title = (a['title'] ?? '') as String;
-      final detail = _parseAskDetail(a);
-      if (bgAsks[id] == title &&
+      final req = UiRequest.fromEvent(a);
+      if (bgAsks[id] == req.title &&
           bgAskMeta.containsKey(id) &&
-          _sameAskDetail(bgAskDetails[id], detail)) {
+          bgAskDetails[id]?.sameContent(req) == true) {
         continue;
       }
       final isNew = !bgAsks.containsKey(id);
-      bgAsks[id] = title;
-      bgAskDetails[id] = detail;
-      final meta = bgAskMeta[id] = {
+      bgAsks[id] = req.title;
+      bgAskDetails[id] = req;
+      bgAskMeta[id] = {
         'reqId': (a['reqId'] ?? '') as String,
         'cwd': (a['cwd'] ?? '') as String,
         'path': (a['path'] ?? '') as String,
       };
       if (isNew && _gSawHello) {
         // 重连补回的卡才弹通知;首连 hello 只补徽标(启动时静默)
-        Notifier.showAsk(
-          sessionKey: id,
-          title: title,
-          reqId: meta['reqId']!,
-          cwd: meta['cwd']!,
-          path: meta['path']!,
-          hint: detail.hint,
-          options: detail.options,
-          recommended: detail.recommended,
-          payload: [id, meta['reqId'], meta['cwd'], meta['path']].join('|'),
-        );
+        _notifyAsk(id);
       }
       changed = true;
     }
@@ -390,6 +332,22 @@ class NoticeLedger extends ChangeNotifier {
     }
     _gSawHello = true;
     if (changed) notifyListeners();
+  }
+
+  /// 后台决策卡弹系统通知(payload 供点击回跳;bgAsks/bgAskMeta[gid] 已先入账)
+  void _notifyAsk(String gid) {
+    final meta = bgAskMeta[gid]!;
+    final req = bgAskDetails[gid]!;
+    Notifier.showAsk(
+      sessionKey: gid,
+      title: req.title,
+      reqId: meta['reqId']!,
+      cwd: meta['cwd']!,
+      path: meta['path']!,
+      hint: (req.message ?? '').trim(),
+      options: req.options,
+      recommended: req.recommended,
+    );
   }
 
   /// 记一条(或合并到同会话条目):置顶、计数累加、持久化

@@ -1429,16 +1429,15 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             return ws
         }
 
-        /** 单会话卡片主/副标题:会话标题作主标题,最后一条用户指令作副标题(与主标题同句时省略副标题) */
+        /** 单会话卡片主/副标题:会话标题作主标题,最后一条用户指令作副标题(与主标题相同时省略副标题) */
         private fun resolveTitleAndPrompt(state: WidgetState, fallbackTitle: String): Pair<String, String> {
             val name = state.sessionName.trim()
             val last = state.lastUser.trim()
             val title = when {
                 name.isBlank() -> last.ifBlank { fallbackTitle }
-                last.isNotBlank() && WidgetStore.isSamePrompt(name, last) && last.length > name.length -> last
                 else -> name
             }
-            val sub = if (last.isNotBlank() && !WidgetStore.isSamePrompt(title, last)) last else ""
+            val sub = if (last.isNotBlank() && last != title) last else ""
             return title to sub
         }
 

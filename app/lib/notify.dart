@@ -3,62 +3,34 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// 决策卡后台提醒(Android):挂起提问时通过原生 AskNotifier 弹带操作按钮与直接回复的
-/// 交互通知(不进 App 即可点选或文字回复),点击主体直跳对应会话。初始化/发送失败一律静默。
+/// 决策卡与快捷按钮的后台提醒,单一产线:全部经 MethodChannel(pibuddy/widget)落到
+/// 原生 AskNotifier(Android),不再引入 flutter_local_notifications。
+/// 初始化/发送失败一律静默;通知点击主体走 pibuddy:// 深链(deeplink.dart),不经这里。
 class Notifier {
-  static FlutterLocalNotificationsPlugin? _p;
-  static bool _androidReady = false;
   static const _widgetCh = MethodChannel('pibuddy/widget');
-  static const _idMask = 0x7fffffff; // 通知 id 要求非负 int:sessionId.hashCode 取正
 
-  /// 通知点击回跳回调:controller 就绪后注入(load()),参数为 payload
+  /// 通知点击回跳回调:controller 就绪后注入(load()),参数为 payload(深链 URL)
   static void Function(String payload)? onOpen;
 
-  /// 冷启动由通知拉起时的 payload:太早没人接,存下等 controller ready 后 consumeLaunch()
-  static String? launchPayload;
+  static bool get _androidReady =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  /// Android 13+ 通知运行时授权由原生发起(requestNotifPermission;须 Activity 上下文)。
+  /// 首次冷启动授权弹窗与深链取 initial intent 并行,互不阻塞。
   static Future<void> init() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    _androidReady = true;
+    if (!_androidReady) return;
     try {
-      final p = FlutterLocalNotificationsPlugin();
-      final launch = await p.getNotificationAppLaunchDetails();
-      if (launch?.didNotificationLaunchApp ?? false) {
-        launchPayload = launch?.notificationResponse?.payload;
-      }
-      final ok = await p.initialize(
-        const InitializationSettings(
-          android: AndroidInitializationSettings('ic_stat_pibuddy'),
-        ),
-        onDidReceiveNotificationResponse: (r) => onOpen?.call(r.payload ?? ''),
-      );
-      await p
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.requestNotificationsPermission(); // Android 13+ 运行时授权
-      if (ok ?? false) _p = p;
+      await _widgetCh.invokeMethod<void>('requestNotifPermission');
     } catch (_) {} // 通知不可用不影响聊天
   }
 
-  /// controller 就绪后消费冷启动 payload,回跳到待答会话
-  static Future<void> consumeLaunch() async {
-    final payload = launchPayload;
-    launchPayload = null;
-    if (payload != null && payload.isNotEmpty) {
-      onOpen?.call(payload); // openAsk 自吞错误,这里不必等
-    }
-  }
-
   /// 挂起决策卡后台提醒:app 在前台时不打扰(界面决策卡/AppBar 警示点已足够)。
-  /// Android 优先走原生 AskNotifier(带直接选项按钮与 RemoteInput 快捷文字回复),
-  /// 其余路径静默忽略。
+  /// 原生 AskNotifier 弹带选项按钮与 RemoteInput 文字回复的交互通知;
+  /// 原生侧 markAskSeenIfNew 与小组件轮询补弹去重,同一条决策卡不弹两次。
   static void showAsk({
     required String sessionKey,
     required String title,
-    required String payload,
     String reqId = '',
     String cwd = '',
     String path = '',
@@ -71,74 +43,38 @@ class Notifier {
       return;
     }
     unawaited(
-      _widgetCh
-          .invokeMethod<void>('showAskNotification', {
-            'sid': sessionKey,
-            'reqId': reqId,
-            'title': title,
-            'hint': hint,
-            'cwd': cwd,
-            'path': path,
-            'options': options,
-            'recommended': recommended,
-          })
-          .catchError((Object _) {
-            _post(sessionKey.hashCode & _idMask, 'PiBuddy 等待你的选择', title, (
-              'ask',
-              '决策卡提醒',
-              '其他会话的 ask_user 提问待回答时提醒',
-            ), payload: payload);
-          }),
+      _widgetCh.invokeMethod<void>('showAskNotification', {
+        'sid': sessionKey,
+        'reqId': reqId,
+        'title': title,
+        'hint': hint,
+        'cwd': cwd,
+        'path': path,
+        'options': options,
+        'recommended': recommended,
+      }).catchError((Object _) {}),
     );
   }
 
   /// 提问已解决(本端回答/另一端回答/任务收尾):精准撤掉对应会话的通知
   static Future<void> cancelAsk(String sessionKey) async {
-    await _p?.cancel(sessionKey.hashCode & _idMask);
-    if (_androidReady) {
-      try {
-        await _widgetCh.invokeMethod<void>('cancelAskNotification', sessionKey);
-      } catch (_) {}
-    }
+    if (!_androidReady) return;
+    try {
+      await _widgetCh.invokeMethod<void>('cancelAskNotification', sessionKey);
+    } catch (_) {}
   }
 
   /// 项目快捷按钮运行结束的后台提醒(app 在前台时不打扰,由界面 toast 承担);
-  /// payload 不路由,点开 app 后顶部浮条/会话内即是结果
-  static void showRunDone({required String title, required String body}) =>
-      _post(
-        title.hashCode & _idMask,
-        '项目快捷按钮',
-        body.isEmpty ? title : '$title\n$body',
-        ('runs', '快捷按钮结果', '项目快捷按钮(发版/构建等)运行结束的结果提醒'),
-      );
-
-  /// 两条提醒共用:app 在前台不打扰;通道一律高优先级。ch = (通道 id, 通道名, 通道说明)
-  static void _post(
-    int id,
-    String title,
-    String body,
-    (String, String, String) ch, {
-    String? payload,
-  }) {
-    if (_p == null ||
+  /// 不路由会话,点开 App 后顶部浮条/运行卡即是结果
+  static void showRunDone({required String title, required String body}) {
+    if (!_androidReady ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
       return;
     }
-    final (chId, chName, chDesc) = ch;
-    _p?.show(
-      id,
-      title,
-      body,
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          chId,
-          chName,
-          channelDescription: chDesc,
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-      ),
-      payload: payload,
+    unawaited(
+      _widgetCh
+          .invokeMethod<void>('showRunDone', {'title': title, 'body': body})
+          .catchError((Object _) {}),
     );
   }
 }

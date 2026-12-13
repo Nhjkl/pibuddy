@@ -78,7 +78,7 @@ class Deeplinker {
     unawaited(Future<void>.sync(() => cb(t)).catchError((Object _) {}));
   }
 
-  /// controller 就绪后消费攒下的直跳与派发(load() 里调,时序同 Notifier.consumeLaunch)
+  /// controller 就绪后消费攒下的直跳与派发(load() 里调,时序见 Deeplinker.consume)
   static Future<void> consume() async {
     final openCb = onOpenSession;
     if (openCb != null && _coldOpen.isNotEmpty) {

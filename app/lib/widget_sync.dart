@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
-import 'notice_ledger.dart';
 
 /// 桌面小组件(Android AppWidget / OriginOS 原子风格卡片)的数据快照。
 /// 与原生 `WidgetStore.kt` 共享同一份 JSON 字段约定。
@@ -219,7 +218,7 @@ WidgetSnapshot buildWidgetSnapshot({
   required UiRequest? pendingReq,
   required Map<String, String> bgAsks,
   required Map<String, Map<String, String>> bgAskMeta,
-  Map<String, BgAskDetail> bgAskDetails = const {},
+  Map<String, UiRequest> bgAskDetails = const {},
   required int unreadCount,
   required int nowMs,
 }) {
@@ -277,7 +276,7 @@ WidgetSnapshot buildWidgetSnapshot({
       cwd: askCwd,
       path: meta['path'] ?? '',
       title: first.value,
-      hint: detail?.hint ?? '',
+      hint: (detail?.message ?? '').trim(),
       options: detail?.options ?? const [],
       recommended: detail?.recommended ?? 0,
       deadline: detail?.deadline,
@@ -380,7 +379,7 @@ class WidgetSync {
     required UiRequest? pendingReq,
     required Map<String, String> bgAsks,
     required Map<String, Map<String, String>> bgAskMeta,
-    Map<String, BgAskDetail> bgAskDetails = const {},
+    Map<String, UiRequest> bgAskDetails = const {},
     required int unreadCount,
   }) {
     if (!_supported) return;

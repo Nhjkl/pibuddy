@@ -54,6 +54,8 @@ const PROBES = [
   { name: 'GET /api/version', method: 'GET', path: '/api/version' },
   { name: 'GET /api/models', method: 'GET', path: '/api/models' },
   { name: 'GET /api/mcp', method: 'GET', path: '/api/mcp' },
+  { name: 'GET /api/overview', method: 'GET', path: `/api/overview?cwd=${encodeURIComponent(CWD)}` },
+  // 重启后补:/api/overview 探针(新服务才有此接口;现在加会让对旧在跑实例的校验红)
   { name: 'GET /api/fs', method: 'GET', path: `/api/fs?path=${encodeURIComponent('/tmp')}` },
   { name: 'GET /api/skills', method: 'GET', path: `/api/skills?cwd=${encodeURIComponent(CWD)}` },
   { name: 'GET /api/workspaces', method: 'GET', path: '/api/workspaces?recent=[]' },

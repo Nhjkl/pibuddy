@@ -46,6 +46,27 @@
       ]
     }
   },
+  "GET /api/overview": {
+    "status": 200,
+    "shape": {
+      "extensions": {
+        "count": "number",
+        "errors": "number"
+      },
+      "mcp": {
+        "count": "number"
+      },
+      "packages": {
+        "failures": "number",
+        "total": "number"
+      },
+      "skills": {
+        "diagnostics": "number",
+        "enabled": "number",
+        "total": "number"
+      }
+    }
+  },
   "GET /api/fs": {
     "status": 200,
     "shape": {
@@ -61,16 +82,26 @@
   "GET /api/skills": {
     "status": 200,
     "shape": {
+      "cwd": "string",
+      "diagnostics": "array",
       "skills": [
         "array",
         {
           "description": "string",
+          "dir": "string",
           "disableModelInvocation": "boolean",
+          "enabled": "boolean",
+          "inheritedEnabled": "boolean",
           "name": "string",
+          "origin": "string",
           "path": "string",
-          "source": "string"
+          "projectState": "string",
+          "scope": "string",
+          "source": "string",
+          "valid": "boolean"
         }
-      ]
+      ],
+      "trusted": "boolean"
     }
   },
   "GET /api/workspaces": {
@@ -113,8 +144,8 @@
           "path": "string",
           "preview": "string",
           "running": "boolean",
-          "settledAt": "number",
-          "settledAborted": "boolean"
+          "settledAborted": "boolean",
+          "settledAt": "number"
         }
       ]
     }
@@ -131,8 +162,6 @@
         }
       ],
       "disabled": "boolean",
-      "generatePrompt": "string",
-      "regeneratePrompt": "string",
       "root": "string",
       "scripts": [
         "array",

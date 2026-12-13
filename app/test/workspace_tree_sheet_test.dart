@@ -86,6 +86,7 @@ class _FakeApi extends Api {
   Future<Map<String, dynamic>> get(
     String path, [
     Map<String, String>? q,
+    Duration timeout = const Duration(seconds: 10),
   ]) async {
     if (path == '/api/workspaces') {
       // 模拟服务端:按 hidden 过滤,逐项标 pinned
@@ -113,6 +114,7 @@ class _FakeApi extends Api {
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   ]) async {
     body ??= {};
     if (path == '/api/workspaces/pin') {
@@ -156,7 +158,7 @@ class _FakeApi extends Api {
   }
 
   @override
-  Future<Map<String, dynamic>> delete(String path) async {
+  Future<Map<String, dynamic>> delete(String path, [Duration timeout = const Duration(seconds: 10)]) async {
     deleteCalls.add(path);
     return {};
   }

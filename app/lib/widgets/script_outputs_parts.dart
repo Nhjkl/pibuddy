@@ -37,7 +37,7 @@ class _OutputList extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${_ago(rec.startedAt, skew)} · ${_recStateLabel(rec.state)}',
+                  '${agoMs(rec.startedAt, skew)} · ${_recStateLabel(rec.state)}',
                   style: TextStyle(color: p.thinking, fontSize: T.fsMicro),
                 ),
               ],
@@ -53,7 +53,7 @@ class _OutputList extends StatelessWidget {
                 color: o.fresh ? p.success : p.thinking,
               ),
               title: Text(
-                '${o.name} · ${_fmtSize(o.size)}',
+                '${o.name} · ${fmtBytes(o.size)}',
                 style: const TextStyle(fontSize: T.fsLabel),
               ),
               subtitle: o.rel.contains('/')

@@ -125,7 +125,7 @@ void main() {
     expect(d7, isNotNull);
     expect(d7!.options, ['方案甲', '方案乙']);
     expect(d7.recommended, 1);
-    expect(d7.hint, '推荐乙');
+    expect((d7.message ?? '').trim(), '推荐乙');
     expect(d7.deadline, 88888);
 
     fake.push({

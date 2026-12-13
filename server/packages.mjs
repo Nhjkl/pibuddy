@@ -6,18 +6,19 @@
 // 同一时刻只允许一个长操作在跑:它们会跑 npm/git,并发跑容易撞锁;重复请求 409。
 import fs from "node:fs";
 import path from "node:path";
-import { DefaultPackageManager, SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { DefaultPackageManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
-import { createInflight } from "./concurrency.mjs";
-import { backup } from "./skills.mjs";
-import { isProjectTrusted, trustProject } from "./trust.mjs";
+import { createTtlCache } from "./concurrency.mjs";
+import { backup, truthy, settingsFileFor } from "./fsutil.mjs";
+import { trustProject } from "./trust.mjs";
+import { makeSettings } from "./resource_env.mjs";
 
 const LIST_TTL = 30_000; // 列表缓存:settings 变动少;install/update/remove 后主动清
 
-// 与 SDK package-manager.js 同一口径:PI_OFFLINE=1/true/yes
+// 与 SDK package-manager.js 同一口径:PI_OFFLINE 空/1/true/yes
 const isOffline = () => {
   const v = process.env.PI_OFFLINE;
-  return !!v && (v === "1" || v.toLowerCase() === "true" || v.toLowerCase() === "yes");
+  return !!v && truthy(v);
 };
 
 const readVersion = (dir) => {
@@ -51,22 +52,18 @@ export function sourceKind(s) {
   return null;
 }
 
-const settingsFileFor = (cwd, scope) =>
-  scope === "project" ? path.join(cwd, ".pi", "settings.json") : path.join(getAgentDir(), "settings.json");
 
 // 返回 { handle, running }
 export function createPackages({ defaultCwd, gSend = () => {}, onChanged = () => {} }) {
-  const cache = new Map(); // cwd -> { at, payload }
-  const inflight = createInflight();
+  const cache = createTtlCache(LIST_TTL); // 解析失败不落缓存;install/update/remove 后 clear()
   let active = null; // { source|null, cwd, started }
 
   function makePm(cwd, { trusted } = {}) {
-    const agentDir = getAgentDir();
     return new DefaultPackageManager({
       cwd,
-      agentDir,
+      agentDir: getAgentDir(),
       // 未信任的项目不读 .pi/settings.json(与 pi 一致);--local 安装是用户对着本项目的明确选择,按下去即信任
-      settingsManager: SettingsManager.create(cwd, agentDir, { projectTrusted: trusted ?? isProjectTrusted(cwd, agentDir) }),
+      settingsManager: makeSettings(cwd, { trusted }),
       commandOutput: "capture", // 不碰终端:输出截尾进错误消息,git/ssh 不交互
     });
   }
@@ -112,10 +109,12 @@ export function createPackages({ defaultCwd, gSend = () => {}, onChanged = () =>
   }
 
   async function list(cwd, { force = false, updates = false } = {}) {
-    const hit = cache.get(cwd);
-    const fresh = !force && hit && Date.now() - hit.at < LIST_TTL ? hit.payload : await inflight.run(cwd, () => build(cwd).catch(() => null));
-    if (!fresh) return { packages: [], failures: [], offline: isOffline(), cwd, error: "resolve failed" };
-    cache.set(cwd, { at: Date.now(), payload: fresh });
+    let fresh;
+    try {
+      fresh = await cache.get(cwd, () => build(cwd), { force });
+    } catch {
+      return { packages: [], failures: [], offline: isOffline(), cwd, error: "resolve failed" };
+    }
     const base = { ...fresh, offline: isOffline() };
     if (!updates || base.offline) return base;
     // 更新检查要联网(npm view / git ls-remote),每次点都现查,不进缓存
@@ -204,6 +203,15 @@ export function createPackages({ defaultCwd, gSend = () => {}, onChanged = () =>
   }
 
   return {
+    // /api/overview 摘要取数器:复用 list 缓存,不传 updates(摘要不联网查更新)
+    overview: async (cwd) => {
+      try {
+        const r = await list(cwd);
+        return { total: r.packages.length, failures: r.failures.length };
+      } catch {
+        return null;
+      }
+    },
     async handle(req, res, url) {
       if (!url.pathname.startsWith("/api/packages")) return false;
       const cwd = url.searchParams.get("cwd") || defaultCwd;

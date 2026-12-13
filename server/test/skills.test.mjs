@@ -11,11 +11,11 @@ import {
   applyTopLevelToggle,
   createSkills,
   flushDirtySkills,
-  localStamp,
   setFrontmatterFlag,
   syncSkillsToSessions,
 } from "../skills.mjs";
 import { createCmdLock } from "../concurrency.mjs";
+import { localStamp } from "../fsutil.mjs";
 
 // /api/skills:联想列表 + 设置页管理(启停)。agentDir 用 PI_CODING_AGENT_DIR、家目录用 HOME 指临时目录密封,
 // 绝不碰真实 ~/.pi/agent(toggle 会写 settings.json)。

@@ -23,6 +23,7 @@ class _SpyApi extends Api {
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   ]) async {
     posts.add(path);
     return reply;
@@ -32,6 +33,7 @@ class _SpyApi extends Api {
   Future<Map<String, dynamic>> get(
     String path, [
     Map<String, String>? q,
+    Duration timeout = const Duration(seconds: 10),
   ]) async => getMap;
 
   @override
@@ -64,6 +66,7 @@ class _ReplyApi extends Api {
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   ]) async => reply;
 }
 
@@ -181,8 +184,7 @@ void main() {
     expect(_btn, findsNothing, reason: 'api 未就绪时没有入口');
 
     c.api = Api(c.settings);
-    c.scripts.generatePrompt = '请按 project-scripts 规范为本项目生成按钮';
-    c.scripts.loading = false;
+    c.scripts.loading = false; // generatePrompt 已改客户端自持,空项目入口恒可生成
     await tester.pumpWidget(_host(c));
     expect(
       find.byTooltip('项目快捷按钮(还没生成,点开让 AI 生成)'),
@@ -194,7 +196,7 @@ void main() {
     expect(find.byKey(const ValueKey('menu-刷新')), findsOneWidget); // 刷新进图标条,按键找
     await tester.tap(find.text('让 AI 生成项目按钮'));
     await tester.pumpAndSettle();
-    expect(c.sent, ['请按 project-scripts 规范为本项目生成按钮']);
+    expect(c.sent, [scriptsGeneratePrompt]); // 提示词客户端自持,断言对齐常量
 
     // AI 正在运行:只提示,不重复发
     c.busy = true;
@@ -459,7 +461,6 @@ void main() {
     final c = _Fake();
     addTearDown(c.dispose);
     c.api = Api(c.settings);
-    c.scripts.generatePrompt = '请按规范生成按钮';
     await tester.pumpWidget(_host(c));
     showManageSheet(
       tester.element(find.byType(Scaffold)),
@@ -469,7 +470,7 @@ void main() {
     expect(find.text('本项目还没有快捷按钮'), findsOneWidget);
     await tester.tap(find.text('让 AI 按规范生成'));
     await tester.pumpAndSettle();
-    expect(c.sent.single, '请按规范生成按钮');
+    expect(c.sent.single, scriptsGeneratePrompt);
   });
   test('停止:运行其实早已结束(流断过没收到 done)时,用服务端带回的快照直接收尾', () async {
     SharedPreferences.setMockInitialValues({});
@@ -768,8 +769,6 @@ void main() {
         'scripts': [],
         'dir': '',
         'root': '',
-        'generatePrompt': '',
-        'regeneratePrompt': '',
         'disabled': true,
       };
       await c.scripts.refresh(api, '/p', force: true);
@@ -1003,12 +1002,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400)); // fetch 落定
       expect(find.text('产物下载'), findsOneWidget); // 面板标题(菜单入口已是图标条)
-      expect(find.text('a.apk · 20.0M'), findsOneWidget);
-      expect(find.text('old.apk · 5B'), findsOneWidget);
+      expect(find.text('a.apk · 20 MB'), findsOneWidget);
+      expect(find.text('old.apk · 5 B'), findsOneWidget);
       expect(find.text('已不在'), findsOneWidget);
       expect(find.textContaining('完成'), findsWidgets, reason: '运行头带相对时间 + 状态');
       // 已不在的行 onTap 为 null:tap 不触发下载(launchUrl 在测试里本就会抛 MissingPluginException)
-      await tester.tap(find.text('old.apk · 5B'), warnIfMissed: false);
+      await tester.tap(find.text('old.apk · 5 B'), warnIfMissed: false);
       await tester.pump(const Duration(milliseconds: 200));
       // 存在的行 tap 会 launchUrl(测试环境抛插件异常),不点它,只验证行存在
     });

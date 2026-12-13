@@ -60,17 +60,7 @@ export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = UI_ASK_TT
       const autoTimer = delay != null ? setTimeout(() => settle({ value: opts[rec], auto: true }), delay * 1000) : null; // 业务倒计时:到期按推荐继续
       pending.set(req.id, { req, settle, timer, autoTimer });
       broadcast({ t: "ui_request", req }); // 会话流:正在看这个会话的客户端出卡片
-      gSend?.({
-        t: "ui_request",
-        id: sessionId,
-        reqId: req.id,
-        title: req.title,
-        options: req.options,
-        recommended: req.recommended,
-        ...(req.message ? { message: req.message } : {}),
-        ...(req.deadline != null ? { deadline: req.deadline } : {}),
-        ...(meta?.() ?? {}),
-      }); // 全局流:后台提醒+通知栏直选按钮+桌面小组件首帧选项;cwd/path 供回跳(服务器重启后旧 sessionId 失效,靠这两个凭据重开会话)
+      gSend?.({ t: "ui_request", id: sessionId, reqId: req.id, req, ...(meta?.() ?? {}) }); // 全局流:后台提醒+通知栏直选按钮+桌面小组件首帧选项;cwd/path 供回跳(服务器重启后旧 sessionId 失效,靠这两个凭据重开会话)
     });
   return {
     pending, // 快照用:[...pending.values()].map((h) => h.req)

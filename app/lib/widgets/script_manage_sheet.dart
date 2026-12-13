@@ -63,13 +63,11 @@ class _ManageSheetState extends State<_ManageSheet> {
               _ManageSearch(onChanged: (v) => setState(() => _q = v)),
             if (all.isEmpty)
               _ManageEmpty(
-                onGenerate: sc.generatePrompt.isEmpty
-                    ? null
-                    : () {
-                        Navigator.pop(context);
-                        widget.c.input.text = sc.generatePrompt;
-                        widget.c.send();
-                      },
+                onGenerate: () {
+                  Navigator.pop(context);
+                  widget.c.input.text = scriptsGeneratePrompt;
+                  widget.c.send();
+                },
               )
             else
               Flexible(
@@ -261,7 +259,7 @@ class _ManageSheetState extends State<_ManageSheet> {
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              _ago(t, widget.c.serverSkewMs),
+              agoMs(t, widget.c.serverSkewMs),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: T.fsMicro, color: c),

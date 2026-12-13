@@ -3,21 +3,19 @@
 // 跨域回调经 hooks 注入(onSessionCreated/onSettled),避免 core↔workspaces/scripts 循环依赖。
 import fs from "node:fs";
 import {
-  SettingsManager,
   createAgentSession,
   SessionManager,
-  DefaultResourceLoader,
   getAgentDir,
   createCodemodeExtension,
   createToolSearchExtension,
   createMcpExtension,
 } from "@earendil-works/pi-coding-agent";
-import { createCmdLock, createInflight } from "./concurrency.mjs";
+import { createCmdLock, createInflight, createTtlCache } from "./concurrency.mjs";
 import { createSimplifyCache, simplifyMessage, toolPreview, toolTitle, compactSummary, lastAssistantAnswer } from "./messages.mjs";
 import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_user.mjs";
-import { closeClients } from "./http.mjs";
+import { closeClients, broadcastSeq } from "./http.mjs";
 import { makeAutoName } from "./naming.mjs";
-import { isProjectTrusted } from "./trust.mjs";
+import { makeResourceEnv } from "./resource_env.mjs";
 
 // provider 可能是字符串或 {id} 对象:统一折成 "provider/id" 全局模型 id(chatModels 与会话 model GET/POST 共用)
 export function modelId(m) {
@@ -44,36 +42,26 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
     return entry._simplify(entry.s.messages);
   }
 
-  function sseSend(entry, obj) {
-    obj.seq = ++entry.seq; // 会话级事件序号:客户端以 lastSeq 为门,快照已含的旧事件直接丢弃,重连重放免疫
-    const line = `data: ${JSON.stringify(obj)}\n\n`;
-    for (const res of entry.clients) res.write(line);
-  }
 
   // 模型列表缓存 60s:加 key/改模型配置后最多一分钟生效,不用重启服务
-  let modelCache = { at: 0, models: null }; // { at, models:[{id,name,provider,cw}] } (cw=contextWindow)
-  const MODEL_TTL = 60_000;
+  const modelCache = createTtlCache(60_000);
 
   async function chatModels() {
     if (!getModelRuntime()) return [];
-    if (!modelCache.models || Date.now() - modelCache.at > MODEL_TTL) {
+    return modelCache.get("models", async () => {
       const avail = await getModelRuntime().getAvailableOfType("chat").catch(() => []);
-      modelCache = {
-        at: Date.now(),
-        models: avail.map((m) => ({
-          id: modelId(m),
-          name: m.name,
-          provider: typeof m.provider === "string" ? m.provider : m.provider?.id ?? "",
-          cw: m.contextWindow,
-        })),
-      };
-    }
-    return modelCache.models;
+      return avail.map((m) => ({
+        id: modelId(m),
+        name: m.name,
+        provider: typeof m.provider === "string" ? m.provider : m.provider?.id ?? "",
+        cw: m.contextWindow,
+      }));
+    });
   }
 
   function broadcast(id, obj) {
     const entry = live.get(id);
-    if (entry) sseSend(entry, obj);
+    if (entry) broadcastSeq(entry, obj); // seq 门:客户端以 lastSeq 丢快照已含的旧事件
   }
 
   function touch(entry) {
@@ -81,8 +69,8 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
   }
 
   // ---------- 会话自动命名 ----------
-  // 实现收进 naming.mjs;此处建同名注入实例(modelRuntime 惰性取,broadcast/gSend 引用本文件的)
-  const autoName = makeAutoName({ getModelRuntime, broadcast, gSend });
+  // 实现收进 naming.mjs;此处建同名注入实例(modelRuntime 惰性取)
+  const autoName = makeAutoName({ getModelRuntime });
   async function openSessionUncached({ cwd, path }) {
     // 同一文件已在内存(重连/复活场景)→ 复用原会话,避免双开会话导致 abort 失效、流断供
     if (path) {
@@ -99,18 +87,15 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
     const opts = { cwd: workdir, modelRuntime: (getModelRuntime() || undefined) };
     const sm = path ? SessionManager.open(path) : SessionManager.create(workdir);
     opts.sessionManager = sm;
-    // 项目信任与终端 pi 同口径(trust.json 优先):未信任的项目不加载它的 packages/扩展/MCP 配置;
-    // 之后用户信任了,技能同步时会把这份 settingsManager 翻成已信任再 reload
-    const settingsManager = SettingsManager.create(workdir, getAgentDir(), { projectTrusted: isProjectTrusted(workdir, getAgentDir()) });
+    // 项目信任与终端 pi 同口径(resource_env.mjs 统一构造):未信任的项目不加载它的 packages/扩展/MCP 配置;
+    // 之后用户信任了,技能同步时会把这份 settingsManager 翻成已信任再 reload。
     // MCP:SDK 默认不带 MCP/codemode/tool_search 扩展,这里装配后读 ~/.pi/agent/mcp.json。
     // 每会话独立 loader+实例:MCP 扩展内部状态是会话级的,共享实例会互踩;代价是每个在内存会话各持一套连接
-    opts.resourceLoader = new DefaultResourceLoader({
-      cwd: workdir,
-      agentDir: getAgentDir(),
-      settingsManager,
+    const { settingsManager, resourceLoader } = makeResourceEnv(workdir, {
       extensionFactories: [makeAskUserExtension(), createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
     });
-    await opts.resourceLoader.reload();
+    opts.resourceLoader = resourceLoader;
+    await resourceLoader.reload();
 
     const { session } = await createAgentSession(opts);
     const id = session.sessionId;

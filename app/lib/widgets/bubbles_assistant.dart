@@ -268,7 +268,7 @@ extension on _TranscriptViewState {
         _foldBar(
           label: m.streaming
               ? '思考中…'
-              : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtNum(m.thinking.length)}字',
+              : '思考${m.thinkSegs > 1 ? ' ×${m.thinkSegs}段' : ''} · ${fmtTok(m.thinking.length)}字',
           open: m.metaOpen,
           color: p.thinking,
           onToggle: () => c.toggleMeta(m),
@@ -344,7 +344,7 @@ extension on _TranscriptViewState {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _foldBar(
-            label: m.streaming ? '回复中…' : '回复 · ${fmtNum(m.text.length)}字',
+            label: m.streaming ? '回复中…' : '回复 · ${fmtTok(m.text.length)}字',
             open: m.textOpen,
             color: cs.tertiary,
             onToggle: () => c.toggleText(m),

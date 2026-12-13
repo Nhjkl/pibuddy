@@ -41,8 +41,7 @@ class _ExtSummary {
 }
 
 /// 按 (serverUrl, cwd) 隔离的内存缓存:二次进入设置页即刻显示,超 TTL 静默刷新。
-/// 不主动触发 GET /api/packages?updates=1(联网慢且会频繁打 npm/git),
-/// 可更新包数量由 Pi 包管理页检查完后回写到这里。
+/// 不主动查更新(联网慢且会频繁打 npm/git),可更新包数量由 Pi 包管理页检查完后回写到这里。
 class _ExtSummaryCache {
   static const _ttl = Duration(seconds: 30);
   static final Map<String, _ExtSummary> _entries = {};
@@ -84,64 +83,49 @@ class _ExtSummaryCache {
     _updatable.clear();
   }
 
-  /// 并行拉取 4 个纯本地盘接口,单项失败不影响其余三项
+  /// 拉取 GET /api/overview(服务端一次聚合四域计数,各域自身带 TTL 缓存;单项失败为 null)
   static Future<_ExtSummary?> fetch(Settings settings) async {
     if (settings.serverUrl.trim().isEmpty) return null;
     final key = keyOf(settings);
     final api = Api(settings);
     final q = settings.cwd.isEmpty ? null : <String, String>{'cwd': settings.cwd};
 
-    Future<Map<String, dynamic>?> safeGet(
-      String path, [
-      Map<String, String>? query,
-    ]) async {
-      try {
-        return await api.get(path, query);
-      } catch (_) {
-        return null;
-      }
+    Map<String, dynamic>? res;
+    try {
+      res = await api.get('/api/overview', q);
+    } catch (_) {
+      return _entries[key]; // 全部失败:保留上次可用结果或静默空白
     }
-
-    final results = await Future.wait<Map<String, dynamic>?>([
-      safeGet('/api/skills', q),
-      safeGet('/api/packages', q),
-      safeGet('/api/mcp'),
-      safeGet('/api/extensions', q),
-    ]);
 
     int? skillsEnabled;
     int? skillsTotal;
-    final skRaw = results[0]?['skills'];
-    if (skRaw is List) {
-      skillsTotal = skRaw.length;
-      skillsEnabled = skRaw
-          .where((e) => e is Map && e['enabled'] != false && e['valid'] != false)
-          .length;
+    final sk = res['skills'];
+    if (sk is Map) {
+      skillsTotal = sk['total'] is int ? sk['total'] as int : null;
+      skillsEnabled = sk['enabled'] is int ? sk['enabled'] as int : null;
     }
 
     int? packagesTotal;
     int? packagesFailures;
-    final pkgRes = results[1];
-    if (pkgRes != null && pkgRes['packages'] is List) {
-      packagesTotal = (pkgRes['packages'] as List).length;
-      final fails = pkgRes['failures'];
-      packagesFailures = fails is List ? fails.length : 0;
+    final pk = res['packages'];
+    if (pk is Map) {
+      packagesTotal = pk['total'] is int ? pk['total'] as int : null;
+      packagesFailures = pk['failures'] is int ? pk['failures'] as int : null;
     }
 
     int? mcpCount;
-    final mcpRaw = results[2]?['servers'];
-    if (mcpRaw is List) mcpCount = mcpRaw.length;
+    final mc = res['mcp'];
+    if (mc is Map && mc['count'] is int) mcpCount = mc['count'] as int;
 
     int? extCount;
     int? extErrors;
-    final extRes = results[3];
-    if (extRes != null && extRes['extensions'] is List) {
-      extCount = (extRes['extensions'] as List).length;
-      final errs = extRes['errors'];
-      extErrors = errs is List ? errs.length : 0;
+    final ex = res['extensions'];
+    if (ex is Map) {
+      extCount = ex['count'] is int ? ex['count'] as int : null;
+      extErrors = ex['errors'] is int ? ex['errors'] as int : null;
     }
 
-    // 若四个接口全失败/无预期结构,不写空缓存(保留上次可用结果或静默空白)
+    // 四域全 null(旧服务端/全部失败):不写空缓存
     if (skillsTotal == null &&
         packagesTotal == null &&
         mcpCount == null &&
