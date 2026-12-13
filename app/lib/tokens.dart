@@ -434,7 +434,7 @@ abstract final class T {
   static const durFast = Duration(milliseconds: 150); // 按下、选中
   static const durBase = Duration(milliseconds: 220); // 展开、折叠、chip 切换、面板弹层
   static const durDissolve = Duration(milliseconds: 380); // 消散:删除确认后行淡出模糊塌缩
-  static const durScatter = Duration(milliseconds: 480); // 弹窗粒子消散:确认后截帧切粒子四散
+  static const durScatter = Duration(milliseconds: 1150); // 弹窗细沙飘散:确认后截帧切细沙随风慢慢飘散
   static const curve = Curves.easeOutCubic;
   static const curveSpring = Curves.easeOutBack; // 只用于小物件的过冲
 }

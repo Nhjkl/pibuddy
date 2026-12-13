@@ -25,7 +25,7 @@ Future<R?> showSheet<R>(
 /// 通用确认框:取消 + 确认两钮,返回是否确认(任意方式关闭 = false)。
 /// [destructive] = 确认钮红色实底(删除类确认);纯文本内容传 [content],
 /// 复杂内容传 [contentWidget],二选一。
-/// 点确认后弹窗本体切成粒子四散消散,播完才 pop 返回 true;截帧失败退回普通关闭。
+/// 点确认后弹窗本体切成细沙随风慢慢飘散,播完才 pop 返回 true;截帧失败退回普通关闭。
 Future<bool> confirmDialog(
   BuildContext context, {
   required String title,
@@ -50,7 +50,8 @@ Future<bool> confirmDialog(
 }
 
 /// 确认框宿主:常态是 RepaintBoundary 包着的 AlertDialog;确认后截当前帧
-/// 切成 cell 粒子(取真实像素色,向外散射+上飘+渐隐)替换本体播放,收尾 pop(true)。
+/// 切成细沙粒子(取真实像素色),风从左向右扫过:粒子依次起步、右飘上浮、
+/// 正弦摇摆、渐隐缩小,播完 pop(true)。
 class _ConfirmDissolve extends StatefulWidget {
   final String title;
   final String? content;
@@ -118,9 +119,14 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
       return;
     }
     final px = bd.buffer.asUint8List();
-    const cell = 7.0; // 粒子粒度(逻辑 px):越小越细腻,行列数封顶防大弹窗爆量
-    final cols = (size.width / cell).ceil().clamp(2, 56);
-    final rows = (size.height / cell).ceil().clamp(2, 56);
+    var cell = 3.4; // 细沙粒度(逻辑 px);粒子总量封顶,大弹窗自动加粗
+    var cols = (size.width / cell).ceil().clamp(2, 160);
+    var rows = (size.height / cell).ceil().clamp(2, 160);
+    while (cols * rows > 6400) {
+      cell += 0.4;
+      cols = (size.width / cell).ceil().clamp(2, 160);
+      rows = (size.height / cell).ceil().clamp(2, 160);
+    }
     final rnd = math.Random();
     final pts = <_Particle>[];
     final cw = size.width / cols;
@@ -133,23 +139,17 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
             .clamp(0, snap.height - 1);
         final i = (sy * snap.width + sx) * 4;
         final a = px[i + 3];
-        if (a < 8) continue; // 圆角外透明区不生成粒子
-        final nx = (c + .5) / cols - .5;
-        final ny = (r + .5) / rows - .5;
-        final len = math.sqrt(nx * nx + ny * ny);
-        final dir = len < 1e-6
-            ? const Offset(0, -1)
-            : Offset(nx / len, ny / len);
-        // 向外散射 + 随机抖动(偏上)+ 随机速度与启动延迟
-        final v = dir + Offset(rnd.nextDouble() - .5, rnd.nextDouble() - .7);
-        final d = v.distance;
+        if (a < 8) continue; // 圆角外透明区不生成沙粒
         pts.add(_Particle(
           origin: Offset((c + .5) * cw, (r + .5) * ch),
           color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
-          vel: d < 1e-6
-              ? const Offset(0, -1)
-              : v / d * (0.4 + rnd.nextDouble() * 0.6),
-          delay: rnd.nextDouble() * 0.22,
+          delay: 0.34 * c / cols + 0.08 * r / rows + 0.16 * rnd.nextDouble(),
+          wind: 0.35 + rnd.nextDouble() * 0.65,
+          rise: 0.4 + rnd.nextDouble() * 0.6,
+          swayAmp: 2 + rnd.nextDouble() * 6,
+          swayFreq: 1.2 + rnd.nextDouble(),
+          phase: rnd.nextDouble() * math.pi * 2,
+          scale: 0.85 + rnd.nextDouble() * 0.3,
         ));
       }
     }
@@ -216,14 +216,24 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
 class _Particle {
   final Offset origin;
   final Color color;
-  final Offset vel; // 单位方向 × 速度系数(占最大位移的比例)
-  final double delay; // 0~0.22 启动延迟占比
+  final double delay; // 起步时刻(占整段比例):风从左向右扫 + 随机
+  final double wind; // 横向飘移系数
+  final double rise; // 上浮系数
+  final double swayAmp; // 左右摆幅 px
+  final double swayFreq; // 摆动频率(个正弦周期数)
+  final double phase;
+  final double scale; // 沙粒大小抖动
 
   _Particle({
     required this.origin,
     required this.color,
-    required this.vel,
     required this.delay,
+    required this.wind,
+    required this.rise,
+    required this.swayAmp,
+    required this.swayFreq,
+    required this.phase,
+    required this.scale,
   });
 }
 
@@ -231,6 +241,7 @@ class _ScatterPainter extends CustomPainter {
   final ui.Image snap;
   final List<_Particle> pts;
   final double cellW, cellH, t;
+  static const _life = 0.42; // 单粒寿命(占整段比例):起步再晚也在整段末尾同时归零
 
   _ScatterPainter({
     required this.snap,
@@ -242,11 +253,11 @@ class _ScatterPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 残影:前 18% 让原帧快速淡去,与粒子层无缝衔接,看不出「整块→像素」跳变
-    if (t < 0.18) {
+    // 残影:开头 10% 原帧快速淡去,盖住「原图 → 沙粒」的取样差
+    if (t < 0.10) {
       final p = Paint()
         ..filterQuality = FilterQuality.medium
-        ..color = Color.fromRGBO(0, 0, 0, 1 - t / 0.18);
+        ..color = Color.fromRGBO(0, 0, 0, 1 - t / 0.10);
       canvas.drawImageRect(
         snap,
         Rect.fromLTWH(0, 0, snap.width.toDouble(), snap.height.toDouble()),
@@ -254,24 +265,22 @@ class _ScatterPainter extends CustomPainter {
         p,
       );
     }
-    final maxDist = size.longestSide * 0.55;
-    final rise = size.height * 0.12; // 整体上飘量
+    final maxDx = size.width * 0.30;
+    final maxDy = size.height * 0.22;
     final paint = Paint()..isAntiAlias = false;
     for (final p in pts) {
-      final tp = ((t - p.delay) / (1 - p.delay)).clamp(0.0, 1.0);
-      if (tp >= 1) continue;
-      final e = Curves.easeOutCubic.transform(tp);
-      final alpha = p.color.a * (1 - tp) * (1 - tp);
+      final prog = ((t - p.delay) / _life).clamp(0.0, 1.0);
+      final alpha = p.color.a * math.pow(1 - prog, 1.3).toDouble();
       if (alpha <= 0.01) continue;
+      final e = Curves.easeOutQuad.transform(prog);
       paint.color = p.color.withValues(alpha: alpha);
-      final s = 1 - 0.3 * e;
+      // 风送右飘 + 缓缓上浮 + 正弦摇摆(摆幅随进程衰减)
+      final sway =
+          math.sin(prog * math.pi * p.swayFreq + p.phase) * p.swayAmp * e;
+      final pos = p.origin + Offset(p.wind * maxDx * e + sway, -p.rise * maxDy * e);
+      final s = p.scale * (1 - 0.25 * e);
       canvas.drawRect(
-        Rect.fromCenter(
-          center: p.origin +
-              Offset(p.vel.dx * maxDist * e, p.vel.dy * maxDist * e - rise * e),
-          width: cellW * s,
-          height: cellH * s,
-        ),
+        Rect.fromCenter(center: pos, width: cellW * s, height: cellH * s),
         paint,
       );
     }
