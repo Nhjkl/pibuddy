@@ -25,7 +25,8 @@ Future<R?> showSheet<R>(
 /// 通用确认框:取消 + 确认两钮,返回是否确认(任意方式关闭 = false)。
 /// [destructive] = 确认钮红色实底(删除类确认);纯文本内容传 [content],
 /// 复杂内容传 [contentWidget],二选一。
-/// 点确认后弹窗本体切成细沙随风慢慢飘散,播完才 pop 返回 true;截帧失败退回普通关闭。
+/// 点确认后弹窗原地化沙(矩形轮廓保持),再被一阵风从左向右吹散,播完才 pop 返回 true;
+/// 截帧失败退回普通关闭。
 Future<bool> confirmDialog(
   BuildContext context, {
   required String title,
@@ -50,8 +51,8 @@ Future<bool> confirmDialog(
 }
 
 /// 确认框宿主:常态是 RepaintBoundary 包着的 AlertDialog;确认后截当前帧
-/// 切成细沙粒子(取真实像素色),风从左向右扫过:粒子依次起步、右飘上浮、
-/// 正弦摇摆、渐隐缩小,播完 pop(true)。
+/// 切成细沙粒子(取真实像素色):先原位保持(轮廓不变),再被风从左向右
+/// 按列吹走,播完 pop(true)。
 class _ConfirmDissolve extends StatefulWidget {
   final String title;
   final String? content;
@@ -119,10 +120,10 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
       return;
     }
     final px = bd.buffer.asUint8List();
-    var cell = 1.9; // 星辰粒度(逻辑 px);粒子总量封顶,大弹窗自动加粗
+    var cell = 2.4; // 沙粒粒度(逻辑 px);粒子总量封顶,大弹窗自动加粗
     var cols = (size.width / cell).ceil().clamp(2, 160);
     var rows = (size.height / cell).ceil().clamp(2, 160);
-    while (cols * rows > 15000) {
+    while (cols * rows > 12000) {
       cell += 0.3;
       cols = (size.width / cell).ceil().clamp(2, 160);
       rows = (size.height / cell).ceil().clamp(2, 160);
@@ -143,11 +144,12 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         pts.add(_Particle(
           origin: Offset((c + .5) * cw, (r + .5) * ch),
           color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
-          delay: 0.30 * c / cols + 0.06 * r / rows + 0.18 * rnd.nextDouble(),
-          wind: 0.25 + rnd.nextDouble() * 0.75,
-          scale: 0.8 + rnd.nextDouble() * 0.5,
-          jA: 0.7 + rnd.nextDouble() * 0.6, // 流带摆幅个体差异
-          jP: rnd.nextDouble() * math.pi,
+          // 起步只看横向位置:风从左向右吹,轮廓按列整齐退去;个体只留一点小偏差
+          delay: 0.42 * c / cols + 0.05 * rnd.nextDouble(),
+          wind: 0.55 + rnd.nextDouble() * 0.45,
+          lift: 0.5 + rnd.nextDouble() * 0.5, // 上扬高度个体差异
+          swayAmp: 1.5 + rnd.nextDouble() * 3.5,
+          jP: rnd.nextDouble() * math.pi * 2,
         ));
       }
     }
@@ -214,30 +216,30 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
 class _Particle {
   final Offset origin;
   final Color color;
-  final double delay; // 起步时刻(占整段比例):风从左向右扫 + 随机
-  final double wind; // 横向飘散系数
-  final double scale; // 星点大小抖动
-  final double jA; // 流带摆幅个体差异
-  final double jP; // 摆动/闪烁相位个体偏差
+  final double delay; // 起步时刻(占整段比例):只按横向位置,风从左向右
+  final double wind; // 横向吹走速度系数
+  final double lift; // 上扬高度系数
+  final double swayAmp; // 上下轻微摆幅 px
+  final double jP; // 摆动相位个体偏差
 
   _Particle({
     required this.origin,
     required this.color,
     required this.delay,
     required this.wind,
-    required this.scale,
-    required this.jA,
+    required this.lift,
+    required this.swayAmp,
     required this.jP,
   });
 }
 
-/// 星辰散开:每颗星 = 亮核 + 柔光晕,取弹窗真实像素色;从原位向外散开并整体
-/// 向上飘走,带轻微闪烁与同带同步的摇曳;开头一小段原帧残影盖住取样差。
+/// 风吹沙散:确认后弹窗原地化沙(矩形轮廓保持),风从左向右吹过,沙粒按列被
+/// 带走——沿风向水平吹走、轻微上扬、拉长成沙痕、渐隐;不向外炸开。
 class _ScatterPainter extends CustomPainter {
   final ui.Image snap;
   final List<_Particle> pts;
   final double cellW, cellH, t;
-  static const _life = 0.55; // 单粒寿命(占整段比例):起步再晚也在整段末尾同时归零
+  static const _life = 0.5; // 单粒寿命(占整段比例):起步再晚也在整段末尾同时归零
 
   _ScatterPainter({
     required this.snap,
@@ -249,7 +251,7 @@ class _ScatterPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 残影:开头 12% 原帧快速淡去,盖住「原图 → 星点」的取样差
+    // 残影:开头 12% 原帧快速淡去——弹窗「化沙」的瞬间,沙粒原位原色接住画面
     if (t < 0.12) {
       final p = Paint()
         ..filterQuality = FilterQuality.medium
@@ -261,51 +263,38 @@ class _ScatterPainter extends CustomPainter {
         p,
       );
     }
-    final drift = size.height * 0.42; // 整体向上飘走
-    final spread = size.longestSide * 0.38; // 向外散开半径
-    final paint = Paint()..isAntiAlias = true;
-    final glow = Paint()
-      ..isAntiAlias = true
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2);
+    final carry = size.width * 0.55; // 沿风向吹走的距离
+    final liftMax = size.height * 0.16; // 上扬高度
+    final paint = Paint()..isAntiAlias = false;
     for (final p in pts) {
       final prog = ((t - p.delay) / _life).clamp(0.0, 1.0);
       if (prog >= 1) continue;
-      final paintColor = p.color;
       if (prog <= 0) {
-        // 未起步:原位原色实心点,接住残影淡出后的画面(不会出现空白)
-        paint.color = paintColor;
-        final w0 = cellW * p.scale;
-        canvas.drawRect(Rect.fromCenter(center: p.origin, width: w0, height: cellH * p.scale), paint);
+        // 未被吹到:原位原色,保持弹窗轮廓
+        paint.color = p.color;
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: p.origin,
+            width: cellW * 1.04,
+            height: cellH * 1.04,
+          ),
+          paint,
+        );
         continue;
       }
-      // 星光:先短暂增亮(点变星)再渐隐,带轻微闪烁
-      final twinkle = 0.78 + 0.22 * math.sin(prog * 26 + p.jP * 9);
-      final alpha = p.color.a *
-          math.pow(1 - prog, 1.1).toDouble() *
-          (prog < 0.12 ? 0.6 + prog / 0.12 * 0.4 : twinkle);
+      final alpha = p.color.a * math.pow(1 - prog, 1.4).toDouble();
       if (alpha <= 0.01) continue;
-      final ex2 = Curves.easeOutCubic.transform(prog);
-      // 向外散开:方向按原位推出(同带同步),个体只留小偏差
-      final nx = p.origin.dx / size.width - 0.5;
-      final ny = p.origin.dy / size.height - 0.5;
-      final len = math.sqrt(nx * nx + ny * ny);
-      final dir = len < 1e-6 ? const Offset(0, -1) : Offset(nx / len, ny / len);
-      final sway = math.sin(
-            p.origin.dy * 0.05 +
-                p.origin.dx * 0.015 +
-                prog * math.pi * 1.8 +
-                p.jP,
-          ) *
-          2.4 *
-          p.jA *
-          ex2;
-      final pos = p.origin +
-          Offset(dir.dx * spread * ex2 * p.wind + sway, dir.dy * spread * ex2 * p.wind - drift * ex2);
-      final w = cellW * p.scale * (1 - 0.35 * ex2);
+      final ex = Curves.easeIn.transform(prog); // 风是加速带走的
+      final wob = math.sin(prog * math.pi * 2 + p.jP) * p.swayAmp * ex;
+      final pos = p.origin + Offset(p.wind * carry * ex, -p.lift * liftMax * ex + wob);
+      // 沿风向拉长成沙痕,竖向略收窄
+      final w = cellW * (1 + 2.2 * ex);
+      final h = cellH * (1 - 0.3 * ex);
       paint.color = p.color.withValues(alpha: alpha);
-      glow.color = p.color.withValues(alpha: alpha * 0.55);
-      canvas.drawCircle(pos, w * 1.9, glow); // 柔光晕
-      canvas.drawCircle(pos, w * 0.55, paint); // 亮核
+      canvas.drawRect(
+        Rect.fromCenter(center: pos, width: w, height: h),
+        paint,
+      );
     }
   }
 
