@@ -173,6 +173,25 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
     final pts = <_Particle>[];
     final cw = rect.width / cols;
     final ch = rect.height / rows;
+    // 酥松波:从卡片上几个随机种子处向外扩散,格子按到最近种子的距离决定先后,
+    // 再叠加一点「左边先酥」(和后面风从左吹来同一个方向)——比逐格白噪音更像风化
+    final seeds = List.generate(
+      (rect.width * rect.height / 9000).round().clamp(4, 10),
+      (_) => (
+        Offset(rect.left + rnd.nextDouble() * rect.width, rect.top + rnd.nextDouble() * rect.height),
+        0.02 + rnd.nextDouble() * 0.04, // 种子起酥时刻
+      ),
+      growable: false,
+    );
+    final spread = 0.10 / rect.width; // 波速:横穿卡片用 10% 的时长
+    double thawAt(Offset p, int c) {
+      var best = 1.0;
+      for (final (sp, st) in seeds) {
+        final cand = st + (sp - p).distance * spread;
+        if (cand < best) best = cand;
+      }
+      return best + 0.06 * c / cols + (rnd.nextDouble() - .5) * 0.024;
+    }
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         final sx = (((c + .5) * snap.width / cols).toInt())
@@ -185,18 +204,18 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         final center = Offset(rect.left + (c + .5) * cw, rect.top + (r + .5) * ch);
         pts.add(_Particle(
           cell: center, // 整格实心时的位置:严丝合缝铺满卡片,拼出原图的马赛克
-          // 格子中心 + 小抖动,颗粒不排成死板的网格
+          // 落点:横向小抖动 + 略微下沉(酥了之后受重力),颗粒不排成死板的网格
           origin: Offset(
             center.dx + (rnd.nextDouble() - .5) * cw * 0.38,
-            center.dy + (rnd.nextDouble() - .5) * ch * 0.38,
+            center.dy + (0.06 + rnd.nextDouble() * 0.22) * ch,
           ),
           color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
           grain: 0.48 + rnd.nextDouble() * 0.26, // 颗粒占格子的比例:越小缝越明显
-          // 整格 → 颗粒的「化沙」起步时刻:每粒随机错开(有的在原图还没淡完时就先酥),
-          // 卡片像从各处同时酥松成沙,不经过一张完整的马赛克
-          thaw: 0.04 + rnd.nextDouble() * 0.16,
-          // 化沙完后按横向位置依次被风吹走(从左向右)
-          delay: 0.26 + 0.26 * c / cols + 0.05 * rnd.nextDouble(),
+          // 整格 → 颗粒的「化沙」:酥松波到了才开始,每粒用时不同,不像整齐划一的收缩
+          thaw: thawAt(center, c),
+          thawDur: 0.06 + rnd.nextDouble() * 0.04,
+          // 化沙完、停一拍,再按横向位置依次被风吹走(从左向右)
+          delay: 0.36 + 0.24 * c / cols + 0.05 * rnd.nextDouble(),
           wind: 0.55 + rnd.nextDouble() * 0.45,
           lift: 0.5 + rnd.nextDouble() * 0.5, // 上扬高度个体差异
           swayAmp: 1.5 + rnd.nextDouble() * 3.5,
@@ -273,6 +292,7 @@ class _Particle {
   final Color color;
   final double grain; // 颗粒占格子的比例(<1 即颗粒间留缝)
   final double thaw; // 整格缩成颗粒的起步时刻(占整段比例)
+  final double thawDur; // 整格缩成颗粒用时(占整段比例)
   final double delay; // 起步时刻(占整段比例):先停一小段,再按横向位置,风从左向右
   final double wind; // 横向吹走速度系数
   final double lift; // 上扬高度系数
@@ -285,6 +305,7 @@ class _Particle {
     required this.color,
     required this.grain,
     required this.thaw,
+    required this.thawDur,
     required this.delay,
     required this.wind,
     required this.lift,
@@ -321,9 +342,8 @@ class _ScatterPainter extends CustomPainter {
   final List<_Particle> pts;
   final Rect card; // 快照只截了卡片这一块,残影按原位画回去
   final double cellW, cellH, t;
-  static const _fade = 0.08; // 原图淡出时长(占整段比例):原图盖在马赛克上面淡掉,画面无跳变
-  static const _thawDur = 0.09; // 单粒从整格缩成颗粒用多久(占整段比例)
-  static const _life = 0.43; // 单粒寿命(占整段比例):最晚起步(0.57)的也在整段末尾归零
+  static const _fade = 0.06; // 原图淡出时长(占整段比例):原图盖在马赛克上面淡掉,画面无跳变
+  static const _life = 0.35; // 单粒寿命(占整段比例):最晚起步(0.65)的也在整段末尾归零
 
   _ScatterPainter({
     required this.snap,
@@ -342,7 +362,7 @@ class _ScatterPainter extends CustomPainter {
     final solid = Paint(); // 整格实心不能抗锯齿:相邻格子的亚像素边会透出发丝缝
     for (final p in pts) {
       // 化沙:整格实心(严丝合缝 = 原图马赛克)缩成留缝颗粒并挪到带抖动的落点,方 → 圆
-      final thaw = ((t - p.thaw) / _thawDur).clamp(0.0, 1.0);
+      final thaw = ((t - p.thaw) / p.thawDur).clamp(0.0, 1.0);
       final prog = ((t - p.delay) / _life).clamp(0.0, 1.0);
       if (prog >= 1) continue;
       if (prog <= 0) {
@@ -359,7 +379,8 @@ class _ScatterPainter extends CustomPainter {
           );
           continue;
         }
-        final e = Curves.easeInOut.transform(thaw);
+        // 先撑一下再松开、稳住:酥松波扫过的那一格「垮」成颗粒、略微下沉,而不是匀速收缩
+        final e = Curves.easeInOutCubic.transform(thaw);
         final w = cellW * (1 + (p.grain - 1) * e);
         final h = cellH * (1 + (p.grain - 1) * e);
         paint.color = p.color;
