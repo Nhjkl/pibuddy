@@ -1,60 +1,120 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../error_log.dart';
+import '../settings.dart';
+import '../store.dart';
 import '../tokens.dart';
 import '../util.dart';
+import '../widget_sync.dart';
 import 'dialogs.dart';
 import 'log_screen.dart';
-import '../store.dart';
-import '../settings.dart';
-import '../widget_sync.dart';
 import 'package_manage_page.dart';
 import 'skill_manage_page.dart';
 
 part 'asset_list_page.dart';
 part 'cwd_picker.dart';
 part 'cwd_picker_parts.dart';
+part 'desktop_widget_page.dart';
 part 'server_edit_page.dart';
 part 'server_edit_parts.dart';
+part 'server_manage_page.dart';
 part 'settings_sections.dart';
 
-// ---------------- 设置页(两个页面共用的小部件) ----------------
+// ---------------- 设置页(各子页共用的原子部件) ----------------
 
-/// 分组标题:小号、略加字距、弱化色
-Widget _section(BuildContext context, String t) => Padding(
-  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+/// 分组标题:小号、略加字距、弱化色;统一承载组间垂直节奏
+Widget _section(BuildContext context, String t, {bool first = false}) =>
+    Padding(
+      padding: EdgeInsets.fromLTRB(4, first ? 2 : 20, 4, 8),
+      child: Text(
+        t,
+        style: TextStyle(
+          fontSize: T.fsMicro,
+          height: 1.3,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.8,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+
+/// 分组卡片:用 Material 承载淡底,确保子行 InkWell 水波纹与圆角裁切正常显示
+Widget _card(
+  BuildContext context,
+  Widget child, {
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
+    horizontal: 12,
+    vertical: 4,
+  ),
+}) => Material(
+  color: context.palette.fillSubtle,
+  borderRadius: BorderRadius.circular(T.rPanel),
+  clipBehavior: Clip.antiAlias,
+  child: Padding(padding: padding, child: child),
+);
+
+Widget _hairline(BuildContext context, {double indent = 0}) => Divider(
+  height: 1,
+  thickness: 1,
+  indent: indent,
+  color: context.palette.hairline,
+);
+
+/// 统一图标盒:传 [color] 时走淡彩底,省略时走中性低饱和灰底(只读/次级入口降级用)
+Widget _iconBox(
+  BuildContext context,
+  IconData icon, {
+  Color? color,
+  double size = 34,
+  double iconSize = 18,
+}) {
+  final cs = Theme.of(context).colorScheme;
+  final fg = color ?? cs.onSurfaceVariant;
+  final bg = color != null
+      ? color.withValues(alpha: 0.13)
+      : cs.onSurfaceVariant.withValues(alpha: 0.11);
+  return Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(size > 34 ? T.rCard : T.rInner),
+    ),
+    child: Icon(icon, size: iconSize, color: fg),
+  );
+}
+
+/// 轻状态胶囊(如「使用中」「2 条」「已添加 1 个」)
+Widget _statusPill(
+  BuildContext context,
+  String label, {
+  required Color color,
+  required Color bg,
+}) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+  decoration: BoxDecoration(
+    color: bg,
+    borderRadius: BorderRadius.circular(T.rChip),
+  ),
   child: Text(
-    t,
+    label,
     style: TextStyle(
       fontSize: T.fsMicro,
-      height: 1.3,
+      height: 1.25,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.8,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      color: color,
     ),
   ),
 );
 
-/// 分组卡片:淡底无边框,组内靠留白与单条分隔线分层
-Widget _card(BuildContext context, Widget child) => Container(
-  margin: const EdgeInsets.only(bottom: 14),
-  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-  decoration: BoxDecoration(
-    color: context.palette.fillSubtle,
-    borderRadius: BorderRadius.circular(T.rPanel),
-  ),
-  child: child,
-);
-
-Widget _hairline(BuildContext context) =>
-    Divider(height: 1, color: context.palette.hairline);
-
-/// 图标 + 标题 + 副标题 + 箭头的入口行
-/// 设置行左段:标题/副标题两行(_entryRow 与外观行共用)
+/// 设置行左段:标题/副标题两行(_entryRow / _switchRow / 外观行共用)
 Expanded _settingsLead(String title, String subtitle, ColorScheme cs) =>
     Expanded(
       child: Column(
@@ -62,8 +122,10 @@ Expanded _settingsLead(String title, String subtitle, ColorScheme cs) =>
         children: [
           Text(
             title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: T.fsBody,
               height: 1.3,
               fontWeight: FontWeight.w600,
               color: cs.onSurface,
@@ -72,6 +134,8 @@ Expanded _settingsLead(String title, String subtitle, ColorScheme cs) =>
           const SizedBox(height: 2),
           Text(
             subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: T.fsMicro,
               height: 1.3,
@@ -82,14 +146,16 @@ Expanded _settingsLead(String title, String subtitle, ColorScheme cs) =>
       ),
     );
 
+/// 入口行:统一 34px 图标盒 + 标题/副标题 + 可选右侧摘要 + 箭头
 Widget _entryRow(
-  BuildContext context,
-  IconData icon,
-  Color color,
-  String title,
-  String subtitle,
-  VoidCallback onTap,
-) {
+  BuildContext context, {
+  required IconData icon,
+  Color? color,
+  required String title,
+  required String subtitle,
+  Widget? trailing,
+  required VoidCallback onTap,
+}) {
   final cs = Theme.of(context).colorScheme;
   return InkWell(
     borderRadius: BorderRadius.circular(T.rInner),
@@ -98,17 +164,14 @@ Widget _entryRow(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       child: Row(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.13),
-              borderRadius: BorderRadius.circular(T.rInner),
-            ),
-            child: Icon(icon, size: 18, color: color),
-          ),
+          _iconBox(context, icon, color: color),
           const SizedBox(width: 12),
           _settingsLead(title, subtitle, cs),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing,
+          ],
+          const SizedBox(width: 4),
           Icon(
             Icons.chevron_right_rounded,
             size: 18,
@@ -120,19 +183,55 @@ Widget _entryRow(
   );
 }
 
+/// 开关行:复用与 [_entryRow] 一致的图标盒与文字基线,整行可点切换
+Widget _switchRow(
+  BuildContext context, {
+  required IconData icon,
+  Color? color,
+  required String title,
+  required String subtitle,
+  required bool value,
+  required ValueChanged<bool> onChanged,
+}) {
+  final cs = Theme.of(context).colorScheme;
+  return InkWell(
+    borderRadius: BorderRadius.circular(T.rInner),
+    onTap: () => onChanged(!value),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      child: Row(
+        children: [
+          _iconBox(context, icon, color: color),
+          const SizedBox(width: 12),
+          _settingsLead(title, subtitle, cs),
+          const SizedBox(width: 8),
+          SizedBox(
+            height: 28,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: Switch(value: value, onChanged: onChanged),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 Widget _footer(BuildContext context, String text) => Center(
   child: Text(
     text,
+    textAlign: TextAlign.center,
     style: TextStyle(
       color: Theme.of(context).colorScheme.onSurfaceVariant
-          .withValues(alpha: 0.7),
+          .withValues(alpha: 0.72),
       fontSize: T.fsMicro,
       height: 1.4,
     ),
   ),
 );
 
-// ---------------- 设置页 ----------------
+// ---------------- 设置主页面 ----------------
 
 class SettingsScreen extends StatefulWidget {
   final Settings settings;
@@ -154,15 +253,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _activeId = '';
   bool _loaded = false;
   late ThemeMode _mode = appThemeMode.value;
-  // 版本查询 future 提到 initState:build 里每次重建都新建 future 会重复请求+闪烁
-  late final Future<List<dynamic>> _verFuture = !kIsWeb
-      ? Future.wait([
-          PackageInfo.fromPlatform(),
-          Api(widget.settings)
-              .get('/api/version')
-              .catchError((_) => <String, dynamic>{}),
-        ])
-      : Future.value(<dynamic>[null, <String, dynamic>{}]);
+  int _widgetCount = 0;
+  _VersionInfo? _ver;
+  bool _verLoading = !kIsWeb;
+
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  ServerProfile? get _active =>
+      _servers.where((s) => s.id == _activeId).firstOrNull;
 
   @override
   void initState() {
@@ -178,125 +277,146 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _activeId = active;
       _loaded = true;
     });
+    if (_isAndroid) unawaited(_reloadWidgetCount());
+    if (!kIsWeb) unawaited(_loadVersion());
   }
 
-  ServerProfile? get _active =>
-      _servers.where((s) => s.id == _activeId).firstOrNull;
-
-  /// 切换外观:即时生效(MaterialApp 监听 appThemeMode),并持久化
-  Future<void> _setMode(ThemeMode m) async {
-    setState(() => _mode = m);
-    appThemeMode.value = m;
-    await Store.instance.setString(K.themeMode, themeModeKey(m));
+  Future<void> _reloadWidgetCount() async {
+    final c = await WidgetSync.widgetCount();
+    if (mounted && c != _widgetCount) setState(() => _widgetCount = c);
   }
 
-  /// 外观行:三段式分段控件(跟随系统 / 浅色 / 深色),选中段滑块式高亮
-  Widget _themeRow(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    const opts = <(ThemeMode, IconData, String, String)>[
-      (ThemeMode.system, Icons.brightness_auto_outlined, '跟随系统', '随系统深浅自动切换'),
-      (ThemeMode.light, Icons.light_mode_outlined, '浅色', '晨雾 · 冷白底'),
-      (ThemeMode.dark, Icons.dark_mode_outlined, '深色', '深空 · 海军蓝底'),
-    ];
-    final cur = opts.firstWhere((o) => o.$1 == _mode);
-    final thumb = cs.brightness == Brightness.dark
-        ? cs.surfaceContainerHigh
-        : cs.surfaceContainerLowest;
-    const seg = BorderRadius.all(Radius.circular(T.rChip - 3));
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 12, 6, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.13),
-                  borderRadius: BorderRadius.circular(T.rInner),
-                ),
-                child: Icon(cur.$2, size: 18, color: cs.primary),
-              ),
-              const SizedBox(width: 12),
-              _settingsLead('外观', cur.$4, cs),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Material(
-            color: p.stroke,
-            borderRadius: const BorderRadius.all(Radius.circular(T.rChip)),
-            child: Padding(
-              padding: const EdgeInsets.all(3),
-              child: Row(
-                children: [
-                  for (final (m, icon, label, _) in opts)
-                    Expanded(
-                      child: InkWell(
-                        borderRadius: seg,
-                        onTap: () => _setMode(m),
-                        child: AnimatedContainer(
-                          duration: T.durFast,
-                          curve: T.curve,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: _mode == m ? thumb : Colors.transparent,
-                            borderRadius: seg,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                icon,
-                                size: 16,
-                                color: _mode == m
-                                    ? cs.primary
-                                    : cs.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: T.fsMicro,
-                                  height: 1.2,
-                                  fontWeight: _mode == m
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: _mode == m
-                                      ? cs.primary
-                                      : cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  Future<void> _loadVersion() async {
+    if (mounted) setState(() => _verLoading = true);
+    try {
+      final results = await Future.wait<dynamic>([
+        PackageInfo.fromPlatform(),
+        Api(widget.settings)
+            .get('/api/version')
+            .catchError((_) => <String, dynamic>{}),
+      ]);
+      if (!mounted) return;
+      final cur = (results[0] as PackageInfo).version;
+      final r = results[1] as Map<String, dynamic>;
+      setState(() {
+        _ver = _VersionInfo(
+          current: cur,
+          latest: r['latest'] as String?,
+          apk: r['apk'] as String?,
+        );
+        _verLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _verLoading = false);
+    }
   }
 
-  /// 保存:持久化服务器列表与启用项,并把运行时 Settings 指向启用服务器
-  Future<void> _save() async {
+  /// 服务器任何改动都即时落盘并同步运行时 Settings,退出返回聊天页由 applySettings 对齐
+  Future<void> _persistServers({bool haptic = false}) async {
     final act = _active;
-    if (act == null) return; // 列表不许删空,activeId 必命中
-    Haptics.send();
+    if (act == null) return;
+    if (haptic) Haptics.send();
+    final prevUrl = widget.settings.serverUrl;
     await ServerProfile.save(_servers, _activeId);
     widget.settings
       ..serverUrl = act.serverUrl
       ..token = act.token
       ..cwd = act.cwd;
-    if (mounted) Navigator.pop(context);
+    if (!kIsWeb && prevUrl != act.serverUrl) {
+      unawaited(_loadVersion());
+    }
   }
 
-  /// 触感反馈开关:即时生效 + 持久化(main() 启动时读回)
+  Future<void> _selectServer(String id) async {
+    if (id == _activeId) return;
+    setState(() => _activeId = id);
+    await _persistServers(haptic: true);
+  }
+
+  Future<bool> _editServer(ServerProfile s, {bool isNew = false}) async {
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ServerEditPage(profile: s, isNew: isNew),
+      ),
+    );
+    if (ok != true || !mounted) return false;
+    setState(() {
+      if (isNew) _servers.add(s);
+    });
+    await _persistServers(haptic: true);
+    return true;
+  }
+
+  Future<ServerProfile?> _addServerProfile() async {
+    final fresh = ServerProfile(
+      id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
+      token: Settings.defToken,
+      cwd: Settings.defCwd,
+    );
+    final ok = await _editServer(fresh, isNew: true);
+    return ok ? fresh : null;
+  }
+
+  Future<void> _addFromHome() async {
+    final added = await _addServerProfile();
+    if (added == null || !mounted) return;
+    final label = added.name.isEmpty ? added.serverUrl : added.name;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已添加「$label」'),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          action: SnackBarAction(
+            label: '立即切换',
+            onPressed: () => _selectServer(added.id),
+          ),
+        ),
+      );
+  }
+
+  Future<String?> _deleteServer(ServerProfile s) async {
+    final sure = await confirmDialog(
+      context,
+      title: '删除服务器「${s.name.isEmpty ? s.serverUrl : s.name}」?',
+      content: '仅删除本机保存的配置,不影响服务器本身。',
+    );
+    if (sure != true || !mounted) return null;
+    setState(() {
+      _servers.remove(s);
+      if (_activeId == s.id) _activeId = _servers.first.id;
+    });
+    await _persistServers(haptic: true);
+    return _activeId;
+  }
+
+  Future<void> _openServerManage() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ServerManagePage(
+          servers: _servers,
+          initialActiveId: _activeId,
+          onSelect: _selectServer,
+          onEdit: _editServer,
+          onDelete: _deleteServer,
+          onAdd: _addServerProfile,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _setMode(ThemeMode m) async {
+    if (m == _mode) return;
+    Haptics.light();
+    setState(() => _mode = m);
+    appThemeMode.value = m;
+    await Store.instance.setString(K.themeMode, themeModeKey(m));
+  }
+
   Future<void> _toggleHaptics(bool v) async {
     Haptics.enabled = v;
     if (v) Haptics.light();
@@ -304,200 +424,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _edit(ServerProfile s, {bool isNew = false}) async {
-    final ok = await Navigator.push<bool>(
+  Future<void> _openDesktopWidget() async {
+    await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => ServerEditPage(profile: s, isNew: isNew),
+        builder: (_) => _DesktopWidgetPage(initialCount: _widgetCount),
       ),
     );
-    // 编辑页保存时已写回同一 profile 对象;新增则入列
-    if (ok == true && mounted) {
-      setState(() {
-        if (isNew) _servers.add(s);
-      });
-    }
+    if (mounted) unawaited(_reloadWidgetCount());
   }
 
-  Future<void> _delete(ServerProfile s) async {
-    final sure = await confirmDialog(
+  Future<void> _openLog() async {
+    await Navigator.push<void>(
       context,
-      title: '删除服务器「${s.name.isEmpty ? s.serverUrl : s.name}」?',
-      content: '仅删除本机保存的配置,不影响服务器本身。',
+      MaterialPageRoute(builder: (_) => const LogScreen()),
     );
-    if (sure != true || !mounted) return;
-    setState(() {
-      _servers.remove(s);
-      if (_activeId == s.id) _activeId = _servers.first.id;
-    });
+    if (mounted) setState(() {});
   }
 
-  /// 单行服务器:点击整行/Radio 启用(全局仅一台),右侧编辑与删除
-  Widget _serverTile(ServerProfile s) {
-    final cs = Theme.of(context).colorScheme;
-    final on = s.id == _activeId;
-    return InkWell(
-      borderRadius: BorderRadius.circular(T.rInner),
-      onTap: () => setState(() => _activeId = s.id),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-        child: Row(
-          children: [
-            Radio<String>(value: s.id, visualDensity: VisualDensity.compact),
-            const SizedBox(width: 2),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          s.name.isEmpty ? s.serverUrl : s.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.3,
-                            fontWeight: FontWeight.w600,
-                            color: on ? cs.primary : cs.onSurface,
-                          ),
-                        ),
-                      ),
-                      if (on) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.primary.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(T.rInner),
-                          ),
-                          child: Text(
-                            '使用中',
-                            style: TextStyle(
-                              fontSize: T.fsMicro,
-                              height: 1.3,
-                              fontWeight: FontWeight.w600,
-                              color: cs.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    [
-                      if (s.name.isNotEmpty) s.serverUrl,
-                      s.cwd,
-                    ].where((t) => t.isNotEmpty).join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: T.fsMicro,
-                      height: 1.3,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: '编辑',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                Icons.edit_outlined,
-                size: 18,
-                color: cs.onSurfaceVariant,
-              ),
-              onPressed: () => _edit(s),
-            ),
-            if (_servers.length > 1)
-              IconButton(
-                tooltip: '删除',
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  Icons.delete_outline,
-                  size: 18,
-                  color: cs.onSurfaceVariant,
-                ),
-                onPressed: () => _delete(s),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 「添加服务器」:以默认 token/cwd 起一张新档案直接进编辑页
-  void _addServer() => _edit(
-    ServerProfile(
-      id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
-      token: Settings.defToken,
-      cwd: Settings.defCwd,
-    ),
-    isNew: true,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
-      // 保存按钮固定在底部:拇指热区稳定
-      bottomNavigationBar: _SaveBar(onSave: _save),
-      body: Container(
-        decoration: BoxDecoration(gradient: context.palette.bgGradient),
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              _section(
-                context,
-                _loaded ? '服务器 · ${_servers.length} 台,启用 1 台' : '服务器',
-              ),
-              _ServersCard(
-                loaded: _loaded,
-                servers: _servers,
-                activeId: _activeId,
-                tileBuilder: _serverTile,
-                onPick: (id) => setState(() => _activeId = id),
-                onAdd: _addServer,
-              ),
-              _section(context, '能力与诊断'),
-              _ToolsCard(
-                onOpenLog: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LogScreen()),
-                ),
-                onOpenMcp: () => _openMcp(context),
-                onOpenSkills: () => _openSkills(context),
-                onOpenPackages: () => _openPackages(context),
-                onOpenExtensions: () => _openExtensions(context),
-              ),
-              const SizedBox(height: 6),
-              // 触感反馈:跟在外观行下面,同为体验类开关
-              _HapticsCard(value: Haptics.enabled, onChanged: _toggleHaptics),
-              const SizedBox(height: 18),
-              _section(context, '外观'),
-              _card(context, _themeRow(context)),
-              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-                const _DesktopWidgetCard(),
-              const SizedBox(height: 4),
-              // 版本与更新(Android):server /api/version 扫 dl 目录自动推导
-              if (!kIsWeb)
-                _VersionCard(
-                  future: _verFuture,
-                  serverUrl: widget.settings.serverUrl,
-                ),
-              const SizedBox(height: 4),
-              _footer(context, '配置仅存本机 · 服务端于 pibuddy/server 运行 npm start'),
-            ],
-          ),
-        ),
-      ),
+  void _downloadApk() {
+    final apk = _ver?.apk;
+    if (apk == null) return;
+    launchUrl(
+      Uri.parse('${widget.settings.serverUrl}/dl/$apk'),
+      mode: LaunchMode.externalApplication,
     );
   }
 
@@ -522,7 +472,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   );
 
-  // Pi 包管理页(P2a):列表、检查更新、单包/全部更新与进度回显
+  // Pi 包管理页:列表、检查更新、单包/全部更新与进度回显
   void _openPackages(BuildContext context) => Navigator.push(
     context,
     MaterialPageRoute(
@@ -556,6 +506,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
         ];
       });
+
   void _openList(
     BuildContext context,
     String title,
@@ -568,6 +519,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
           settings: widget.settings,
           title: title,
           fetch: fetch,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ver = _ver;
+    return Scaffold(
+      appBar: AppBar(title: const Text('设置')),
+      body: Container(
+        decoration: BoxDecoration(gradient: context.palette.bgGradient),
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+            children: [
+              if (ver != null && ver.hasUpdate)
+                _UpdateBanner(info: ver, onDownload: _downloadApk),
+              _section(context, '连接', first: true),
+              _ConnectionCard(
+                loaded: _loaded,
+                active: _active,
+                serverCount: _servers.length,
+                onEditActive: () {
+                  final act = _active;
+                  if (act != null) _editServer(act);
+                },
+                onManage: _openServerManage,
+                onAdd: _addFromHome,
+              ),
+              _section(context, 'Pi 扩展'),
+              _ExtensionsCard(
+                onOpenSkills: () => _openSkills(context),
+                onOpenPackages: () => _openPackages(context),
+                onOpenMcp: () => _openMcp(context),
+                onOpenExtensions: () => _openExtensions(context),
+              ),
+              _section(context, '外观与交互'),
+              _ExperienceCard(
+                mode: _mode,
+                onModeChanged: _setMode,
+                haptics: Haptics.enabled,
+                onHapticsChanged: _toggleHaptics,
+                showDesktopWidget: _isAndroid,
+                widgetCount: _widgetCount,
+                onOpenDesktopWidget: _openDesktopWidget,
+              ),
+              _section(context, '诊断与关于'),
+              _AboutCard(
+                errorCount: ErrorLog.entries.length,
+                onOpenLog: _openLog,
+                showVersion: !kIsWeb,
+                verLoading: _verLoading,
+                ver: ver,
+                onDownloadApk: _downloadApk,
+              ),
+              const SizedBox(height: 18),
+              _footer(context, '修改实时生效 · 配置仅存本机'),
+            ],
+          ),
         ),
       ),
     );

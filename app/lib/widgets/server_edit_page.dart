@@ -164,9 +164,9 @@ class _ServerEditPageState extends State<ServerEditPage> {
         decoration: BoxDecoration(gradient: context.palette.bgGradient),
         child: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
             children: [
-              _section(context, '基本信息'),
+              _section(context, '基本信息', first: true),
               _card(
                 context,
                 _ServerBasicFields(
@@ -185,7 +185,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
               ),
               _section(context, '工作目录'),
               _card(context, _ServerCwdField(cwd: cwd, onBrowse: _browseCwd)),
-              const SizedBox(height: 4),
+              const SizedBox(height: 18),
               _footer(context, '每台服务器独立保存令牌与工作目录'),
             ],
           ),

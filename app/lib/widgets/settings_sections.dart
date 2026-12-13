@@ -1,23 +1,95 @@
 part of 'settings_screen.dart';
 
-// ---------------- 设置页的分组卡片与底部保存栏 ----------------
+// ---------------- 设置页各分组卡片 ----------------
 
-/// 底部保存栏:挂在 Scaffold.bottomNavigationBar,拇指热区稳定
-class _SaveBar extends StatelessWidget {
-  final VoidCallback onSave;
-  const _SaveBar({required this.onSave});
+/// 版本检测结果:供顶部更新横幅与底部版本行共用,避免重复请求
+class _VersionInfo {
+  final String current;
+  final String? latest;
+  final String? apk;
+  const _VersionInfo({required this.current, this.latest, this.apk});
+
+  bool get hasUpdate =>
+      latest != null && apk != null && isNewer(latest!, current);
+}
+
+/// 有新版本时置顶的高亮更新条:接住聊天页顶栏设置图标上的红点
+class _UpdateBanner extends StatelessWidget {
+  final _VersionInfo info;
+  final VoidCallback onDownload;
+  const _UpdateBanner({required this.info, required this.onDownload});
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: SizedBox(
-          height: 48,
-          child: FilledButton.icon(
-            onPressed: onSave,
-            icon: const Icon(Icons.check_rounded, size: 19),
-            label: const Text('保存配置'),
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Material(
+        color: cs.primaryContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(T.rPanel),
+          side: BorderSide(color: cs.primary.withValues(alpha: 0.28)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              _iconBox(
+                context,
+                Icons.system_update_alt_rounded,
+                color: cs.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '发现新版本 v${info.latest}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: T.fsBody,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '当前 v${info.current} · 点击右侧下载安装包',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        height: 1.3,
+                        color: cs.onPrimaryContainer.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: onDownload,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  '下载',
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -25,78 +97,239 @@ class _SaveBar extends StatelessWidget {
   }
 }
 
-/// 服务器组:单选已有服务器 + 「添加服务器」入口;列表没回来前只给一个小菊花。
-/// 条目本身由页面绘制(要改页面状态),这里只负责排布与选中。
-class _ServersCard extends StatelessWidget {
+/// 连接主卡:顶部展示当前启用服务器(点击直进编辑),底行按数量给「添加」或「切换或管理」
+class _ConnectionCard extends StatelessWidget {
   final bool loaded;
-  final List<ServerProfile> servers;
-  final String activeId;
-  final Widget Function(ServerProfile s) tileBuilder;
-  final ValueChanged<String> onPick;
+  final ServerProfile? active;
+  final int serverCount;
+  final VoidCallback onEditActive;
+  final VoidCallback onManage;
   final VoidCallback onAdd;
-  const _ServersCard({
+  const _ConnectionCard({
     required this.loaded,
-    required this.servers,
-    required this.activeId,
-    required this.tileBuilder,
-    required this.onPick,
+    required this.active,
+    required this.serverCount,
+    required this.onEditActive,
+    required this.onManage,
     required this.onAdd,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (!loaded || active == null) {
+      return _card(
+        context,
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 22),
+          child: Center(
+            child: SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ),
+      );
+    }
+    final s = active!;
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final configured = s.serverUrl.trim().isNotEmpty;
+    final title = s.name.isNotEmpty
+        ? s.name
+        : (configured ? s.serverUrl : '未配置服务器');
+    final cwdText = s.cwd.isEmpty ? '' : compactPath(shortHome(s.cwd, ''));
     return _card(
       context,
-      loaded
-          ? RadioGroup<String>(
-              groupValue: activeId,
-              onChanged: (v) {
-                if (v != null) onPick(v);
-              },
-              child: Column(
+      Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(T.rInner),
+            onTap: onEditActive,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+              child: Row(
                 children: [
-                  for (final s in servers) ...[
-                    tileBuilder(s),
-                    _hairline(context),
-                  ],
-                  _entryRow(
+                  _iconBox(
                     context,
-                    Icons.add_circle_outline,
-                    cs.primary,
-                    '添加服务器',
-                    '配置一台新的 Pi 服务器',
-                    onAdd,
+                    Icons.dns_rounded,
+                    color: configured ? cs.primary : p.warn,
+                    size: 38,
+                    iconSize: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: T.fsRead,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _statusPill(
+                              context,
+                              configured ? '使用中' : '待配置',
+                              color: configured ? p.success : p.warn,
+                              bg: (configured ? p.success : p.warn)
+                                  .withValues(alpha: 0.14),
+                            ),
+                          ],
+                        ),
+                        if (!configured) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            '点击填写服务器地址与令牌',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: T.fsMicro,
+                              height: 1.3,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ] else if (s.name.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            s.serverUrl,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: T.fsMicro,
+                              height: 1.3,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (cwdText.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.folder_outlined,
+                                size: 13,
+                                color: cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  cwdText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: T.fsMicro,
+                                    height: 1.3,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.edit_outlined,
+                    size: 18,
+                    color: cs.onSurfaceVariant,
                   ),
                 ],
               ),
-            )
-          : const Padding(
-              padding: EdgeInsets.symmetric(vertical: 18),
-              child: Center(
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+          _hairline(context, indent: 6),
+          _subActionRow(
+            context,
+            icon: serverCount > 1
+                ? Icons.swap_horiz_rounded
+                : Icons.add_rounded,
+            label: serverCount > 1 ? '切换或管理服务器' : '添加服务器',
+            trailingText: serverCount > 1 ? '共 $serverCount 台' : null,
+            onTap: serverCount > 1 ? onManage : onAdd,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 连接卡底部的降级次操作行:左侧 38px 轨道与主区图标列像素对齐
+  Widget _subActionRow(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    String? trailingText,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(T.rInner),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 38,
+              child: Icon(icon, size: 19, color: cs.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: T.fsBody,
+                  height: 1.3,
+                  fontWeight: FontWeight.w500,
+                  color: cs.onSurface,
                 ),
               ),
             ),
+            if (trailingText != null) ...[
+              Text(
+                trailingText,
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  height: 1.3,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: cs.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-/// 能力与诊断组:错误日志 / MCP 列表 / Skill 管理 / Pi 包管理 / 插件列表
-class _ToolsCard extends StatelessWidget {
-  final VoidCallback onOpenLog;
-  final VoidCallback onOpenMcp;
+/// Pi 扩展组:高频可管理项在前(Skill / Pi 包),只读查看项在后(MCP / 插件)
+class _ExtensionsCard extends StatelessWidget {
   final VoidCallback onOpenSkills;
   final VoidCallback onOpenPackages;
+  final VoidCallback onOpenMcp;
   final VoidCallback onOpenExtensions;
-  const _ToolsCard({
-    required this.onOpenLog,
-    required this.onOpenMcp,
+  const _ExtensionsCard({
     required this.onOpenSkills,
     required this.onOpenPackages,
+    required this.onOpenMcp,
     required this.onOpenExtensions,
   });
 
@@ -109,47 +342,36 @@ class _ToolsCard extends StatelessWidget {
         children: [
           _entryRow(
             context,
-            Icons.report_outlined,
-            cs.error,
-            '错误日志',
-            '最近的连接与运行报错',
-            onOpenLog,
+            icon: Icons.auto_awesome_outlined,
+            color: cs.secondary,
+            title: 'Skill 管理',
+            subtitle: '启停、详情与新建',
+            onTap: onOpenSkills,
           ),
-          _hairline(context),
+          _hairline(context, indent: 52),
           _entryRow(
             context,
-            Icons.extension_outlined,
-            cs.primary,
-            'MCP 列表',
-            '模型可调用的外部工具服务器',
-            onOpenMcp,
+            icon: Icons.inventory_2_outlined,
+            color: cs.primary,
+            title: 'Pi 包管理',
+            subtitle: '已装 npm / git / 本地包与更新',
+            onTap: onOpenPackages,
           ),
-          _hairline(context),
+          _hairline(context, indent: 52),
           _entryRow(
             context,
-            Icons.auto_awesome_outlined,
-            cs.secondary,
-            'Skill 管理',
-            '启停、来源与详情',
-            onOpenSkills,
+            icon: Icons.extension_outlined,
+            title: 'MCP 服务器',
+            subtitle: '模型可调用的外部工具服务',
+            onTap: onOpenMcp,
           ),
-          _hairline(context),
+          _hairline(context, indent: 52),
           _entryRow(
             context,
-            Icons.inventory_2_outlined,
-            cs.primary,
-            'Pi 包管理',
-            '已装 npm / git / 本地包与更新',
-            onOpenPackages,
-          ),
-          _hairline(context),
-          _entryRow(
-            context,
-            Icons.widgets_outlined,
-            cs.tertiary,
-            '插件列表',
-            '已加载的扩展插件与加载报错',
-            onOpenExtensions,
+            icon: Icons.widgets_outlined,
+            title: '插件',
+            subtitle: '已加载的扩展插件与加载报错',
+            onTap: onOpenExtensions,
           ),
         ],
       ),
@@ -157,142 +379,107 @@ class _ToolsCard extends StatelessWidget {
   }
 }
 
-/// 触感反馈开关
-class _HapticsCard extends StatelessWidget {
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  const _HapticsCard({required this.value, required this.onChanged});
+/// 外观与交互组:三段主题滑块 + 触感反馈开关 + Android 桌面小组件入口
+class _ExperienceCard extends StatelessWidget {
+  final ThemeMode mode;
+  final ValueChanged<ThemeMode> onModeChanged;
+  final bool haptics;
+  final ValueChanged<bool> onHapticsChanged;
+  final bool showDesktopWidget;
+  final int widgetCount;
+  final VoidCallback onOpenDesktopWidget;
+  const _ExperienceCard({
+    required this.mode,
+    required this.onModeChanged,
+    required this.haptics,
+    required this.onHapticsChanged,
+    required this.showDesktopWidget,
+    required this.widgetCount,
+    required this.onOpenDesktopWidget,
+  });
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _themeBlock(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return _card(
-      context,
-      SwitchListTile(
-        value: value,
-        onChanged: onChanged,
-        secondary: Icon(Icons.vibration_outlined, size: 20, color: cs.primary),
-        title: Text(
-          '触感反馈',
-          style: TextStyle(
-            fontSize: T.fsBody,
-            fontWeight: FontWeight.w600,
-            color: cs.onSurface,
+    final p = context.palette;
+    const opts = <(ThemeMode, IconData, String, String)>[
+      (ThemeMode.system, Icons.brightness_auto_outlined, '跟随系统', '随系统深浅自动切换'),
+      (ThemeMode.light, Icons.light_mode_outlined, '浅色', '晨雾 · 冷白底'),
+      (ThemeMode.dark, Icons.dark_mode_outlined, '深色', '深空 · 海军蓝底'),
+    ];
+    final cur = opts.firstWhere((o) => o.$1 == mode);
+    final thumb = cs.brightness == Brightness.dark
+        ? cs.surfaceContainerHigh
+        : cs.surfaceContainerLowest;
+    const seg = BorderRadius.all(Radius.circular(T.rChip - 3));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 12, 6, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _iconBox(context, cur.$2, color: cs.primary),
+              const SizedBox(width: 12),
+              _settingsLead('外观', cur.$4, cs),
+            ],
           ),
-        ),
-        subtitle: Text(
-          '发送/删除等关键操作时轻微震动',
-          style: TextStyle(fontSize: T.fsLabel, color: cs.onSurfaceVariant),
-        ),
-      ),
-    );
-  }
-}
-
-/// 桌面小组件入口(Android):尝试一键加桌,并提供 OriginOS / 国产桌面手动查找指引
-class _DesktopWidgetCard extends StatefulWidget {
-  const _DesktopWidgetCard();
-
-  @override
-  State<_DesktopWidgetCard> createState() => _DesktopWidgetCardState();
-}
-
-class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
-  int _count = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _reloadCount();
-  }
-
-  Future<void> _reloadCount() async {
-    final c = await WidgetSync.widgetCount();
-    if (mounted && c != _count) setState(() => _count = c);
-  }
-
-  /// 原生小组件没有 adb 可看:后台异常、拉取失败原因都记在原生诊断环形缓冲里,这里取出来展示
-  Future<void> _showDiag() async {
-    final text = await WidgetSync.diagText();
-    if (!mounted) return;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('小组件诊断'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: SelectableText(text.isEmpty ? '暂无诊断记录' : text),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _onTap() async {
-    final before = await WidgetSync.widgetCount();
-    final res = await WidgetSync.requestPin();
-    // 稍等系统响应,检查是否已实际落桌(OriginOS 对未上架应用常静默吞掉 requestPin)
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    final after = await WidgetSync.widgetCount();
-    if (!mounted) return;
-    if (after != _count) setState(() => _count = after);
-    if (after > before) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('已添加 PiBuddy 桌面小组件')));
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('添加桌面小组件'),
-        content: Text(
-          res.requested
-              ? '已向桌面发送添加请求。如果桌面没有自动出现（iQOO / OriginOS 会拦截未上架应用的一键加桌），请手动添加：\n\n'
-                    '1. 在桌面空白处长按（或双指捏合）→ 点「组件 / 原子组件」\n'
-                    '2. 滑到页面最底部 → 点「应用挂件 / 更多组件 / 经典插件」\n'
-                    '3. 向下找到「PiBuddy」→ 拖动 4×2 卡片到桌面\n\n'
-                    '提示：长按桌面上的 PiBuddy 图标，部分系统也会直接出现「微件」入口。'
-              : '请从桌面手动添加 PiBuddy 小组件：\n\n'
-                    '1. 在桌面空白处长按（或双指捏合）→ 点「组件 / 原子组件」\n'
-                    '2. 滑到页面最底部 → 点「应用挂件 / 更多组件 / 经典插件」\n'
-                    '3. 找到「PiBuddy」并拖动 4×2 卡片到桌面',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 息屏/开机后的自动同步依赖系统后台权限:国产 ROM 默认全关,这里给一份逐项核对清单
-  Future<void> _showBgGuide() async {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('通知与后台同步'),
-        content: const Text(
-          '让小组件在息屏、开机后也能自动同步：\n\n'
-          '1. 通知权限：系统设置 → 应用 → PiBuddy → 通知，允许通知（任务完成与决策卡提醒都走这里）\n'
-          '2. 自启动：iQOO / vivo 需在 设置 → 应用 → PiBuddy → 允许自启动，否则开机后小组件要等下次打开 App 才刷新\n'
-          '3. 后台耗电管理：设为「允许后台高耗电」或不限制，息屏后自动刷新才会继续\n'
-          '4. 多任务界面把 PiBuddy 下拉锁定，避免被一键清理\n\n'
-          '全部放开后，息屏时卡片约 1～2 分钟刷新一次；亮屏解锁会立即刷新。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('知道了'),
+          const SizedBox(height: 12),
+          Material(
+            color: p.stroke,
+            borderRadius: const BorderRadius.all(Radius.circular(T.rChip)),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: Row(
+                children: [
+                  for (final (m, icon, label, _) in opts)
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: seg,
+                        onTap: () => onModeChanged(m),
+                        child: AnimatedContainer(
+                          duration: T.durFast,
+                          curve: T.curve,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: mode == m ? thumb : Colors.transparent,
+                            borderRadius: seg,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                icon,
+                                size: 15,
+                                color: mode == m
+                                    ? cs.primary
+                                    : cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: T.fsMicro,
+                                    height: 1.2,
+                                    fontWeight: mode == m
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: mode == m
+                                        ? cs.primary
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -306,110 +493,167 @@ class _DesktopWidgetCardState extends State<_DesktopWidgetCard> {
       context,
       Column(
         children: [
-          _entryRow(
+          _themeBlock(context),
+          _hairline(context, indent: 6),
+          _switchRow(
             context,
-            Icons.dashboard_customize_outlined,
-            cs.primary,
-            '桌面小组件',
-            _count > 0
-                ? '已添加 $_count 个 · 支持 4×2 / 4×4 拖拽调节'
-                : '4×2 / 4×4 任务流、决策卡与快捷派活',
-            _onTap,
+            icon: Icons.vibration_outlined,
+            color: haptics ? cs.primary : null,
+            title: '触感反馈',
+            subtitle: '发送、删除等关键操作时轻微震动',
+            value: haptics,
+            onChanged: onHapticsChanged,
           ),
-          _hairline(context),
-          _entryRow(
-            context,
-            Icons.bug_report_outlined,
-            cs.secondary,
-            '小组件诊断',
-            '刷新失败、后台异常与自动重连记录',
-            _showDiag,
-          ),
-          _hairline(context),
-          _entryRow(
-            context,
-            Icons.notifications_active_outlined,
-            cs.tertiary,
-            '通知与后台同步',
-            '息屏、开机后自动刷新的系统设置清单',
-            _showBgGuide,
-          ),
+          if (showDesktopWidget) ...[
+            _hairline(context, indent: 52),
+            _entryRow(
+              context,
+              icon: Icons.dashboard_customize_outlined,
+              color: cs.primary,
+              title: '桌面小组件与后台',
+              subtitle: widgetCount > 0
+                  ? '任务流卡片、通知与保活设置'
+                  : '添加桌面卡片、后台保活与诊断',
+              trailing: widgetCount > 0
+                  ? _statusPill(
+                      context,
+                      '已添加 $widgetCount 个',
+                      color: cs.primary,
+                      bg: cs.primary.withValues(alpha: 0.13),
+                    )
+                  : null,
+              onTap: onOpenDesktopWidget,
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// 版本与更新(Android):server /api/version 扫 dl 目录自动推导;有新版时给下载按钮
-class _VersionCard extends StatelessWidget {
-  final Future<List<dynamic>> future;
-  final String serverUrl;
-  const _VersionCard({required this.future, required this.serverUrl});
+/// 诊断与关于组:错误日志(带实时计数)+ 版本与更新(非 Web)
+class _AboutCard extends StatelessWidget {
+  final int errorCount;
+  final VoidCallback onOpenLog;
+  final bool showVersion;
+  final bool verLoading;
+  final _VersionInfo? ver;
+  final VoidCallback onDownloadApk;
+  const _AboutCard({
+    required this.errorCount,
+    required this.onOpenLog,
+    required this.showVersion,
+    required this.verLoading,
+    required this.ver,
+    required this.onDownloadApk,
+  });
+
+  Widget _versionRow(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final info = ver;
+    final hasUpdate = info?.hasUpdate == true;
+    final subtitle = verLoading
+        ? '正在检查更新…'
+        : info == null
+        ? '无法获取版本信息'
+        : info.latest == null
+        ? '无法连接服务器检查更新'
+        : hasUpdate
+        ? 'v${info.current} → v${info.latest} 可用'
+        : '已是最新版本';
+
+    Widget? trailing;
+    if (verLoading) {
+      trailing = const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    } else if (hasUpdate) {
+      trailing = FilledButton.tonal(
+        onPressed: onDownloadApk,
+        style: FilledButton.styleFrom(
+          backgroundColor: cs.primaryContainer,
+          foregroundColor: cs.onPrimaryContainer,
+          side: BorderSide(color: cs.primary.withValues(alpha: 0.22)),
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: const Text(
+          '下载',
+          style: TextStyle(fontSize: T.fsMicro, fontWeight: FontWeight.w600),
+        ),
+      );
+    } else if (info != null) {
+      trailing = Text(
+        'v${info.current}',
+        style: TextStyle(
+          fontSize: T.fsMicro,
+          height: 1.3,
+          color: cs.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+      child: Row(
+        children: [
+          _iconBox(
+            context,
+            Icons.system_update_alt_outlined,
+            color: hasUpdate ? cs.primary : null,
+          ),
+          const SizedBox(width: 12),
+          _settingsLead('版本与更新', subtitle, cs),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing,
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final hasErr = errorCount > 0;
     return _card(
       context,
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: FutureBuilder(
-          future: future,
-          builder: (_, snap) {
-            if (!snap.hasData) {
-              return const SizedBox(
-                height: 20,
-                child: Center(
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              );
-            }
-            final cur = (snap.data![0] as PackageInfo).version;
-            final r = snap.data![1] as Map<String, dynamic>;
-            final lat = r['latest'] as String?;
-            final apk = r['apk'] as String?;
-            final newer = lat != null && isNewer(lat, cur);
-            return Row(
-              children: [
-                Icon(
-                  Icons.system_update_alt_outlined,
-                  size: 18,
-                  color: cs.onSurfaceVariant,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    lat == null
-                        ? '当前 v$cur · 无法获取最新版本'
-                        : newer
-                        ? '当前 v$cur · 最新 v$lat'
-                        : 'v$cur · 已是最新',
+      Column(
+        children: [
+          _entryRow(
+            context,
+            icon: Icons.report_outlined,
+            color: hasErr ? p.danger : null,
+            title: '错误日志',
+            subtitle: '连接中断与运行时报错记录',
+            trailing: hasErr
+                ? _statusPill(
+                    context,
+                    '$errorCount 条',
+                    color: p.dangerText,
+                    bg: p.danger.withValues(alpha: 0.14),
+                  )
+                : Text(
+                    '正常',
                     style: TextStyle(
-                      fontSize: T.fsBody,
+                      fontSize: T.fsMicro,
                       height: 1.3,
-                      color: cs.onSurface,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
-                ),
-                if (newer && apk != null)
-                  FilledButton.tonal(
-                    onPressed: () => launchUrl(
-                      Uri.parse('$serverUrl/dl/$apk'),
-                      mode: LaunchMode.externalApplication,
-                    ),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: const Text('下载'),
-                  ),
-              ],
-            );
-          },
-        ),
+            onTap: onOpenLog,
+          ),
+          if (showVersion) ...[
+            _hairline(context, indent: 52),
+            _versionRow(context),
+          ],
+        ],
       ),
     );
   }
