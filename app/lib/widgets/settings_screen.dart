@@ -26,6 +26,7 @@ part 'server_edit_page.dart';
 part 'server_edit_parts.dart';
 part 'server_manage_page.dart';
 part 'settings_sections.dart';
+part 'settings_summary.dart';
 
 // ---------------- 设置页(各子页共用的原子部件) ----------------
 
@@ -110,6 +111,7 @@ Widget _statusPill(
       height: 1.25,
       fontWeight: FontWeight.w600,
       color: color,
+      fontFeatures: const [FontFeature.tabularFigures()],
     ),
   ),
 );
@@ -244,6 +246,10 @@ class SettingsScreen extends StatefulWidget {
     this.packageProgress,
   });
 
+  /// 清空设置页「Pi 扩展」摘要内存缓存(测试隔离用)
+  @visibleForTesting
+  static void clearSummaryCache() => _ExtSummaryCache.clear();
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -256,6 +262,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _widgetCount = 0;
   _VersionInfo? _ver;
   bool _verLoading = !kIsWeb;
+  _ExtSummary? _summary;
+  int _summarySeq = 0;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -272,13 +280,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _init() async {
     final (list, active) = await ServerProfile.load();
     if (!mounted) return;
+    final key = _ExtSummaryCache.keyOf(widget.settings);
     setState(() {
       _servers = list;
       _activeId = active;
       _loaded = true;
+      _summary = _ExtSummaryCache.peek(key);
     });
     if (_isAndroid) unawaited(_reloadWidgetCount());
     if (!kIsWeb) unawaited(_loadVersion());
+    unawaited(_loadExtSummary());
+  }
+
+  /// 异步拉取「Pi 扩展」四项摘要;切服/改目录时通过序列号丢弃过期回包
+  Future<void> _loadExtSummary({bool force = false}) async {
+    final key = _ExtSummaryCache.keyOf(widget.settings);
+    final cached = _ExtSummaryCache.peek(key);
+    if (mounted && cached != _summary) setState(() => _summary = cached);
+    if (!force && _ExtSummaryCache.isFresh(key)) return;
+    final seq = ++_summarySeq;
+    final next = await _ExtSummaryCache.fetch(widget.settings);
+    if (!mounted || seq != _summarySeq) return;
+    if (next != _summary) setState(() => _summary = next);
   }
 
   Future<void> _reloadWidgetCount() async {
@@ -317,6 +340,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (act == null) return;
     if (haptic) Haptics.send();
     final prevUrl = widget.settings.serverUrl;
+    final prevToken = widget.settings.token;
+    final prevCwd = widget.settings.cwd;
     await ServerProfile.save(_servers, _activeId);
     widget.settings
       ..serverUrl = act.serverUrl
@@ -324,6 +349,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..cwd = act.cwd;
     if (!kIsWeb && prevUrl != act.serverUrl) {
       unawaited(_loadVersion());
+    }
+    if (prevUrl != act.serverUrl ||
+        prevToken != act.token ||
+        prevCwd != act.cwd) {
+      unawaited(_loadExtSummary(force: true));
     }
   }
 
@@ -451,78 +481,98 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _openMcp(BuildContext context) =>
-      _openList(context, 'MCP 服务器', (api) async {
-        final r = await api.get('/api/mcp');
-        return [
-          for (final s in (r['servers'] ?? []) as List)
-            (s['name'] as String, '${s['type']} · ${s['detail'] ?? ''}'),
-        ];
-      });
+  Future<void> _openMcp(BuildContext context) async {
+    await _openList(context, 'MCP 服务器', (api) async {
+      final r = await api.get('/api/mcp');
+      return [
+        for (final s in (r['servers'] ?? []) as List)
+          (s['name'] as String, '${s['type']} · ${s['detail'] ?? ''}'),
+      ];
+    });
+    if (mounted) unawaited(_loadExtSummary(force: true));
+  }
 
   // Skill 管理页自带启停/详情/新建,不走通用只读列表;cwd 取设置页当前工作区(项目视图针对它)
-  void _openSkills(BuildContext context) => Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => SkillManagePage(
-        settings: widget.settings,
-        onPrefill: widget.onPrefill,
-        onOpenPackages: () => _openPackages(context),
-      ),
-    ),
-  );
-
-  // Pi 包管理页:列表、检查更新、单包/全部更新与进度回显
-  void _openPackages(BuildContext context) => Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => PackageManagePage(
-        settings: widget.settings,
-        progressStream: widget.packageProgress,
-      ),
-    ),
-  );
-
-  void _openExtensions(BuildContext context) =>
-      _openList(context, '插件', (api) async {
-        final r = await api.get('/api/extensions');
-        return [
-          // 行副标题:来源徽标 + 工具/命令计数;加载报错的插件单列一行(path + 错误)
-          for (final e in (r['extensions'] ?? []) as List)
-            (
-              e['name'] as String? ?? '(未名)',
-              [
-                e['scope'] == 'project' ? '项目' : '全局',
-                if ((e['tools'] as List? ?? const []).isNotEmpty)
-                  '${(e['tools'] as List).length} 工具',
-                if ((e['commands'] as List? ?? const []).isNotEmpty)
-                  '${(e['commands'] as List).length} 命令',
-              ].join(' · '),
-            ),
-          for (final e in (r['errors'] ?? []) as List)
-            (
-              e['path'] as String? ?? '(未知)',
-              '加载失败: ${e['error'] as String? ?? ''}',
-            ),
-        ];
-      });
-
-  void _openList(
-    BuildContext context,
-    String title,
-    Future<List<(String, String)>> Function(Api api) fetch,
-  ) {
-    Navigator.push(
+  Future<void> _openSkills(BuildContext context) async {
+    await Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => _AssetListPage(
+        builder: (_) => SkillManagePage(
           settings: widget.settings,
-          title: title,
-          fetch: fetch,
+          onPrefill: widget.onPrefill,
+          onOpenPackages: () => _openPackages(context),
         ),
       ),
     );
+    if (mounted) unawaited(_loadExtSummary(force: true));
   }
+
+  // Pi 包管理页:列表、检查更新、单包/全部更新与进度回显
+  Future<void> _openPackages(BuildContext context) async {
+    final key = _ExtSummaryCache.keyOf(widget.settings);
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PackageManagePage(
+          settings: widget.settings,
+          progressStream: widget.packageProgress,
+          onUpdatesChecked: (n) {
+            final updated = _ExtSummaryCache.setPackagesUpdatable(key, n);
+            if (mounted && _ExtSummaryCache.keyOf(widget.settings) == key) {
+              setState(
+                () => _summary = updated ?? _summary?.withPackagesUpdatable(n),
+              );
+            }
+          },
+        ),
+      ),
+    );
+    if (mounted) unawaited(_loadExtSummary(force: true));
+  }
+
+  Future<void> _openExtensions(BuildContext context) async {
+    final q = widget.settings.cwd.isEmpty
+        ? null
+        : <String, String>{'cwd': widget.settings.cwd};
+    await _openList(context, '插件', (api) async {
+      final r = await api.get('/api/extensions', q);
+      return [
+        // 行副标题:来源徽标 + 工具/命令计数;加载报错的插件单列一行(path + 错误)
+        for (final e in (r['extensions'] ?? []) as List)
+          (
+            e['name'] as String? ?? '(未名)',
+            [
+              e['scope'] == 'project' ? '项目' : '全局',
+              if ((e['tools'] as List? ?? const []).isNotEmpty)
+                '${(e['tools'] as List).length} 工具',
+              if ((e['commands'] as List? ?? const []).isNotEmpty)
+                '${(e['commands'] as List).length} 命令',
+            ].join(' · '),
+          ),
+        for (final e in (r['errors'] ?? []) as List)
+          (
+            e['path'] as String? ?? '(未知)',
+            '加载失败: ${e['error'] as String? ?? ''}',
+          ),
+      ];
+    });
+    if (mounted) unawaited(_loadExtSummary(force: true));
+  }
+
+  Future<void> _openList(
+    BuildContext context,
+    String title,
+    Future<List<(String, String)>> Function(Api api) fetch,
+  ) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => _AssetListPage(
+        settings: widget.settings,
+        title: title,
+        fetch: fetch,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -551,6 +601,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _section(context, 'Pi 扩展'),
               _ExtensionsCard(
+                summary: _summary,
                 onOpenSkills: () => _openSkills(context),
                 onOpenPackages: () => _openPackages(context),
                 onOpenMcp: () => _openMcp(context),

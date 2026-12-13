@@ -135,11 +135,13 @@ class PackageManagePage extends StatefulWidget {
   final Api? api; // 测试注入;缺省按 settings 新建
   final Stream<Map<String, dynamic>>?
   progressStream; // 全局 SSE 转发的 package_progress 流
+  final ValueChanged<int?>? onUpdatesChecked; // 回写设置页摘要里的可更新包数;null=清旧值
   const PackageManagePage({
     super.key,
     required this.settings,
     this.api,
     this.progressStream,
+    this.onUpdatesChecked,
   });
 
   @override
@@ -223,6 +225,9 @@ class _PackageManagePageState extends State<PackageManagePage> {
         _checkingUpdates = false;
         if (updates) _checkedUpdates = next.updatesError == null && !next.offline;
       });
+      if (updates && next.updatesError == null && !next.offline) {
+        widget.onUpdatesChecked?.call(next.availableUpdates);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -296,6 +301,11 @@ class _PackageManagePageState extends State<PackageManagePage> {
         _bannerText = summary;
         _bannerError = false;
       });
+      widget.onUpdatesChecked?.call(
+        source == null
+            ? 0
+            : (_checkedUpdates ? merged.availableUpdates : null),
+      );
     } catch (e) {
       if (!mounted) return;
       final msg = _errMsg(e);
@@ -335,6 +345,7 @@ class _PackageManagePageState extends State<PackageManagePage> {
         _bannerText = '已安装: $name';
         _bannerError = false;
       });
+      widget.onUpdatesChecked?.call(null);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -368,6 +379,7 @@ class _PackageManagePageState extends State<PackageManagePage> {
         _bannerText = '已卸载: ${pkg.name}';
         _bannerError = false;
       });
+      widget.onUpdatesChecked?.call(null);
     } catch (e) {
       if (!mounted) return;
       setState(() {

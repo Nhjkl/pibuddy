@@ -322,16 +322,85 @@ class _ConnectionCard extends StatelessWidget {
 
 /// Pi 扩展组:高频可管理项在前(Skill / Pi 包),只读查看项在后(MCP / 插件)
 class _ExtensionsCard extends StatelessWidget {
+  final _ExtSummary? summary;
   final VoidCallback onOpenSkills;
   final VoidCallback onOpenPackages;
   final VoidCallback onOpenMcp;
   final VoidCallback onOpenExtensions;
   const _ExtensionsCard({
+    required this.summary,
     required this.onOpenSkills,
     required this.onOpenPackages,
     required this.onOpenMcp,
     required this.onOpenExtensions,
   });
+
+  Widget _countText(BuildContext context, String text) => Text(
+    text,
+    style: TextStyle(
+      fontSize: T.fsMicro,
+      height: 1.3,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+  );
+
+  Widget? _skillsTrailing(BuildContext context) {
+    final total = summary?.skillsTotal;
+    if (total == null) return null;
+    final enabled = summary?.skillsEnabled ?? total;
+    if (total == 0) return _countText(context, '0 个');
+    if (enabled < total) return _countText(context, '$enabled/$total 启用');
+    return _countText(context, '$total 个');
+  }
+
+  Widget? _packagesTrailing(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final upd = summary?.packagesUpdatable ?? 0;
+    if (upd > 0) {
+      return _statusPill(
+        context,
+        '$upd 个可更新',
+        color: cs.primary,
+        bg: cs.primary.withValues(alpha: 0.13),
+      );
+    }
+    final fails = summary?.packagesFailures ?? 0;
+    if (fails > 0) {
+      return _statusPill(
+        context,
+        '$fails 个异常',
+        color: p.warn,
+        bg: p.warn.withValues(alpha: 0.14),
+      );
+    }
+    final total = summary?.packagesTotal;
+    if (total == null) return null;
+    return _countText(context, '$total 个');
+  }
+
+  Widget? _mcpTrailing(BuildContext context) {
+    final count = summary?.mcpCount;
+    if (count == null) return null;
+    return _countText(context, count == 0 ? '未配置' : '$count 个');
+  }
+
+  Widget? _extTrailing(BuildContext context) {
+    final p = context.palette;
+    final errs = summary?.extensionsErrors ?? 0;
+    if (errs > 0) {
+      return _statusPill(
+        context,
+        '$errs 个报错',
+        color: p.dangerText,
+        bg: p.danger.withValues(alpha: 0.14),
+      );
+    }
+    final count = summary?.extensionsCount;
+    if (count == null) return null;
+    return _countText(context, '$count 个');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -346,6 +415,7 @@ class _ExtensionsCard extends StatelessWidget {
             color: cs.secondary,
             title: 'Skill 管理',
             subtitle: '启停、详情与新建',
+            trailing: _skillsTrailing(context),
             onTap: onOpenSkills,
           ),
           _hairline(context, indent: 52),
@@ -355,6 +425,7 @@ class _ExtensionsCard extends StatelessWidget {
             color: cs.primary,
             title: 'Pi 包管理',
             subtitle: '已装 npm / git / 本地包与更新',
+            trailing: _packagesTrailing(context),
             onTap: onOpenPackages,
           ),
           _hairline(context, indent: 52),
@@ -363,6 +434,7 @@ class _ExtensionsCard extends StatelessWidget {
             icon: Icons.extension_outlined,
             title: 'MCP 服务器',
             subtitle: '模型可调用的外部工具服务',
+            trailing: _mcpTrailing(context),
             onTap: onOpenMcp,
           ),
           _hairline(context, indent: 52),
@@ -371,6 +443,7 @@ class _ExtensionsCard extends StatelessWidget {
             icon: Icons.widgets_outlined,
             title: '插件',
             subtitle: '已加载的扩展插件与加载报错',
+            trailing: _extTrailing(context),
             onTap: onOpenExtensions,
           ),
         ],

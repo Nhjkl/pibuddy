@@ -17,6 +17,7 @@ void main() {
   setUp(() {
     initTestEnv();
     ErrorLog.entries.clear();
+    SettingsScreen.clearSummaryCache();
     appThemeMode.value = ThemeMode.dark;
     Haptics.enabled = true;
     PackageInfo.setMockInitialValues(
@@ -224,4 +225,259 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets('Pi 扩展异步摘要显示计数/异常/可更新，切服后自动更新', (tester) async {
+    final srvA = (await tester.runAsync(() => FakeServer.start()))!;
+    final srvB = (await tester.runAsync(() => FakeServer.start()))!;
+    addTearDown(() async {
+      await tester.runAsync(() => srvA.close());
+      await tester.runAsync(() => srvB.close());
+    });
+
+    // 服务器 A:3/4 skill 启用,2 个包(查更新时有 1 个可更新),2 个 MCP,1 个插件 + 1 个报错
+    srvA.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
+      'latest': '1.2.100',
+      'apk': 'PiBuddy-v1.2.100.apk',
+    });
+    srvA.routes['GET /api/skills'] = (req, _) => FakeServer.json(req, {
+      'skills': [
+        {'name': 'a', 'enabled': true, 'valid': true},
+        {'name': 'b', 'enabled': true, 'valid': true},
+        {'name': 'c', 'enabled': true, 'valid': true},
+        {'name': 'd', 'enabled': false, 'valid': true},
+      ],
+    });
+    srvA.routes['GET /api/packages'] = (req, _) {
+      final hasUpd = req.uri.queryParameters['updates'] == '1';
+      return FakeServer.json(req, {
+        'packages': [
+          {
+            'source': 'npm:pkg-a',
+            'name': 'pkg-a',
+            'scope': 'user',
+            'installed': true,
+            'version': '1.0.0',
+            'skills': 1,
+            'extensions': 0,
+            if (hasUpd) 'update': {'displayName': 'pkg-a@1.1.0'},
+          },
+          {
+            'source': 'npm:pkg-b',
+            'name': 'pkg-b',
+            'scope': 'user',
+            'installed': true,
+            'version': '2.0.0',
+            'skills': 0,
+            'extensions': 1,
+          },
+        ],
+        'failures': [],
+        'offline': false,
+        'cwd': '/work/a',
+      });
+    };
+    srvA.routes['GET /api/mcp'] = (req, _) => FakeServer.json(req, {
+      'servers': [
+        {'name': 'figma', 'type': 'http', 'detail': 'https://mcp.figma.com'},
+        {'name': 'chrome', 'type': 'stdio', 'detail': 'npx chrome'},
+      ],
+    });
+    srvA.routes['GET /api/extensions'] = (req, _) => FakeServer.json(req, {
+      'extensions': [
+        {'name': 'ext-1', 'scope': 'global', 'tools': [], 'commands': []},
+      ],
+      'errors': [
+        {'path': '/bad.ts', 'error': 'syntax error'},
+      ],
+    });
+
+    // 服务器 B:全部启用 2 个 skill,0 包 + 1 异常,0 MCP,3 插件无错
+    srvB.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
+      'latest': '1.2.100',
+      'apk': 'PiBuddy-v1.2.100.apk',
+    });
+    srvB.routes['GET /api/skills'] = (req, _) => FakeServer.json(req, {
+      'skills': [
+        {'name': 'x', 'enabled': true, 'valid': true},
+        {'name': 'y', 'enabled': true, 'valid': true},
+      ],
+    });
+    srvB.routes['GET /api/packages'] = (req, _) => FakeServer.json(req, {
+      'packages': [],
+      'failures': [
+        {'source': 'npm:broken', 'scope': 'user', 'message': 'missing'},
+      ],
+      'offline': false,
+      'cwd': '/work/b',
+    });
+    srvB.routes['GET /api/mcp'] = (req, _) => FakeServer.json(req, {
+      'servers': [],
+    });
+    srvB.routes['GET /api/extensions'] = (req, _) => FakeServer.json(req, {
+      'extensions': [
+        {'name': 'e1', 'scope': 'global'},
+        {'name': 'e2', 'scope': 'global'},
+        {'name': 'e3', 'scope': 'project'},
+      ],
+      'errors': [],
+    });
+
+    final s1 = ServerProfile(
+      id: 'srv_a',
+      name: '机器 A',
+      serverUrl: srvA.baseUrl,
+      token: 'tok',
+      cwd: '/work/a',
+    );
+    final s2 = ServerProfile(
+      id: 'srv_b',
+      name: '机器 B',
+      serverUrl: srvB.baseUrl,
+      token: 'tok',
+      cwd: '/work/b',
+    );
+    await ServerProfile.save([s1, s2], 'srv_a');
+    final settings = Settings(
+      serverUrl: srvA.baseUrl,
+      token: 'tok',
+      cwd: s1.cwd,
+    );
+
+    await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
+    await settleAsync(tester);
+
+    expect(find.text('3/4 启用'), findsOneWidget);
+    expect(find.text('2 个'), findsNWidgets(2)); // Pi 包 2 个 + MCP 2 个
+    expect(find.text('1 个报错'), findsOneWidget);
+    // 默认打开设置页不得自动发 updates=1 联网查更新
+    expect(
+      srvA.hits.where((h) => h.contains('updates=1')),
+      isEmpty,
+    );
+
+    // 进 Pi 包管理页手动点「检查更新」,返回后「Pi 包管理」行应显示「1 个可更新」胶囊
+    await tester.tap(find.text('Pi 包管理'));
+    await settleAsync(tester);
+    await tester.tap(find.byTooltip('检查更新'));
+    await settleAsync(tester);
+    await tester.pageBack();
+    await settleAsync(tester);
+    expect(find.text('1 个可更新'), findsOneWidget);
+
+    // 切换到服务器 B 后,四项摘要切到 B 的结果
+    await tester.tap(find.text('切换或管理服务器'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('机器 B'));
+    await settleAsync(tester);
+    await tester.pageBack();
+    await settleAsync(tester);
+
+    expect(find.text('2 个'), findsOneWidget); // Skill 2/2 启用
+    expect(find.text('1 个异常'), findsOneWidget); // Pi 包 failure
+    expect(find.text('未配置'), findsOneWidget); // MCP 0
+    expect(find.text('3 个'), findsOneWidget); // 插件 3
+    expect(find.text('1 个可更新'), findsNothing);
+  });
+
+  testWidgets('编辑服务器子页:URL 校验拦截测试与浏览、测试成功/失败与改字段重置状态', (
+    tester,
+  ) async {
+    final srv = (await tester.runAsync(() => FakeServer.start()))!;
+    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    var failHealth = false;
+    srv.routes['GET /api/health'] = (req, _) {
+      if (failHealth) {
+        return FakeServer.json(req, {'error': 'unauthorized'}, status: 401);
+      }
+      return FakeServer.json(req, {'ok': true});
+    };
+
+    final profile = ServerProfile(
+      id: 'srv_new',
+      name: '',
+      serverUrl: 'not-a-url',
+      token: 'tok',
+      cwd: '/work',
+    );
+    bool? savedResult;
+
+    await tester.pumpWidget(
+      wrap(
+        Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  savedResult = await Navigator.push<bool>(
+                    ctx,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          ServerEditPage(profile: profile, isNew: true),
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('添加服务器'), findsOneWidget);
+    expect(find.text('连接信息'), findsOneWidget);
+    expect(find.text('默认工作目录'), findsOneWidget);
+
+    // 非法地址点「测试」先走内联校验,不发请求
+    await tester.tap(find.text('测试'));
+    await tester.pumpAndSettle();
+    expect(find.text('地址需以 http:// 或 https:// 开头'), findsOneWidget);
+    expect(srv.hitsOf('GET', '/api/health'), 0);
+
+    // 非法地址点「浏览服务器目录」也拦截,不进目录页
+    await tester.ensureVisible(find.text('浏览服务器目录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('浏览服务器目录'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加服务器'), findsOneWidget);
+
+    // 改为合法地址并测试连接 → 显示「连接成功」与耗时胶囊
+    final urlField = find.widgetWithText(TextField, '服务器地址');
+    await tester.ensureVisible(urlField);
+    await tester.enterText(urlField, srv.baseUrl);
+    await tester.pumpAndSettle();
+    expect(find.text('地址需以 http:// 或 https:// 开头'), findsNothing);
+
+    await tester.tap(find.text('测试'));
+    await settleAsync(tester);
+    expect(find.text('连接成功'), findsOneWidget);
+    expect(find.textContaining('ms'), findsOneWidget);
+    expect(find.text('重测'), findsOneWidget);
+
+    // 修改令牌后,旧的「连接成功」自动重置回空闲态
+    final tokenField = find.widgetWithText(TextField, '访问令牌 (Token)');
+    await tester.enterText(tokenField, 'bad-tok');
+    await tester.pumpAndSettle();
+    expect(find.text('连接成功'), findsNothing);
+    expect(find.text('测试连接'), findsOneWidget);
+
+    // 令牌错误 → 显示友好报错与「重试」
+    failHealth = true;
+    await tester.tap(find.text('测试'));
+    await settleAsync(tester);
+    expect(find.text('连接失败'), findsOneWidget);
+    expect(find.textContaining('令牌校验失败'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+
+    // 保存时名称为空自动取 host 回填
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(savedResult, isTrue);
+    expect(profile.name, '127.0.0.1');
+    expect(profile.serverUrl, srv.baseUrl);
+    expect(profile.token, 'bad-tok');
+    expect(profile.cwd, '/work');
+  });
 }
