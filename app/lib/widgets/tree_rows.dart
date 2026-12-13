@@ -224,8 +224,12 @@ extension _TreeRows on _TreeSheetState {
       topRight: Radius.circular(T.rCard),
       bottomRight: Radius.circular(T.rCard),
     );
-    if (_selecting) return _sessPickRow(s, cs, radius);
-    return _treeChild(
+    if (_selecting) {
+      return _Dissolving(dying: _dying.contains(s.id), child: _sessPickRow(s, cs, radius));
+    }
+    return _Dissolving(
+      dying: _dying.contains(s.id),
+      child: _treeChild(
       child: _slideDelete(
         key: ValueKey('sess-${s.id}'),
         onDismiss: () => _deleteOne(s),
@@ -283,7 +287,7 @@ extension _TreeRows on _TreeSheetState {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _loadingRow(WorkspaceInfo w) => _treeChild(

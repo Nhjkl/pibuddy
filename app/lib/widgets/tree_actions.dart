@@ -319,13 +319,17 @@ extension _TreeActions on _TreeSheetState {
     );
     if (ok != true || !mounted) return;
     Haptics.alert();
+    _refresh(() => _dying.add(s.id)); // 先播消散;接口与动画并行,都收尾了才移除数据
+    final settled = Future<void>.delayed(T.durDissolve);
     try {
       final cwd = s.cwd.isEmpty ? c.settings.cwd : s.cwd;
       await c.api!.delete(
         '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(cwd)}',
       );
+      await settled; // 高度塌缩归零后再移除,邻行不跳变
       if (!mounted) return;
       _refresh(() {
+        _dying.remove(s.id);
         _sessions.updateAll((_, v) => v.where((x) => x.id != s.id).toList());
       });
       if (s.id == c.sessionId) {
@@ -334,7 +338,9 @@ extension _TreeActions on _TreeSheetState {
       }
     } catch (e) {
       ErrorLog.add('delete failed: $e');
-      if (mounted) toast(context, '删除「${s.name}」失败', error: true);
+      if (!mounted) return;
+      _refresh(() => _dying.remove(s.id)); // 删失败:行从消散中复原
+      toast(context, '删除「${s.name}」失败', error: true);
     }
   }
 
@@ -411,6 +417,13 @@ extension _TreeActions on _TreeSheetState {
     );
     if (ok != true || !mounted) return;
     Haptics.alert();
+    _refresh(() {
+      // 先整体播消散并退出多选(行恢复普通样式散掉);接口并行,动画收尾后才移除数据
+      _dying.addAll(list.map((s) => s.id));
+      _selecting = false;
+      _sel.clear();
+    });
+    final settled = Future<void>.delayed(T.durDissolve);
     final gone = <String>{};
     var failed = 0;
     await Future.wait([
@@ -428,13 +441,14 @@ extension _TreeActions on _TreeSheetState {
           }
         }(),
     ]);
+    await settled;
     if (!mounted) return;
     _refresh(() {
       _sessions.updateAll(
         (_, v) => v.where((x) => !gone.contains(x.id)).toList(),
       );
-      _selecting = false;
-      _sel.clear();
+      // 删掉的随行移出 dying;失败的撒掉标记,行从消散中复原
+      _dying.removeAll(list.map((s) => s.id));
     });
     unawaited(_reload(silent: true)); // 会话数变了:刷新各工作区计数
     if (list.any((s) => s.id == c.sessionId && gone.contains(s.id))) {

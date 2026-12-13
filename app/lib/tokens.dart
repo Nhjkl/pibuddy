@@ -433,6 +433,7 @@ abstract final class T {
   // ---- motion:按动作选参数 ----
   static const durFast = Duration(milliseconds: 150); // 按下、选中
   static const durBase = Duration(milliseconds: 220); // 展开、折叠、chip 切换、面板弹层
+  static const durDissolve = Duration(milliseconds: 380); // 消散:删除确认后行淡出模糊塌缩
   static const curve = Curves.easeOutCubic;
   static const curveSpring = Curves.easeOutBack; // 只用于小物件的过冲
 }

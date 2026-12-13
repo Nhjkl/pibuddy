@@ -21,6 +21,7 @@ class _FakeApi extends Api {
   final renameCalls = <Map<String, dynamic>>[];
   final openCalls = <Map<String, dynamic>>[];
   final deleteCalls = <String>[];
+  final failDelete = <String>{}; // 命中即抛:删失败复原的用例用
   final Set<String> purged = {};
   int clearDeleted = 3;
   int clearSkipped = 0;
@@ -160,6 +161,7 @@ class _FakeApi extends Api {
   @override
   Future<Map<String, dynamic>> delete(String path, [Duration timeout = const Duration(seconds: 10)]) async {
     deleteCalls.add(path);
+    if (failDelete.contains(path)) throw Exception('stub boom');
     return {};
   }
 }
@@ -486,6 +488,45 @@ void main() {
     expect(find.text('登录页 UI'), findsOneWidget); // 未选的不动
     expect(find.text('登录页调试'), findsOneWidget);
     expect(find.text('添加工作区'), findsOneWidget); // 已退出多选
+    await close(tester);
+  });
+
+  testWidgets('单删:确认后接口并行发出,行消散播完(高度塌缩)才真正移除', (tester) async {
+    final (_, api) = await pump(tester);
+    await open(tester);
+    await settle(tester);
+    await tester.longPress(find.text('发版流程'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除')); // 动作菜单
+    await tester.pumpAndSettle();
+    expect(find.text('删除会话'), findsOneWidget); // 确认框
+    await tester.tap(find.text('删除')); // 确认
+    await tester.pump(); // 关确认框
+    await tester.pump(const Duration(milliseconds: 200)); // 消散中段
+    expect(
+      api.deleteCalls,
+      ['/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a'], // 接口不等待动画
+    );
+    expect(find.text('发版流程'), findsOneWidget); // 数据还在,行正在消散
+    await tester.pumpAndSettle(); // 动画收尾 → 移除数据
+    expect(find.text('发版流程'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('单删失败:行从消散中反向复原,不发移除', (tester) async {
+    final (_, api) = await pump(tester);
+    api.failDelete.add('/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a');
+    await open(tester);
+    await settle(tester);
+    await tester.longPress(find.text('发版流程'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle(); // 反向复原 + 失败 toast
+    expect(api.deleteCalls, hasLength(1));
+    expect(find.text('发版流程'), findsOneWidget); // 行原样回来
+    expect(find.textContaining('删除「发版流程」失败'), findsOneWidget);
     await close(tester);
   });
 }
