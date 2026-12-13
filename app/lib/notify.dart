@@ -21,7 +21,10 @@ class Notifier {
   static Future<void> init() async {
     if (!_androidReady) return;
     try {
-      await _widgetCh.invokeMethod<void>('requestNotifPermission');
+      // 超时保险:首帧前的原生调用绝不允许无限挂起(原生分支漏回 result 就是黑屏)
+      await _widgetCh
+          .invokeMethod<void>('requestNotifPermission')
+          .timeout(const Duration(seconds: 3));
     } catch (_) {} // 通知不可用不影响聊天
   }
 

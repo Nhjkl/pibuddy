@@ -171,7 +171,10 @@ class MainActivity : FlutterActivity() {
                         if (title.isNotBlank()) AskNotifier.showRunDone(applicationContext, title, body)
                         result.success(null)
                     }
-                    "requestNotifPermission" -> AskNotifier.requestPermission(this)
+                    "requestNotifPermission" -> {
+                        AskNotifier.requestPermission(this)
+                        result.success(null) // 授权弹窗异步回条,不阻塞 Flutter 侧等待(main.dart 首帧前 await 这里,不回会黑屏)
+                    }
                     else -> result.notImplemented()
                 }
             }

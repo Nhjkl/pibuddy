@@ -77,6 +77,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 
 ## 已知未做 / 约束
 - **约束**:pi SDK 的 `AgentSession.dispose()` 返回 undefined(非 promise),绝不能在返回值上链 `.catch`——TTL 回收器曾因此把进程崩死(2026-12-05,44be9610 修复);`modules_test.mjs` + `lib.test.mjs` 静态扫描全部 `server/*.mjs` 禁止 dispose() 后直接链方法
+- **约束**:systemd-run 瞬态单元不继承 shell PATH(无 mise shims),单元里跑 node/npm/flutter 要显式 `export PATH=/home/sean/.local/share/mise/shims:$PATH`(2026-12-13 pibuddy-wrapup 自动验证因此空跑)
 - **约束**:本会话/任何 AI session 都可能跑在 PiBuddy 服务进程里,不要 `systemctl restart pibuddy`;服务端改动用 `PIBUDDY_PORT=8799 PIBUDDY_TOKEN=x node index.mjs` 另起实例验证
 - 代码块横向滚动:手指从代码**文字**上起手的横向拖动不滚动代码块——SelectableText 的 TapAndHorizontalDragGestureRecognizer 赢了 arena(text_selection.dart onDragSelectionStart 对所有指针类型都接),只有从留白起手才滚。要修可考虑未聚焦时暂不启用交互选择,或用 RawGesture 拦截
 - GET messages 的 simplify 增量缓存温路径 0.032ms/GET,但仍是全历史扫描——真正的分页/分段加载未做
