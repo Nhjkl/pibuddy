@@ -184,8 +184,8 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
                   color: cs.primary,
                   title: _count > 0 ? '再添加一个桌面小组件' : '添加桌面小组件',
                   subtitle: _count > 0
-                      ? '支持 4×2 / 4×4 拖拽调节大小'
-                      : '4×2 / 4×4 任务流、决策卡与快捷派活',
+                      ? '支持 4×2 / 4×4 拖拽调节，自动跟随当前主题配色'
+                      : '4×2 / 4×4 任务流、决策卡与快捷派活，随主题配色变化',
                   trailing: _count > 0
                       ? _statusPill(
                           context,

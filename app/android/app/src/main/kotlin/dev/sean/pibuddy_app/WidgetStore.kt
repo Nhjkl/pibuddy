@@ -18,6 +18,11 @@ data class WidgetConfig(
         get() = serverUrl.isNotBlank() && token.isNotBlank()
 }
 
+data class WidgetThemePref(
+    val colorTheme: String, // deep_space | graphite | celadon | atelier
+    val themeMode: String, // dark | light | system
+)
+
 data class WidgetSessionState(
     val id: String,
     val name: String, // 会话标题(主标题)
@@ -112,6 +117,8 @@ object WidgetStore {
     private const val KEY_VERIFY_AT = "verify_at" // elapsedRealtime:横幅后核实服务的最短刷新时刻
     private const val KEY_RECENT_PROMPTS = "recent_prompts" // {cwd: [最近派发的指令]}
     private const val RECENT_PROMPTS_MAX = 8
+    private const val KEY_COLOR_THEME = "color_theme"
+    private const val KEY_THEME_MODE = "theme_mode"
 
     /**
      * 离线自动重连阶梯:4s → 8s → 16s → 32s → 64s → 2m → 5m(封顶;手动刷新与恢复在线时归零)。
@@ -270,6 +277,30 @@ object WidgetStore {
             serverUrl = p.getString(KEY_URL, "") ?: "",
             token = p.getString(KEY_TOKEN, "") ?: "",
             cwd = p.getString(KEY_CWD, "") ?: "",
+        )
+    }
+
+    fun saveTheme(ctx: Context, colorTheme: String, themeMode: String) {
+        val ct = when (colorTheme.trim()) {
+            "graphite", "celadon", "atelier", "deep_space" -> colorTheme.trim()
+            else -> "deep_space"
+        }
+        val tm = when (themeMode.trim()) {
+            "dark", "light", "system" -> themeMode.trim()
+            else -> "dark"
+        }
+        prefs(ctx).edit()
+            .putString(KEY_COLOR_THEME, ct)
+            .putString(KEY_THEME_MODE, tm)
+            .apply()
+    }
+
+    fun loadTheme(ctx: Context): WidgetThemePref {
+        val p = prefs(ctx)
+        // 未同步前沿用系统深浅,App 启动后立即同步用户实际选择的配色与明暗模式
+        return WidgetThemePref(
+            colorTheme = p.getString(KEY_COLOR_THEME, "deep_space") ?: "deep_space",
+            themeMode = p.getString(KEY_THEME_MODE, "system") ?: "system",
         )
     }
 

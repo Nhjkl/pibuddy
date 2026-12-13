@@ -1,18 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「确认停止?」按钮底:淡红底 + 红描边,与推荐项高亮(青色)区分开,避免把危险动作做成主 CTA -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
-            <corners android:radius="9dp" />
-            <solid android:fillColor="@color/widget_danger_fill_pressed" />
+            <solid android:color="@color/widget_danger_fill_pressed" />
             <stroke android:width="1dp" android:color="@color/widget_danger_stroke" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="9dp" />
-            <solid android:fillColor="@color/widget_danger_fill" />
+            <solid android:color="@color/widget_danger_fill" />
             <stroke android:width="1dp" android:color="@color/widget_danger_stroke" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
 </selector>

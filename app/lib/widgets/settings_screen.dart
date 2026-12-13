@@ -259,6 +259,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _activeId = '';
   bool _loaded = false;
   late ThemeMode _mode = appThemeMode.value;
+  late AppColorTheme _colorTheme = appColorTheme.value;
   int _widgetCount = 0;
   _VersionInfo? _ver;
   bool _verLoading = !kIsWeb;
@@ -445,6 +446,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _mode = m);
     appThemeMode.value = m;
     await Store.instance.setString(K.themeMode, themeModeKey(m));
+    WidgetSync.syncTheme(colorTheme: _colorTheme, themeMode: m);
+  }
+
+  Future<void> _setColorTheme(AppColorTheme t) async {
+    if (t == _colorTheme) return;
+    Haptics.light();
+    setState(() => _colorTheme = t);
+    appColorTheme.value = t;
+    await Store.instance.setString(K.colorTheme, colorThemeKey(t));
+    WidgetSync.syncTheme(colorTheme: t, themeMode: _mode);
   }
 
   Future<void> _toggleHaptics(bool v) async {
@@ -611,6 +622,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _ExperienceCard(
                 mode: _mode,
                 onModeChanged: _setMode,
+                colorTheme: _colorTheme,
+                onColorThemeChanged: _setColorTheme,
                 haptics: Haptics.enabled,
                 onHapticsChanged: _toggleHaptics,
                 showDesktopWidget: _isAndroid,

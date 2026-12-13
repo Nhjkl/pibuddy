@@ -53,6 +53,7 @@ class QuickPromptActivity : Activity() {
     // 半透明窗口(translucent)下 adjustResize 不生效:键盘会直接盖住浮层。
     // API 30+ 直接取 IME inset 把浮层顶起;更老系统退回比较根布局可见高度变化。
     private var rootHeight = 0
+    private var currentTheme: WidgetThemePack = WidgetTheme.defaultPack
     private val insetListener = View.OnApplyWindowInsetsListener { _, insets ->
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
@@ -130,6 +131,7 @@ class QuickPromptActivity : Activity() {
         wsBadge = findViewById(R.id.qp_workspace)
         wsScroll = findViewById(R.id.qp_ws_scroll)
         wsRow = findViewById(R.id.qp_ws_row)
+        applyTheme()
 
         showWorkspaceLabel()
         wsBadge.setOnClickListener { toggleWorkspaceDrawer() }
@@ -182,6 +184,35 @@ class QuickPromptActivity : Activity() {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showSoftInput(inputView, InputMethodManager.SHOW_IMPLICIT)
         }, 60)
+    }
+
+    /** 浮层色板跟随桌面小组件主题(与卡片本体同一套 WidgetThemePack) */
+    private fun applyTheme() {
+        val t = WidgetTheme.resolve(this)
+        currentTheme = t
+        sheet.setBackgroundResource(t.quickCardBg)
+        findViewById<View>(R.id.qp_handle).setBackgroundResource(t.handleBg)
+        findViewById<TextView>(R.id.qp_title).apply {
+            setTextColor(getColor(t.ink))
+        }
+        wsBadge.setTextColor(getColor(t.statusRunning))
+        wsBadge.setBackgroundResource(t.badgeRunning)
+        inputView.setTextColor(getColor(t.ink))
+        inputView.setHintTextColor(getColor(t.inkFaint))
+        inputView.setBackgroundResource(t.inputBg)
+        sendBtn.setTextColor(getColor(t.accentInk))
+        sendBtn.setBackgroundResource(t.sendBg)
+        statusView.setTextColor(getColor(t.statusAsk))
+        findViewById<TextView>(R.id.qp_cancel).apply {
+            setTextColor(getColor(t.inkMuted))
+            setBackgroundResource(t.chipBg)
+        }
+        findViewById<TextView>(R.id.qp_open_app).apply {
+            setTextColor(getColor(t.inkMuted))
+            setBackgroundResource(t.chipBg)
+        }
+        findViewById<TextView>(R.id.qp_hint).setTextColor(getColor(t.inkFaint))
+        findViewById<TextView>(R.id.qp_target_hint).setTextColor(getColor(t.inkFaint))
     }
 
     private fun syncSendButton() {
@@ -243,8 +274,8 @@ class QuickPromptActivity : Activity() {
             val tv = TextView(this).apply {
                 text = w.name.ifBlank { WidgetStore.workspaceLabel(w.cwd) }
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(getColor(if (selected) R.color.widget_accent_ink else R.color.widget_ink_muted))
-                setBackgroundResource(R.drawable.widget_target_bg)
+                setTextColor(getColor(if (selected) currentTheme.accentInk else currentTheme.inkMuted))
+                setBackgroundResource(currentTheme.targetBg)
                 isSelected = selected
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -331,8 +362,8 @@ class QuickPromptActivity : Activity() {
         TextView(this).apply {
             this.text = if (text.length > 16) text.take(16) + "…" else text
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(getColor(R.color.widget_ink_muted))
-            setBackgroundResource(R.drawable.widget_chip_bg)
+            setTextColor(getColor(currentTheme.inkMuted))
+            setBackgroundResource(currentTheme.chipBg)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             maxWidth = dp(200)
@@ -477,8 +508,8 @@ class QuickPromptActivity : Activity() {
         TextView(this).apply {
             text = if (s != null && s.kind == WidgetSessionState.KIND_RUNNING) "▶ $label" else label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(if (selected) getColor(R.color.widget_accent_ink) else getColor(R.color.widget_ink_muted))
-            setBackgroundResource(R.drawable.widget_target_bg)
+            setTextColor(if (selected) getColor(currentTheme.accentInk) else getColor(currentTheme.inkMuted))
+            setBackgroundResource(currentTheme.targetBg)
             isSelected = selected
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END

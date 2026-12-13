@@ -431,11 +431,15 @@ class _BrandDotButtonState extends State<BrandDotButton> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  gradient: T.bubbleGradient,
+                  gradient: context.palette.actionGradient,
                   shape: BoxShape.circle,
                   boxShadow: context.palette.shadowBrand,
                 ),
-                child: Icon(widget.icon, color: T.textOnGradient, size: 20),
+                child: Icon(
+                  widget.icon,
+                  color: context.palette.onAction,
+                  size: 20,
+                ),
               ),
             ),
           ),

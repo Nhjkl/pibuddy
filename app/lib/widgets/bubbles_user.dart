@@ -338,7 +338,7 @@ extension on _TranscriptViewState {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
             decoration: BoxDecoration(
-              gradient: T.bubbleGradient,
+              gradient: context.palette.bubbleGradient,
               borderRadius: userRadius,
               boxShadow: context.palette.shadowBrand,
             ),

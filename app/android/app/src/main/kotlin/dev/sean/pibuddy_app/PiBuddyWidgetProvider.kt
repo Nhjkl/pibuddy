@@ -603,7 +603,8 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setInt(R.id.widget_subtitle, "setMaxLines", if (besideMode || compact) 1 else 2)
             if (listMode) bindSessionList(context, rv, mode, listItems, appWidgetId)
 
-            // 按状态切换语义卡片底板、状态徽章与运行微光条
+            // 按状态切换语义卡片底板、状态徽章与运行微光条(色板跟随小组件主题)
+            val theme = WidgetTheme.resolve(context)
             val cardBgRes: Int
             val badgeBgRes: Int
             val dotRes: Int
@@ -611,46 +612,47 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val statusColor: Int
             when (st.status) {
                 "ask" -> {
-                    cardBgRes = R.drawable.widget_bg_ask
-                    badgeBgRes = R.drawable.widget_badge_ask
-                    dotRes = R.drawable.widget_dot_ask
+                    cardBgRes = theme.bgAsk
+                    badgeBgRes = theme.badgeAsk
+                    dotRes = theme.dotAsk
                     statusText = if (st.askCount > 1) "待决策 · ${st.askCount}" else "待决策"
-                    statusColor = context.getColor(R.color.widget_status_ask)
+                    statusColor = theme.statusAsk
                 }
                 "running" -> {
-                    cardBgRes = R.drawable.widget_bg_running
-                    badgeBgRes = R.drawable.widget_badge_running
-                    dotRes = R.drawable.widget_dot_running
+                    cardBgRes = theme.bgRunning
+                    badgeBgRes = theme.badgeRunning
+                    dotRes = theme.dotRunning
                     statusText = if (st.runningCount > 1) "运行中 · ${st.runningCount}" else "运行中"
-                    statusColor = context.getColor(R.color.widget_status_running)
+                    statusColor = theme.statusRunning
                 }
                 "idle" -> {
-                    cardBgRes = R.drawable.widget_bg
-                    badgeBgRes = R.drawable.widget_badge_idle
-                    dotRes = R.drawable.widget_dot_idle
+                    cardBgRes = theme.bg
+                    badgeBgRes = theme.badgeIdle
+                    dotRes = theme.dotIdle
                     statusText = if (st.unreadCount > 0) "已完成 · ${st.unreadCount}" else "在线就绪"
-                    statusColor = context.getColor(R.color.widget_status_idle)
+                    statusColor = theme.statusIdle
                 }
                 "unconfigured" -> {
-                    cardBgRes = R.drawable.widget_bg
-                    badgeBgRes = R.drawable.widget_badge_offline
-                    dotRes = R.drawable.widget_dot_offline
+                    cardBgRes = theme.bg
+                    badgeBgRes = theme.badgeOffline
+                    dotRes = theme.dotOffline
                     statusText = "未配置"
-                    statusColor = context.getColor(R.color.widget_status_offline)
+                    statusColor = theme.statusOffline
                 }
                 else -> {
-                    cardBgRes = R.drawable.widget_bg
-                    badgeBgRes = R.drawable.widget_badge_offline
-                    dotRes = R.drawable.widget_dot_offline
+                    cardBgRes = theme.bg
+                    badgeBgRes = theme.badgeOffline
+                    dotRes = theme.dotOffline
                     statusText = "未连接"
-                    statusColor = context.getColor(R.color.widget_status_offline)
+                    statusColor = theme.statusOffline
                 }
             }
             rv.setInt(android.R.id.background, "setBackgroundResource", cardBgRes)
             rv.setInt(R.id.widget_status_badge, "setBackgroundResource", badgeBgRes)
             rv.setImageViewResource(R.id.widget_dot, dotRes)
             rv.setTextViewText(R.id.widget_status, statusText)
-            rv.setTextColor(R.id.widget_status, statusColor)
+            WidgetTheme.setTextColorRes(context, rv, R.id.widget_status, statusColor)
+            WidgetTheme.applyChrome(context, rv, theme)
             rv.setViewVisibility(
                 R.id.widget_running_bar,
                 if (st.status == "running") View.VISIBLE else View.GONE,
@@ -1028,11 +1030,12 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             refreshPi: PendingIntent,
             launcherPi: PendingIntent,
         ) {
-            rv.setInt(android.R.id.background, "setBackgroundResource", R.drawable.widget_bg)
-            rv.setInt(R.id.widget_status_badge, "setBackgroundResource", R.drawable.widget_badge_offline)
-            rv.setImageViewResource(R.id.widget_dot, R.drawable.widget_dot_offline)
+            val theme = WidgetTheme.resolve(context)
+            rv.setInt(android.R.id.background, "setBackgroundResource", theme.bg)
+            rv.setInt(R.id.widget_status_badge, "setBackgroundResource", theme.badgeOffline)
+            rv.setImageViewResource(R.id.widget_dot, theme.dotOffline)
             rv.setTextViewText(R.id.widget_status, "未连接")
-            rv.setTextColor(R.id.widget_status, context.getColor(R.color.widget_status_offline))
+            WidgetTheme.setTextColorRes(context, rv, R.id.widget_status, theme.statusOffline)
             rv.setViewVisibility(R.id.widget_running_bar, View.GONE)
             rv.setViewVisibility(R.id.widget_action2, View.GONE)
             stopChrono(rv, R.id.widget_badge_chrono)
@@ -1135,6 +1138,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         private fun bindStopButton(context: Context, rv: RemoteViews, rawSid: String, offline: Boolean) {
             val sid = rawSid.trim()
             if (offline || sid.isEmpty()) return // 布局默认隐藏:离线时无法 abort,多会话列表也不提供逐条停止
+            val theme = WidgetTheme.resolve(context)
             val (pendingSid, pendingAt) = WidgetStore.pendingAbort(context)
             val confirming = pendingSid == sid &&
                 SystemClock.elapsedRealtime() - pendingAt in 0 until ABORT_CONFIRM_WINDOW_MS
@@ -1143,11 +1147,13 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             rv.setInt(
                 R.id.widget_action2,
                 "setBackgroundResource",
-                if (confirming) R.drawable.widget_danger_bg else R.drawable.widget_chip_bg,
+                if (confirming) theme.dangerBg else theme.chipBg,
             )
-            rv.setTextColor(
+            WidgetTheme.setTextColorRes(
+                context,
+                rv,
                 R.id.widget_action2,
-                context.getColor(if (confirming) R.color.widget_danger else R.color.widget_ink_muted),
+                if (confirming) theme.danger else theme.inkMuted,
             )
             if (confirming) {
                 stopChrono(rv, R.id.widget_chrono)
@@ -1174,18 +1180,19 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             highlighted: Boolean,
             pi: PendingIntent,
         ) {
+            val theme = WidgetTheme.resolve(context)
             rv.setViewVisibility(viewId, View.VISIBLE)
             rv.setTextViewText(viewId, label)
             rv.setInt(
                 viewId,
                 "setBackgroundResource",
-                if (highlighted) R.drawable.widget_opt_rec_bg else R.drawable.widget_chip_bg,
+                if (highlighted) theme.optRecBg else theme.chipBg,
             )
-            rv.setTextColor(
+            WidgetTheme.setTextColorRes(
+                context,
+                rv,
                 viewId,
-                context.getColor(
-                    if (highlighted) R.color.widget_accent_ink else R.color.widget_ink,
-                ),
+                if (highlighted) theme.accentInk else theme.ink,
             )
             rv.setOnClickPendingIntent(viewId, pi)
         }
@@ -1258,11 +1265,9 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             ask: WidgetAskState,
             quickAskPi: PendingIntent,
         ) {
+            val theme = WidgetTheme.resolve(context)
             val slotIds = intArrayOf(R.id.widget_stack_opt_0, R.id.widget_stack_opt_1, R.id.widget_stack_opt_2)
             val slots = buildAskSlots(ask, "查看全部 ${ask.options.size} 个选项 / 自定义回复 →")
-            val recInk = context.getColor(R.color.widget_accent_ink)
-            val normalInk = context.getColor(R.color.widget_ink)
-            val mutedInk = context.getColor(R.color.widget_ink_muted)
 
             for (i in slotIds.indices) {
                 val viewId = slotIds[i]
@@ -1276,14 +1281,16 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 rv.setInt(
                     viewId,
                     "setBackgroundResource",
-                    if (slot.recommended) R.drawable.widget_opt_rec_bg else R.drawable.widget_opt_bg,
+                    if (slot.recommended) theme.optRecBg else theme.optBg,
                 )
-                rv.setTextColor(
+                WidgetTheme.setTextColorRes(
+                    context,
+                    rv,
                     viewId,
                     when {
-                        slot.recommended -> recInk
-                        slot.value == null -> mutedInk
-                        else -> normalInk
+                        slot.recommended -> theme.accentInk
+                        slot.value == null -> theme.inkMuted
+                        else -> theme.ink
                     },
                 )
                 rv.setOnClickPendingIntent(
@@ -1301,11 +1308,9 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             compact: Boolean,
             quickAskPi: PendingIntent,
         ) {
+            val theme = WidgetTheme.resolve(context)
             val slotIds = intArrayOf(R.id.widget_opt_0, R.id.widget_opt_1, R.id.widget_opt_2)
             val slots = buildAskSlots(ask, "全部(${ask.options.size})")
-            val recInk = context.getColor(R.color.widget_accent_ink)
-            val normalInk = context.getColor(R.color.widget_ink)
-            val mutedInk = context.getColor(R.color.widget_ink_muted)
             val textSp = if (slots.size >= 3) 11.5f else 12.5f
 
             for (i in slotIds.indices) {
@@ -1321,14 +1326,16 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 rv.setInt(
                     viewId,
                     "setBackgroundResource",
-                    if (slot.recommended) R.drawable.widget_opt_rec_bg else R.drawable.widget_opt_bg,
+                    if (slot.recommended) theme.optRecBg else theme.optBg,
                 )
-                rv.setTextColor(
+                WidgetTheme.setTextColorRes(
+                    context,
+                    rv,
                     viewId,
                     when {
-                        slot.recommended -> recInk
-                        slot.value == null -> mutedInk
-                        else -> normalInk
+                        slot.recommended -> theme.accentInk
+                        slot.value == null -> theme.inkMuted
+                        else -> theme.ink
                     },
                 )
                 rv.setOnClickPendingIntent(

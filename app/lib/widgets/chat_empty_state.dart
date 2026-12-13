@@ -9,6 +9,7 @@ class _EmptyLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     return SizedBox(
       width: 200,
       height: 200,
@@ -35,7 +36,7 @@ class _EmptyLogo extends StatelessWidget {
             height: 76,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: T.logoGradient,
+              gradient: p.logoGradient,
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.22),
                 width: 1,
@@ -48,13 +49,13 @@ class _EmptyLogo extends StatelessWidget {
                 ),
               ],
             ),
-            child: const Center(
+            child: Center(
               child: Text(
                 'π',
                 style: TextStyle(
                   fontSize: 38,
                   height: 1,
-                  color: T.textOnGradient,
+                  color: p.onLogo,
                   fontWeight: FontWeight.w700,
                 ),
               ),

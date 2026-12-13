@@ -63,10 +63,11 @@ class PiBuddyWidgetService : RemoteViewsService() {
         fun buildSessionRow(context: Context, session: WidgetSessionState, showWs: Boolean): RemoteViews {
             val now = System.currentTimeMillis()
             val row = RemoteViews(context.packageName, R.layout.widget_session_item)
+            val theme = WidgetTheme.resolve(context)
             val rowBg = when (session.kind) {
-                WidgetSessionState.KIND_ASK -> R.drawable.widget_row_ask_bg
-                WidgetSessionState.KIND_RUNNING -> R.drawable.widget_row_run_bg
-                else -> R.drawable.widget_row_recent_bg
+                WidgetSessionState.KIND_ASK -> theme.rowAskBg
+                WidgetSessionState.KIND_RUNNING -> theme.rowRunBg
+                else -> theme.rowRecentBg
             }
             row.setInt(R.id.widget_run_item_root, "setBackgroundResource", rowBg)
 
@@ -89,11 +90,11 @@ class PiBuddyWidgetService : RemoteViewsService() {
             if (sub.isNotBlank()) {
                 row.setViewVisibility(R.id.widget_run_item_sub, View.VISIBLE)
                 row.setTextViewText(R.id.widget_run_item_sub, sub)
-                row.setTextColor(
+                WidgetTheme.setTextColorRes(
+                    context,
+                    row,
                     R.id.widget_run_item_sub,
-                    context.getColor(
-                        if (activeTool.isNotEmpty()) R.color.widget_tool_ink else R.color.widget_ink_muted,
-                    ),
+                    if (activeTool.isNotEmpty()) theme.toolInk else theme.inkMuted,
                 )
             } else {
                 row.setViewVisibility(R.id.widget_run_item_sub, View.GONE)
@@ -109,15 +110,15 @@ class PiBuddyWidgetService : RemoteViewsService() {
             if (tag.isNotBlank()) {
                 row.setViewVisibility(R.id.widget_run_item_tag, View.VISIBLE)
                 row.setTextViewText(R.id.widget_run_item_tag, tag)
-                row.setTextColor(
+                WidgetTheme.setTextColorRes(
+                    context,
+                    row,
                     R.id.widget_run_item_tag,
-                    context.getColor(
-                        when (session.kind) {
-                            WidgetSessionState.KIND_ASK -> R.color.widget_status_ask
-                            WidgetSessionState.KIND_RUNNING -> R.color.widget_status_running
-                            else -> R.color.widget_ink_faint
-                        },
-                    ),
+                    when (session.kind) {
+                        WidgetSessionState.KIND_ASK -> theme.statusAsk
+                        WidgetSessionState.KIND_RUNNING -> theme.statusRunning
+                        else -> theme.inkFaint
+                    },
                 )
             } else {
                 row.setViewVisibility(R.id.widget_run_item_tag, View.GONE)
@@ -125,11 +126,14 @@ class PiBuddyWidgetService : RemoteViewsService() {
             row.setImageViewResource(
                 R.id.widget_run_item_dot,
                 when (session.kind) {
-                    WidgetSessionState.KIND_ASK -> R.drawable.widget_dot_ask
-                    WidgetSessionState.KIND_RUNNING -> R.drawable.widget_dot_running
-                    else -> R.drawable.widget_dot_idle
+                    WidgetSessionState.KIND_ASK -> theme.dotAsk
+                    WidgetSessionState.KIND_RUNNING -> theme.dotRunning
+                    else -> theme.dotIdle
                 },
             )
+            WidgetTheme.setTextColorRes(context, row, R.id.widget_run_item_name, theme.ink)
+            WidgetTheme.setTextColorRes(context, row, R.id.widget_run_item_ws, theme.inkFaint)
+            WidgetTheme.setTextColorRes(context, row, R.id.widget_run_item_chevron, theme.inkFaint)
 
             // 填充到 PendingIntentTemplate 的目标会话直跳链接;无 id/path 的兜底项仅拉起 App
             val fillIn = Intent().apply {

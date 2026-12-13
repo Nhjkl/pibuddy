@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/main.dart' show PiBuddyApp;
 import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
 // 主题切换即时生效:切深浅外观后,块缓存(_wCache)按"内容指纹+亮度"失效,
@@ -59,5 +62,100 @@ void main() {
       PiBuddyApp.light.colorScheme.onSurface,
       reason: '切回浅色后应恢复原色(往返一致性)',
     );
+  });
+
+  testWidgets('同亮度切换配色主题:答案气泡文字色立即更新,不卡旧色板', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.items.add(
+      AssistantMsg()
+        ..streaming = false
+        ..text = '回答内容:配色切换测试。',
+    );
+
+    Widget host(AppColorTheme theme) => MaterialApp(
+      theme: PiBuddyApp.themeFor(theme, Brightness.light),
+      darkTheme: PiBuddyApp.themeFor(theme, Brightness.dark),
+      themeMode: ThemeMode.dark,
+      themeAnimationDuration: Duration.zero,
+      home: Scaffold(body: TranscriptView(c)),
+    );
+
+    for (final ct in [
+      AppColorTheme.deepSpace,
+      AppColorTheme.graphite,
+      AppColorTheme.celadon,
+      AppColorTheme.atelier,
+      AppColorTheme.deepSpace,
+    ]) {
+      await tester.pumpWidget(host(ct));
+      await tester.pump();
+      expect(
+        answerRich(tester).text.style?.color,
+        PiBuddyApp.themeFor(ct, Brightness.dark).colorScheme.onSurface,
+        reason: '切到 ${ct.label} 深色后应立即刷到新色板的 onSurface',
+      );
+    }
+  });
+
+  test('四套配色解析往返与全部八组色板对比度达标', () {
+    for (final ct in AppColorTheme.values) {
+      expect(parseColorTheme(colorThemeKey(ct)), ct);
+    }
+    expect(parseColorTheme(null), AppColorTheme.deepSpace);
+    expect(parseColorTheme('unknown'), AppColorTheme.deepSpace);
+
+    double contrast(Color fg, Color bg) {
+      final l1 = fg.computeLuminance();
+      final l2 = bg.computeLuminance();
+      return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+    }
+
+    for (final ct in AppColorTheme.values) {
+      for (final b in Brightness.values) {
+        final p = Palette.of(b, ct);
+        final s = SchemeTones.of(b, ct);
+        expect(
+          contrast(s.ink, s.surface),
+          greaterThanOrEqualTo(7.0),
+          reason: '${ct.name}/$b ink on surface',
+        );
+        expect(
+          contrast(s.inkMuted, s.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '${ct.name}/$b inkMuted on surface',
+        );
+        expect(
+          contrast(s.onPrimary, p.accent),
+          greaterThanOrEqualTo(4.5),
+          reason: '${ct.name}/$b onPrimary on accent',
+        );
+        expect(
+          contrast(p.success, s.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '${ct.name}/$b success on surface',
+        );
+        expect(
+          contrast(p.warn, s.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '${ct.name}/$b warn on surface',
+        );
+        expect(
+          contrast(p.dangerText, s.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '${ct.name}/$b dangerText on surface',
+        );
+        expect(
+          contrast(p.tool, s.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '${ct.name}/$b tool on surface',
+        );
+        expect(
+          contrast(p.microInk, s.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '${ct.name}/$b microInk on surface',
+        );
+      }
+    }
   });
 }

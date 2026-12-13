@@ -27,6 +27,7 @@
 
         <!-- 顶部抓手条 -->
         <View
+            android:id="@+id/qa_handle"
             android:layout_width="36dp"
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
@@ -41,6 +42,7 @@
             android:orientation="horizontal">
 
             <LinearLayout
+                android:id="@+id/qa_badge_wrap"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_badge_ask"
@@ -52,6 +54,7 @@
                 android:paddingBottom="3.5dp">
 
                 <ImageView
+                    android:id="@+id/qa_badge_dot"
                     android:layout_width="7dp"
                     android:layout_height="7dp"
                     android:contentDescription="@null"

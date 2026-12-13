@@ -109,6 +109,13 @@ class MainActivity : FlutterActivity() {
                         PiBuddyWidgetProvider.updateAll(applicationContext)
                         result.success(null)
                     }
+                    "syncTheme" -> {
+                        val colorTheme = call.argument<String>("colorTheme") ?: "deep_space"
+                        val themeMode = call.argument<String>("themeMode") ?: "dark"
+                        WidgetStore.saveTheme(applicationContext, colorTheme, themeMode)
+                        PiBuddyWidgetProvider.updateAll(applicationContext)
+                        result.success(null)
+                    }
                     "syncSnapshot" -> {
                         val raw = call.arguments as? String
                         if (!raw.isNullOrBlank()) {

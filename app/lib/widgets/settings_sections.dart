@@ -452,10 +452,12 @@ class _ExtensionsCard extends StatelessWidget {
   }
 }
 
-/// 外观与交互组:三段主题滑块 + 触感反馈开关 + Android 桌面小组件入口
+/// 外观与交互组:明暗模式滑块 + 四套配色主题网格 + 触感反馈开关 + Android 桌面小组件入口
 class _ExperienceCard extends StatelessWidget {
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onModeChanged;
+  final AppColorTheme colorTheme;
+  final ValueChanged<AppColorTheme> onColorThemeChanged;
   final bool haptics;
   final ValueChanged<bool> onHapticsChanged;
   final bool showDesktopWidget;
@@ -464,6 +466,8 @@ class _ExperienceCard extends StatelessWidget {
   const _ExperienceCard({
     required this.mode,
     required this.onModeChanged,
+    required this.colorTheme,
+    required this.onColorThemeChanged,
     required this.haptics,
     required this.onHapticsChanged,
     required this.showDesktopWidget,
@@ -474,10 +478,25 @@ class _ExperienceCard extends StatelessWidget {
   Widget _themeBlock(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
-    const opts = <(ThemeMode, IconData, String, String)>[
-      (ThemeMode.system, Icons.brightness_auto_outlined, '跟随系统', '随系统深浅自动切换'),
-      (ThemeMode.light, Icons.light_mode_outlined, '浅色', '晨雾 · 冷白底'),
-      (ThemeMode.dark, Icons.dark_mode_outlined, '深色', '深空 · 海军蓝底'),
+    final opts = <(ThemeMode, IconData, String, String)>[
+      (
+        ThemeMode.system,
+        Icons.brightness_auto_outlined,
+        '跟随系统',
+        '${colorTheme.label} · 随系统深浅切换',
+      ),
+      (
+        ThemeMode.light,
+        Icons.light_mode_outlined,
+        '浅色',
+        '${colorTheme.label} · 浅色模式',
+      ),
+      (
+        ThemeMode.dark,
+        Icons.dark_mode_outlined,
+        '深色',
+        '${colorTheme.label} · 深色模式',
+      ),
     ];
     final cur = opts.firstWhere((o) => o.$1 == mode);
     final thumb = cs.brightness == Brightness.dark
@@ -554,10 +573,165 @@ class _ExperienceCard extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          _colorThemeGrid(context, cs.brightness),
         ],
       ),
     );
   }
+
+  /// 四套配色主题 2×2 卡片网格:每张按当前深浅模式展示实时微缩色板(底色/主强调/气泡/思考/工具)
+  Widget _colorThemeGrid(BuildContext context, Brightness brightness) {
+    const themes = AppColorTheme.values;
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: _colorThemeTile(context, themes[0], brightness)),
+            const SizedBox(width: 8),
+            Expanded(child: _colorThemeTile(context, themes[1], brightness)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: _colorThemeTile(context, themes[2], brightness)),
+            const SizedBox(width: 8),
+            Expanded(child: _colorThemeTile(context, themes[3], brightness)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _colorThemeTile(
+    BuildContext context,
+    AppColorTheme theme,
+    Brightness brightness,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final preview = Palette.of(brightness, theme);
+    final selected = theme == colorTheme;
+    const radius = BorderRadius.all(Radius.circular(T.rCard));
+    return Material(
+      color: selected
+          ? cs.primary.withValues(alpha: 0.11)
+          : p.fillSubtle,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: () => onColorThemeChanged(theme),
+        child: AnimatedContainer(
+          duration: T.durFast,
+          curve: T.curve,
+          padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+              color: selected ? cs.primary : p.hairline,
+              width: selected ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              _themeSwatch(preview),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            theme.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: T.fsLabel,
+                              height: 1.2,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: selected ? cs.primary : cs.onSurface,
+                            ),
+                          ),
+                        ),
+                        if (selected) ...[
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.check_circle_rounded,
+                            size: 14,
+                            color: cs.primary,
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      theme.tag,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        height: 1.2,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 34×26 微缩色板:底面梯度 + 气泡色条 + 强调/思考/工具三色点
+  Widget _themeSwatch(Palette preview) {
+    return Container(
+      width: 34,
+      height: 26,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        gradient: preview.bgGradient,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: preview.stroke),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 6,
+            width: 18,
+            decoration: BoxDecoration(
+              gradient: preview.bubbleGradient,
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+          Row(
+            children: [
+              _dot(preview.accent, 6),
+              const SizedBox(width: 3),
+              _dot(preview.thinking, 5),
+              const SizedBox(width: 3),
+              _dot(preview.tool, 5),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dot(Color color, double size) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
 
   @override
   Widget build(BuildContext context) {

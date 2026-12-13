@@ -9,6 +9,7 @@ import 'notify.dart';
 import 'skill_prefs.dart';
 import 'tokens.dart';
 import 'util.dart';
+import 'widget_sync.dart';
 import 'widgets/chat_screen.dart';
 import 'store.dart';
 
@@ -33,24 +34,32 @@ Future<void> main() async {
       return true;
     };
   }
-  // 外观模式先于首帧读出,避免深浅闪一下;震动开关一并读出
+  // 外观模式与配色先于首帧读出,避免深浅/色系闪一下;震动开关一并读出
   try {
     final p = Store.instance;
     appThemeMode.value = parseThemeMode(await p.getString(K.themeMode));
+    appColorTheme.value = parseColorTheme(await p.getString(K.colorTheme));
     Haptics.enabled = await p.getString(K.haptics) != 'off';
     await SkillPrefs.instance.load();
   } catch (_) {}
+  WidgetSync.syncTheme(
+    colorTheme: appColorTheme.value,
+    themeMode: appThemeMode.value,
+  );
   await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload
   await Deeplinker.init(); // 外部派活入口(pibuddy:// 链接/分享面板,Android only,失败静默);同上先拿到冷启动 intent
   runApp(const PiBuddyApp());
 }
 
 /// 全局主题:表面五级、文字三级、线两级全部来自 ColorScheme 与 Palette,
-/// 组件不自己配色。深浅各一份,仅数值不同。
-ThemeData buildTheme(Brightness brightness) {
+/// 组件不自己配色。四套配色 × 深浅共八份,仅数值不同。
+ThemeData buildTheme(
+  Brightness brightness, [
+  AppColorTheme colorTheme = AppColorTheme.deepSpace,
+]) {
   final dark = brightness == Brightness.dark;
-  final p = Palette.of(brightness);
-  final s = SchemeTones.of(brightness);
+  final p = Palette.of(brightness, colorTheme);
+  final s = SchemeTones.of(brightness, colorTheme);
   final cs = ColorScheme(
     brightness: brightness,
     primary: p.accent,
@@ -240,7 +249,7 @@ ThemeData buildTheme(Brightness brightness) {
       behavior: SnackBarBehavior.floating,
       backgroundColor: s.sheetBg,
       contentTextStyle: snackBarText,
-      actionTextColor: cs.primary,
+      actionTextColor: s.snackbarAction,
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(T.rCard),
@@ -333,34 +342,52 @@ ThemeData buildTheme(Brightness brightness) {
 class PiBuddyApp extends StatelessWidget {
   const PiBuddyApp({super.key});
 
-  // 主题对象只在启动时各建一次;切换外观只是换 MaterialApp 的 themeMode
-  static final light = buildTheme(Brightness.light);
-  static final dark = buildTheme(Brightness.dark);
+  // 按 (配色主题, 亮度) 懒缓存 ThemeData(最多 8 份),切外观/色系零重复构建
+  static final Map<(AppColorTheme, Brightness), ThemeData> _cache = {};
+  static final Listenable _appearance = Listenable.merge([
+    appThemeMode,
+    appColorTheme,
+  ]);
+
+  static ThemeData themeFor(AppColorTheme colorTheme, Brightness brightness) =>
+      _cache.putIfAbsent(
+        (colorTheme, brightness),
+        () => buildTheme(brightness, colorTheme),
+      );
+
+  static ThemeData get light =>
+      themeFor(AppColorTheme.deepSpace, Brightness.light);
+  static ThemeData get dark =>
+      themeFor(AppColorTheme.deepSpace, Brightness.dark);
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: appThemeMode,
-      builder: (_, mode, _) => MaterialApp(
-        title: 'PiBuddy',
-        debugShowCheckedModeBanner: false,
-        theme: light,
-        darkTheme: dark,
-        themeMode: mode,
-        // 外观切换不做渐变:渐变中途(亮度刚翻转那帧)重建的子树会烘进插值色,
-        // 且 200ms 内每帧都要重烘全部可见气泡(markdown 重解析);直接瞬切
-        themeAnimationDuration: Duration.zero,
-        // 系统文案(选词菜单/日期/对话框按钮)全中文
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        supportedLocales: const [Locale('zh')],
-        locale: const Locale('zh'),
-        // 无障碍:超大系统字体钳到 1.4×,避免固定高度布局崩坏
-        builder: (ctx, child) => MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.4,
-          child: child!,
-        ),
-        home: const ChatScreen(),
-      ),
+    return ListenableBuilder(
+      listenable: _appearance,
+      builder: (_, _) {
+        final colorTheme = appColorTheme.value;
+        final mode = appThemeMode.value;
+        return MaterialApp(
+          title: 'PiBuddy',
+          debugShowCheckedModeBanner: false,
+          theme: themeFor(colorTheme, Brightness.light),
+          darkTheme: themeFor(colorTheme, Brightness.dark),
+          themeMode: mode,
+          // 外观切换不做渐变:渐变中途(亮度刚翻转那帧)重建的子树会烘进插值色,
+          // 且 200ms 内每帧都要重烘全部可见气泡(markdown 重解析);直接瞬切
+          themeAnimationDuration: Duration.zero,
+          // 系统文案(选词菜单/日期/对话框按钮)全中文
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('zh')],
+          locale: const Locale('zh'),
+          // 无障碍:超大系统字体钳到 1.4×,避免固定高度布局崩坏
+          builder: (ctx, child) => MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.4,
+            child: child!,
+          ),
+          home: const ChatScreen(),
+        );
+      },
     );
   }
 }

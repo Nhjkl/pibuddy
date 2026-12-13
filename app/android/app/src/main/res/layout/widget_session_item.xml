@@ -80,6 +80,7 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/widget_run_item_chevron"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="›"

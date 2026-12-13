@@ -8,6 +8,7 @@ import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/util.dart';
+import 'package:pibuddy_app/widget_sync.dart';
 import 'package:pibuddy_app/widgets/settings_screen.dart';
 
 import 'support/fake_server.dart';
@@ -19,6 +20,8 @@ void main() {
     ErrorLog.entries.clear();
     SettingsScreen.clearSummaryCache();
     appThemeMode.value = ThemeMode.dark;
+    appColorTheme.value = AppColorTheme.deepSpace;
+    WidgetSync.resetDedupeForTest();
     Haptics.enabled = true;
     PackageInfo.setMockInitialValues(
       appName: 'PiBuddy',
@@ -112,8 +115,16 @@ void main() {
     tester,
   ) async {
     final srv = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    final srv2 = (await tester.runAsync(() => FakeServer.start()))!;
+    addTearDown(() async {
+      await tester.runAsync(() => srv.close());
+      await tester.runAsync(() => srv2.close());
+    });
     srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
+      'latest': '1.2.100',
+      'apk': 'PiBuddy-v1.2.100.apk',
+    });
+    srv2.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
     });
@@ -128,7 +139,7 @@ void main() {
     final s2 = ServerProfile(
       id: 'srv_2',
       name: '家里 NAS',
-      serverUrl: 'http://192.168.1.99:8788',
+      serverUrl: srv2.baseUrl,
       token: 'tok2',
       cwd: '/work/b',
     );
@@ -147,18 +158,91 @@ void main() {
 
     // 切换到第二台服务器
     await tester.tap(find.text('家里 NAS'));
-    await tester.pumpAndSettle();
+    await settleAsync(tester);
 
-    expect(settings.serverUrl, 'http://192.168.1.99:8788');
+    expect(settings.serverUrl, srv2.baseUrl);
     expect(settings.token, 'tok2');
     expect(settings.cwd, '/work/b');
     expect((Store.instance as MemStore)[K.activeServerId], 'srv_2');
 
     // 返回设置主页后，连接主卡已更新为「家里 NAS」
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await settleAsync(tester);
     expect(find.text('家里 NAS'), findsOneWidget);
   });
+
+  testWidgets(
+    '切换配色主题与明暗模式：即时落盘并同步 Android 桌面小组件',
+    (tester) async {
+      final themeCalls = <Map<Object?, Object?>>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('pibuddy/widget'), (
+            call,
+          ) async {
+            if (call.method == 'widgetCount') return 1;
+            if (call.method == 'syncTheme') {
+              themeCalls.add(call.arguments as Map<Object?, Object?>);
+            }
+            return null;
+          });
+
+      final srv = (await tester.runAsync(() => FakeServer.start()))!;
+      addTearDown(() async => await tester.runAsync(() => srv.close()));
+      srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
+        'latest': '1.2.100',
+        'apk': 'PiBuddy-v1.2.100.apk',
+      });
+
+      final s1 = ServerProfile(
+        id: 'srv_1',
+        name: '主力机',
+        serverUrl: srv.baseUrl,
+        token: 'tok',
+        cwd: '/work',
+      );
+      await ServerProfile.save([s1], 'srv_1');
+      final settings = Settings(
+        serverUrl: srv.baseUrl,
+        token: 'tok',
+        cwd: s1.cwd,
+      );
+
+      await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
+      await settleAsync(tester);
+
+      // 滚到「外观与交互」组，四套配色均可见，点「石墨信号」即时落盘并触发 syncTheme
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(find.text('静谧深空'), findsOneWidget);
+      expect(find.text('石墨信号'), findsOneWidget);
+      expect(find.text('松烟青瓷'), findsOneWidget);
+      expect(find.text('工坊纸墨'), findsOneWidget);
+
+      await tester.tap(find.text('石墨信号'));
+      await tester.pumpAndSettle();
+      expect(appColorTheme.value, AppColorTheme.graphite);
+      expect((Store.instance as MemStore)[K.colorTheme], 'graphite');
+      expect(themeCalls.last, {'colorTheme': 'graphite', 'themeMode': 'dark'});
+
+      // 切换明暗模式为浅色 → 也带最新配色同步给桌面小组件
+      await tester.ensureVisible(find.text('浅色'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('浅色'));
+      await tester.pumpAndSettle();
+      expect(appThemeMode.value, ThemeMode.light);
+      expect(themeCalls.last, {'colorTheme': 'graphite', 'themeMode': 'light'});
+
+      // 再切「工坊纸墨」
+      await tester.ensureVisible(find.text('工坊纸墨'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('工坊纸墨'));
+      await tester.pumpAndSettle();
+      expect(appColorTheme.value, AppColorTheme.atelier);
+      expect((Store.instance as MemStore)[K.colorTheme], 'atelier');
+      expect(themeCalls.last, {'colorTheme': 'atelier', 'themeMode': 'light'});
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets(
     '有新版本置顶横幅 + 错误计数 + Android 桌面小组件子页',

@@ -78,23 +78,24 @@ class _TypewriterState extends State<Typewriter>
     _sync(initial: true);
   }
 
-  /// builder 闭包捕获外层 context(主题色);主题切换时外层气泡会重 build 并传入
-  /// 新的 Typewriter widget,但本 State 仍存活。这里监听主题亮度变化:变了就 setState
+  /// builder 闭包捕获外层 context(主题色);主题或配色切换时外层气泡会重 build 并传入
+  /// 新的 Typewriter widget,但本 State 仍存活。这里监听主题亮度与主色变化:变了就 setState
   /// 强制重跑 builder,让闭包在新 context 下重取 Theme,避免子树停在旧主题。
-  Brightness? _brightness;
+  (Brightness, Color)? _themeKey;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final b = Theme.of(context).brightness;
-    if (_brightness != null && _brightness != b) {
-      // 主题切换:重建(重跑 builder 闭包),子树拿到新样式
-      _brightness = b;
+    final cs = Theme.of(context).colorScheme;
+    final key = (cs.brightness, cs.primary);
+    if (_themeKey != null && _themeKey != key) {
+      // 主题或配色切换:重建(重跑 builder 闭包),子树拿到新样式
+      _themeKey = key;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() {});
       });
     }
-    _brightness = b;
+    _themeKey = key;
     // 无障碍:系统开启“减少动画”时全文直接落位,不打字
     if (reduceMotion(context)) _settle();
   }

@@ -44,6 +44,7 @@ class PrefsStore implements Store {
 abstract final class K {
   static const compact = 'compact';
   static const themeMode = 'themeMode';
+  static const colorTheme = 'colorTheme';
   static const haptics = 'haptics';
   static const errorLog = 'errorLog';
   static const pinnedSessions = 'pinnedSessions';

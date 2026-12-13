@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -43,6 +44,7 @@ class QuickAskActivity : Activity() {
     private var totalAsks = 1
     private var submitting = false
     private var rootHeight = 0
+    private var currentTheme: WidgetThemePack = WidgetTheme.defaultPack
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -132,7 +134,33 @@ class QuickAskActivity : Activity() {
         }
         sendBtn.setOnClickListener { submitCustom() }
 
+        applyTheme()
         bindFromStore()
+    }
+
+    /** 浮层色板跟随桌面小组件主题(与卡片本体同一套 WidgetThemePack) */
+    private fun applyTheme() {
+        val t = WidgetTheme.resolve(this)
+        sheet.setBackgroundResource(t.quickCardBg)
+        findViewById<View>(R.id.qa_handle).setBackgroundResource(t.handleBg)
+        findViewById<View>(R.id.qa_badge_wrap).setBackgroundResource(t.badgeAsk)
+        findViewById<ImageView>(R.id.qa_badge_dot).setImageResource(t.dotAsk)
+        badgeView.setTextColor(getColor(t.statusAsk))
+        scopeView.setTextColor(getColor(t.inkMuted))
+        countdownView.setTextColor(getColor(t.statusAsk))
+        titleView.setTextColor(getColor(t.ink))
+        hintView.setTextColor(getColor(t.inkMuted))
+        statusView.setTextColor(getColor(t.statusAsk))
+        inputView.setTextColor(getColor(t.ink))
+        inputView.setHintTextColor(getColor(t.inkFaint))
+        inputView.setBackgroundResource(t.inputBg)
+        sendBtn.setTextColor(getColor(t.accentInk))
+        sendBtn.setBackgroundResource(t.sendBg)
+        findViewById<TextView>(R.id.qa_open_app).apply {
+            setTextColor(getColor(t.inkMuted))
+            setBackgroundResource(t.chipBg)
+        }
+        currentTheme = t
     }
 
     private fun bindFromStore() {
@@ -193,7 +221,7 @@ class QuickAskActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(if (recommended) R.drawable.widget_opt_rec_bg else R.drawable.widget_opt_bg)
+            setBackgroundResource(if (recommended) currentTheme.optRecBg else currentTheme.optBg)
             setPadding(dp(14), dp(11), dp(14), dp(11))
             minimumHeight = dp(44)
             layoutParams = LinearLayout.LayoutParams(
@@ -208,7 +236,7 @@ class QuickAskActivity : Activity() {
         val textView = TextView(this).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(getColor(if (recommended) R.color.widget_accent_ink else R.color.widget_ink))
+            setTextColor(getColor(if (recommended) currentTheme.accentInk else currentTheme.ink))
             if (recommended) setTypeface(typeface, android.graphics.Typeface.BOLD)
             setLineSpacing(dp(2).toFloat(), 1f)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -219,7 +247,7 @@ class QuickAskActivity : Activity() {
             val tag = TextView(this).apply {
                 text = "推荐"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTextColor(getColor(R.color.widget_accent))
+                setTextColor(getColor(currentTheme.accent))
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(8), 0, 0, 0)
             }
