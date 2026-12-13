@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -18,7 +17,6 @@ part 'rename_dialog.dart';
 part 'rows_skeleton.dart';
 part 'tree_actions.dart';
 part 'tree_cache.dart';
-part 'tree_dissolve.dart';
 part 'tree_layout.dart';
 part 'tree_load.dart';
 part 'tree_rows.dart';
@@ -106,10 +104,6 @@ class _TreeSheetState extends State<_TreeSheet> {
   /// 批量删除模式:会话行变多选,标题行换计数 + 全选,底栏换删除钮
   bool _selecting = false;
   final Set<String> _sel = {};
-
-  /// 正在消散的会话 id:确认删除后先播动画再移除数据,失败的撤掉标记即复原;
-  /// 纯 UI 瞬态,不进 _TreeCache
-  final Set<String> _dying = {};
 
   String get _cur =>
       c.cwdPath;
