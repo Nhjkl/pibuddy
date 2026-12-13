@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/settings.dart';
+import 'package:pibuddy_app/tokens.dart';
 
 import 'prefs.dart';
 
@@ -36,12 +37,18 @@ Future<bool> until(bool Function() f, {int ms = 10000}) async {
   }
 }
 
-/// 点完确认框的确认键之后用这个代替 pumpAndSettle:确认键走「截帧 → 化沙」路径,
-/// 截帧在测试的假时钟下不会返回(需真实异步),要推进过超时(400ms)才退回普通关闭、路由才退场。
+/// 点完确认框的确认键之后用这个代替 pumpAndSettle:确认键走「截帧 → 化沙 → pop」
+/// 路径,截帧/读像素是引擎回调(不走假时钟),化沙动画的收尾也接着在真实 zone 里跑,
+/// 所以整段放在 runAsync 里用真实时间推进;DELETE 请求也要等真实服务端收到。
 Future<void> settleConfirm(WidgetTester tester) async {
   await tester.pumpAndSettle(); // 墨水动画 + endOfFrame 那一帧
-  await tester.pump(const Duration(milliseconds: 600)); // 触发截帧超时兜底
-  await tester.pumpAndSettle(); // 路由退场
+  await tester.runAsync(() async {
+    await Future<void>.delayed(const Duration(milliseconds: 500)); // 截帧 + 读像素
+    await tester.pump(); // 进入化沙动画(或超时兜底)
+    await tester.pump(T.durScatter + const Duration(milliseconds: 200)); // 播完
+    await Future<void>.delayed(const Duration(milliseconds: 300)); // pop → DELETE 到达假服务端
+  });
+  await tester.pumpAndSettle(); // 路由退场 + 响应处理
 }
 
 /// 进程内假服务端。默认行为 = 最常见的「发送桩」:懒创建回 [newSessionId]、

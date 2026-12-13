@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
 import '../tokens.dart';
@@ -76,10 +76,12 @@ class _ConfirmDissolve extends StatefulWidget {
 class _ConfirmDissolveState extends State<_ConfirmDissolve>
     with SingleTickerProviderStateMixin {
   final GlobalKey _boundaryKey = GlobalKey();
+  final GlobalKey _dialogKey = GlobalKey();
   AnimationController? _ctl;
   ui.Image? _snap;
   List<_Particle>? _pts;
   Size? _size;
+  Rect _rect = Rect.zero; // 截帧范围(卡片矩形,边界局部坐标),残影要画回这个位置
   double _cellW = 0, _cellH = 0;
 
   @override
@@ -89,28 +91,57 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
     super.dispose();
   }
 
+  /// 弹窗卡片(AlertDialog 内的 Material)在截帧边界里的矩形。AlertDialog 内部是撑满的
+  /// Align,边界本身是整屏大:只截卡片这一块,整屏 2x 截图又大又慢。
+  Rect? _cardRect(_RenderCardBoundary boundary) {
+    RenderBox? card;
+    void visit(Element e) {
+      if (card != null) return;
+      if (e.widget is Material) {
+        final r = e.renderObject;
+        if (r is RenderBox) card = r;
+        return;
+      }
+      e.visitChildElements(visit);
+    }
+
+    _dialogKey.currentContext?.visitChildElements(visit);
+    final box = card;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero, ancestor: boundary) & box.size;
+  }
+
   Future<void> _confirm() async {
     if (_ctl != null) return; // 消散进行中,防重复触发
     final obj = _boundaryKey.currentContext?.findRenderObject();
-    final boundary = obj is RenderRepaintBoundary ? obj : null;
+    final boundary = obj is _RenderCardBoundary ? obj : null;
     if (boundary == null) {
       Navigator.pop(context, true);
       return;
     }
     // 拷贝成纯 Size:boundary.size 是 debug 用的 _DebugSize,直接传给 CustomPaint 会触发布局断言
     final size = Size(boundary.size.width, boundary.size.height);
+    var rect = _cardRect(boundary) ?? (Offset.zero & size); // 截帧范围(边界局部坐标)
     ui.Image? snap;
     try {
-      // 刚点完按钮,边界还标着待重绘(墨水效果):等下一帧画完再截,否则 debug 下 toImage 断言失败
+      // 刚点完按钮,边界还标着待重绘(墨水效果):等下一帧画完再截,画面才是当下的
       await SchedulerBinding.instance.endOfFrame;
       if (!mounted) return;
-      final Future<ui.Image?> pending = boundary.toImage(pixelRatio: 2);
+      rect = _cardRect(boundary) ?? (Offset.zero & size);
+      // then<ui.Image?> 把 Future 的运行期类型参数真正变成可空:直接拿 toImage 的 Future<Image>
+      // 去 timeout,onTimeout 返回 null 会在调用处被运行期类型检查当场抛错
+      final Future<ui.Image?> pending = boundary
+          .toImageRect(rect, pixelRatio: 2)
+          .then<ui.Image?>((img) => img);
       // 栅格化迟迟不返回(栅格线程卡住、测试的假时钟)就超时退回普通关闭,不让弹窗卡死;迟到的图直接释放
-      snap = await pending.timeout(const Duration(milliseconds: 400), onTimeout: () {
+      snap = await pending.timeout(const Duration(milliseconds: 600), onTimeout: () {
+        debugPrint('[confirm] 截帧超时,退回普通关闭 rect=$rect');
         pending.then((img) => img?.dispose(), onError: (_) {});
         return null;
       });
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[confirm] 截帧失败,退回普通关闭: $e');
+    }
     if (!mounted) {
       snap?.dispose();
       return;
@@ -131,17 +162,17 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
     }
     final px = bd.buffer.asUint8List();
     var cell = 3.0; // 沙粒格距(逻辑 px),颗粒只占格子的一部分、彼此留缝;总量封顶,大弹窗自动加粗
-    var cols = (size.width / cell).ceil().clamp(2, 160);
-    var rows = (size.height / cell).ceil().clamp(2, 160);
+    var cols = (rect.width / cell).ceil().clamp(2, 160);
+    var rows = (rect.height / cell).ceil().clamp(2, 160);
     while (cols * rows > 12000) {
       cell += 0.3;
-      cols = (size.width / cell).ceil().clamp(2, 160);
-      rows = (size.height / cell).ceil().clamp(2, 160);
+      cols = (rect.width / cell).ceil().clamp(2, 160);
+      rows = (rect.height / cell).ceil().clamp(2, 160);
     }
     final rnd = math.Random();
     final pts = <_Particle>[];
-    final cw = size.width / cols;
-    final ch = size.height / rows;
+    final cw = rect.width / cols;
+    final ch = rect.height / rows;
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         final sx = (((c + .5) * snap.width / cols).toInt())
@@ -154,8 +185,8 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         pts.add(_Particle(
           // 格子中心 + 小抖动,颗粒不排成死板的网格
           origin: Offset(
-            (c + .5) * cw + (rnd.nextDouble() - .5) * cw * 0.38,
-            (r + .5) * ch + (rnd.nextDouble() - .5) * ch * 0.38,
+            rect.left + (c + .5) * cw + (rnd.nextDouble() - .5) * cw * 0.38,
+            rect.top + (r + .5) * ch + (rnd.nextDouble() - .5) * ch * 0.38,
           ),
           color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
           grain: 0.48 + rnd.nextDouble() * 0.26, // 颗粒占格子的比例:越小缝越明显
@@ -173,6 +204,7 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
       _snap = snap;
       _pts = pts;
       _size = size;
+      _rect = rect;
       _cellW = cw;
       _cellH = ch;
       _ctl = ctl;
@@ -187,9 +219,10 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
     final cs = Theme.of(context).colorScheme;
     final ctl = _ctl;
     if (ctl == null) {
-      return RepaintBoundary(
+      return _CardBoundary(
         key: _boundaryKey,
         child: AlertDialog(
+          key: _dialogKey,
           title: Text(widget.title),
           content: widget.contentWidget ??
               (widget.content == null ? null : Text(widget.content!)),
@@ -219,6 +252,7 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         painter: _ScatterPainter(
           snap: _snap!,
           pts: _pts!,
+          card: _rect,
           cellW: _cellW,
           cellH: _cellH,
           t: ctl.value,
@@ -250,18 +284,40 @@ class _Particle {
   });
 }
 
+/// 只截卡片那一块的 RepaintBoundary:`RenderRepaintBoundary.layer` 是 protected,
+/// 取子区域的 `OffsetLayer.toImage(bounds)` 只能在 RenderObject 子类里做。
+class _CardBoundary extends SingleChildRenderObjectWidget {
+  const _CardBoundary({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderCardBoundary();
+}
+
+class _RenderCardBoundary extends RenderRepaintBoundary {
+  /// 截 [bounds](本边界局部坐标)这一块;边界还没合成过(没有 layer)就报错
+  Future<ui.Image> toImageRect(Rect bounds, {double pixelRatio = 1.0}) {
+    final layer = this.layer;
+    if (layer is! OffsetLayer) {
+      return Future<ui.Image>.error(StateError('boundary has no layer'));
+    }
+    return layer.toImage(bounds, pixelRatio: pixelRatio);
+  }
+}
+
 /// 风吹沙散:确认后弹窗原地化沙——颗粒比格子小、彼此留缝,矩形轮廓保持,先停一
 /// 小段让人看清沙粒态;随后风从左向右吹过,沙粒按列被带走——沿风向水平吹走、
 /// 轻微上扬、拉长成沙痕、渐隐;不向外炸开。
 class _ScatterPainter extends CustomPainter {
   final ui.Image snap;
   final List<_Particle> pts;
+  final Rect card; // 快照只截了卡片这一块,残影按原位画回去
   final double cellW, cellH, t;
   static const _life = 0.46; // 单粒寿命(占整段比例):最晚起步(0.53)的也在整段末尾归零
 
   _ScatterPainter({
     required this.snap,
     required this.pts,
+    required this.card,
     required this.cellW,
     required this.cellH,
     required this.t,
@@ -277,7 +333,7 @@ class _ScatterPainter extends CustomPainter {
       canvas.drawImageRect(
         snap,
         Rect.fromLTWH(0, 0, snap.width.toDouble(), snap.height.toDouble()),
-        Offset.zero & size,
+        card,
         p,
       );
     }
