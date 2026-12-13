@@ -36,6 +36,14 @@ Future<bool> until(bool Function() f, {int ms = 10000}) async {
   }
 }
 
+/// 点完确认框的确认键之后用这个代替 pumpAndSettle:确认键走「截帧 → 化沙」路径,
+/// 截帧在测试的假时钟下不会返回(需真实异步),要推进过超时(400ms)才退回普通关闭、路由才退场。
+Future<void> settleConfirm(WidgetTester tester) async {
+  await tester.pumpAndSettle(); // 墨水动画 + endOfFrame 那一帧
+  await tester.pump(const Duration(milliseconds: 600)); // 触发截帧超时兜底
+  await tester.pumpAndSettle(); // 路由退场
+}
+
 /// 进程内假服务端。默认行为 = 最常见的「发送桩」:懒创建回 [newSessionId]、
 /// SSE 立即 401 断开(控制器走重连路径,不挂死)、其余路径回空 JSON。
 /// 要推事件:打开 [holdEvents] 拿流;要特殊语义:往 [routes] 塞。

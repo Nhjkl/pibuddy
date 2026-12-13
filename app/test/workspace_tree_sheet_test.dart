@@ -6,6 +6,8 @@ import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/workspace_tree_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_server.dart' show settleConfirm;
+
 /// 进程内假 Api:widget 测试不走真 socket——testWidgets 的 FakeAsync 区里
 /// 真 socket IO 不可靠,且 binding 会装全局 HttpClient mock(first_send_test
 /// 为此改用普通 test();widget 测试没法绕开,改为覆写 Api)。
@@ -475,7 +477,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('删除 2 个会话?'), findsOneWidget);
     await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
+    await settleConfirm(tester);
     expect(
       api.deleteCalls,
       unorderedEquals([
@@ -501,7 +503,7 @@ void main() {
     expect(find.text('删除会话'), findsOneWidget); // 确认框
     api.failDelete.add('/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a');
     await tester.tap(find.text('删除')); // 确认
-    await tester.pumpAndSettle();
+    await settleConfirm(tester);
     expect(
       api.deleteCalls,
       ['/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a'],
@@ -516,7 +518,7 @@ void main() {
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
+    await settleConfirm(tester);
     expect(api.deleteCalls, hasLength(2));
     expect(find.text('发版流程'), findsNothing); // 成功:行移除
     await close(tester);
