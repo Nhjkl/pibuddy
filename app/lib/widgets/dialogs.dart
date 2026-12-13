@@ -182,16 +182,21 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         final i = (sy * snap.width + sx) * 4;
         final a = px[i + 3];
         if (a < 8) continue; // 圆角外透明区不生成沙粒
+        final center = Offset(rect.left + (c + .5) * cw, rect.top + (r + .5) * ch);
         pts.add(_Particle(
+          cell: center, // 整格实心时的位置:严丝合缝铺满卡片,拼出原图的马赛克
           // 格子中心 + 小抖动,颗粒不排成死板的网格
           origin: Offset(
-            rect.left + (c + .5) * cw + (rnd.nextDouble() - .5) * cw * 0.38,
-            rect.top + (r + .5) * ch + (rnd.nextDouble() - .5) * ch * 0.38,
+            center.dx + (rnd.nextDouble() - .5) * cw * 0.38,
+            center.dy + (rnd.nextDouble() - .5) * ch * 0.38,
           ),
           color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
           grain: 0.48 + rnd.nextDouble() * 0.26, // 颗粒占格子的比例:越小缝越明显
-          // 先整体停一小段(沙粒态,让人看清颗粒和间隙),再按横向位置依次被风吹走
-          delay: 0.14 + 0.34 * c / cols + 0.05 * rnd.nextDouble(),
+          // 整格 → 颗粒的「化沙」起步时刻:每粒随机错开(有的在原图还没淡完时就先酥),
+          // 卡片像从各处同时酥松成沙,不经过一张完整的马赛克
+          thaw: 0.04 + rnd.nextDouble() * 0.16,
+          // 化沙完后按横向位置依次被风吹走(从左向右)
+          delay: 0.26 + 0.26 * c / cols + 0.05 * rnd.nextDouble(),
           wind: 0.55 + rnd.nextDouble() * 0.45,
           lift: 0.5 + rnd.nextDouble() * 0.5, // 上扬高度个体差异
           swayAmp: 1.5 + rnd.nextDouble() * 3.5,
@@ -263,9 +268,11 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
 }
 
 class _Particle {
-  final Offset origin;
+  final Offset cell; // 整格实心时的中心(网格正中)
+  final Offset origin; // 化沙后的颗粒中心(带抖动)
   final Color color;
   final double grain; // 颗粒占格子的比例(<1 即颗粒间留缝)
+  final double thaw; // 整格缩成颗粒的起步时刻(占整段比例)
   final double delay; // 起步时刻(占整段比例):先停一小段,再按横向位置,风从左向右
   final double wind; // 横向吹走速度系数
   final double lift; // 上扬高度系数
@@ -273,9 +280,11 @@ class _Particle {
   final double jP; // 摆动相位个体偏差
 
   _Particle({
+    required this.cell,
     required this.origin,
     required this.color,
     required this.grain,
+    required this.thaw,
     required this.delay,
     required this.wind,
     required this.lift,
@@ -312,7 +321,9 @@ class _ScatterPainter extends CustomPainter {
   final List<_Particle> pts;
   final Rect card; // 快照只截了卡片这一块,残影按原位画回去
   final double cellW, cellH, t;
-  static const _life = 0.46; // 单粒寿命(占整段比例):最晚起步(0.53)的也在整段末尾归零
+  static const _fade = 0.08; // 原图淡出时长(占整段比例):原图盖在马赛克上面淡掉,画面无跳变
+  static const _thawDur = 0.09; // 单粒从整格缩成颗粒用多久(占整段比例)
+  static const _life = 0.43; // 单粒寿命(占整段比例):最晚起步(0.57)的也在整段末尾归零
 
   _ScatterPainter({
     required this.snap,
@@ -325,28 +336,44 @@ class _ScatterPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 残影:开头 6% 原帧快速淡去——弹窗「化沙」的瞬间,留缝的沙粒原位原色接住画面
-    if (t < 0.06) {
-      final p = Paint()
-        ..filterQuality = FilterQuality.medium
-        ..color = Color.fromRGBO(0, 0, 0, 1 - t / 0.06);
-      canvas.drawImageRect(
-        snap,
-        Rect.fromLTWH(0, 0, snap.width.toDouble(), snap.height.toDouble()),
-        card,
-        p,
-      );
-    }
     final carry = size.width * 0.55; // 沿风向吹走的距离
     final liftMax = size.height * 0.16; // 上扬高度
     final paint = Paint()..isAntiAlias = true; // 圆颗粒要抗锯齿,不然 1px 级会闪硬边
+    final solid = Paint(); // 整格实心不能抗锯齿:相邻格子的亚像素边会透出发丝缝
     for (final p in pts) {
+      // 化沙:整格实心(严丝合缝 = 原图马赛克)缩成留缝颗粒并挪到带抖动的落点,方 → 圆
+      final thaw = ((t - p.thaw) / _thawDur).clamp(0.0, 1.0);
       final prog = ((t - p.delay) / _life).clamp(0.0, 1.0);
       if (prog >= 1) continue;
       if (prog <= 0) {
-        // 未被吹到:原位原色的小颗粒,之间留缝,整体仍保持弹窗轮廓
+        if (thaw <= 0) {
+          solid.color = p.color;
+          // 各向外多画一点:非抗锯齿矩形在亚像素边上按四舍五入取整,严丝合缝反而会漏 1px 缝
+          canvas.drawRect(
+            Rect.fromCenter(
+              center: p.cell,
+              width: cellW + 0.5,
+              height: cellH + 0.5,
+            ),
+            solid,
+          );
+          continue;
+        }
+        final e = Curves.easeInOut.transform(thaw);
+        final w = cellW * (1 + (p.grain - 1) * e);
+        final h = cellH * (1 + (p.grain - 1) * e);
         paint.color = p.color;
-        canvas.drawCircle(p.origin, cellW * p.grain * 0.5, paint);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset.lerp(p.cell, p.origin, e)!,
+              width: w,
+              height: h,
+            ),
+            Radius.circular(w * 0.5 * e),
+          ),
+          paint,
+        );
         continue;
       }
       final alpha = p.color.a * math.pow(1 - prog, 1.4).toDouble();
@@ -361,6 +388,19 @@ class _ScatterPainter extends CustomPainter {
       canvas.drawRect(
         Rect.fromCenter(center: pos, width: w, height: h),
         paint,
+      );
+    }
+    // 原图盖在最上面淡出(开头 _fade):下面是严丝合缝的马赛克,两者几乎一样,
+    // 清晰的字 → 3px 马赛克这一跳被淡出抹平,随后马赛克才开始酥松成沙
+    if (t < _fade) {
+      final p = Paint()
+        ..filterQuality = FilterQuality.medium
+        ..color = Color.fromRGBO(0, 0, 0, 1 - t / _fade);
+      canvas.drawImageRect(
+        snap,
+        Rect.fromLTWH(0, 0, snap.width.toDouble(), snap.height.toDouble()),
+        card,
+        p,
       );
     }
   }
