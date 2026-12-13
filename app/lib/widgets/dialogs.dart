@@ -119,11 +119,11 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
       return;
     }
     final px = bd.buffer.asUint8List();
-    var cell = 2.7; // 沙粒粒度(逻辑 px);粒子总量封顶,大弹窗自动加粗
+    var cell = 1.9; // 星辰粒度(逻辑 px);粒子总量封顶,大弹窗自动加粗
     var cols = (size.width / cell).ceil().clamp(2, 160);
     var rows = (size.height / cell).ceil().clamp(2, 160);
-    while (cols * rows > 9800) {
-      cell += 0.4;
+    while (cols * rows > 15000) {
+      cell += 0.3;
       cols = (size.width / cell).ceil().clamp(2, 160);
       rows = (size.height / cell).ceil().clamp(2, 160);
     }
@@ -139,13 +139,13 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
             .clamp(0, snap.height - 1);
         final i = (sy * snap.width + sx) * 4;
         final a = px[i + 3];
-        if (a < 8) continue; // 圆角外透明区不生成沙粒
+        if (a < 8) continue; // 圆角外透明区不生成星点
         pts.add(_Particle(
           origin: Offset((c + .5) * cw, (r + .5) * ch),
           color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
-          delay: 0.28 * c / cols + 0.06 * r / rows + 0.16 * rnd.nextDouble(),
-          wind: 0.35 + rnd.nextDouble() * 0.65,
-          scale: 0.8 + rnd.nextDouble() * 0.4,
+          delay: 0.30 * c / cols + 0.06 * r / rows + 0.18 * rnd.nextDouble(),
+          wind: 0.25 + rnd.nextDouble() * 0.75,
+          scale: 0.8 + rnd.nextDouble() * 0.5,
           jA: 0.7 + rnd.nextDouble() * 0.6, // 流带摆幅个体差异
           jP: rnd.nextDouble() * math.pi,
         ));
@@ -215,10 +215,10 @@ class _Particle {
   final Offset origin;
   final Color color;
   final double delay; // 起步时刻(占整段比例):风从左向右扫 + 随机
-  final double wind; // 横向飘移系数
-  final double scale; // 沙粒大小抖动
+  final double wind; // 横向飘散系数
+  final double scale; // 星点大小抖动
   final double jA; // 流带摆幅个体差异
-  final double jP; // 摆动相位个体偏差
+  final double jP; // 摆动/闪烁相位个体偏差
 
   _Particle({
     required this.origin,
@@ -231,11 +231,13 @@ class _Particle {
   });
 }
 
+/// 星辰散开:每颗星 = 亮核 + 柔光晕,取弹窗真实像素色;从原位向外散开并整体
+/// 向上飘走,带轻微闪烁与同带同步的摇曳;开头一小段原帧残影盖住取样差。
 class _ScatterPainter extends CustomPainter {
   final ui.Image snap;
   final List<_Particle> pts;
   final double cellW, cellH, t;
-  static const _life = 0.5; // 单粒寿命(占整段比例):起步再晚也在整段末尾同时归零
+  static const _life = 0.55; // 单粒寿命(占整段比例):起步再晚也在整段末尾同时归零
 
   _ScatterPainter({
     required this.snap,
@@ -247,11 +249,11 @@ class _ScatterPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 残影:开头 10% 原帧快速淡去,盖住「原图 → 沙粒」的取样差
-    if (t < 0.10) {
+    // 残影:开头 12% 原帧快速淡去,盖住「原图 → 星点」的取样差
+    if (t < 0.12) {
       final p = Paint()
         ..filterQuality = FilterQuality.medium
-        ..color = Color.fromRGBO(0, 0, 0, 1 - t / 0.10);
+        ..color = Color.fromRGBO(0, 0, 0, 1 - t / 0.12);
       canvas.drawImageRect(
         snap,
         Rect.fromLTWH(0, 0, snap.width.toDouble(), snap.height.toDouble()),
@@ -259,42 +261,51 @@ class _ScatterPainter extends CustomPainter {
         p,
       );
     }
-    final maxDx = size.width * 0.26;
-    final lift = size.height * 0.10; // 起步时被风轻轻抳起
-    final fall = size.height * 0.75; // 随后加速倾泻
-    final paint = Paint()..isAntiAlias = false;
+    final drift = size.height * 0.42; // 整体向上飘走
+    final spread = size.longestSide * 0.38; // 向外散开半径
+    final paint = Paint()..isAntiAlias = true;
+    final glow = Paint()
+      ..isAntiAlias = true
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2);
     for (final p in pts) {
       final prog = ((t - p.delay) / _life).clamp(0.0, 1.0);
       if (prog >= 1) continue;
-      final fade = math.pow(1 - prog, 1.2).toDouble();
-      final alpha = p.color.a * fade;
+      final paintColor = p.color;
+      if (prog <= 0) {
+        // 未起步:原位原色实心点,接住残影淡出后的画面(不会出现空白)
+        paint.color = paintColor;
+        final w0 = cellW * p.scale;
+        canvas.drawRect(Rect.fromCenter(center: p.origin, width: w0, height: cellH * p.scale), paint);
+        continue;
+      }
+      // 星光:先短暂增亮(点变星)再渐隐,带轻微闪烁
+      final twinkle = 0.78 + 0.22 * math.sin(prog * 26 + p.jP * 9);
+      final alpha = p.color.a *
+          math.pow(1 - prog, 1.1).toDouble() *
+          (prog < 0.12 ? 0.6 + prog / 0.12 * 0.4 : twinkle);
       if (alpha <= 0.01) continue;
-      final ex = Curves.easeOutQuad.transform(prog);
-      paint.color = p.color.withValues(alpha: alpha);
-      // 流带摇曳:相位由位置推(同一水平带的沙一起走),个体只留小偏差
+      final ex2 = Curves.easeOutCubic.transform(prog);
+      // 向外散开:方向按原位推出(同带同步),个体只留小偏差
+      final nx = p.origin.dx / size.width - 0.5;
+      final ny = p.origin.dy / size.height - 0.5;
+      final len = math.sqrt(nx * nx + ny * ny);
+      final dir = len < 1e-6 ? const Offset(0, -1) : Offset(nx / len, ny / len);
       final sway = math.sin(
             p.origin.dy * 0.05 +
                 p.origin.dx * 0.015 +
                 prog * math.pi * 1.8 +
                 p.jP,
           ) *
-          3.0 *
+          2.4 *
           p.jA *
-          ex;
-      // 先被风抳起一点,再重力加速倾泻;ex/幂次都从 0 起步,未起步沙粒原地不动
-      final dy = fall * math.pow(prog, 1.7) - lift * ex;
-      // 水平方向拉长成沙痕,竖向略收窄
-      final w = cellW * p.scale * (1 + 0.5 * prog);
-      final h = cellH * p.scale * (1 - 0.15 * prog);
-      canvas.drawRect(
-        Rect.fromCenter(
-          center: p.origin +
-              Offset(p.wind * maxDx * ex + sway, dy),
-          width: w,
-          height: h,
-        ),
-        paint,
-      );
+          ex2;
+      final pos = p.origin +
+          Offset(dir.dx * spread * ex2 * p.wind + sway, dir.dy * spread * ex2 * p.wind - drift * ex2);
+      final w = cellW * p.scale * (1 - 0.35 * ex2);
+      paint.color = p.color.withValues(alpha: alpha);
+      glow.color = p.color.withValues(alpha: alpha * 0.55);
+      canvas.drawCircle(pos, w * 1.9, glow); // 柔光晕
+      canvas.drawCircle(pos, w * 0.55, paint); // 亮核
     }
   }
 
