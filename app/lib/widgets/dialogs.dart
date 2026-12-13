@@ -119,10 +119,10 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
       return;
     }
     final px = bd.buffer.asUint8List();
-    var cell = 3.4; // 细沙粒度(逻辑 px);粒子总量封顶,大弹窗自动加粗
+    var cell = 2.7; // 沙粒粒度(逻辑 px);粒子总量封顶,大弹窗自动加粗
     var cols = (size.width / cell).ceil().clamp(2, 160);
     var rows = (size.height / cell).ceil().clamp(2, 160);
-    while (cols * rows > 6400) {
+    while (cols * rows > 9800) {
       cell += 0.4;
       cols = (size.width / cell).ceil().clamp(2, 160);
       rows = (size.height / cell).ceil().clamp(2, 160);
@@ -143,13 +143,11 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         pts.add(_Particle(
           origin: Offset((c + .5) * cw, (r + .5) * ch),
           color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
-          delay: 0.34 * c / cols + 0.08 * r / rows + 0.16 * rnd.nextDouble(),
+          delay: 0.28 * c / cols + 0.06 * r / rows + 0.16 * rnd.nextDouble(),
           wind: 0.35 + rnd.nextDouble() * 0.65,
-          rise: 0.4 + rnd.nextDouble() * 0.6,
-          swayAmp: 2 + rnd.nextDouble() * 6,
-          swayFreq: 1.2 + rnd.nextDouble(),
-          phase: rnd.nextDouble() * math.pi * 2,
-          scale: 0.85 + rnd.nextDouble() * 0.3,
+          scale: 0.8 + rnd.nextDouble() * 0.4,
+          jA: 0.7 + rnd.nextDouble() * 0.6, // 流带摆幅个体差异
+          jP: rnd.nextDouble() * math.pi,
         ));
       }
     }
@@ -218,22 +216,18 @@ class _Particle {
   final Color color;
   final double delay; // 起步时刻(占整段比例):风从左向右扫 + 随机
   final double wind; // 横向飘移系数
-  final double rise; // 上浮系数
-  final double swayAmp; // 左右摆幅 px
-  final double swayFreq; // 摆动频率(个正弦周期数)
-  final double phase;
   final double scale; // 沙粒大小抖动
+  final double jA; // 流带摆幅个体差异
+  final double jP; // 摆动相位个体偏差
 
   _Particle({
     required this.origin,
     required this.color,
     required this.delay,
     required this.wind,
-    required this.rise,
-    required this.swayAmp,
-    required this.swayFreq,
-    required this.phase,
     required this.scale,
+    required this.jA,
+    required this.jP,
   });
 }
 
@@ -241,7 +235,7 @@ class _ScatterPainter extends CustomPainter {
   final ui.Image snap;
   final List<_Particle> pts;
   final double cellW, cellH, t;
-  static const _life = 0.42; // 单粒寿命(占整段比例):起步再晚也在整段末尾同时归零
+  static const _life = 0.5; // 单粒寿命(占整段比例):起步再晚也在整段末尾同时归零
 
   _ScatterPainter({
     required this.snap,
@@ -265,22 +259,40 @@ class _ScatterPainter extends CustomPainter {
         p,
       );
     }
-    final maxDx = size.width * 0.30;
-    final maxDy = size.height * 0.22;
+    final maxDx = size.width * 0.26;
+    final lift = size.height * 0.10; // 起步时被风轻轻抳起
+    final fall = size.height * 0.75; // 随后加速倾泻
     final paint = Paint()..isAntiAlias = false;
     for (final p in pts) {
       final prog = ((t - p.delay) / _life).clamp(0.0, 1.0);
-      final alpha = p.color.a * math.pow(1 - prog, 1.3).toDouble();
+      if (prog >= 1) continue;
+      final fade = math.pow(1 - prog, 1.2).toDouble();
+      final alpha = p.color.a * fade;
       if (alpha <= 0.01) continue;
-      final e = Curves.easeOutQuad.transform(prog);
+      final ex = Curves.easeOutQuad.transform(prog);
       paint.color = p.color.withValues(alpha: alpha);
-      // 风送右飘 + 缓缓上浮 + 正弦摇摆(摆幅随进程衰减)
-      final sway =
-          math.sin(prog * math.pi * p.swayFreq + p.phase) * p.swayAmp * e;
-      final pos = p.origin + Offset(p.wind * maxDx * e + sway, -p.rise * maxDy * e);
-      final s = p.scale * (1 - 0.25 * e);
+      // 流带摇曳:相位由位置推(同一水平带的沙一起走),个体只留小偏差
+      final sway = math.sin(
+            p.origin.dy * 0.05 +
+                p.origin.dx * 0.015 +
+                prog * math.pi * 1.8 +
+                p.jP,
+          ) *
+          3.0 *
+          p.jA *
+          ex;
+      // 先被风抳起一点,再重力加速倾泻;ex/幂次都从 0 起步,未起步沙粒原地不动
+      final dy = fall * math.pow(prog, 1.7) - lift * ex;
+      // 水平方向拉长成沙痕,竖向略收窄
+      final w = cellW * p.scale * (1 + 0.5 * prog);
+      final h = cellH * p.scale * (1 - 0.15 * prog);
       canvas.drawRect(
-        Rect.fromCenter(center: pos, width: cellW * s, height: cellH * s),
+        Rect.fromCenter(
+          center: p.origin +
+              Offset(p.wind * maxDx * ex + sway, dy),
+          width: w,
+          height: h,
+        ),
         paint,
       );
     }
