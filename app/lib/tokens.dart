@@ -433,7 +433,7 @@ abstract final class T {
   // ---- motion:按动作选参数 ----
   static const durFast = Duration(milliseconds: 150); // 按下、选中
   static const durBase = Duration(milliseconds: 220); // 展开、折叠、chip 切换、面板弹层
-  static const durScatter = Duration(milliseconds: 1600); // 弹窗风吹沙散:确认后原地酥成留缝细沙(停一小段)再被风按列吹走
+  static const durScatter = Duration(milliseconds: 1300); // 弹窗风吹沙散:确认后原地酥成留缝细沙(停一小段)再被风按列吹走
   static const curve = Curves.easeOutCubic;
   static const curveSpring = Curves.easeOutBack; // 只用于小物件的过冲
 }
