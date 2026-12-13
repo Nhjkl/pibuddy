@@ -179,18 +179,18 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
       (rect.width * rect.height / 9000).round().clamp(4, 10),
       (_) => (
         Offset(rect.left + rnd.nextDouble() * rect.width, rect.top + rnd.nextDouble() * rect.height),
-        0.01 + rnd.nextDouble() * 0.02, // 种子起酥时刻
+        0.02 + rnd.nextDouble() * 0.04, // 种子起酥时刻
       ),
       growable: false,
     );
-    final spread = 0.065 / rect.width; // 波速:横穿卡片用 6.5% 的时长
+    final spread = 0.10 / rect.width; // 波速:横穿卡片用 10% 的时长
     double thawAt(Offset p, int c) {
       var best = 1.0;
       for (final (sp, st) in seeds) {
         final cand = st + (sp - p).distance * spread;
         if (cand < best) best = cand;
       }
-      return best + 0.04 * c / cols + (rnd.nextDouble() - .5) * 0.016;
+      return best + 0.06 * c / cols + (rnd.nextDouble() - .5) * 0.024;
     }
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
@@ -213,9 +213,9 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
           grain: 0.48 + rnd.nextDouble() * 0.26, // 颗粒占格子的比例:越小缝越明显
           // 整格 → 颗粒的「化沙」:酥松波到了才开始,每粒用时不同,不像整齐划一的收缩
           thaw: thawAt(center, c),
-          thawDur: 0.04 + rnd.nextDouble() * 0.02,
-          // 化沙完(~0.15–0.2)、停一拍,0.23 起按横向位置依次被风吹走(从左向右),~0.36 吹净
-          delay: 0.23 + 0.025 * c / cols + 0.012 * rnd.nextDouble(),
+          thawDur: 0.06 + rnd.nextDouble() * 0.04,
+          // 化沙完、停一拍,再按横向位置依次被风吹走(从左向右)
+          delay: 0.36 + 0.24 * c / cols + 0.05 * rnd.nextDouble(),
           wind: 0.55 + rnd.nextDouble() * 0.45,
           lift: 0.5 + rnd.nextDouble() * 0.5, // 上扬高度个体差异
           swayAmp: 1.5 + rnd.nextDouble() * 3.5,
@@ -342,8 +342,8 @@ class _ScatterPainter extends CustomPainter {
   final List<_Particle> pts;
   final Rect card; // 快照只截了卡片这一块,残影按原位画回去
   final double cellW, cellH, t;
-  static const _fade = 0.035; // 原图淡出时长(占整段比例):原图盖在马赛克上面淡掉,画面无跳变
-  static const _life = 0.095; // 单粒寿命(占整段比例):最晚起步(~0.27)的也在 ~0.36 归零
+  static const _fade = 0.06; // 原图淡出时长(占整段比例):原图盖在马赛克上面淡掉,画面无跳变
+  static const _life = 0.35; // 单粒寿命(占整段比例):最晚起步(0.65)的也在整段末尾归零
 
   _ScatterPainter({
     required this.snap,
