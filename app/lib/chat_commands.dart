@@ -163,6 +163,8 @@ extension ChatCommands on ChatController {
     final switched = _apiIdent != null && _apiIdent != ident;
     final cwdChanged =
         _apiIdent != null && !switched && _appliedCwd != settings.cwd;
+    final compactChanged =
+        _apiIdent != null && !switched && _appliedCompact != settings.compact;
     _apiIdent = ident;
     if (switched) {
       // 切换服务器:旧 sessionId 在新后端不存在;顺手让旧服务器停掉正在跑的任务
@@ -188,7 +190,11 @@ extension ChatCommands on ChatController {
       // 上次打开的 > 修改时间最新的);目录没会话/列表拉不到才落回新会话空态
       await _restoreLastSession(settings.cwd);
     }
+    // 简洁模式切换:事件流与快照换一套(服务端 ?lite=1),transcript 由新快照重建;
+    // 换了服务器/工作目录时上面的分支已按新模式重新订阅,不必再来
+    if (compactChanged && !cwdChanged) link.remode();
     _appliedCwd = settings.cwd;
+    _appliedCompact = settings.compact;
     _notify();
     await loadModels();
     await restoreDraft(); // 启动时找回上次未发出的草稿(draft.new)

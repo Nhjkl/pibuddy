@@ -107,6 +107,7 @@ class ChatController extends ChangeNotifier {
   late final SessionLink link = SessionLink(
     api: () => api!,
     cwd: () => _cwd,
+    lite: () => settings.compact,
     onChange: _notify,
     onEvent: onEvent,
     onSnapshot: _applySnapshot,
@@ -258,6 +259,7 @@ class ChatController extends ChangeNotifier {
   /// restoreLast:启动进入当前工作区时默认恢复最近活跃会话(设置页保存不走这分支)
   String? _apiIdent; // 已应用的 url|token,用于识别“换了服务器”
   String? _appliedCwd; // 已应用的工作目录:识别「只改了 cwd」的场景
+  bool? _appliedCompact; // 已应用的简洁模式:变了要重订阅事件流(lite 参数不同)
 
   // ---- transcript 门面(归约逻辑在 transcript.dart,这里只留转发与通知) ----
 

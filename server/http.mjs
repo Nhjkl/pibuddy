@@ -1,5 +1,6 @@
 // http.mjs — HTTP 基础设施:JSON 响应 / 鉴权 / 请求体 / SSE 附着样板 / 会话断流
 // 无状态、不持有会话表;token 由调用方显式传入。
+import { liteEvent } from "./messages.mjs";
 
 // 回 JSON 包;返回 true 让路由链能一行收尾:`if (path === x) return send(res, 200, {...})`
 export function send(res, code, obj) {
@@ -67,13 +68,23 @@ export function openSse(req, res, { hello, onAttach, onHeartbeat, onDetach, hear
 
 /// seq 门协议广播:obj.seq = ++holder.seq 后写给 holder.clients(会话流与脚本
 /// 运行流共用;客户端按 lastSeq 丢弃快照已含的旧事件,重连重放免疫)。写失败
-/// 静默:断开的 res 由 openSse 的 onDetach 摘除
+/// 静默:断开的 res 由 openSse 的 onDetach 摘除。
+/// 挂了 res.lite 的订阅者(简洁模式)只收 liteEvent 过滤后的事件;seq 对所有订阅者一致
 export function broadcastSeq(holder, obj) {
   obj.seq = ++holder.seq;
   const line = `data: ${JSON.stringify(obj)}\n\n`;
+  let lite; // 惰性:有简洁订阅者才算一次;null = 整条不发
   for (const res of holder.clients) {
     try {
-      res.write(line);
+      if (res.lite) {
+        if (lite === undefined) {
+          const f = liteEvent(obj);
+          lite = f && `data: ${JSON.stringify(f)}\n\n`;
+        }
+        if (lite) res.write(lite);
+      } else {
+        res.write(line);
+      }
     } catch {}
   }
 }

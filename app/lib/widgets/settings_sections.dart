@@ -673,7 +673,7 @@ class _ExperienceCard extends StatelessWidget {
             icon: Icons.visibility_off_outlined,
             color: compact ? cs.primary : null,
             title: '简洁模式',
-            subtitle: '隐藏思考与工具过程，只看最终回答',
+            subtitle: '隐藏思考与工具过程，只看最终回答，也省流量',
             value: compact,
             onChanged: onCompactChanged,
           ),

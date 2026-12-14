@@ -1,5 +1,6 @@
 // messages.mjs — SDK 消息 → 客户端精简结构:extractText/toolPreview/toolTitle/simplifyMessage/
-// createSimplifyCache/pickToolImage。纯逻辑,零依赖;不懂 SSE、不懂会话生命周期。
+// createSimplifyCache/pickToolImage;简洁模式过滤 liteAssistant/liteEvent/liteMessages。
+// 纯逻辑,零依赖;不懂 SSE、不懂会话生命周期。
 
 export function extractText(content) {
   if (typeof content === "string") return content;
@@ -56,6 +57,34 @@ export function simplifyMessage(msg) {
     return out;
   }
   return null; // system / bashExecution / custom — skipped in minimal client
+}
+
+// 简洁模式:只留答案。无字且无中止说明的 assistant(只有工具调用/被掐断在开口前)整条不要,
+// 其余去掉 toolCalls/thinking —— 必须返回新对象:缓存按同一性复用 simplifyMessage 的输出,不能原地改
+export function liteAssistant(m) {
+  if (!m || (!m.text && !m.stopReason && !m.errorMessage)) return null;
+  const { toolCalls, thinking, ...rest } = m;
+  return rest;
+}
+
+/// 事件流的简洁过滤:思考增量/工具事件/工具结果返回 null(整条不发);带文本的 assistant 去掉过程。
+/// thinking 的等级变化事件(无 text)要放行:客户端的思考等级选择器靠它
+export function liteEvent(obj) {
+  const t = obj.t;
+  if (t === "thinking" && obj.text !== undefined) return null;
+  if (t === "tool_begin" || t === "toolResult") return null;
+  if (t !== "assistant" || !obj.message) return obj;
+  const m = liteAssistant(obj.message);
+  return m ? { ...obj, message: m } : null;
+}
+
+/// 快照的简洁过滤:丢 toolResult 与空 assistant(user 原样)
+export function liteMessages(list) {
+  return list.flatMap((m) => {
+    if (m?.role === "toolResult") return [];
+    if (m?.role === "assistant") return liteAssistant(m) ? [liteAssistant(m)] : [];
+    return [m];
+  });
 }
 
 /// toolResult 消息里 image 块的数量

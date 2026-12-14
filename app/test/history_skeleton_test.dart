@@ -41,7 +41,7 @@ class _FakeApi extends Api {
 
   @override
   ({Stream<Map<String, dynamic>> events, Future<void> Function() cancel})
-  events(String sessionId) =>
+  events(String sessionId, {bool lite = false}) =>
       (events: const Stream<Map<String, dynamic>>.empty(), cancel: () async {});
 }
 

@@ -205,8 +205,12 @@ class Api {
   }
 
   /// SSE stream of session events. Returns a cancel function.
-  SseHandle events(String sessionId) =>
-      connectSse(uri('/api/sessions/$sessionId/events').toString(), s.token);
+  /// [lite] = 简洁模式订阅(?lite=1):服务端只推答案类事件,不推思考增量/工具事件/工具结果
+  SseHandle events(String sessionId, {bool lite = false}) => connectSse(
+    uri('/api/sessions/$sessionId/events', lite ? {'lite': '1'} : null)
+        .toString(),
+    s.token,
+  );
 
   /// 全局事件流(后台会话完成通知等,与具体会话无关)
   SseHandle globalEvents() =>

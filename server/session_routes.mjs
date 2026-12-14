@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
+import { liteMessages } from "./messages.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
 import { sanitizeTitle, readSessionTail, readTail } from "./naming.mjs";
@@ -117,6 +118,8 @@ export function createSessionRoutes(deps) {
         if (sub === "events" && req.method === "GET") {
           if (!entry) return send(res, 404, { error: "session not loaded" });
           touch(entry);
+          // ?lite=1:简洁模式订阅,broadcastSeq 只给它发答案类事件(客户端 compact 开着时用)
+          if (url.searchParams.get("lite") === "1") res.lite = true;
           openSse(req, res, {
             hello: { t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount, lastSeq: entry.seq },
             onAttach: () => entry.clients.add(res),
@@ -156,7 +159,7 @@ export function createSessionRoutes(deps) {
           // 取序:先锁 seq 快照,再取消息,最后收 pendingUi——seq>lastSeq 的事件都可安全重放;当前流式半截消息由 message_end 全量覆盖自愈
           const messages = simplifiedMessages(entry);
           const pendingUi = [...(entry.askBridge?.pending.values() ?? [])].map((h) => h.req); // 断线重连恢复未决决策卡
-          return send(res, 200, { messages, lastSeq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount, pendingUi });
+          return send(res, 200, { messages: url.searchParams.get("lite") === "1" ? liteMessages(messages) : messages, lastSeq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount, pendingUi });
         }
 
         // 决策卡应答:选项/自定义 {id,value} 或取消 {id,cancelled:true} 或转手动 {id,manual:true};不存在的 reqId 返 410(已超时/已应答/会话已重开)

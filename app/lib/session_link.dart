@@ -15,6 +15,7 @@ class SessionLink {
   SessionLink({
     required this.api,
     required this.cwd,
+    required this.lite,
     required this.onChange,
     required this.onEvent,
     required this.onSnapshot,
@@ -24,6 +25,7 @@ class SessionLink {
 
   final Api Function() api;
   final String Function() cwd; // 按文件找回时用它列会话
+  final bool Function() lite; // 简洁模式开没开:订阅与快照按它带 ?lite=1,变了走 [remode]
   final void Function() onChange;
   final void Function(Map<String, dynamic> ev) onEvent;
   final void Function(Map<String, dynamic> resp)
@@ -53,6 +55,7 @@ class SessionLink {
   int rTries = 0;
   Timer? _resyncTimer;
   int resyncTries = 0;
+  bool _resyncOnOpen = false; // remode 后等新连接的 _open 再拉快照(订阅先于快照才不丢事件)
 
   /// 绑定会话并订阅(订阅即开始暂存事件:hello 与快照之间不丢事件)
   void attach(String id) {
@@ -117,18 +120,33 @@ class SessionLink {
     if (wasDown) {
       ErrorLog.add('已重连');
       unawaited(sync()); // 订阅时已开暂存,对齐后统一应用
-    } else if (!snapshotOk && syncInFlight == 0) {
-      // 首连但快照还没对齐过(进会话时的快照预算已耗尽/仍在退避):借这次连接补拉,
-      // 否则显示已连接却永久空 transcript。订阅时可能已放行过暂存,这里重新开暂存
+    } else if (_resyncOnOpen || (!snapshotOk && syncInFlight == 0)) {
+      // remode(简洁/详细切换)或首连但快照还没对齐过(进会话时的快照预算已耗尽/仍在退避):
+      // 借这次连接补拉,否则显示已连接却永久空 transcript。订阅时可能已放行过暂存,这里重新开暂存
+      _resyncOnOpen = false;
       buffering = true;
       unawaited(sync());
     }
     seenOpen = true;
   }
 
+  /// 简洁模式切换:事件流的 lite 参数变了 → 重订阅(新 URL),并由新连接的 _open 重拉
+  /// 对应模式的快照。在途旧快照作废(syncGen++);期间事件照旧暂存,seq 门对齐
+  void remode() {
+    if (_sid == null || _disposed) return;
+    syncGen++;
+    _resyncOnOpen = true;
+    _sub?.cancel();
+    _cancel?.call();
+    connected = false;
+    seenOpen = false;
+    _subscribe();
+    onChange();
+  }
+
   void _subscribe() {
     buffering = true;
-    final e = api().events(_sid!);
+    final e = api().events(_sid!, lite: lite());
     _cancel = e.cancel;
     _sub = e.events.listen(
       onEvent,
@@ -226,7 +244,7 @@ class SessionLink {
     }
     syncInFlight++;
     try {
-      final r = await api().get('/api/sessions/$id/messages');
+      final r = await api().get('/api/sessions/$id/messages', lite() ? {'lite': '1'} : null);
       if (_disposed || myGen != _gen || g != syncGen) return; // 更新的同步接管
       lastSeq = ((r['lastSeq'] ?? 0) as num).toInt();
       _resyncTimer?.cancel();
