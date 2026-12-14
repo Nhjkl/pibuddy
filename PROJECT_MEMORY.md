@@ -85,8 +85,9 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 ## 已知未做 / 约束
 - **约束**:pi SDK 的 `AgentSession.dispose()` 返回 undefined(非 promise),绝不能在返回值上链 `.catch`——TTL 回收器曾因此把进程崩死(2026-12-05,44be9610 修复);`modules_test.mjs` + `lib.test.mjs` 静态扫描全部 `server/*.mjs` 禁止 dispose() 后直接链方法
 - **约束**:systemd-run 瞬态单元不继承 shell PATH(无 mise shims),单元里跑 node/npm/flutter 要显式 `export PATH=/home/sean/.local/share/mise/shims:$PATH`(2026-12-13 pibuddy-wrapup 自动验证因此空跑)
-- **约束**:本会话/任何 AI session 都可能跑在 PiBuddy 服务进程里,不要 `systemctl restart pibuddy`;服务端改动用 `PIBUDDY_PORT=8799 PIBUDDY_TOKEN=x node index.mjs` 另起实例验证
+- **约束**:本会话/任何 AI session 都可能跑在 PiBuddy 服务进程里,不要 `systemctl restart pibuddy`;服务端改动用 `PIBUDDY_PORT=8799 PIBUDDY_TOKEN=x node index.mjs` 另起实例验证。**用户明确要求重启时**用 `systemd-run --user --unit=pibuddy-restart bash -c 'sleep 5; systemctl --user restart pibuddy; 循环 curl /api/health'`——瞬态单元挂在 user manager 下脱离服务进程树,直接 restart 会把当前会话连同命令一起杀掉(原 `.agents/scripts/restart.sh` 按钮已随极简瘦身删除,配方只留这里);重启后当前会话会断线几秒,手机自动重连可续
 - 代码块横向滚动:手指从代码**文字**上起手的横向拖动不滚动代码块——SelectableText 的 TapAndHorizontalDragGestureRecognizer 赢了 arena(text_selection.dart onDragSelectionStart 对所有指针类型都接),只有从留白起手才滚。要修可考虑未聚焦时暂不启用交互选择,或用 RawGesture 拦截
 - GET messages 的 simplify 增量缓存温路径 0.032ms/GET,但仍是全历史扫描——真正的分页/分段加载未做
 - 折叠条 ☁/💬 计数语义:用户已拍板不改(m00820「3. 不用改」)
+- **发版待办**:下次发版顺手删 `GET /api/workspaces` 响应里的 `hidden[]` 字段(为 ≤1.2.133 旧 APK 保留;v1.2.134 起客户端不再读。改 `server/workspaces.mjs` + `app/lib/models.dart` 解析 + `node --test test/contract_shapes.mjs` 重建快照;2026-12-14 采访拍板「下次发版顺手删」)
 - 长列表:bubbles 块级指纹 + widget 实例缓存已做(2000 条流式增量帧 20.7ms→3.5ms,perf_transcript_test 预算 <6ms);进一步可缓存 KeyedSubtree 包装省 SliverList diff(收益 ~1ms,未做)
