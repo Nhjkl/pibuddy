@@ -43,15 +43,16 @@ class _BottomRow extends StatelessWidget {
                 ),
               ),
             ),
-            // 模型 chip 与右侧按钮之间留 8px 缝隙(chip 文字长时不顶住)
-            const SizedBox(width: 8),
+            // 模型 chip 与右侧按钮之间留 8px 视觉缝隙(圆钮 44 热区含两侧各 2px 透明边)
+            const SizedBox(width: 6),
             // 新会话钮:短按新会话,长按临时会话
             _NewSessionButton(c),
-            const SizedBox(width: 6),
-            // 附件键(相册 / 拍照 / 文件):淡底胶囊,与模型 chip 同款;
+            // 三个圆钮各自带 2px 透明边,中间 2px 盒距 = 6px 视觉间距
+            const SizedBox(width: 2),
+            // 附件键(相册 / 拍照 / 文件):淡底圆钮,与发送键同为 40 视觉圆 + 44 热区;
             // 点开在上方弹出纵向栈动作,与忙时发送键同一套浮动菜单
             AttachButton(c),
-            const SizedBox(width: 6),
+            const SizedBox(width: 2),
             RadialSendButton(c),
           ],
         ),
@@ -61,7 +62,8 @@ class _BottomRow extends StatelessWidget {
 }
 
 /// 底行新会话钮:短按新建正式会话,长按新建临时会话(不进历史列表)。
-/// Tooltip 设为 manual:避免默认的 longPress 触发器抢占 InkWell.onLongPress 手势竞技场
+/// 44×44 拇指热区包住 40×40 正圆,与附件键/发送键同径。
+/// Tooltip 设为 manual:避免默认的 longPress 触发器抢占手势竞技场
 class _NewSessionButton extends StatelessWidget {
   final ChatController c;
   const _NewSessionButton(this.c);
@@ -73,9 +75,8 @@ class _NewSessionButton extends StatelessWidget {
       message: '新会话（长按临时会话）',
       triggerMode: TooltipTriggerMode.manual,
       child: Material(
-        color: context.palette.fillSubtle,
-        borderRadius: BorderRadius.circular(T.rChip),
-        child: InkWell(
+        type: MaterialType.transparency,
+        child: InkResponse(
           key: const ValueKey('new-session-btn'),
           onTap: () {
             Haptics.light();
@@ -85,15 +86,25 @@ class _NewSessionButton extends StatelessWidget {
             Haptics.send();
             c.newSession(temp: true);
           },
-          borderRadius: BorderRadius.circular(T.rChip),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Icon(
-                Icons.add_comment_outlined,
-                size: 22,
-                color: cs.onSurfaceVariant,
+          highlightShape: BoxShape.circle,
+          radius: 20,
+          child: SizedBox.square(
+            dimension: 44,
+            child: Center(
+              child: Ink(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: context.palette.fillSubtle,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.add_comment_outlined,
+                    size: 20,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ),

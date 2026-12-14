@@ -135,23 +135,32 @@ class _AttachButtonState extends State<AttachButton> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: context.palette.fillSubtle,
-      borderRadius: BorderRadius.circular(T.rChip),
-      child: InkWell(
-        onTap: _open,
-        borderRadius: BorderRadius.circular(T.rChip),
-        child: Tooltip(
-          message: '添加附件',
-          child: ConstrainedBox(
-            // 底行按钮热区统一 44(input-polish 定值)
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Icon(
-                Icons.add_rounded,
-                size: 28,
-                color: cs.onSurfaceVariant,
+    // 44×44 拇指热区包住 40×40 正圆,与新会话/发送键同径,展开菜单时中心关闭钮严丝合缝
+    return Tooltip(
+      message: '添加附件',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkResponse(
+          onTap: _open,
+          highlightShape: BoxShape.circle,
+          radius: 20,
+          child: SizedBox.square(
+            dimension: 44,
+            child: Center(
+              child: Ink(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: context.palette.fillSubtle,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.add_rounded,
+                    size: 26,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ),

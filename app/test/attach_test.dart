@@ -144,6 +144,14 @@ void main() {
     // 底行新会话钮:长按进入临时会话,短按回到正式新会话
     final newBtn = find.byKey(const ValueKey('new-session-btn'));
     expect(newBtn, findsOneWidget);
+    // 新会话钮与附件键均为 44×44 热区 + 40×40 正圆,与发送键同径同高
+    for (final host in [newBtn, find.byType(AttachButton)]) {
+      expect(tester.getSize(host), const Size(44, 44));
+      final disc = find.descendant(of: host, matching: find.byType(Ink));
+      expect(tester.getSize(disc), const Size(40, 40));
+      final deco = tester.widget<Ink>(disc).decoration as BoxDecoration;
+      expect(deco.shape, BoxShape.circle);
+    }
     await tester.longPress(newBtn);
     await tester.pumpAndSettle();
     expect(c.temp, isTrue);
