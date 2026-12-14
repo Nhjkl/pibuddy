@@ -215,7 +215,7 @@ void main() {
       expect(c.input.text, '发布 v2 到测试群');
       expect(
         tester.widget<TextField>(find.byType(TextField)).decoration!.hintText,
-        kIsWeb ? '输入消息,/ 调用技能,Shift+Enter 换行' : '输入消息,/ 调用技能',
+        kIsWeb ? '输入消息，/ 调用技能，Shift+Enter 换行' : '输入消息，/ 调用技能',
       );
 
       await tester.pump(const Duration(milliseconds: 700)); // 冲掉草稿防抖 Timer

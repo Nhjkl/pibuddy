@@ -31,8 +31,8 @@ class _InputField extends StatelessWidget {
               : c.selectedSkill != null
               ? '给 ${c.selectedSkill!.name} 的参数(可空)'
               : kIsWeb
-              ? '输入消息,/ 调用技能,Shift+Enter 换行'
-              : '输入消息,/ 调用技能',
+              ? '输入消息，/ 调用技能，Shift+Enter 换行'
+              : '输入消息，/ 调用技能',
           hintStyle: TextStyle(
             color: cs.onSurfaceVariant.withValues(alpha: 0.7),
           ),

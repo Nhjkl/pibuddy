@@ -604,126 +604,141 @@ class _ExperienceCard extends StatelessWidget {
     );
   }
 
+  /// 卡片本身就是这套配色的微缩预览:底色梯度上画一条用户气泡(右)和两行助手正文(左),
+  /// 文字用该主题自己的 ink/inkMuted(对比度与应用内一致),选中态用该主题的 accent 描边——
+  /// 不能借当前主题的 primary:四张卡片要各自说明「选了以后长什么样」,而不是长当前主题的样子
   Widget _colorThemeTile(
     BuildContext context,
     AppColorTheme theme,
     Brightness brightness,
   ) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
     final preview = Palette.of(brightness, theme);
+    final tones = SchemeTones.of(brightness, theme);
     final selected = theme == colorTheme;
     const radius = BorderRadius.all(Radius.circular(T.rCard));
-    return Material(
-      color: selected
-          ? cs.primary.withValues(alpha: 0.11)
-          : p.fillSubtle,
-      borderRadius: radius,
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      excludeSemantics: true,
+      label: '${theme.label}，${theme.tag}${selected ? '，当前使用' : ''}',
+      child: Material(
+        color: Colors.transparent,
         borderRadius: radius,
-        onTap: () => onColorThemeChanged(theme),
-        child: AnimatedContainer(
-          duration: T.durFast,
-          curve: T.curve,
-          padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+        child: Ink(
           decoration: BoxDecoration(
+            gradient: preview.bgGradient,
             borderRadius: radius,
-            border: Border.all(
-              color: selected ? cs.primary : p.hairline,
-              width: selected ? 1.4 : 1,
-            ),
           ),
-          child: Row(
-            children: [
-              _themeSwatch(preview),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            theme.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: T.fsLabel,
-                              height: 1.2,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: selected ? cs.primary : cs.onSurface,
-                            ),
-                          ),
-                        ),
-                        if (selected) ...[
-                          const SizedBox(width: 4),
-                          Icon(
-                            Icons.check_circle_rounded,
-                            size: 14,
-                            color: cs.primary,
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      theme.tag,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: T.fsMicro,
-                        height: 1.2,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => onColorThemeChanged(theme),
+            child: AnimatedContainer(
+              duration: T.durFast,
+              curve: T.curve,
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(
+                  color: selected ? preview.accent : tones.outline,
+                  width: selected ? 1.5 : 1,
                 ),
               ),
-            ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _themePreview(preview, tones),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          theme.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: T.fsLabel,
+                            height: 1.2,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: tones.ink,
+                          ),
+                        ),
+                      ),
+                      if (selected) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 15,
+                          color: preview.accent,
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    theme.tag,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.2,
+                      color: tones.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// 34×26 微缩色板:底面梯度 + 气泡色条 + 强调/思考/工具三色点
-  Widget _themeSwatch(Palette preview) {
-    return Container(
-      width: 34,
-      height: 26,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        gradient: preview.bgGradient,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: preview.stroke),
+  /// 微缩对话:右上用户气泡(品牌梯度)、左下「状态点 + 两行正文」
+  Widget _themePreview(Palette preview, SchemeTones tones) {
+    Widget line(double widthFactor, double alpha) => Align(
+      alignment: Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: widthFactor,
+        child: Container(
+          height: 5,
+          decoration: BoxDecoration(
+            color: tones.ink.withValues(alpha: alpha),
+            borderRadius: BorderRadius.circular(2.5),
+          ),
+        ),
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 6,
-            width: 18,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            height: 9,
+            width: 38,
             decoration: BoxDecoration(
               gradient: preview.bubbleGradient,
-              borderRadius: BorderRadius.circular(3),
+              borderRadius: BorderRadius.circular(4.5),
             ),
           ),
-          Row(
-            children: [
-              _dot(preview.accent, 6),
-              const SizedBox(width: 3),
-              _dot(preview.thinking, 5),
-              const SizedBox(width: 3),
-              _dot(preview.tool, 5),
-            ],
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 5),
+        Row(
+          children: [
+            _dot(preview.accent, 5),
+            const SizedBox(width: 5),
+            Expanded(child: line(0.72, 0.6)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 10),
+          child: line(0.5, 0.3),
+        ),
+      ],
     );
   }
 

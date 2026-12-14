@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 冷启动底色(深色):对齐 deepSpace 深色 bgGradient 中段;原生层只知道系统深浅,不知道用户选的配色 -->
+    <color name="launch_bg">#0D111C</color>
     <!-- 默认桌面小组件配色(深色「静谧深空」:对齐 app/lib/tokens.dart deepSpace dark,供预览与缺省回退) -->
     <color name="widget_surface">#F5101522</color>
     <color name="widget_surface_ask_top">#F5251E15</color>
