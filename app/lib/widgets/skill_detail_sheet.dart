@@ -5,23 +5,16 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../skill_info.dart';
 import '../skill_prefs.dart';
-import '../skill_prompts.dart';
 import '../tokens.dart';
 import '../util.dart';
 
-part 'skill_detail_actions.dart';
-
-/// skill 详情底单:说明全文 / 路径 / 触发方式 / 文件清单 / SKILL.md 正文(只读)
-/// + 动作区(仅命令触发开关 / 让 AI 修改 / 删除)。改内容走会话里的 AI(P1「代劳」),这里不放编辑器。
+/// skill 详情底单(只读):说明全文 / 路径 / 触发方式 / 文件清单 / SKILL.md 正文 + 置顶快捷开关。
 Future<void> showSkillDetailSheet(
   BuildContext context,
   Api api,
   String cwd,
-  SkillInfo s, {
-  void Function(String prompt)? onPrefill, // 预填提示词到聊天输入框;为空时弹可复制的对话框
-  VoidCallback? onChanged, // 服务端 skill 集合变了(列表要重拉)
-  void Function(String trash)? onDeleted, // 删除成功,目录移到了 trash
-}) => showModalBottomSheet(
+  SkillInfo s,
+) => showModalBottomSheet(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
@@ -30,9 +23,6 @@ Future<void> showSkillDetailSheet(
     api: api,
     cwd: cwd,
     skill: s,
-    onPrefill: onPrefill,
-    onChanged: onChanged,
-    onDeleted: onDeleted,
   ),
 );
 
@@ -40,17 +30,11 @@ class SkillDetailSheet extends StatefulWidget {
   final Api api;
   final String cwd;
   final SkillInfo skill;
-  final void Function(String prompt)? onPrefill;
-  final VoidCallback? onChanged;
-  final void Function(String trash)? onDeleted;
   const SkillDetailSheet({
     super.key,
     required this.api,
     required this.cwd,
     required this.skill,
-    this.onPrefill,
-    this.onChanged,
-    this.onDeleted,
   });
 
   @override
@@ -61,15 +45,10 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
   late final SkillPrefs _prefs = SkillPrefs.instance;
   Map<String, dynamic>? _detail; // GET /api/skill:body / files / mtime / truncated
   Object? _error;
-  bool _lock = false; // disable-model-invocation 的当前值(开关后本地先记住)
-  bool _editing = false; // 「让 AI 修改」展开
-  bool _busy = false; // 有请求在飞:开关禁用
-  final _req = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _lock = widget.skill.disableModelInvocation;
     _prefs.addListener(_onPrefs);
     unawaited(_prefs.ensureLoaded());
     _load();
@@ -78,16 +57,12 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
   @override
   void dispose() {
     _prefs.removeListener(_onPrefs);
-    _req.dispose();
     super.dispose();
   }
 
   void _onPrefs() {
     if (mounted) setState(() {});
   }
-
-  /// extension(part)里的动作区回写 UI 走这里(setState 是 @protected)
-  void _refresh(VoidCallback fn) => setState(fn);
 
   Future<void> _load() async {
     setState(() => _error = null);
@@ -134,7 +109,7 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                         s.scope == 'project' ? '项目' : '全局',
                         if (s.origin == 'package') '来自包 ${s.package}',
                         if (pinned) '已置顶',
-                        _lock ? '仅命令触发' : '模型可自动匹配',
+                        s.disableModelInvocation ? '仅命令触发' : '模型可自动匹配',
                         if (!s.valid) '加载失败',
                       ].join(' · '),
                       style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: Theme.of(context).colorScheme.onSurfaceVariant),
@@ -184,8 +159,6 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                 ],
               ),
             ),
-          const SizedBox(height: 10),
-          _actions(context),
           if (files.isNotEmpty) ...[
             const SizedBox(height: 14),
             _caption(context, '文件 · ${files.length}'),

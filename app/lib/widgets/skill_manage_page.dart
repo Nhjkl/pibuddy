@@ -10,7 +10,6 @@ import '../skill_info.dart';
 import '../skill_prefs.dart';
 import '../skill_prompts.dart';
 import '../tokens.dart';
-import 'skill_create_sheet.dart';
 import 'skill_detail_sheet.dart';
 
 /// GET /api/skills 的整包:全量列表(含禁用项)+ 加载诊断 + 项目是否受信
@@ -187,18 +186,6 @@ class _SkillManagePageState extends State<SkillManagePage> {
     return list;
   }
 
-  /// 新建:表单收 名称 / 用途 / 范围 → 提示词交给会话里的 AI 写 SKILL.md
-  Future<void> _create() async {
-    final prompt = await showSkillCreateSheet(
-      context,
-      cwd: widget.settings.cwd,
-      trusted: _cat?.trusted ?? false,
-      existing: [for (final s in _cat?.skills ?? const <SkillInfo>[]) s.name],
-    );
-    if (prompt == null || !mounted) return;
-    handoffPrompt(context, widget.onPrefill, prompt);
-  }
-
   @override
   Widget build(BuildContext context) {
     final cat = _cat;
@@ -206,11 +193,6 @@ class _SkillManagePageState extends State<SkillManagePage> {
       appBar: AppBar(
         title: const Text('Skill 管理'),
         actions: [
-          IconButton(
-            tooltip: '新建 skill',
-            onPressed: _loading ? null : _create,
-            icon: const Icon(Icons.add_rounded, size: 20),
-          ),
           IconButton(
             tooltip: '刷新',
             onPressed: _loading ? null : _reload,
@@ -439,11 +421,6 @@ class _SkillManagePageState extends State<SkillManagePage> {
                 _api,
                 widget.settings.cwd,
                 s,
-                onPrefill: widget.onPrefill,
-                onChanged: () => _reload(),
-                onDeleted: (trash) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  SnackBar(content: Text('已移到 $trash')),
-                ),
               ),
             ),
           ),

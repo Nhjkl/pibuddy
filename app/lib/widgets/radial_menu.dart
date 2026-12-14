@@ -394,10 +394,16 @@ class BrandDotButton extends StatefulWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Color? color;
+  final Color? iconColor;
   const BrandDotButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.onLongPress,
+    this.color,
+    this.iconColor,
     super.key,
   });
 
@@ -410,14 +416,20 @@ class _BrandDotButtonState extends State<BrandDotButton> {
 
   @override
   Widget build(BuildContext context) {
+    final bg = widget.color;
     return Tooltip(
       message: widget.tooltip,
+      // 有长按动作时禁用默认 longPress 触发,避免与手势竞技场冲突
+      triggerMode: widget.onLongPress != null
+          ? TooltipTriggerMode.manual
+          : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => setState(() => _pressed = true),
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         // 44×44 热区包住 40 视觉圆钮(input-bottom 原型:热区统一 44)
         child: SizedBox(
           width: 44,
@@ -431,13 +443,14 @@ class _BrandDotButtonState extends State<BrandDotButton> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  gradient: context.palette.actionGradient,
+                  color: bg,
+                  gradient: bg == null ? context.palette.actionGradient : null,
                   shape: BoxShape.circle,
-                  boxShadow: context.palette.shadowBrand,
+                  boxShadow: bg == null ? context.palette.shadowBrand : null,
                 ),
                 child: Icon(
                   widget.icon,
-                  color: context.palette.onAction,
+                  color: widget.iconColor ?? context.palette.onAction,
                   size: 20,
                 ),
               ),

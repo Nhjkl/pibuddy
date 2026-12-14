@@ -4,8 +4,9 @@ import '../chat_controller.dart';
 import '../util.dart';
 import 'radial_menu.dart';
 
-/// 忙时发送键:点击在上方展开纵向栈菜单 插话/排队/终止(radial_menu.dart),点空白或中心关闭。
-/// 空闲时是主操作键:按下有 0.94 的"咔嗒"缩放,输入为空时整体变淡。
+/// 发送键:空闲时点按发送(空输入淡显);忙时按输入状态直达:
+/// - 输入为空:变红「■ 终止」,一键终止当前轮;
+/// - 输入有内容:点按直接「排队发送」,长按弹出「⚡ 插话发送」/「■ 终止任务」。
 class RadialSendButton extends StatefulWidget {
   final ChatController c;
   const RadialSendButton(this.c, {super.key});
@@ -20,7 +21,7 @@ class _RadialSendButtonState extends State<RadialSendButton> {
   @override
   void didUpdateWidget(covariant RadialSendButton old) {
     super.didUpdateWidget(old);
-    // 任务结束若还挂着「发送选项」菜单(含终止项),下帧收起
+    // 任务结束若还挂着长按菜单,下帧收起
     if (!widget.c.busy && _host.isOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _host.close());
     }
@@ -32,38 +33,23 @@ class _RadialSendButtonState extends State<RadialSendButton> {
     super.dispose();
   }
 
-  void _open() {
+  void _openSteerMenu() {
     final c = widget.c;
     final cs = Theme.of(context).colorScheme;
-    final hasText =
-        c.input.text.trim().isNotEmpty ||
-        c.selectedSkill != null; // skill 本身就是内容,空参数也可发
+    Haptics.light();
     _host.open(
       context,
       centerIcon: Icons.close,
       centerTooltip: '关闭发送选项',
       actions: [
         RadialAction(
-          icon: Icons.schedule,
-          label: '排队发送',
-          color: cs.primary,
-          onTap: hasText
-              ? () {
-                  Haptics.send();
-                  c.send();
-                }
-              : null,
-        ),
-        RadialAction(
           icon: Icons.bolt,
           label: '插话发送',
           color: cs.tertiary,
-          onTap: hasText
-              ? () {
-                  Haptics.send();
-                  c.send(steer: true);
-                }
-              : null,
+          onTap: () {
+            Haptics.send();
+            c.send(steer: true);
+          },
         ),
         RadialAction(
           icon: Icons.stop_circle_outlined,
@@ -80,33 +66,58 @@ class _RadialSendButtonState extends State<RadialSendButton> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: widget.c.input,
       builder: (_, v, _) {
-        // 忙时始终可点(展开选项);空闲时输入为空且无 skill/附件则变淡
-        final ready =
-            widget.c.busy ||
+        final hasContent =
             v.text.trim().isNotEmpty ||
             widget.c.pendingImages.isNotEmpty ||
             widget.c.pendingFiles.isNotEmpty ||
             widget.c.selectedSkill != null;
-        return Opacity(
-          opacity: ready ? 1 : 0.55,
-          child: Semantics(
-            label: widget.c.busy ? '发送选项' : '发送',
+        final busy = widget.c.busy;
+        if (busy && !hasContent) {
+          return Semantics(
+            label: '终止任务',
             button: true,
             child: BrandDotButton(
-              icon: widget.c.busy
-                  ? Icons.unfold_more_rounded
-                  : Icons.arrow_upward_rounded,
-              tooltip: widget.c.busy ? '发送选项' : '发送',
+              icon: Icons.stop_rounded,
+              tooltip: '终止任务',
+              color: cs.error,
+              iconColor: cs.onError,
               onTap: () {
-                if (widget.c.busy) {
-                  _open();
-                } else {
-                  Haptics.send();
-                  widget.c.send();
-                }
+                Haptics.alert();
+                widget.c.stop();
+              },
+            ),
+          );
+        }
+        if (busy) {
+          return Semantics(
+            label: '排队发送',
+            button: true,
+            child: BrandDotButton(
+              icon: Icons.schedule,
+              tooltip: '排队发送（长按插话）',
+              onTap: () {
+                Haptics.send();
+                widget.c.send();
+              },
+              onLongPress: _openSteerMenu,
+            ),
+          );
+        }
+        return Opacity(
+          opacity: hasContent ? 1 : 0.55,
+          child: Semantics(
+            label: '发送',
+            button: true,
+            child: BrandDotButton(
+              icon: Icons.arrow_upward_rounded,
+              tooltip: '发送',
+              onTap: () {
+                Haptics.send();
+                widget.c.send();
               },
             ),
           ),
