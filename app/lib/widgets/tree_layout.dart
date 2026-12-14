@@ -115,7 +115,7 @@ extension _TreeLayout on _TreeSheetState {
     final showTemp =
         _sessions.containsKey(temp.cwd) &&
         ((_sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp);
-    // 工作区卡片之间留呼吸感:组与组之间隔 _kGroupGap;同组内的会话子行紧贴卡片下方
+    // 组与组之间隔 _kGroupGap;组内父卡与首个子行之间由 _wsNodes 留 _kChildGap
     final groups = <List<Widget>>[
       if (c.temp && showTemp) _wsNodes(temp),
       for (final w in _ordered) _wsNodes(w),

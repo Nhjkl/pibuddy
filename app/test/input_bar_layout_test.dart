@@ -48,7 +48,7 @@ void main() {
     );
   });
 
-  testWidgets('上下文用量条 ≥60% 才亮且不显示常驻百分比,用量明细从模型弹层打开', (
+  testWidgets('上下文用量:顶边条常显 + 路径条右端百分比,点百分比直开明细', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -58,7 +58,7 @@ void main() {
     c.modelCw['kimi/kimi-k2'] = 200000;
     c.thinkLevels = ['minimal', 'high'];
     c.curThink = 'low';
-    // 50% (100k / 200k) < 60%:用量条静默隐藏
+    // 50% (100k / 200k):条常显(淡色),路径条右端百分比常驻
     c.items.add(
       AssistantMsg()
         ..streaming = false
@@ -74,10 +74,15 @@ void main() {
         ),
       ),
     );
-    expect(find.byKey(const ValueKey('ctx-bar')), findsNothing);
-    expect(find.textContaining('%'), findsNothing);
+    expect(find.byKey(const ValueKey('ctx-bar')), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    // 百分比在路径条内、「切换」左侧
+    final pct = tester.getCenter(find.byKey(const ValueKey('ctx-pct')));
+    final sw = tester.getCenter(find.text('切换'));
+    expect(pct.dy, sw.dy);
+    expect(pct.dx, lessThan(sw.dx));
 
-    // 65% (130k / 200k) ≥ 60%:顶边细条亮起,仍无常驻百分比小字
+    // 65% (130k / 200k):数字跟着变
     (c.items.single as AssistantMsg).usage = {
       'input': 80000,
       'cacheRead': 40000,
@@ -86,20 +91,18 @@ void main() {
     };
     c.refresh();
     await tester.pump();
-    expect(find.byKey(const ValueKey('ctx-bar')), findsOneWidget);
-    expect(find.textContaining('%'), findsNothing);
+    expect(find.text('65%'), findsOneWidget);
 
-    // 点模型 chip → 弹层顶部点击用量摘要 → 打开用量明细
-    addTearDown(() => LayerGuard.end('modelSheet'));
+    // 点百分比 → 直开用量明细(7 行明细不变)
     addTearDown(() => LayerGuard.end('ctxSheet'));
-    await tester.tap(find.textContaining('思:低'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('上下文用量明细'));
+    await tester.tap(find.byKey(const ValueKey('ctx-pct')));
     await tester.pumpAndSettle();
     expect(find.textContaining('上下文窗口'), findsOneWidget);
+    expect(find.text('其中缓存命中'), findsOneWidget);
+    expect(find.text('总计'), findsOneWidget);
   });
 
-  testWidgets('无 usage 快照或窗口未知时用量条整块隐藏', (tester) async {
+  testWidgets('无 usage 快照或窗口未知时用量条与百分比整块隐藏', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);

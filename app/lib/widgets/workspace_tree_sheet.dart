@@ -23,10 +23,11 @@ part 'tree_rows.dart';
 part 'tree_search.dart';
 
 /// 工作区树几何(逻辑 px),2026-12 原型 ws-style「紧凑」拍板:
-/// 列表边距 12 / 卡片间距 4 / 搜索框到首卡 10 / 工作区行内距 4 / 会话行内距 5 / 会话缩进 40
+/// 列表边距 12 / 卡片间距 4 / 父子间距 4 / 搜索框到首卡 10 / 工作区行内距 4 / 会话行内距 5 / 会话缩进 40
 const double _kListPadH = 12;
 const double _kListPadTop = 4; // + 搜索框下 6 = 搜索框到首卡 10
 const double _kGroupGap = 4;
+const double _kChildGap = 4; // 父工作区与首个子行间的缝,避免双选中态贴成一块
 const double _kWsPadV = 4;
 const double _kSessPadV = 5;
 const double _kSessIndent = 40; // 只有工作区 → 会话两层,不画树线

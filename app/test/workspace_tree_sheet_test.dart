@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/workspace_tree_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -235,6 +236,20 @@ void main() {
     expect(ya, lessThan(yn));
     expect(find.text('当前'), findsOneWidget); // 当前工作区胶囊
     expect(find.text('~/proj-a · 2 个会话'), findsOneWidget);
+    // 父卡与首个子行之间留 4 的缝(与 _kChildGap 同步):父底 < 子顶,不能贴成一块
+    final parentBottom = tester
+        .getBottomLeft(find.ancestor(
+          of: find.text('proj-a'),
+          matching: find.byType(InkWell),
+        ))
+        .dy;
+    final childTop = tester
+        .getTopLeft(find.ancestor(
+          of: find.text('登录页调试'),
+          matching: find.byType(InkWell),
+        ))
+        .dy;
+    expect(childTop - parentBottom, 4);
     expect(find.text('添加工作区'), findsOneWidget);
     expect(c.serverHome, '/home/u'); // 路径条折 ~ 用
     expect(find.text('临时会话'), findsOneWidget); // 末尾伪节点(有临时会话才显示)
@@ -398,6 +413,37 @@ void main() {
     await settleConfirm(tester);
     expect(api.deleteCalls, hasLength(2));
     expect(find.text('发版流程'), findsNothing); // 成功:行移除
+    await close(tester);
+  });
+
+  testWidgets('双选中态:父工作区与当前会话之间留缝、子行四角圆角且「当前」标签右对齐', (
+    tester,
+  ) async {
+    final (c, _) = await pump(tester);
+    c.sessionId = 'a1';
+    await open(tester);
+    await settle(tester);
+
+    final wsCard = find
+        .ancestor(of: find.text('proj-a'), matching: find.byType(Material))
+        .first;
+    final sessCard = find
+        .ancestor(of: find.text('登录页调试'), matching: find.byType(Material))
+        .first;
+    final wsRect = tester.getRect(wsCard);
+    final sessRect = tester.getRect(sessCard);
+    expect(sessRect.top - wsRect.bottom, 4);
+    expect(
+      tester.widget<Material>(sessCard).borderRadius,
+      BorderRadius.circular(T.rCard),
+    );
+
+    final tags = find.text('当前');
+    expect(tags, findsNWidgets(2));
+    expect(
+      tester.getRect(tags.first).right,
+      closeTo(tester.getRect(tags.last).right, 0.01),
+    );
     await close(tester);
   });
 }

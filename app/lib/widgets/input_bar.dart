@@ -122,11 +122,14 @@ class _Chip extends StatelessWidget {
 /// 完整路径折 ~ 、过长保留末两段(末段最有信息量),右侧「切换 ▾」提示可点。
 class _PathBar extends StatelessWidget {
   final ChatController c;
-  const _PathBar(this.c);
+  final double? ctxPct; // 已用 / 窗口;null = 无快照或窗口未知,不显示百分比
+  final VoidCallback onCtxTap; // 点百分比 → 用量明细
+  const _PathBar(this.c, {this.ctxPct, required this.onCtxTap});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final pct = ctxPct; // 局部变量才能做 null 提升(字段不提升)
     final cwd = c.cwdPath;
     final temp = c.temp && c.openCwd == null;
     final path = compactPath(shortHome(cwd, c.serverHome));
@@ -161,6 +164,11 @@ class _PathBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              // 上下文百分比:常驻小字,点按直开明细(入口只此一处)
+              if (pct != null) ...[
+                _CtxPctLabel(pct, onTap: onCtxTap),
+                const SizedBox(width: 2),
+              ],
               Text(
                 '切换',
                 style: TextStyle(
@@ -318,7 +326,7 @@ class InputBar extends StatelessWidget {
           sel ?? '',
         ]).first ??
         '';
-    // 当前会话用量:展示在头部右侧,点击展开用量明细(原底部 102k 入口移到这里)
+    // 所选模型的用量 / 窗口:展示在头部右侧只作参考;明细入口在路径条右端百分比
     final used = c.ctxUsed();
     final selWin = sel == null ? null : c.modelCw[sel];
     final headerStyle = TextStyle(
@@ -343,36 +351,22 @@ class InputBar extends StatelessWidget {
             Text('切换模型', style: headerStyle),
             const Spacer(),
             Flexible(
-              child: Tooltip(
-                message: '上下文用量明细',
-                child: Material(
-                  color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: used == null ? null : () => _ctxSheet(context),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        [
-                          selName,
-                          if (used != null && selWin != null)
-                            '${fmtTok(used)} / ${fmtTok(selWin)}'
-                          else if (used != null)
-                            fmtTok(used)
-                          else if (selWin != null)
-                            fmtTok(selWin),
-                        ].join(' · '),
-                        textAlign: TextAlign.right,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tailStyle.copyWith(color: cs.tertiary),
-                      ),
-                    ),
-                  ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Text(
+                  [
+                    selName,
+                    if (used != null && selWin != null)
+                      '${fmtTok(used)} / ${fmtTok(selWin)}'
+                    else if (used != null)
+                      fmtTok(used)
+                    else if (selWin != null)
+                      fmtTok(selWin),
+                  ].join(' · '),
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tailStyle.copyWith(color: cs.tertiary),
                 ),
               ),
             ),
@@ -449,15 +443,12 @@ class InputBar extends StatelessWidget {
     final thinkTag = (c.thinkLevels.length > 1 && c.curThink != null)
         ? ' · 思:${thinkZh[c.curThink] ?? c.curThink}'
         : '';
-    // 上下文用量:卡片顶边细条 ≥60% 才亮,平时静默不占位(明细在模型弹层查看)
+    // 上下文用量:顶边细条常显(低时淡色),路径条右端百分比直开明细
     final used = c.ctxUsed();
     final mid = c.pendingModel ?? c.curModel;
     final win = mid == null ? null : c.modelCw[mid];
-    final rawPct = (used != null && win != null && win > 0)
+    final ctxPct = (used != null && win != null && win > 0)
         ? (used / win).clamp(0.0, 1.0)
-        : null;
-    final ctxPct = (rawPct != null && rawPct >= ctxBarThreshold)
-        ? rawPct
         : null;
     _reportCardHeight(context);
     return SafeArea(
@@ -480,6 +471,7 @@ class InputBar extends StatelessWidget {
             _InputCard(
               c,
               ctxPct: ctxPct,
+              onCtxTap: () => _ctxSheet(context),
               modelLabel: '$modelName$thinkTag',
               onModelTap: () => _modelSheet(context),
             ),

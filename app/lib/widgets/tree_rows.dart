@@ -25,6 +25,7 @@ extension _TreeRows on _TreeSheetState {
     final list = _sessions[w.cwd];
     final nodes = <Widget>[_wsRow(w, open)];
     if (!open) return nodes;
+    nodes.add(const SizedBox(height: _kChildGap));
     if (list == null) {
       nodes.add(_wsErr.containsKey(w.cwd) ? _errRow(w) : _loadingRow(w));
     } else if (list.isEmpty) {
@@ -153,10 +154,7 @@ extension _TreeRows on _TreeSheetState {
     final cur = s.id == c.sessionId;
     final pinned = _pinned.contains(s.id);
     final accent = cur || s.running;
-    final radius = BorderRadius.only(
-      topRight: Radius.circular(T.rCard),
-      bottomRight: Radius.circular(T.rCard),
-    );
+    final radius = BorderRadius.circular(T.rCard);
     return _treeChild(
       child: _slideDelete(
         key: ValueKey('sess-${s.id}'),
@@ -169,7 +167,12 @@ extension _TreeRows on _TreeSheetState {
             onTap: () => _resume(s),
             onLongPress: () => _actions(s),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, _kSessPadV, 2, _kSessPadV),
+              padding: EdgeInsets.fromLTRB(
+                8,
+                _kSessPadV,
+                cur ? 10 : 2,
+                _kSessPadV,
+              ),
               child: Row(
                 children: [
                   Icon(
