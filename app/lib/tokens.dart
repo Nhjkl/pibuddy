@@ -185,7 +185,7 @@ class Palette extends ThemeExtension<Palette> {
     violet: Color(0xFF5747BE),
     accentPurpleLight: Color(0xFF4C3CB0),
     success: Color(0xFF047051),
-    warn: Color(0xFFA34A08),
+    warn: Color(0xFF9A4606),
     danger: Color(0xFFBF2424),
     dangerText: Color(0xFFA81C1C),
     microInk: Color(0xFF4B5568),
@@ -287,8 +287,8 @@ class Palette extends ThemeExtension<Palette> {
     accent: Color(0xFFB83B10),
     violet: Color(0xFF2F58B8),
     accentPurpleLight: Color(0xFF24479E),
-    success: Color(0xFF15803D),
-    warn: Color(0xFF9A5B06),
+    success: Color(0xFF147537),
+    warn: Color(0xFF945404),
     danger: Color(0xFFBE123C),
     dangerText: Color(0xFF9F1239),
     microInk: Color(0xFF52525B),
@@ -390,8 +390,8 @@ class Palette extends ThemeExtension<Palette> {
     accent: Color(0xFF0D7054),
     violet: Color(0xFF3650A0),
     accentPurpleLight: Color(0xFF2C4491),
-    success: Color(0xFF157539),
-    warn: Color(0xFF9E4B08),
+    success: Color(0xFF146E36),
+    warn: Color(0xFF944406),
     danger: Color(0xFFBE2B2B),
     dangerText: Color(0xFFA32020),
     microInk: Color(0xFF435A52),
@@ -493,8 +493,8 @@ class Palette extends ThemeExtension<Palette> {
     accent: Color(0xFF1F4FB2),
     violet: Color(0xFF97305E),
     accentPurpleLight: Color(0xFF872652),
-    success: Color(0xFF176E43),
-    warn: Color(0xFF9A5108),
+    success: Color(0xFF156B40),
+    warn: Color(0xFF944D06),
     danger: Color(0xFFBC2626),
     dangerText: Color(0xFF9E1C1C),
     microInk: Color(0xFF5C5347),
@@ -642,7 +642,7 @@ class SchemeTones {
   final Color onPrimaryContainer;
   final Color secondaryContainer;
   final Color onSecondaryContainer;
-  final Color tertiary;
+  final Color tertiary; // 插话/拍照/回复折叠条/附件图标:与 Palette.tool 同色,工具图标与工具文字不分家
   final Color surface;
   final Color surfaceContainerLowest;
   final Color surfaceContainerLow;
@@ -660,7 +660,7 @@ class SchemeTones {
   final Color sheetBg; // 底部浮条/snackbar 底色
   final Color dragHandle; // 面板拖柄
   final Color snackbarBg;
-  final Color snackbarAction; // snackbar 动作按钮色(深底上保持 ≥ 5:1)
+  final Color snackbarAction; // snackbar 动作按钮色:snackbar 两种模式都是深底,统一用 accent 亮档(≥ 5.8:1)
   final Color onBrand; // 品牌渐变/深底上的文字
 
   const SchemeTones({
@@ -704,7 +704,7 @@ class SchemeTones {
     onPrimaryContainer: Color(0xFF6BC6F0),
     secondaryContainer: Color(0x269082F0),
     onSecondaryContainer: Color(0xFFC0B7FA),
-    tertiary: Color(0xFF7DD3FC),
+    tertiary: Color(0xFF4DC7B2),
     surface: Color(0xFF141A29),
     surfaceContainerLowest: Color(0xFF090C14),
     surfaceContainerLow: Color(0xFF101522),
@@ -722,20 +722,20 @@ class SchemeTones {
     sheetBg: Color(0xFF202A40),
     dragHandle: Color(0x47E6EEFF),
     snackbarBg: Color(0xE61B2336),
-    snackbarAction: Color(0xFF52B8E8),
+    snackbarAction: Color(0xFF6BC6F0),
     onBrand: Color(0xFFE6EBF5),
   );
 
   static const _deepSpaceLight = SchemeTones(
     ink: Color(0xFF111827),
     inkMuted: Color(0xFF4B5568),
-    inkFaint: Color(0xFF5E6A7F),
+    inkFaint: Color(0xFF5A6679),
     onPrimary: Colors.white,
     primaryContainer: Color(0xFFDCF0FA),
     onPrimaryContainer: Color(0xFF0E4D73),
     secondaryContainer: Color(0xFFEBE8FC),
     onSecondaryContainer: Color(0xFF3F3199),
-    tertiary: Color(0xFF0284C7),
+    tertiary: Color(0xFF0E7064),
     surface: Colors.white,
     surfaceContainerLowest: Colors.white,
     surfaceContainerLow: Color(0xFFF5F7FB),
@@ -753,7 +753,7 @@ class SchemeTones {
     sheetBg: Color(0xFF1B2336),
     dragHandle: Color(0x33111827),
     snackbarBg: Color(0xE61B2336),
-    snackbarAction: Color(0xFF52B8E8),
+    snackbarAction: Color(0xFF6BC6F0),
     onBrand: Colors.white,
   );
 
@@ -785,7 +785,7 @@ class SchemeTones {
     sheetBg: Color(0xFF222228),
     dragHandle: Color(0x47FFFFFF),
     snackbarBg: Color(0xE61F1F23),
-    snackbarAction: Color(0xFFF56A38),
+    snackbarAction: Color(0xFFFF9770),
     onBrand: Color(0xFFECECEF),
   );
 
@@ -816,7 +816,7 @@ class SchemeTones {
     sheetBg: Color(0xFF202024),
     dragHandle: Color(0x33000000),
     snackbarBg: Color(0xE6202024),
-    snackbarAction: Color(0xFFF56A38),
+    snackbarAction: Color(0xFFFF9770),
     onBrand: Colors.white,
   );
 
@@ -848,14 +848,14 @@ class SchemeTones {
     sheetBg: Color(0xFF1C2B27),
     dragHandle: Color(0x47E6F5EE),
     snackbarBg: Color(0xE61A2824),
-    snackbarAction: Color(0xFF38CFA0),
+    snackbarAction: Color(0xFF6BE3BC),
     onBrand: Color(0xFFE6EFEA),
   );
 
   static const _celadonLight = SchemeTones(
     ink: Color(0xFF12211C),
     inkMuted: Color(0xFF435A52),
-    inkFaint: Color(0xFF576E65),
+    inkFaint: Color(0xFF53695F),
     onPrimary: Colors.white,
     primaryContainer: Color(0xFFD7F2E8),
     onPrimaryContainer: Color(0xFF084D39),
@@ -879,7 +879,7 @@ class SchemeTones {
     sheetBg: Color(0xFF162622),
     dragHandle: Color(0x3312211C),
     snackbarBg: Color(0xE6162622),
-    snackbarAction: Color(0xFF38CFA0),
+    snackbarAction: Color(0xFF6BE3BC),
     onBrand: Colors.white,
   );
 
@@ -911,14 +911,14 @@ class SchemeTones {
     sheetBg: Color(0xFF29241E),
     dragHandle: Color(0x47F5EEE1),
     snackbarBg: Color(0xE625211C),
-    snackbarAction: Color(0xFF609BF8),
+    snackbarAction: Color(0xFF8CB8FB),
     onBrand: Color(0xFFEFEAE1),
   );
 
   static const _atelierLight = SchemeTones(
     ink: Color(0xFF211D18),
     inkMuted: Color(0xFF5C5347),
-    inkFaint: Color(0xFF6E6356),
+    inkFaint: Color(0xFF695F52),
     onPrimary: Colors.white,
     primaryContainer: Color(0xFFDCE7FA),
     onPrimaryContainer: Color(0xFF143782),
@@ -942,7 +942,7 @@ class SchemeTones {
     sheetBg: Color(0xFF231F1B),
     dragHandle: Color(0x33211D18),
     snackbarBg: Color(0xE6231F1B),
-    snackbarAction: Color(0xFF609BF8),
+    snackbarAction: Color(0xFF8CB8FB),
     onBrand: Colors.white,
   );
 
