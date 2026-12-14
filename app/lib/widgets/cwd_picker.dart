@@ -4,19 +4,11 @@ part of 'settings_screen.dart';
 
 /// 浏览服务端目录选 cwd:逐级进入,底部确认使用
 /// shortcut: 只列目录不列文件;目录可能很大,一次性 readdir 够快(本地盘)
-/// recents: 最近工作目录(调用方从 ChatController.recentCwds 传入,只读展示)——
-/// 原先这里自存一份 K.recentCwds(容量 5),与档案里的 recentCwds 同事实记两本账,已删;
-/// 记录由 switchWorkspace 统一维护(选完后才更新,下次打开自然出现在顶部)
+/// 最近用过的工作区在工作区树里已经按最近排序,这里不再重复列
 class CwdPicker extends StatefulWidget {
   final Settings settings;
   final String initial;
-  final List<String> recents;
-  const CwdPicker({
-    super.key,
-    required this.settings,
-    required this.initial,
-    this.recents = const [],
-  });
+  const CwdPicker({super.key, required this.settings, required this.initial});
 
   @override
   State<CwdPicker> createState() => _CwdPickerState();
@@ -116,11 +108,7 @@ class _CwdPickerState extends State<CwdPicker> {
           ),
         ],
       ),
-      // 最近使用:点击直接选用,省去重新导航
       bottomNavigationBar: _CwdPickerBottom(
-        recents: widget.recents,
-        showRecents: widget.recents.isNotEmpty && cur == widget.initial,
-        onPickRecent: (r) => Navigator.pop(context, r),
         onUseCurrent: () => Navigator.pop(context, cur),
       ),
     );

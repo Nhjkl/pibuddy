@@ -1,6 +1,6 @@
 part of 'workspace_tree_sheet.dart';
 
-/// 动作面:工作区(展开/切换/置顶)、会话(重命名/置顶/删除)、恢复会话
+/// 动作面:工作区(展开/切换/置顶)、会话(长按删除)、恢复会话
 extension _TreeActions on _TreeSheetState {
   // ---------------- 工作区动作 ----------------
 
@@ -98,100 +98,13 @@ extension _TreeActions on _TreeSheetState {
     final dir = await nav.push<String>(
       MaterialPageRoute(
         builder: (_) =>
-            CwdPicker(
-              settings: c.settings,
-              initial: c.settings.cwd,
-              recents: c.recentCwds,
-            ),
+            CwdPicker(settings: c.settings, initial: c.settings.cwd),
       ),
     );
     if (dir != null && dir.trim().isNotEmpty) await c.switchWorkspace(dir);
   }
 
   // ---------------- 会话动作 ----------------
-
-  void _actions(SessionInfo s) {
-    Haptics.light();
-    final cs = Theme.of(context).colorScheme;
-    final pinned = _pinned.contains(s.id);
-    showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetCtx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.drive_file_rename_outline_rounded),
-              title: const Text('重命名'),
-              onTap: () => Navigator.pop(sheetCtx, 'rename'),
-            ),
-            ListTile(
-              leading: Icon(
-                pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-              ),
-              title: Text(pinned ? '取消置顶' : '置顶'),
-              onTap: () => Navigator.pop(sheetCtx, 'pin'),
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_outline_rounded, color: cs.error),
-              title: Text('删除', style: TextStyle(color: cs.error)),
-              onTap: () => Navigator.pop(sheetCtx, 'delete'),
-            ),
-          ],
-        ),
-      ),
-    ).then((v) {
-      if (v == null || !mounted) return;
-      if (v == 'rename') {
-        _rename(s);
-      } else if (v == 'pin') {
-        _togglePin(s);
-      } else if (v == 'delete') {
-        _deleteOne(s);
-      }
-    });
-  }
-
-  void _togglePin(SessionInfo s) {
-    Haptics.light();
-    _refresh(() {
-      if (!_pinned.remove(s.id)) _pinned.add(s.id);
-      _sessions.updateAll((_, v) => _sortSess(v));
-    });
-    _savePins();
-  }
-
-  Future<void> _rename(SessionInfo s) async {
-    final v = await showDialog<String>(
-      context: context,
-      builder: (dctx) => _RenameDialog(initial: s.name),
-    );
-    final name = v?.trim() ?? '';
-    if (name.isEmpty || name == s.name || !mounted) return;
-    try {
-      await c.api!.post(
-        '/api/sessions/${s.id}/rename?path=${Uri.encodeComponent(s.path)}',
-        {'name': name},
-      );
-      if (!mounted) return;
-      _refresh(() {
-        _sessions.updateAll(
-          (_, v) => [
-            for (final x in v) x.id == s.id ? x.copyWith(name: name) : x,
-          ],
-        );
-      });
-      if (s.id == c.sessionId) {
-        c.sessionName = name;
-        c.refresh();
-      }
-      toast(context, '已重命名', small: true);
-    } catch (e) {
-      ErrorLog.add('rename failed: $e');
-      if (mounted) toast(context, '重命名失败: $e', error: true);
-    }
-  }
 
   Future<void> _deleteOne(SessionInfo s) async {
     final ok = await confirmDialog(

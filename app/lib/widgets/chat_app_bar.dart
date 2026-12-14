@@ -2,16 +2,17 @@ part of 'chat_screen.dart';
 
 // ---------------- 顶栏 ----------------
 
-/// 聊天页顶栏:左标题(点开工作区/历史树),右铃铛(后台待答/任务完成统一收口)+ 设置(带更新角标)。
+/// 聊天页顶栏:左标题(点开工作区/历史树),右警示铃铛(仅后台会话有待答决策卡时出现,
+/// 点按直达该会话的卡)+ 设置(带更新角标)。
 class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final ChatController c;
   final VoidCallback onOpenTree;
-  final VoidCallback onOpenNotices;
+  final VoidCallback onOpenAsk;
   final VoidCallback onOpenSettings;
   const _ChatAppBar({
     required this.c,
     required this.onOpenTree,
-    required this.onOpenNotices,
+    required this.onOpenAsk,
     required this.onOpenSettings,
   });
 
@@ -22,17 +23,15 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final hasAsk = c.bgAsks.isNotEmpty;
+    final n = c.bgAsks.length;
     return AppBar(
       title: _ChatTitle(c: c, onTap: onOpenTree),
       actions: [
-        if (c.bellCount > 0)
+        if (n > 0)
           IconButton(
-            icon: NoticeBell(count: c.bellCount, urgent: hasAsk),
-            tooltip: hasAsk
-                ? '通知(${c.bgAsks.length} 条待选择${c.noticeTotal > 0 ? '，${c.noticeTotal} 条已完成' : ''})'
-                : (c.noticeTotal > 1 ? '通知(${c.noticeTotal} 条)' : '通知'),
-            onPressed: onOpenNotices,
+            icon: _AskBell(count: n),
+            tooltip: '$n 条待选择',
+            onPressed: onOpenAsk,
           ),
         IconButton(
           icon: Stack(
@@ -59,6 +58,61 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
           onPressed: onOpenSettings,
         ),
         const SizedBox(width: 4),
+      ],
+    );
+  }
+}
+
+/// 警示铃铛:琥珀色 + 角标数(后台待答的决策卡数,超 99 截断),计数变化弹跳一次
+class _AskBell extends StatelessWidget {
+  final int count;
+  const _AskBell({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final reduce = reduceMotion(context);
+    final label = count > 99 ? '99+' : '$count';
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(Icons.notifications_active_outlined, color: p.warn),
+        Positioned(
+          top: -5,
+          right: -7,
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(count), // 计数变化即重放一次弹跳
+            tween: Tween(begin: reduce ? 1 : 0.4, end: 1),
+            duration: reduce ? Duration.zero : T.durBase,
+            curve: T.curveSpring,
+            builder: (_, s, child) => Transform.scale(
+              scale: s,
+              alignment: Alignment.center,
+              child: child,
+            ),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              decoration: BoxDecoration(
+                color: p.warn,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: cs.surface, width: 1.5),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: T.fsMicroDecor,
+                  height: 1.1,
+                  fontWeight: FontWeight.w600,
+                  color: cs.brightness == Brightness.dark ? cs.surface : Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }

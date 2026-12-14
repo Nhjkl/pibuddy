@@ -631,10 +631,10 @@ extension PaletteContext on BuildContext {
 }
 
 // ---------------------------------------------------------------------------
-// 外观模式:跟随系统 / 浅色 / 深色(全局单例,MaterialApp 监听它重建)
+// 外观模式:浅色 / 深色(全局单例,MaterialApp 监听它重建);老偏好里的 'system' 按深色处理
 // ---------------------------------------------------------------------------
 
-// 默认深色;跟随系统可在 设置 → 外观 里显式选择(会存偏好)
+// 默认深色;设置 → 外观 里一键切换(会存偏好)
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier<ThemeMode>(
   ThemeMode.dark,
 );
@@ -642,14 +642,13 @@ final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier<ThemeMode>(
 ThemeMode parseThemeMode(String? s) => switch (s) {
   'light' => ThemeMode.light,
   'dark' => ThemeMode.dark,
-  'system' => ThemeMode.system,
-  _ => ThemeMode.dark, // 无记录/未知值 → 默认深色
+  _ => ThemeMode.dark, // 无记录/未知值(含老的 'system')→ 默认深色
 };
 
 String themeModeKey(ThemeMode m) => switch (m) {
   ThemeMode.light => 'light',
   ThemeMode.dark => 'dark',
-  ThemeMode.system => 'system',
+  ThemeMode.system => 'dark', // 不再有「跟随系统」;兜底按深色落盘
 };
 
 // ---------------------------------------------------------------------------

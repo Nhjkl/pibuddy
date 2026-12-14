@@ -97,12 +97,7 @@ extension ChatCommands on ChatController {
     String? path,
   }) async {
     if (api == null) return;
-    if (sid == sessionId) {
-      // 人已在该会话里(典型:后台收尾后回到前台点托盘):不跳转,但「看过」要落地,
-      // 否则这条永远点不掉
-      ledger.enterSession(sid);
-      return;
-    }
+    if (sid == sessionId) return; // 人已在该会话里(点的是当前会话的决策卡提醒)
     try {
       final r = await api!.get('/api/sessions', {'cwd': cwd});
       Map<String, dynamic>? hit;
@@ -132,7 +127,6 @@ extension ChatCommands on ChatController {
         );
         return;
       }
-      final hs = (hit['settledAt'] ?? 0) as num;
       final nr = await api!.post('/api/sessions', {
         'cwd': cwd,
         'path': hit['path'],
@@ -144,7 +138,6 @@ extension ChatCommands on ChatController {
         running: nr['running'] == true,
         cwd: cwd,
         path: hit['path'] as String?,
-        settledAt: hs > 0 ? hs.toInt() : null,
       );
     } catch (_) {
       notice = AppNotice('打开会话失败,请重试');
@@ -186,7 +179,6 @@ extension ChatCommands on ChatController {
       token: settings.token,
       cwd: settings.cwd,
     );
-    unawaited(ledger.ensureLoaded());
     ledger.watch();
     if (cwdChanged) {
       // 只改了工作目录:当前会话还属于旧目录,按新目录恢复现场(设置页已保存)
@@ -571,14 +563,12 @@ TextFormField(
       }
       hit ??= list.isEmpty ? null : (list.first as Map); // 进最近一次会话
       if (hit != null) {
-        final hs = (hit['settledAt'] ?? 0) as num;
         await useSession(
           hit['id'] as String,
           (hit['name'] ?? '') as String,
           running: hit['running'] == true,
           cwd: cwd,
           path: hit['path'] as String?,
-          settledAt: hs > 0 ? hs.toInt() : null,
         );
         return;
       }

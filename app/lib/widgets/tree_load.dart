@@ -1,28 +1,8 @@
 part of 'workspace_tree_sheet.dart';
 
-/// 数据面:置顶存取、工作区列表/子会话/临时会话的拉取与刷新;extension 放不了实例字段,状态全在 _TreeSheetState 上
+/// 数据面:工作区列表/子会话/临时会话的拉取与刷新;extension 放不了实例字段,状态全在 _TreeSheetState 上
 extension _TreeLoad on _TreeSheetState {
   // ---------------- 数据 ----------------
-
-  Future<void> _loadPins() async {
-    final pinned = await Store.instance.getStringList(K.pinnedSessions);
-    if (!mounted) return;
-    _refresh(() {
-      _pinned = {...?pinned};
-      // 置顶决定子列表分组, pins 可能晚于列表到达:到齐后重排一次
-      _sessions.updateAll((_, v) => _sortSess(v));
-    });
-  }
-
-  Future<void> _savePins() async {
-    await Store.instance.setStringList(K.pinnedSessions, _pinned.toList());
-  }
-
-  /// 置顶在前(保持存储顺序),其余维持服务端的 modified 倒序
-  List<SessionInfo> _sortSess(List<SessionInfo> list) => [
-    ...list.where((s) => _pinned.contains(s.id)),
-    ...list.where((s) => !_pinned.contains(s.id)),
-  ];
 
   SessionInfo _mk(Map j, {bool temp = false}) =>
       SessionInfo.fromMap(j, temp: temp);
@@ -86,7 +66,7 @@ extension _TreeLoad on _TreeSheetState {
         for (final j in ((r['sessions'] as List?) ?? const [])) _mk(j),
       ];
       _refresh(() {
-        _sessions[cwd] = _sortSess(list);
+        _sessions[cwd] = list;
         _wsErr.remove(cwd);
       });
     } catch (e) {
@@ -119,7 +99,7 @@ extension _TreeLoad on _TreeSheetState {
     ];
     list.sort((a, b) => b.modified.compareTo(a.modified));
     _refresh(() {
-      _sessions[ChatController.tempCwd] = _sortSess(list);
+      _sessions[ChatController.tempCwd] = list;
       _wsErr.remove(ChatController.tempCwd);
     });
   }

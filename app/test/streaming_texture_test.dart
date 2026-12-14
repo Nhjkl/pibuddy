@@ -140,13 +140,14 @@ void main() {
     expect(light.colorScheme.primary, Palette.light.accent);
   });
 
-  test('主题偏好:字符串与 ThemeMode 双向转换,未知值回落到深色', () {
-    for (final m in ThemeMode.values) {
+  test('主题偏好:字符串与 ThemeMode 双向转换,未知值/老的 system 回落到深色', () {
+    for (final m in [ThemeMode.light, ThemeMode.dark]) {
       expect(parseThemeMode(themeModeKey(m)), m);
     }
     expect(parseThemeMode(null), ThemeMode.dark);
     expect(parseThemeMode('nonsense'), ThemeMode.dark);
-    expect(parseThemeMode('system'), ThemeMode.system);
+    expect(parseThemeMode('system'), ThemeMode.dark);
+    expect(themeModeKey(ThemeMode.system), 'dark');
   });
 }
 

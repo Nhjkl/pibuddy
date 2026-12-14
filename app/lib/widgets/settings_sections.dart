@@ -414,7 +414,7 @@ class _ExtensionsCard extends StatelessWidget {
   }
 }
 
-/// 外观与交互组:明暗模式滑块 + 两套配色主题卡片 + 简洁模式开关 + Android 桌面小组件入口
+/// 外观与交互组:明暗切换钮 + 两套配色主题卡片 + 简洁模式开关 + Android 桌面小组件入口
 class _ExperienceCard extends StatelessWidget {
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onModeChanged;
@@ -437,28 +437,13 @@ class _ExperienceCard extends StatelessWidget {
     required this.onOpenDesktopWidget,
   });
 
+  /// 外观行:标题 + 右侧「浅/深」图标切换钮(一键切换,不再有「跟随系统」)
   Widget _themeBlock(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
-    final opts = <(ThemeMode, IconData, String, String)>[
-      (
-        ThemeMode.system,
-        Icons.brightness_auto_outlined,
-        '跟随系统',
-        '${colorTheme.label} · 随系统深浅切换',
-      ),
-      (
-        ThemeMode.light,
-        Icons.light_mode_outlined,
-        '浅色',
-        '${colorTheme.label} · 浅色模式',
-      ),
-      (
-        ThemeMode.dark,
-        Icons.dark_mode_outlined,
-        '深色',
-        '${colorTheme.label} · 深色模式',
-      ),
+    const opts = <(ThemeMode, IconData, String)>[
+      (ThemeMode.light, Icons.light_mode_outlined, '浅色模式'),
+      (ThemeMode.dark, Icons.dark_mode_outlined, '深色模式'),
     ];
     final cur = opts.firstWhere((o) => o.$1 == mode);
     final thumb = cs.brightness == Brightness.dark
@@ -474,66 +459,41 @@ class _ExperienceCard extends StatelessWidget {
             children: [
               _iconBox(context, cur.$2, color: cs.primary),
               const SizedBox(width: 12),
-              _settingsLead('外观', cur.$4, cs),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Material(
-            color: p.stroke,
-            borderRadius: const BorderRadius.all(Radius.circular(T.rChip)),
-            child: Padding(
-              padding: const EdgeInsets.all(3),
-              child: Row(
-                children: [
-                  for (final (m, icon, label, _) in opts)
-                    Expanded(
-                      child: InkWell(
-                        borderRadius: seg,
-                        onTap: () => onModeChanged(m),
-                        child: AnimatedContainer(
-                          duration: T.durFast,
-                          curve: T.curve,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: mode == m ? thumb : Colors.transparent,
-                            borderRadius: seg,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                icon,
-                                size: 15,
-                                color: mode == m
-                                    ? cs.primary
-                                    : cs.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: T.fsMicro,
-                                    height: 1.2,
-                                    fontWeight: mode == m
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
-                                    color: mode == m
-                                        ? cs.primary
-                                        : cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
+              _settingsLead('外观', '${colorTheme.label} · ${cur.$3}', cs),
+              Material(
+                color: p.stroke,
+                borderRadius: const BorderRadius.all(Radius.circular(T.rChip)),
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (m, icon, label) in opts)
+                        InkWell(
+                          key: ValueKey('theme-toggle-$label'),
+                          borderRadius: seg,
+                          onTap: () => onModeChanged(m),
+                          child: AnimatedContainer(
+                            duration: T.durFast,
+                            curve: T.curve,
+                            width: 40,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: mode == m ? thumb : Colors.transparent,
+                              borderRadius: seg,
+                            ),
+                            child: Icon(
+                              icon,
+                              size: 18,
+                              color: mode == m ? cs.primary : cs.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                ],
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
           const SizedBox(height: 12),
           _colorThemeGrid(context, cs.brightness),

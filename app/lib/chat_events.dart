@@ -1,39 +1,12 @@
 part of 'chat_controller.dart';
 
 /// 事件面:SessionLink 的回调(事件分发/快照对齐/会话失效)、决策卡应答、轮次收尾与
-/// 队列对齐、用户消息回显与钟差估计、通知已读、重连与历史重试
+/// 队列对齐、用户消息回显与钟差估计、重连与历史重试
 extension ChatEvents on ChatController {
   void _estimateSkew(int serverTs) {
     final skew = serverTs - DateTime.now().millisecondsSinceEpoch;
     if (skew.abs() <= ChatController._skewLimitMs) serverSkewMs = skew;
   }
-
-  /// 当前会话收尾(done 事件):前后台都推进 seen——前台亲眼看着跑完的会话若不推 seen,
-  /// 切走后的下一次扫描会把它再报成未读;只有不在前台时才记托盘。
-  /// 时钟优先用事件带的 at/aborted(服务端与 jsonl 标记行同源);老服务端不带就用
-  /// 客户端钟 + 估计钟差(必须不早于服务端 at,否则扫描会把同一次收尾倒灌回托盘)
-  void _recordSelfDone(Map<String, dynamic> ev) {
-    final sid = sessionId;
-    if (sid == null) return;
-    final lc = WidgetsBinding.instance.lifecycleState;
-    final bg = lc != null && lc != AppLifecycleState.resumed;
-    final at = ev['at'];
-    ledger.recordSettled(
-      sid: sid,
-      cwd: _cwd,
-      path: _safeCurPath,
-      name: sessionName,
-      ts: at is num && at > 0
-          ? at.toInt()
-          : DateTime.now().millisecondsSinceEpoch + serverSkewMs,
-      aborted: ev['aborted'] == true,
-      tray: bg,
-    );
-  }
-
-  /// 单条已读(面板左滑);全部已读(面板按钮)
-  void markNoticeRead(String sid, int ts) => ledger.markNoticeRead(sid, ts);
-  void markAllNoticesRead() => ledger.markAllNoticesRead();
 
   /// 切回前台时若已断线,立即重连不等退避(会话流与全局流各看各的在线标志)
   void reconnectNow() {
@@ -227,7 +200,6 @@ extension ChatEvents on ChatController {
         _notify();
       }
     } else if (t == 'done') {
-      _recordSelfDone(ev); // 前后台都推 seen;不在前台才记托盘
       _finishTurn();
     } else if (t == 'error') {
       // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不粗暴置 busy=false

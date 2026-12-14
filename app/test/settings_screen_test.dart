@@ -85,9 +85,9 @@ void main() {
     expect(find.text('外观与交互'), findsOneWidget);
 
     // 切换主题为浅色：即时落盘（测试默认视口高 600px，先滚到可见）
-    await tester.ensureVisible(find.text('浅色'));
+    await tester.ensureVisible(find.byKey(const ValueKey('theme-toggle-浅色模式')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('浅色'));
+    await tester.tap(find.byKey(const ValueKey('theme-toggle-浅色模式')));
     await tester.pumpAndSettle();
     expect(appThemeMode.value, ThemeMode.light);
     expect((Store.instance as MemStore)[K.themeMode], 'light');
@@ -216,9 +216,9 @@ void main() {
       expect((Store.instance as MemStore)[K.colorTheme], 'graphite');
 
       // 切换明暗模式为浅色
-      await tester.ensureVisible(find.text('浅色'));
+      await tester.ensureVisible(find.byKey(const ValueKey('theme-toggle-浅色模式')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('浅色'));
+      await tester.tap(find.byKey(const ValueKey('theme-toggle-浅色模式')));
       await tester.pumpAndSettle();
       expect(appThemeMode.value, ThemeMode.light);
       expect((Store.instance as MemStore)[K.themeMode], 'light');

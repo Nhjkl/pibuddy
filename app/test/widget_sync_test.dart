@@ -30,7 +30,6 @@ void main() {
         ),
         bgAsks: const {'s2': '后台问'},
         bgAskMeta: const {},
-        unreadCount: 2,
         nowMs: 1000,
       );
       expect(snap.status, 'unconfigured');
@@ -59,7 +58,6 @@ void main() {
         bgAskMeta: const {
           's2': {'cwd': '/home/sean/other', 'path': '/tmp/s2.jsonl', 'reqId': 'req-2'},
         },
-        unreadCount: 1,
         nowMs: 2000,
       );
       expect(snap.status, 'ask');
@@ -88,7 +86,6 @@ void main() {
         bgAskMeta: const {
           's2': {'cwd': '/home/sean/other-repo', 'path': '/tmp/s2.jsonl', 'reqId': 'req-bg'},
         },
-        unreadCount: 0,
         nowMs: 3000,
       );
       expect(snap.status, 'ask');
@@ -126,7 +123,6 @@ void main() {
             deadline: 55555,
           ),
         },
-        unreadCount: 0,
         nowMs: 3000,
       );
       expect(snap.status, 'ask');
@@ -149,12 +145,10 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 3,
         nowMs: 4000,
       );
       expect(running.status, 'running');
       expect(running.runningCount, 1);
-      expect(running.unreadCount, 3);
 
       final idle = buildWidgetSnapshot(
         configured: true,
@@ -168,7 +162,6 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 5000,
       );
       expect(idle.status, 'idle');
@@ -185,7 +178,6 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 6000,
       );
       expect(offline.status, 'offline');
@@ -204,7 +196,6 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 1000,
       );
       final b = buildWidgetSnapshot(
@@ -219,7 +210,6 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 999999,
       );
       expect(a.contentSignature(), b.contentSignature());
@@ -244,7 +234,6 @@ void main() {
         ),
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 7000,
       );
       expect(snap.sessionName, '优化小组件 UI/UX');
@@ -280,7 +269,6 @@ void main() {
           WidgetSession(id: 's1', name: '会话一', cwd: '/w/a', path: '/p/1.jsonl'),
           WidgetSession(id: 's2', name: '会话二', cwd: '/w/b', path: '/p/2.jsonl'),
         ],
-        unreadCount: 0,
         askCount: 0,
         updatedAt: 1000,
       );
@@ -297,7 +285,6 @@ void main() {
           WidgetSession(id: 's2', name: '会话二', cwd: '/w/b', path: '/p/2.jsonl'),
           WidgetSession(id: 's3', name: '会话三', cwd: '/w/c', path: '/p/3.jsonl'),
         ],
-        unreadCount: 0,
         askCount: 0,
         updatedAt: 1000,
       );
@@ -320,7 +307,6 @@ void main() {
             pendingReq: null,
             bgAsks: const {},
             bgAskMeta: const {},
-            unreadCount: 0,
             nowMs: 1000,
           );
 
@@ -389,7 +375,6 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 1000,
       );
       expect(idle.answer, '全部 316 个测试通过');
@@ -411,7 +396,6 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 1000,
       );
       final running2 = buildWidgetSnapshot(
@@ -428,7 +412,6 @@ void main() {
         pendingReq: null,
         bgAsks: const {},
         bgAskMeta: const {},
-        unreadCount: 0,
         nowMs: 1000,
       );
       expect(running2.answer, '');

@@ -46,7 +46,6 @@ abstract final class K {
   static const themeMode = 'themeMode';
   static const colorTheme = 'colorTheme';
   static const errorLog = 'errorLog';
-  static const pinnedSessions = 'pinnedSessions';
   static const skillPins = 'skillPins'; // / 面板置顶的 skill 名称列表(按置顶顺序)
   static const skillRecent = 'skillRecent'; // 最近用过的 skill JSON map: {name: epochMs}
   static const servers = 'servers'; // JSON 数组
@@ -58,6 +57,4 @@ abstract final class K {
   static String draft(String sessionKey) => 'draft.$sessionKey';
   static String skill(String sessionKey) => 'skill.$sessionKey';
   static String quotes(String sessionKey) => 'quotes.$sessionKey';
-  static String notices(String serverUrl) => 'notices.$serverUrl';
-  static String seen(String serverUrl) => 'seen.$serverUrl';
 }

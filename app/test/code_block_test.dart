@@ -34,19 +34,4 @@ void main() {
     expect(find.byTooltip('复制'), findsOneWidget);
     expect(find.byTooltip('全屏查看'), findsOneWidget);
   });
-
-  testWidgets('全屏页:行号开关出现,点击后显示行号', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(Brightness.dark),
-        home: const FullScreenCodePage(title: 'demo', code: 'a\nb\nc'),
-      ),
-    );
-    await tester.pump();
-    expect(find.byTooltip('显示行号'), findsOneWidget);
-    await tester.tap(find.byTooltip('显示行号'));
-    await tester.pump();
-    expect(find.text('1'), findsOneWidget);
-    expect(find.text('3'), findsOneWidget);
-  });
 }

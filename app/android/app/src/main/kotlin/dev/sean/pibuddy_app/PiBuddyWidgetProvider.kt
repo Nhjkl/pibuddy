@@ -327,11 +327,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         }
 
         /**
-         * 边沿检测:刚收尾的会话与新决策卡。App 不在前台时经 AskNotifier 弹交互通知,
-         * App 进程不在时一并累加未读计数。
+         * 边沿检测:刚收尾的会话与新决策卡。App 不在前台时经 AskNotifier 弹交互通知;
+         * 未读计数由这里独占累加(Flutter 端不再传 unreadCount),App 回到前台时
+         * syncFromApp 清零。
          */
         private fun reconcileEdges(context: Context, prev: WidgetState, next: WidgetState): WidgetState {
-            val appAlive = MainActivity.isAlive
             val appForeground = MainActivity.isForeground
             var unread = next.unreadCount
 
@@ -341,7 +341,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 val settled = next.recentSessions.firstOrNull { it.id == r.id } ?: continue
                 if (settled.updatedAt <= 0L) continue
                 if (!WidgetStore.markDoneSeenIfNew(context, r.id, settled.updatedAt)) continue
-                if (!appAlive) unread += 1
+                unread += 1
                 if (!appForeground) AskNotifier.showDone(context, settled)
             }
 

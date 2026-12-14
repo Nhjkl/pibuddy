@@ -336,6 +336,8 @@ object WidgetStore {
         return incoming.copy(
             status = effectiveStatus,
             runningCount = effectiveCount,
+            // 未读由原生 reconcileEdges 累加;App 回到前台(会触发本次同步)即清零
+            unreadCount = if (MainActivity.isForeground) 0 else prev.unreadCount,
             runningSessions = mergedSessions,
             recentSessions = mergedRecent,
             sessionId = resolvedSid,

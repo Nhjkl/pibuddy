@@ -326,7 +326,7 @@ class _CodeCard extends StatelessWidget {
   }
 }
 
-/// 全屏代码页:横向滚动(不折行)· 行号开关 · 复制全部
+/// 全屏代码页:横向滚动(不折行)· 复制全部
 class FullScreenCodePage extends StatefulWidget {
   final String title;
   final String code;
@@ -346,7 +346,6 @@ class FullScreenCodePage extends StatefulWidget {
 
 class _FullScreenCodePageState extends State<FullScreenCodePage> {
   bool _copied = false;
-  bool _lineNumbers = false;
 
   Widget _menu(BuildContext ctx, EditableTextState e) =>
       codeContextMenu(ctx, e, full: widget.code);
@@ -360,47 +359,17 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
       color: cs.onSurface,
       fontFamily: 'monospace',
     );
-    // 行号:与代码同字高等宽,右侧留白分隔;行号列淡色不抢阅读
     // B4:全屏页同样按语言高亮
     final codeText = SelectableText.rich(
       codeSpan(context, widget.code, widget.language, base: mono),
       style: mono,
       contextMenuBuilder: _menu,
     );
-    final Widget content;
-    if (_lineNumbers) {
-      final lines = widget.code.split('\n');
-      final gutterW = lines.length.toString().length * 8.0 + 16;
-      content = Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: gutterW,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var i = 1; i <= lines.length; i++)
-                  Text(
-                    '$i',
-                    style: mono.copyWith(
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          codeText,
-        ],
-      );
-    } else {
-      content = codeText;
-    }
     // 代码不折行,横向滚动(手机上折行会把缩进打乱,读结构比读长行更常用)
     final body = Scrollbar(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 24, 24),
-        child: content,
+        child: codeText,
       ),
     );
     final codeBg = context.palette.codeBg;
@@ -410,14 +379,6 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
         backgroundColor: codeBg,
         title: Text(widget.title),
         actions: [
-          IconButton(
-            tooltip: _lineNumbers ? '隐藏行号' : '显示行号',
-            icon: Icon(
-              Icons.format_list_numbered_rounded,
-              color: _lineNumbers ? cs.primary : cs.onSurfaceVariant,
-            ),
-            onPressed: () => setState(() => _lineNumbers = !_lineNumbers),
-          ),
           IconButton(
             tooltip: '复制全部',
             icon: Icon(

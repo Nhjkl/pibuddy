@@ -4,11 +4,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
     show
-        AppLifecycleState,
         TextSelection,
         TextEditingController,
-        GlobalKey,
-        WidgetsBinding;
+        GlobalKey;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api.dart';
@@ -139,25 +137,16 @@ class ChatController extends ChangeNotifier {
   Future<void> _cmdChain = Future.value(); // 会话命令链:发送/终止/撤回按调用顺序串行,前序失败不阻塞后续
   AppNotice? notice; // 站内轻提示(技能加载失败/引用上限等),由 ChatScreen 消费后置 null
 
-  /// 通知托盘 + 未读账本 + 后台决策卡徽标 + 全局事件流(/api/events),详见 notice_ledger.dart
+  /// 后台决策卡徽标 + 全局事件流(/api/events),详见 notice_ledger.dart
   late final NoticeLedger ledger = NoticeLedger(
     api: () => api!,
     sessionId: () => sessionId,
-    cwd: () => _cwd,
-    sweepCwds: () => [if (settings.cwd.isNotEmpty) settings.cwd, ...recentCwds],
-    serverUrl: () => settings.serverUrl,
-    gen: () => _sessGen,
     // 管理页刚启停了 skill(或别的客户端改了 settings):联想列表立即重拉,过期时间作废
     onSkillsChanged: () {
       invalidateSkills();
       ensureSkills();
     },
   );
-  List<NoticeEntry> get notices => ledger.notices;
-  int get noticeTotal => ledger.noticeTotal;
-
-  /// 顶栏铃铛角标总数:后台待答 + 未读完成(两者统一收口到铃铛)
-  int get bellCount => ledger.noticeTotal + ledger.bgAsks.length;
 
   String? curPath; // 当前会话文件路径(useSession 收到时记录),_safeCurPath 判可信
 
@@ -245,7 +234,6 @@ class ChatController extends ChangeNotifier {
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,
       bgAskDetails: ledger.bgAskDetails,
-      unreadCount: noticeTotal,
     );
   }
 
@@ -296,7 +284,6 @@ class ChatController extends ChangeNotifier {
     bool keepLocal = false, // 懒创建首发场景:保留本地 transcript/pending,不拉空历史
     String? cwd, // 会话文件所属工作目录(从历史列表进入时传)
     String? path, // 会话文件路径:记入 lastSession,切回工作区时恢复现场
-    int? settledAt, // 列表行带来的收尾时间:进入即推 seen 账本(未读基准)
   }) async {
     final gen = ++_sessGen; // 后续每个 await 后都检查代际:用户已切走就不再抢写状态
     if (temp != null) this.temp = temp;
@@ -321,7 +308,6 @@ class ChatController extends ChangeNotifier {
     sessionName = name;
     link.attach(id); // 订阅即开始暂存事件:hello 与快照之间不丢事件
     if (path != null && path.isNotEmpty) curPath = path;
-    ledger.enterSession(id, settledAt: settledAt); // 人已点进来:它的未读通知就地清掉
     if (!keepLocal) {
       // 进入已有会话:丢弃新会话期暂存的选择,以会话自身的模型/思考为准
       pendingModel = null;
@@ -365,10 +351,6 @@ class ChatController extends ChangeNotifier {
     if (p == null || p.isEmpty) return null;
     return lastSession[_cwd] == p ? p : null;
   }
-
-  /// 测试入口:绕过节流立即扫描一次未读
-  @visibleForTesting
-  Future<void> debugSweepUnread() => ledger.debugSweepUnread();
 
   // ---- sending ----
 

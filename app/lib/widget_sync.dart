@@ -97,7 +97,6 @@ class WidgetSnapshot {
   final int queuedCount;
   final int runningCount;
   final List<WidgetSession> runningSessions;
-  final int unreadCount;
   final int askCount;
   final WidgetAsk? ask;
   final int updatedAt;
@@ -114,7 +113,6 @@ class WidgetSnapshot {
     this.queuedCount = 0,
     required this.runningCount,
     this.runningSessions = const [],
-    required this.unreadCount,
     required this.askCount,
     this.ask,
     required this.updatedAt,
@@ -133,8 +131,7 @@ class WidgetSnapshot {
     'queuedCount': queuedCount,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
-    'unreadCount': unreadCount,
-    'askCount': askCount,
+        'askCount': askCount,
     'ask': ask?.toJson(),
   });
 
@@ -150,8 +147,7 @@ class WidgetSnapshot {
     if (queuedCount > 0) 'queuedCount': queuedCount,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
-    'unreadCount': unreadCount,
-    'askCount': askCount,
+        'askCount': askCount,
     if (ask != null) 'ask': ask!.toJson(),
     'updatedAt': updatedAt,
   };
@@ -219,7 +215,6 @@ WidgetSnapshot buildWidgetSnapshot({
   required Map<String, String> bgAsks,
   required Map<String, Map<String, String>> bgAskMeta,
   Map<String, UiRequest> bgAskDetails = const {},
-  required int unreadCount,
   required int nowMs,
 }) {
   final wsName = workspaceLabel(cwd);
@@ -232,7 +227,6 @@ WidgetSnapshot buildWidgetSnapshot({
       sessionName: '',
       sessionPath: '',
       runningCount: 0,
-      unreadCount: 0,
       askCount: 0,
       updatedAt: nowMs,
     );
@@ -323,7 +317,6 @@ WidgetSnapshot buildWidgetSnapshot({
     queuedCount: safeQueued,
     runningCount: runningList.length,
     runningSessions: runningList,
-    unreadCount: unreadCount,
     askCount: askCount,
     ask: activeAsk,
     updatedAt: nowMs,
@@ -386,8 +379,7 @@ class WidgetSync {
     required Map<String, String> bgAsks,
     required Map<String, Map<String, String>> bgAskMeta,
     Map<String, UiRequest> bgAskDetails = const {},
-    required int unreadCount,
-  }) {
+    }) {
     if (!_supported) return;
     final snap = buildWidgetSnapshot(
       configured: configured,
@@ -406,7 +398,6 @@ class WidgetSync {
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,
       bgAskDetails: bgAskDetails,
-      unreadCount: unreadCount,
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
 

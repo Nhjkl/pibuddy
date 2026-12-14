@@ -12,7 +12,6 @@ import '../widget_sync.dart';
 import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
-import 'notice_sheet.dart';
 import 'workspace_tree_sheet.dart';
 import 'settings_screen.dart';
 
@@ -88,9 +87,7 @@ class _ChatScreenState extends State<ChatScreen>
         '|${c.items.isEmpty}|${c.loadingHistory}|${c.historyFailed}'
         '|${c.updateAvail}|${c.temp}|${c.settings.compact}'
         // 决策卡与后台待答进签名:卡 id/数量变化才整页重建(reqId 变化驱动警示点/输入区层叠)
-        '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}'
-        // 未读任务完成通知:总数变化驱动铃铛显隐与角标数字
-        '|${c.noticeTotal}';
+        '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}';
     if (sig != _lastSig) {
       _lastSig = sig;
       setState(() {});
@@ -124,19 +121,12 @@ class _ChatScreenState extends State<ChatScreen>
     super.dispose();
   }
 
-  /// 通知面板:统一展示后台待答(置顶)与未读任务完成;只读不取走托盘
-  Future<void> _openNotices() async {
-    if (!LayerGuard.begin('notices')) return; // 连点防重:面板已在栈顶时忽略
-    try {
-      if (!mounted || c.bellCount == 0) return;
-      await showNoticeSheet(
-        context,
-        controller: c,
-        onOpen: (e) => c.openSession(sid: e.sid, cwd: e.cwd, path: e.path),
-      );
-    } finally {
-      LayerGuard.end('notices');
-    }
+  /// 顶栏警示铃铛:直达第一条后台待答的决策卡(多条时先到先答,其余仍挂角标)
+  void _openAsk() {
+    final e = c.bgAsks.entries.firstOrNull;
+    if (e == null) return;
+    final meta = c.bgAskMeta[e.key];
+    c.openSession(sid: e.key, cwd: meta?['cwd'] ?? '', path: meta?['path']);
   }
 
   Future<void> _openSettings() async {
@@ -288,7 +278,7 @@ class _ChatScreenState extends State<ChatScreen>
         appBar: _ChatAppBar(
           c: c,
           onOpenTree: () => showWorkspaceTreeSheet(context, c),
-          onOpenNotices: _openNotices,
+          onOpenAsk: _openAsk,
           onOpenSettings: _openSettings,
         ),
         body: Column(

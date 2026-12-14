@@ -1,4 +1,4 @@
-// 服务器目录选择器的纯渲染段:面包屑 / 子目录列表 / 底部最近使用 + 确认。
+// 服务器目录选择器的纯渲染段:面包屑 / 子目录列表 / 底部确认。
 // 目录加载、最近记录回写与 pop 结果留在 cwd_picker.dart 的 _CwdPickerState;这里只收值与回调。
 part of 'settings_screen.dart';
 
@@ -135,60 +135,20 @@ class _CwdDirList extends StatelessWidget {
   }
 }
 
-/// 底栏:最近使用(仅在初始目录未导航时出,点Chip 直接选用)+「使用此目录」
+/// 底栏:「使用此目录」
 class _CwdPickerBottom extends StatelessWidget {
-  final List<String> recents;
-  final bool showRecents;
-  final ValueChanged<String> onPickRecent;
   final VoidCallback onUseCurrent;
-  const _CwdPickerBottom({
-    required this.recents,
-    required this.showRecents,
-    required this.onPickRecent,
-    required this.onUseCurrent,
-  });
+  const _CwdPickerBottom({required this.onUseCurrent});
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (showRecents)
-              Container(
-                height: 44,
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: recents.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (_, i) {
-                    final r = recents[i];
-                    final segs = r.split('/').where((s) => s.isNotEmpty);
-                    final label = segs.isEmpty ? r : segs.last;
-                    return ActionChip(
-                      label: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: T.fsMicro,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                      tooltip: r,
-                      onPressed: () => onPickRecent(r),
-                    );
-                  },
-                ),
-              ),
-            FilledButton.icon(
-              icon: const Icon(Icons.check_rounded, size: 19),
-              label: const Text('使用此目录'),
-              onPressed: onUseCurrent,
-            ),
-          ],
+        child: FilledButton.icon(
+          icon: const Icon(Icons.check_rounded, size: 19),
+          label: const Text('使用此目录'),
+          onPressed: onUseCurrent,
         ),
       ),
     );

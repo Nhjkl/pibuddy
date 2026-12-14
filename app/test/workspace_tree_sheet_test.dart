@@ -18,7 +18,6 @@ class _FakeApi extends Api {
 
   List<String> pinList = ['/home/u/proj-b'];
   final pinCalls = <Map<String, dynamic>>[];
-  final renameCalls = <Map<String, dynamic>>[];
   final openCalls = <Map<String, dynamic>>[];
   final deleteCalls = <String>[];
   final failDelete = <String>{}; // 命中即抛:删失败的用例用
@@ -126,10 +125,6 @@ class _FakeApi extends Api {
       openCalls.add(body);
       return {'id': 'opened-${body['path']}', 'running': false};
     }
-    if (path.contains('/rename')) {
-      renameCalls.add({'path': path, 'body': body});
-      return {};
-    }
     return {};
   }
 
@@ -153,7 +148,6 @@ class _Ctl extends ChatController {
     bool keepLocal = false,
     String? cwd,
     String? path,
-    int? settledAt,
   }) async {
     uses.add({'id': id, 'name': name, 'temp': temp, 'cwd': cwd, 'path': path});
     sessionId = id;
@@ -295,29 +289,6 @@ void main() {
     expect(c.uses.single['temp'], true);
   });
 
-  testWidgets('长按会话 → 重命名 → POST /rename 并即时更新列表', (tester) async {
-    final (c, api) = await pump(tester);
-    await open(tester);
-    await settle(tester);
-    await tester.longPress(find.text('登录页调试'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('重命名'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '会话名称'), '新名字会话');
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
-    expect(api.renameCalls, hasLength(1));
-    expect(
-      api.renameCalls.single['path'],
-      contains('/api/sessions/a1/rename?path='),
-    );
-    expect(api.renameCalls.single['body']['name'], '新名字会话');
-    expect(find.text('新名字会话'), findsOneWidget);
-    expect(find.text('登录页调试'), findsNothing);
-    expect(c.sessionName, '新会话'); // 非当前会话,不改标题
-    await close(tester);
-  });
-
   testWidgets('长按工作区 → 置顶:乐观换序 + POST /api/workspaces/pin', (tester) async {
     final (_, api) = await pump(tester);
     await open(tester);
@@ -363,9 +334,7 @@ void main() {
     await settle(tester);
     await tester.longPress(find.text('发版流程'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除')); // 动作菜单
-    await tester.pumpAndSettle();
-    expect(find.text('删除会话'), findsOneWidget); // 确认框
+    expect(find.text('删除会话'), findsOneWidget); // 长按直接出确认框
     api.failDelete.add('/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a');
     await tester.tap(find.text('删除')); // 确认
     await settleConfirm(tester);
@@ -379,8 +348,6 @@ void main() {
     api.failDelete.clear();
 
     await tester.longPress(find.text('发版流程'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
     await settleConfirm(tester);

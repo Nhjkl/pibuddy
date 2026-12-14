@@ -11,9 +11,7 @@ import '../tokens.dart';
 import '../util.dart';
 import 'dialogs.dart';
 import 'settings_screen.dart' show CwdPicker;
-import '../store.dart';
 
-part 'rename_dialog.dart';
 part 'rows_skeleton.dart';
 part 'tree_actions.dart';
 part 'tree_cache.dart';
@@ -33,7 +31,7 @@ const double _kSessIndent = 40; // 只有工作区 → 会话两层,不画树线
 
 /// 工作区 + 历史会话合并为一棵树(输入卡顶部路径条 / AppBar 标题的唯一入口):
 /// - 工作区 = 父节点:点行展开/收起;长按 → 置顶(或临时节点新建临时会话)
-/// - 会话 = 子节点:点按恢复;长按或「⋯」→ 重命名 / 置顶 / 删除
+/// - 会话 = 子节点:点按恢复;长按 → 删除
 /// - 临时会话(/tmp)作为末尾一个伪工作区节点
 /// - 数据缓存在弹层外(按 serverUrl 隔离):再次打开直接渲染缓存并后台静默刷新;
 ///   标题栏右侧的刷新按钮可手动强刷所有已加载列表
@@ -92,7 +90,6 @@ class _TreeSheetState extends State<_TreeSheet> {
   String? _error;
   List<WorkspaceInfo> _ordered = [];
   final Set<String> _loadingWs = {};
-  Set<String> _pinned = {};
 
   String get _cur => c.cwdPath;
   static bool _isTemp(String cwd) => cwd == ChatController.tempCwd;
@@ -119,7 +116,6 @@ class _TreeSheetState extends State<_TreeSheet> {
     if (_cache != null && _cache!.apiIdent != _apiIdent) _cache = null;
     _loading = !_hasCache;
     if (_hasCache) _rerank(); // 缓存直接可用,先摆好列表再静默刷新
-    _loadPins();
     _reload(silent: _hasCache);
     _loadTemp();
     if (_hasCache) {
