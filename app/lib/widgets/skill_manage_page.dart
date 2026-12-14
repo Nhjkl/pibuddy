@@ -245,30 +245,16 @@ class _SkillManagePageState extends State<SkillManagePage> {
   }
 
   Widget _scopeBar(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final name = widget.settings.cwd.split('/').where((x) => x.isNotEmpty).lastOrNull ?? '本项目';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'user', label: Text('全局')),
-              ButtonSegment(value: 'project', label: Text('本项目')),
-            ],
-            selected: {_scope},
-            showSelectedIcon: false,
-            onSelectionChanged: (set) => setState(() => _scope = set.first),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _project
-                ? '写入 $name/.pi/settings.json,只影响这个工作区;继承自全局的可单独覆盖'
-                : '写入服务端 ~/.pi/agent/settings.json,对所有项目生效',
-            style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: cs.onSurfaceVariant),
-          ),
+      child: SegmentedButton<String>(
+        segments: const [
+          ButtonSegment(value: 'user', label: Text('全局')),
+          ButtonSegment(value: 'project', label: Text('本项目')),
         ],
+        selected: {_scope},
+        showSelectedIcon: false,
+        onSelectionChanged: (set) => setState(() => _scope = set.first),
       ),
     );
   }

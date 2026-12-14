@@ -8,7 +8,6 @@ import 'error_log.dart';
 import 'notify.dart';
 import 'skill_prefs.dart';
 import 'tokens.dart';
-import 'util.dart';
 import 'widgets/chat_screen.dart';
 import 'store.dart';
 
@@ -33,12 +32,11 @@ Future<void> main() async {
       return true;
     };
   }
-  // 外观模式与配色先于首帧读出,避免深浅/色系闪一下;震动开关一并读出
+  // 外观模式与配色先于首帧读出,避免深浅/色系闪一下
   try {
     final p = Store.instance;
     appThemeMode.value = parseThemeMode(await p.getString(K.themeMode));
     appColorTheme.value = parseColorTheme(await p.getString(K.colorTheme));
-    Haptics.enabled = await p.getString(K.haptics) != 'off';
     await SkillPrefs.instance.load();
   } catch (_) {}
   await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload

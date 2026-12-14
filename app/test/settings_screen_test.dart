@@ -7,7 +7,6 @@ import 'package:pibuddy_app/main.dart' show buildTheme;
 import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/tokens.dart';
-import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widget_sync.dart';
 import 'package:pibuddy_app/widgets/settings_screen.dart';
 
@@ -22,7 +21,6 @@ void main() {
     appThemeMode.value = ThemeMode.dark;
     appColorTheme.value = AppColorTheme.deepSpace;
     WidgetSync.resetDedupeForTest();
-    Haptics.enabled = true;
     PackageInfo.setMockInitialValues(
       appName: 'PiBuddy',
       packageName: 'dev.sean.pibuddy_app',
@@ -93,14 +91,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(appThemeMode.value, ThemeMode.light);
     expect((Store.instance as MemStore)[K.themeMode], 'light');
-
-    // 关闭触感反馈：即时落盘
-    await tester.ensureVisible(find.text('触感反馈'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('触感反馈'));
-    await tester.pumpAndSettle();
-    expect(Haptics.enabled, isFalse);
-    expect((Store.instance as MemStore)[K.haptics], 'off');
 
     // 开启简洁模式：即时落盘并同步到 Settings
     await tester.ensureVisible(find.text('简洁模式'));
@@ -298,8 +288,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('桌面小组件与后台'));
       await tester.pumpAndSettle();
-      expect(find.text('通知与后台保活清单'), findsOneWidget);
+      expect(find.text('通知与后台保活'), findsOneWidget);
+      expect(find.text('自启动'), findsNothing); // 清单默认收起
       expect(find.text('小组件诊断'), findsOneWidget);
+
+      // 展开清单
+      await tester.tap(find.text('通知与后台保活'));
+      await tester.pumpAndSettle();
+      expect(find.text('自启动'), findsOneWidget);
+      expect(find.text('多任务锁定'), findsOneWidget);
+      expect(find.text('收起清单'), findsOneWidget);
 
       // 点开诊断弹窗可看到内容与复制按钮
       await tester.ensureVisible(find.text('小组件诊断'));

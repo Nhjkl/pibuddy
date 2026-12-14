@@ -386,7 +386,7 @@ class _ExtensionsCard extends StatelessWidget {
             icon: Icons.auto_awesome_outlined,
             color: cs.secondary,
             title: 'Skill 管理',
-            subtitle: '启停、详情与新建',
+            subtitle: '查看与启停',
             trailing: _skillsTrailing(context),
             onTap: onOpenSkills,
           ),
@@ -414,14 +414,12 @@ class _ExtensionsCard extends StatelessWidget {
   }
 }
 
-/// 外观与交互组:明暗模式滑块 + 四套配色主题网格 + 触感反馈/简洁模式开关 + Android 桌面小组件入口
+/// 外观与交互组:明暗模式滑块 + 四套配色主题网格 + 简洁模式开关 + Android 桌面小组件入口
 class _ExperienceCard extends StatelessWidget {
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onModeChanged;
   final AppColorTheme colorTheme;
   final ValueChanged<AppColorTheme> onColorThemeChanged;
-  final bool haptics;
-  final ValueChanged<bool> onHapticsChanged;
   final bool compact;
   final ValueChanged<bool> onCompactChanged;
   final bool showDesktopWidget;
@@ -432,8 +430,6 @@ class _ExperienceCard extends StatelessWidget {
     required this.onModeChanged,
     required this.colorTheme,
     required this.onColorThemeChanged,
-    required this.haptics,
-    required this.onHapticsChanged,
     required this.compact,
     required this.onCompactChanged,
     required this.showDesktopWidget,
@@ -723,16 +719,6 @@ class _ExperienceCard extends StatelessWidget {
         children: [
           _themeBlock(context),
           _hairline(context, indent: 6),
-          _switchRow(
-            context,
-            icon: Icons.vibration_outlined,
-            color: haptics ? cs.primary : null,
-            title: '触感反馈',
-            subtitle: '发送、删除等关键操作时轻微震动',
-            value: haptics,
-            onChanged: onHapticsChanged,
-          ),
-          _hairline(context, indent: 52),
           _switchRow(
             context,
             icon: Icons.visibility_off_outlined,

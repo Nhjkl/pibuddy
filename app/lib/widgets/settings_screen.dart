@@ -453,13 +453,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await Store.instance.setString(K.colorTheme, colorThemeKey(t));
   }
 
-  Future<void> _toggleHaptics(bool v) async {
-    Haptics.enabled = v;
-    if (v) Haptics.light();
-    await Store.instance.setString(K.haptics, v ? 'on' : 'off');
-    if (mounted) setState(() {});
-  }
-
   Future<void> _toggleCompact(bool v) async {
     Haptics.light();
     widget.settings.compact = v;
@@ -601,8 +594,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onModeChanged: _setMode,
                 colorTheme: _colorTheme,
                 onColorThemeChanged: _setColorTheme,
-                haptics: Haptics.enabled,
-                onHapticsChanged: _toggleHaptics,
                 compact: widget.settings.compact,
                 onCompactChanged: _toggleCompact,
                 showDesktopWidget: _isAndroid,

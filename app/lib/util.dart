@@ -94,19 +94,16 @@ const thinkZh = {
 /// 系统开了「减弱动态效果」→ 持续动画退化为静态(打字机直出、呼吸点静止)
 bool reduceMotion(BuildContext ctx) => MediaQuery.disableAnimationsOf(ctx);
 
-/// 震动反馈;设置里可关(Store 键 K.haptics,默认开)
+/// 震动反馈,常开
 /// Android 走原生通道 pibuddy/haptics(MainActivity.kt 直接调 Vibrator):Flutter 内置
 /// HapticFeedback 在 Android 上映射成最弱档系统常量(发送=CLOCK_TICK),且被系统「触摸反馈」
-/// 开关整体静默,所以绕过它、以 App 内开关为准;其他平台退回 Flutter 内置。
+/// 开关整体静默,所以绕过它;其他平台退回 Flutter 内置。
 class Haptics {
-  static bool enabled = true;
-
   static const _ch = MethodChannel('pibuddy/haptics');
   static bool get _native =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static void _go(String effect, Future<void> Function() fallback) {
-    if (!enabled) return;
     if (SchedulerBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }

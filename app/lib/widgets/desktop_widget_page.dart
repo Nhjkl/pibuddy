@@ -14,6 +14,7 @@ class _DesktopWidgetPage extends StatefulWidget {
 
 class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
   late int _count = widget.initialCount;
+  bool _showSteps = false;
 
   static const _bgSteps = <(String, String)>[
     ('通知权限', '系统设置 → 应用 → PiBuddy → 允许通知（任务完成与决策卡提醒）'),
@@ -108,32 +109,14 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
     );
   }
 
-  Widget _stepRow(BuildContext context, int index, String title, String desc) {
+  Widget _stepRow(BuildContext context, String title, String desc) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+      padding: const EdgeInsets.fromLTRB(6, 4, 16, 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 24,
-            height: 24,
-            margin: const EdgeInsets.only(top: 1),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: cs.primary.withValues(alpha: 0.13),
-              borderRadius: BorderRadius.circular(T.rInner),
-            ),
-            child: Text(
-              '$index',
-              style: TextStyle(
-                fontSize: T.fsMicro,
-                fontWeight: FontWeight.w700,
-                color: cs.primary,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 42),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,32 +180,44 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
                   onTap: _addWidget,
                 ),
               ),
-              _section(context, '通知与后台保活清单'),
               _card(
                 context,
                 Column(
                   children: [
-                    for (var i = 0; i < _bgSteps.length; i++) ...[
-                      if (i > 0) _hairline(context, indent: 42),
-                      _stepRow(
-                        context,
-                        i + 1,
-                        _bgSteps[i].$1,
-                        _bgSteps[i].$2,
+                    _entryRow(
+                      context,
+                      icon: Icons.notifications_active_outlined,
+                      title: '通知与后台保活',
+                      subtitle: _showSteps ? '收起清单' : '收不到通知时看这里',
+                      trailing: AnimatedRotation(
+                        turns: _showSteps ? 0.5 : 0,
+                        duration: T.durFast,
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 20,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      onTap: () => setState(() => _showSteps = !_showSteps),
+                    ),
+                    if (_showSteps) ...[
+                      for (var i = 0; i < _bgSteps.length; i++) ...[
+                        _hairline(context, indent: 42),
+                        _stepRow(context, _bgSteps[i].$1, _bgSteps[i].$2),
+                      ],
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(42, 0, 16, 12),
+                        child: Text(
+                          '全部放开后，息屏时卡片约 1～2 分钟自动刷新；亮屏解锁立即刷新。',
+                          style: TextStyle(
+                            fontSize: T.fsMicro,
+                            height: 1.4,
+                            color: cs.onSurfaceVariant.withValues(alpha: 0.78),
+                          ),
+                        ),
                       ),
                     ],
                   ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
-                child: Text(
-                  '全部放开后，息屏时卡片约 1～2 分钟自动刷新；亮屏解锁立即刷新。',
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    height: 1.4,
-                    color: cs.onSurfaceVariant.withValues(alpha: 0.78),
-                  ),
                 ),
               ),
               _section(context, '排障'),

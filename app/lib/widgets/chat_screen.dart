@@ -18,7 +18,6 @@ import 'settings_screen.dart';
 
 part 'chat_app_bar.dart';
 part 'chat_body.dart';
-part 'chat_empty_state.dart';
 
 /// 主聊天页:拥有 ChatController(业务)与 ScrollController(视图),
 /// 生命周期事件转发给 controller。
@@ -305,7 +304,7 @@ class _ChatScreenState extends State<ChatScreen>
                       children: [
                         if (c.historyFailed)
                           _HistoryFailedBanner(onRetry: c.retryHistory),
-                        Expanded(child: _EmptyState(c: c)),
+                        Expanded(child: const _EmptyState()),
                       ],
                     )
                   else
@@ -364,10 +363,9 @@ class _HistoryFailedBanner extends StatelessWidget {
   }
 }
 
-/// 空状态:徽标 → 名称 → 副标 → 最近会话,首次进入依次浮出(总长 600ms)。
+/// 空状态:徽标 → 名称 → 副标,首次进入依次浮出(总长 600ms)。
 class _EmptyState extends StatefulWidget {
-  final ChatController c; // 拉最近会话 + 点击恢复
-  const _EmptyState({required this.c});
+  const _EmptyState();
 
   @override
   State<_EmptyState> createState() => _EmptyStateState();
@@ -382,51 +380,6 @@ class _EmptyStateState extends State<_EmptyState>
         ? Duration.zero
         : const Duration(milliseconds: 600),
   )..forward();
-
-  /// 最近 3 条正式会话;null=加载中,[]=无历史或加载失败(不显示该区域)
-  List<SessionInfo>? _recent;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadRecent();
-  }
-
-  Future<void> _loadRecent() async {
-    final api = widget.c.api;
-    if (api == null) return;
-    try {
-      final r = await api.get('/api/sessions', {'cwd': widget.c.settings.cwd});
-      final list = ((r['sessions'] as List?) ?? const [])
-          .take(3)
-          .map(
-            (s) => SessionInfo.fromMap(s, cwdFallback: widget.c.settings.cwd),
-          )
-          .toList();
-      if (mounted) setState(() => _recent = list);
-    } catch (_) {
-      if (mounted) setState(() => _recent = const []); // 静默失败:不打扰空状态
-    }
-  }
-
-  Future<void> _resume(SessionInfo s) async {
-    final c = widget.c;
-    try {
-      final r = await c.api!.post('/api/sessions', {
-        'cwd': s.cwd.isEmpty ? c.settings.cwd : s.cwd,
-        'path': s.path,
-      });
-      await c.useSession(
-        r['id'] as String,
-        s.name,
-        temp: s.isTemp,
-        running: r['running'] == true,
-        cwd: s.cwd,
-      );
-    } catch (e) {
-      c.error('$e');
-    }
-  }
 
   Widget _reveal(int index, Widget child) {
     final t = CurvedAnimation(
@@ -484,7 +437,7 @@ class _EmptyStateState extends State<_EmptyState>
             _reveal(
               2,
               Text(
-                '你的 AI 编程助手 · 连接 Pi 后端',
+                '你的 AI 编程助手',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: T.fsBody,
@@ -493,9 +446,6 @@ class _EmptyStateState extends State<_EmptyState>
                 ),
               ),
             ),
-            // 最近会话:空状态最有价值的快捷入口,一键恢复上次的工作
-            if (_recent != null && _recent!.isNotEmpty)
-              _reveal(3, _RecentSessions(recent: _recent!, onResume: _resume)),
           ],
         ),
       ),
@@ -649,6 +599,73 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ---------------- 空状态的分段部件(由 _EmptyState 依次浮出) ----------------
+
+/// 空状态徽标:柔光晕 + π 圆牌
+class _EmptyLogo extends StatelessWidget {
+  const _EmptyLogo();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    return SizedBox(
+      width: 200,
+      height: 200,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // 徽标背后的柔光晕:替代重阴影,给深色底一点纵深
+          Container(
+            width: 200,
+            height: 200,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  cs.primary.withValues(alpha: 0.23),
+                  cs.primary.withValues(alpha: 0),
+                ],
+                stops: const [0.25, 1],
+              ),
+            ),
+          ),
+          Container(
+            width: 76,
+            height: 76,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: p.logoGradient,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.22),
+                width: 1,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: T.shadow,
+                  blurRadius: 20,
+                  offset: Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Center(
+              child: Text(
+                'π',
+                style: TextStyle(
+                  fontSize: 38,
+                  height: 1,
+                  color: p.onLogo,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

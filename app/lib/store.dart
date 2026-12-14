@@ -45,7 +45,6 @@ abstract final class K {
   static const compact = 'compact';
   static const themeMode = 'themeMode';
   static const colorTheme = 'colorTheme';
-  static const haptics = 'haptics';
   static const errorLog = 'errorLog';
   static const pinnedSessions = 'pinnedSessions';
   static const skillPins = 'skillPins'; // / 面板置顶的 skill 名称列表(按置顶顺序)
