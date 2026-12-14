@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 /// theme-dependent colors (lines, fills, semantic accents, gradients,
 /// shadows) come from `context.palette`; don't hardcode Color(0x…) in widgets.
 ///
-/// 四套配色主题(静谧深空 / 石墨信号 / 松烟青瓷 / 工坊纸墨),每套自带深/浅配对,
+/// 两套配色主题(静谧深空 / 石墨信号),每套自带深/浅配对,
 /// 与 ThemeMode(跟随系统 / 浅色 / 深色)正交组合。
 
 // ---------------------------------------------------------------------------
@@ -16,9 +16,7 @@ import 'package:flutter/material.dart';
 
 enum AppColorTheme {
   deepSpace('deep_space', '静谧深空', '冷灰蓝 · 冰川青', '经典蓝灰'),
-  graphite('graphite', '石墨信号', '中性灰 · 信号橙', '极简硬件'),
-  celadon('celadon', '松烟青瓷', '墨松绿 · 矿石玉青', '深夜护眼'),
-  atelier('atelier', '工坊纸墨', '暖棉纸 · 普鲁士蓝', '温暖手帐');
+  graphite('graphite', '石墨信号', '中性灰 · 信号橙', '极简硬件');
 
   final String key;
   final String label;
@@ -34,8 +32,6 @@ final ValueNotifier<AppColorTheme> appColorTheme = ValueNotifier<AppColorTheme>(
 
 AppColorTheme parseColorTheme(String? s) => switch (s) {
   'graphite' => AppColorTheme.graphite,
-  'celadon' => AppColorTheme.celadon,
-  'atelier' => AppColorTheme.atelier,
   'deep_space' => AppColorTheme.deepSpace,
   _ => AppColorTheme.deepSpace,
 };
@@ -309,212 +305,6 @@ class Palette extends ThemeExtension<Palette> {
     ],
   );
 
-  // ---- 3. 松烟青瓷 (Pine Celadon · 深夜护眼终端) ----
-  static const _celadonDark = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF111A18), Color(0xFF0D1412), Color(0xFF090F0E)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF38CFA0), Color(0xFF8BA8F0)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF38CFA0), Color(0xFF24A87E)],
-    ),
-    onLogo: Color(0xFF041A13),
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF164F42), Color(0xFF103D34)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF35C798), Color(0xFF23A37A)],
-    ),
-    onAction: Color(0xFF041A13),
-    accent: Color(0xFF38CFA0),
-    violet: Color(0xFF8BA8F0),
-    accentPurpleLight: Color(0xFFB4C7F7),
-    success: Color(0xFF4ADE80),
-    warn: Color(0xFFFBBF24),
-    danger: Color(0xFFF87171),
-    dangerText: Color(0xFFF87171),
-    microInk: Color(0xBFE6EFEA),
-    offline: Color(0xFF6B8479),
-    thinking: Color(0xFF8BA8F0),
-    tool: Color(0xFFD4A76A),
-    thinkingBg: Color(0x1F8BA8F0),
-    codeBg: Color(0xF50C1311),
-    hairline: Color(0x17E6F5EE),
-    stroke: Color(0x24E6F5EE),
-    fillSubtle: Color(0x10E6F5EE),
-    fillHover: Color(0x1BE6F5EE),
-    shadowLift: [
-      BoxShadow(color: Color(0x42000000), blurRadius: 24, offset: Offset(0, 8)),
-    ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x3324A87E), blurRadius: 14, offset: Offset(0, 4)),
-    ],
-  );
-
-  static const _celadonLight = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFFF1F5F2), Color(0xFFEBF1ED), Color(0xFFE3ECE6)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF0D7054), Color(0xFF3650A0)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF0F7A5C), Color(0xFF0B5C45)],
-    ),
-    onLogo: Colors.white,
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF145B4B), Color(0xFF0F473B)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF117A5C), Color(0xFF0B5E46)],
-    ),
-    onAction: Colors.white,
-    accent: Color(0xFF0D7054),
-    violet: Color(0xFF3650A0),
-    accentPurpleLight: Color(0xFF2C4491),
-    success: Color(0xFF146E36),
-    warn: Color(0xFF944406),
-    danger: Color(0xFFBE2B2B),
-    dangerText: Color(0xFFA32020),
-    microInk: Color(0xFF435A52),
-    offline: Color(0xFF576E65),
-    thinking: Color(0xFF3650A0),
-    tool: Color(0xFF7E501B),
-    thinkingBg: Color(0x173650A0),
-    codeBg: Color(0xFFF0F5F2),
-    hairline: Color(0x1712211C),
-    stroke: Color(0x2112211C),
-    fillSubtle: Color(0x0D12211C),
-    fillHover: Color(0x1712211C),
-    shadowLift: [
-      BoxShadow(color: Color(0x18000000), blurRadius: 24, offset: Offset(0, 8)),
-    ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x2B0D7054), blurRadius: 14, offset: Offset(0, 4)),
-    ],
-  );
-
-  // ---- 4. 工坊纸墨 (Atelier Ink · 随身工程手帐) ----
-  static const _atelierDark = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF181613), Color(0xFF13110F), Color(0xFF0E0D0B)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF609BF8), Color(0xFFDF88AE)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF3364BA), Color(0xFF224991)],
-    ),
-    onLogo: Colors.white,
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF234782), Color(0xFF1B3766)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF3364BA), Color(0xFF234C96)],
-    ),
-    onAction: Colors.white,
-    accent: Color(0xFF609BF8),
-    violet: Color(0xFFDF88AE),
-    accentPurpleLight: Color(0xFFEEB1CC),
-    success: Color(0xFF47CF96),
-    warn: Color(0xFFF0B43A),
-    danger: Color(0xFFF47575),
-    dangerText: Color(0xFFF47575),
-    microInk: Color(0xBFEFEAE1),
-    offline: Color(0xFF81776B),
-    thinking: Color(0xFFDF88AE),
-    tool: Color(0xFF5CC29E),
-    thinkingBg: Color(0x1FDF88AE),
-    codeBg: Color(0xF512100E),
-    hairline: Color(0x17F5EEE1),
-    stroke: Color(0x24F5EEE1),
-    fillSubtle: Color(0x10F5EEE1),
-    fillHover: Color(0x1BF5EEE1),
-    shadowLift: [
-      BoxShadow(color: Color(0x45000000), blurRadius: 24, offset: Offset(0, 8)),
-    ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x333364BA), blurRadius: 14, offset: Offset(0, 4)),
-    ],
-  );
-
-  static const _atelierLight = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFFF8F4EC), Color(0xFFF3EEE3), Color(0xFFECE6D8)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF1F4FB2), Color(0xFF97305E)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF2355BD), Color(0xFF183D8F)],
-    ),
-    onLogo: Colors.white,
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF1E4699), Color(0xFF17377B)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF2355BD), Color(0xFF194299)],
-    ),
-    onAction: Colors.white,
-    accent: Color(0xFF1F4FB2),
-    violet: Color(0xFF97305E),
-    accentPurpleLight: Color(0xFF872652),
-    success: Color(0xFF156B40),
-    warn: Color(0xFF944D06),
-    danger: Color(0xFFBC2626),
-    dangerText: Color(0xFF9E1C1C),
-    microInk: Color(0xFF5C5347),
-    offline: Color(0xFF6E6356),
-    thinking: Color(0xFF97305E),
-    tool: Color(0xFF156C51),
-    thinkingBg: Color(0x1797305E),
-    codeBg: Color(0xFFF3EFE6),
-    hairline: Color(0x17211D18),
-    stroke: Color(0x21211D18),
-    fillSubtle: Color(0x0D211D18),
-    fillHover: Color(0x17211D18),
-    shadowLift: [
-      BoxShadow(color: Color(0x18000000), blurRadius: 24, offset: Offset(0, 8)),
-    ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x2B1F4FB2), blurRadius: 14, offset: Offset(0, 4)),
-    ],
-  );
-
   /// 默认经典款快捷常量(供测试及缺省回退使用)
   static const dark = _deepSpaceDark;
   static const light = _deepSpaceLight;
@@ -527,8 +317,6 @@ class Palette extends ThemeExtension<Palette> {
     return switch (theme) {
       AppColorTheme.deepSpace => isDark ? _deepSpaceDark : _deepSpaceLight,
       AppColorTheme.graphite => isDark ? _graphiteDark : _graphiteLight,
-      AppColorTheme.celadon => isDark ? _celadonDark : _celadonLight,
-      AppColorTheme.atelier => isDark ? _atelierDark : _atelierLight,
     };
   }
 
@@ -820,132 +608,6 @@ class SchemeTones {
     onBrand: Colors.white,
   );
 
-  // ---- 3. 松烟青瓷 ----
-  static const _celadonDark = SchemeTones(
-    ink: Color(0xFFE6EFEA),
-    inkMuted: Color(0xFF9CB2A8),
-    inkFaint: Color(0xFF7C968B),
-    onPrimary: Color(0xFF06241B),
-    primaryContainer: Color(0x2638CFA0),
-    onPrimaryContainer: Color(0xFF6BE3BC),
-    secondaryContainer: Color(0x248BA8F0),
-    onSecondaryContainer: Color(0xFFB4C7F7),
-    tertiary: Color(0xFFD4A76A),
-    surface: Color(0xFF141F1C),
-    surfaceContainerLowest: Color(0xFF090F0E),
-    surfaceContainerLow: Color(0xFF0F1816),
-    surfaceContainer: Color(0xFF141F1C),
-    surfaceContainerHigh: Color(0xFF1A2824),
-    surfaceContainerHighest: Color(0xFF22332E),
-    outline: Color(0x33E6F5EE),
-    onError: Color(0xFF2A0A0A),
-    errorContainer: Color(0x26F87171),
-    onErrorContainer: Color(0xFFF87171),
-    shadow: Color(0x66000000),
-    scrim: Color(0x99000000),
-    highlight: Color(0x0FE6F5EE),
-    splash: Color(0x14E6F5EE),
-    sheetBg: Color(0xFF1C2B27),
-    dragHandle: Color(0x47E6F5EE),
-    snackbarBg: Color(0xE61A2824),
-    snackbarAction: Color(0xFF6BE3BC),
-    onBrand: Color(0xFFE6EFEA),
-  );
-
-  static const _celadonLight = SchemeTones(
-    ink: Color(0xFF12211C),
-    inkMuted: Color(0xFF435A52),
-    inkFaint: Color(0xFF53695F),
-    onPrimary: Colors.white,
-    primaryContainer: Color(0xFFD7F2E8),
-    onPrimaryContainer: Color(0xFF084D39),
-    secondaryContainer: Color(0xFFE3E9FA),
-    onSecondaryContainer: Color(0xFF24387A),
-    tertiary: Color(0xFF7E501B),
-    surface: Color(0xFFFAFDFB),
-    surfaceContainerLowest: Color(0xFFFAFDFB),
-    surfaceContainerLow: Color(0xFFF1F6F3),
-    surfaceContainer: Color(0xFFEBF1ED),
-    surfaceContainerHigh: Color(0xFFE2ECE6),
-    surfaceContainerHighest: Color(0xFFD6E4DC),
-    outline: Color(0x3312211C),
-    onError: Colors.white,
-    errorContainer: Color(0xFFFEE2E2),
-    onErrorContainer: Color(0xFF7F1D1D),
-    shadow: Color(0x33000000),
-    scrim: Color(0x99000000),
-    highlight: Color(0x0F12211C),
-    splash: Color(0x1412211C),
-    sheetBg: Color(0xFF162622),
-    dragHandle: Color(0x3312211C),
-    snackbarBg: Color(0xE6162622),
-    snackbarAction: Color(0xFF6BE3BC),
-    onBrand: Colors.white,
-  );
-
-  // ---- 4. 工坊纸墨 ----
-  static const _atelierDark = SchemeTones(
-    ink: Color(0xFFEFEAE1),
-    inkMuted: Color(0xFFB3A99A),
-    inkFaint: Color(0xFF948A7C),
-    onPrimary: Color(0xFF081B38),
-    primaryContainer: Color(0x29609BF8),
-    onPrimaryContainer: Color(0xFF8CB8FB),
-    secondaryContainer: Color(0x24DF88AE),
-    onSecondaryContainer: Color(0xFFEEB1CC),
-    tertiary: Color(0xFF5CC29E),
-    surface: Color(0xFF1D1A16),
-    surfaceContainerLowest: Color(0xFF0E0D0B),
-    surfaceContainerLow: Color(0xFF171411),
-    surfaceContainer: Color(0xFF1D1A16),
-    surfaceContainerHigh: Color(0xFF25211C),
-    surfaceContainerHighest: Color(0xFF302B24),
-    outline: Color(0x33F5EEE1),
-    onError: Color(0xFF2A0A0A),
-    errorContainer: Color(0x26F47575),
-    onErrorContainer: Color(0xFFF47575),
-    shadow: Color(0x66000000),
-    scrim: Color(0x99000000),
-    highlight: Color(0x0FF5EEE1),
-    splash: Color(0x14F5EEE1),
-    sheetBg: Color(0xFF29241E),
-    dragHandle: Color(0x47F5EEE1),
-    snackbarBg: Color(0xE625211C),
-    snackbarAction: Color(0xFF8CB8FB),
-    onBrand: Color(0xFFEFEAE1),
-  );
-
-  static const _atelierLight = SchemeTones(
-    ink: Color(0xFF211D18),
-    inkMuted: Color(0xFF5C5347),
-    inkFaint: Color(0xFF695F52),
-    onPrimary: Colors.white,
-    primaryContainer: Color(0xFFDCE7FA),
-    onPrimaryContainer: Color(0xFF143782),
-    secondaryContainer: Color(0xFFF7E2EC),
-    onSecondaryContainer: Color(0xFF701F44),
-    tertiary: Color(0xFF156C51),
-    surface: Color(0xFFFFFDF8),
-    surfaceContainerLowest: Color(0xFFFFFDF8),
-    surfaceContainerLow: Color(0xFFF7F3EA),
-    surfaceContainer: Color(0xFFF2ECE0),
-    surfaceContainerHigh: Color(0xFFEAE2D3),
-    surfaceContainerHighest: Color(0xFFDFD5C3),
-    outline: Color(0x33211D18),
-    onError: Colors.white,
-    errorContainer: Color(0xFFFEE2E2),
-    onErrorContainer: Color(0xFF7F1D1D),
-    shadow: Color(0x33000000),
-    scrim: Color(0x99000000),
-    highlight: Color(0x0F211D18),
-    splash: Color(0x14211D18),
-    sheetBg: Color(0xFF231F1B),
-    dragHandle: Color(0x33211D18),
-    snackbarBg: Color(0xE6231F1B),
-    snackbarAction: Color(0xFF8CB8FB),
-    onBrand: Colors.white,
-  );
-
   static const dark = _deepSpaceDark;
   static const light = _deepSpaceLight;
 
@@ -957,8 +619,6 @@ class SchemeTones {
     return switch (theme) {
       AppColorTheme.deepSpace => isDark ? _deepSpaceDark : _deepSpaceLight,
       AppColorTheme.graphite => isDark ? _graphiteDark : _graphiteLight,
-      AppColorTheme.celadon => isDark ? _celadonDark : _celadonLight,
-      AppColorTheme.atelier => isDark ? _atelierDark : _atelierLight,
     };
   }
 }

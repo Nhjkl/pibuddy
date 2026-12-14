@@ -647,8 +647,6 @@ class ChatController extends ChangeNotifier {
     return null;
   }
 
-  Map<String, dynamic>? lastUsage() => _lastDoneUsage();
-
   /// 最近一轮 usage(下一轮输入≈input+cacheRead+cacheWrite+output)
   int? ctxUsed() {
     final u = _lastDoneUsage();
@@ -657,22 +655,5 @@ class ChatController extends ChangeNotifier {
         ((u['cacheRead'] ?? 0) as num).toInt() +
         ((u['cacheWrite'] ?? 0) as num).toInt() +
         ((u['output'] ?? 0) as num).toInt();
-  }
-
-  /// 累计:所有已完成轮次的 (轮数, 输入合计, 输出合计)
-  (int, int, int) usageTotals() {
-    int turns = 0, tin = 0, tout = 0;
-    for (final it in items) {
-      if (it is AssistantMsg && it.usage != null && !it.streaming) {
-        turns++;
-        final u = it.usage!;
-        tin +=
-            ((u['input'] ?? 0) as num).toInt() +
-            ((u['cacheRead'] ?? 0) as num).toInt() +
-            ((u['cacheWrite'] ?? 0) as num).toInt();
-        tout += ((u['output'] ?? 0) as num).toInt();
-      }
-    }
-    return (turns, tin, tout);
   }
 }

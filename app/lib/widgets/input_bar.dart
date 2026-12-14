@@ -123,8 +123,7 @@ class _Chip extends StatelessWidget {
 class _PathBar extends StatelessWidget {
   final ChatController c;
   final double? ctxPct; // 已用 / 窗口;null = 无快照或窗口未知,不显示百分比
-  final VoidCallback onCtxTap; // 点百分比 → 用量明细
-  const _PathBar(this.c, {this.ctxPct, required this.onCtxTap});
+  const _PathBar(this.c, {this.ctxPct});
 
   @override
   Widget build(BuildContext context) {
@@ -164,11 +163,8 @@ class _PathBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              // 上下文百分比:常驻小字,点按直开明细(入口只此一处)
-              if (pct != null) ...[
-                _CtxPctLabel(pct, onTap: onCtxTap),
-                const SizedBox(width: 2),
-              ],
+              // 上下文百分比:常驻小字,颜色与顶边条同步
+              if (pct != null) ...[_CtxPctLabel(pct), const SizedBox(width: 2)],
               Text(
                 '切换',
                 style: TextStyle(
@@ -190,109 +186,7 @@ class InputBar extends StatelessWidget {
   final ChatController c;
   const InputBar(this.c, {super.key});
 
-  /// 上下文表点击 → 用量明细(本轮 + 累计)
-  Future<void> _ctxSheet(BuildContext context) async {
-    if (!LayerGuard.begin('ctxSheet')) return; // 连点防重
-    try {
-      final cs = Theme.of(context).colorScheme;
-      final win = c.modelCw[c.curModel];
-      final last = c.lastUsage();
-      final (turns, tin, tout) = c.usageTotals();
-      final muted = TextStyle(
-        fontSize: T.fsBody,
-        height: 1.4,
-        color: cs.onSurfaceVariant,
-      );
-      final section = TextStyle(
-        fontSize: T.fsLabel,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
-        color: cs.primary,
-      );
-      Widget row(String label, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            SizedBox(width: 96, child: Text(label, style: muted)),
-            Expanded(
-              child: Text(
-                v,
-                style: TextStyle(
-                  fontSize: T.fsBody,
-                  height: 1.4,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-      await showModalBottomSheet(
-        context: context,
-        showDragHandle: true,
-        builder: (_) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Token 用量',
-                  style: TextStyle(
-                    fontSize: 15,
-                    height: 1.3,
-                    fontWeight: FontWeight.w700,
-                    color: cs.onSurface,
-                  ),
-                ),
-                if (win != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '上下文窗口 ${fmtTok(win)} · 已用 ${fmtTok(c.ctxUsed() ?? 0)}',
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      height: 1.4,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                if (last == null)
-                  Text('当前模型未报告用量', style: muted)
-                else ...[
-                  Text('本轮', style: section),
-                  row(
-                    '输入(含缓存)',
-                    fmtTok(
-                      ((last['input'] ?? 0) as num).toInt() +
-                          ((last['cacheRead'] ?? 0) as num).toInt() +
-                          ((last['cacheWrite'] ?? 0) as num).toInt(),
-                    ),
-                  ),
-                  row(
-                    '其中缓存命中',
-                    fmtTok(((last['cacheRead'] ?? 0) as num).toInt()),
-                  ),
-                  row('输出', fmtTok(((last['output'] ?? 0) as num).toInt())),
-                  const SizedBox(height: 10),
-                  Text('累计 $turns 轮', style: section),
-                  row('输入合计', fmtTok(tin)),
-                  row('输出合计', fmtTok(tout)),
-                  row('总计', fmtTok(tin + tout)),
-                ],
-              ],
-            ),
-          ),
-        ),
-      );
-    } finally {
-      LayerGuard.end('ctxSheet');
-    }
-  }
-
-  // 模型/思考等级切换:底部弹层,点空白处关闭(与上下文用量弹层一致)
+  // 模型/思考等级切换:底部弹层,点空白处关闭
   Future<void> _modelSheet(BuildContext context) async {
     if (!LayerGuard.begin('modelSheet')) return; // 连点防重
     try {
@@ -471,7 +365,6 @@ class InputBar extends StatelessWidget {
             _InputCard(
               c,
               ctxPct: ctxPct,
-              onCtxTap: () => _ctxSheet(context),
               modelLabel: '$modelName$thinkTag',
               onModelTap: () => _modelSheet(context),
             ),

@@ -1,6 +1,6 @@
 part of 'workspace_tree_sheet.dart';
 
-/// build 的子块:标题行、刷新钮、主体路由(骨架/错误/搜索/树)、底栏
+/// build 的子块:标题行、刷新钮、主体路由(骨架/错误/树)、底栏
 extension _TreeLayout on _TreeSheetState {
   Widget _header(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -21,7 +21,7 @@ extension _TreeLayout on _TreeSheetState {
           Icon(Icons.account_tree_outlined, size: 20, color: cs.primary),
           const SizedBox(width: 8),
           Text(
-            _searching ? '搜索结果' : '工作区 / 历史',
+            '工作区 / 历史',
             style: const TextStyle(
               fontSize: 15,
               height: 1.3,
@@ -72,12 +72,6 @@ extension _TreeLayout on _TreeSheetState {
         key: const ValueKey('error'),
         padding: const EdgeInsets.only(bottom: 24),
         child: _errorView(context),
-      );
-    }
-    if (_searching) {
-      return KeyedSubtree(
-        key: const ValueKey('search'),
-        child: _searchResults(context),
       );
     }
     return KeyedSubtree(key: const ValueKey('tree'), child: _tree(context));

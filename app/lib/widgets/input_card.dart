@@ -6,13 +6,11 @@ part of 'input_bar.dart';
 class _InputCard extends StatelessWidget {
   final ChatController c;
   final double? ctxPct; // 已用 / 窗口,0–1;null = 无快照或窗口未知,条与百分比都不显示
-  final VoidCallback onCtxTap; // 点路径条右端百分比 → 用量明细弹层
   final String modelLabel; // 模型 chip 文字:模型名 + 思考档
   final VoidCallback onModelTap; // 点模型 chip → 模型 / 思考等级弹层
   const _InputCard(
     this.c, {
     required this.ctxPct,
-    required this.onCtxTap,
     required this.modelLabel,
     required this.onModelTap,
   });
@@ -40,7 +38,7 @@ class _InputCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               // 顶部路径条:当前工作区常驻可见,右端带上下文百分比;点按打开工作区/历史树
-              _PathBar(c, ctxPct: pct, onCtxTap: onCtxTap),
+              _PathBar(c, ctxPct: pct),
               _SkillTag(c),
               if (c.pendingQ.isNotEmpty) _QueueStrip(c),
               _InputField(c),

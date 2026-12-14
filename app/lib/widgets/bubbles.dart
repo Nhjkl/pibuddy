@@ -57,16 +57,6 @@ void copyText(BuildContext context, String text) {
   toast(context, '已复制');
 }
 
-/// 这条答案之前最近的一条用户消息(「再问一次」的提问)
-UserMsg? _questionBefore(ChatController c, AssistantMsg m) {
-  final idx = c.items.indexOf(m);
-  for (var i = idx - 1; i >= 0; i--) {
-    final it = c.items[i];
-    if (it is UserMsg) return it;
-  }
-  return null;
-}
-
 // ---------------- 会话图集:点任意一张图,从这张开始左右滑看整个会话的图 ----------------
 
 /// 客户端展开选中的技能注入块(含 name 属性),在用户气泡里折成芯片

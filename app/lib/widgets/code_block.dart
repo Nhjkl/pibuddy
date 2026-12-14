@@ -326,7 +326,7 @@ class _CodeCard extends StatelessWidget {
   }
 }
 
-/// 全屏代码页:纵向滚动 · 可切换自动换行 · 复制全部
+/// 全屏代码页:横向滚动(不折行)· 行号开关 · 复制全部
 class FullScreenCodePage extends StatefulWidget {
   final String title;
   final String code;
@@ -345,7 +345,6 @@ class FullScreenCodePage extends StatefulWidget {
 }
 
 class _FullScreenCodePageState extends State<FullScreenCodePage> {
-  bool _wrap = false;
   bool _copied = false;
   bool _lineNumbers = false;
 
@@ -363,15 +362,16 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
     );
     // 行号:与代码同字高等宽,右侧留白分隔;行号列淡色不抢阅读
     // B4:全屏页同样按语言高亮
-    Widget codeText = SelectableText.rich(
+    final codeText = SelectableText.rich(
       codeSpan(context, widget.code, widget.language, base: mono),
       style: mono,
       contextMenuBuilder: _menu,
     );
+    final Widget content;
     if (_lineNumbers) {
       final lines = widget.code.split('\n');
       final gutterW = lines.length.toString().length * 8.0 + 16;
-      codeText = Row(
+      content = Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
@@ -390,32 +390,19 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
             ),
           ),
           const SizedBox(width: 12),
-          // 换行模式下行号会与折行错位,此时禁用(见开关)
-          SelectableText.rich(
-            codeSpan(context, widget.code, widget.language, base: mono),
-            style: mono,
-            contextMenuBuilder: _menu,
-          ),
+          codeText,
         ],
       );
-    }
-    Widget body = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 12, 24, 24),
-      child: codeText,
-    );
-    if (!_wrap) {
-      body = Scrollbar(child: SingleChildScrollView(child: body));
     } else {
-      body = SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        child: SelectableText.rich(
-          codeSpan(context, widget.code, widget.language, base: mono),
-          style: mono,
-          contextMenuBuilder: _menu,
-        ),
-      );
+      content = codeText;
     }
+    // 代码不折行,横向滚动(手机上折行会把缩进打乱,读结构比读长行更常用)
+    final body = Scrollbar(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 24, 24),
+        child: content,
+      ),
+    );
     final codeBg = context.palette.codeBg;
     final page = Scaffold(
       backgroundColor: codeBg,
@@ -424,25 +411,12 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
         title: Text(widget.title),
         actions: [
           IconButton(
-            tooltip: _wrap ? '取消自动换行' : '自动换行',
-            icon: Icon(
-              Icons.wrap_text_rounded,
-              color: _wrap ? cs.primary : cs.onSurfaceVariant,
-            ),
-            onPressed: () => setState(() {
-              _wrap = !_wrap;
-              if (_wrap) _lineNumbers = false; // 折行时行号对不齐,自动关
-            }),
-          ),
-          IconButton(
             tooltip: _lineNumbers ? '隐藏行号' : '显示行号',
             icon: Icon(
               Icons.format_list_numbered_rounded,
               color: _lineNumbers ? cs.primary : cs.onSurfaceVariant,
             ),
-            onPressed: _wrap
-                ? null // 折行模式下行号无意义,禁用
-                : () => setState(() => _lineNumbers = !_lineNumbers),
+            onPressed: () => setState(() => _lineNumbers = !_lineNumbers),
           ),
           IconButton(
             tooltip: '复制全部',

@@ -45,7 +45,7 @@ Future<void> main() async {
 }
 
 /// 全局主题:表面五级、文字三级、线两级全部来自 ColorScheme 与 Palette,
-/// 组件不自己配色。四套配色 × 深浅共八份,仅数值不同。
+/// 组件不自己配色。两套配色 × 深浅共四份,仅数值不同。
 ThemeData buildTheme(
   Brightness brightness, [
   AppColorTheme colorTheme = AppColorTheme.deepSpace,

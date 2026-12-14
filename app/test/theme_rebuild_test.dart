@@ -84,8 +84,6 @@ void main() {
     for (final ct in [
       AppColorTheme.deepSpace,
       AppColorTheme.graphite,
-      AppColorTheme.celadon,
-      AppColorTheme.atelier,
       AppColorTheme.deepSpace,
     ]) {
       await tester.pumpWidget(host(ct));
@@ -98,7 +96,7 @@ void main() {
     }
   });
 
-  test('四套配色解析往返与全部八组色板对比度达标', () {
+  test('两套配色解析往返与全部四组色板对比度达标', () {
     for (final ct in AppColorTheme.values) {
       expect(parseColorTheme(colorThemeKey(ct)), ct);
     }

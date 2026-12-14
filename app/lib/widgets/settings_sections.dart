@@ -414,7 +414,7 @@ class _ExtensionsCard extends StatelessWidget {
   }
 }
 
-/// 外观与交互组:明暗模式滑块 + 四套配色主题网格 + 简洁模式开关 + Android 桌面小组件入口
+/// 外观与交互组:明暗模式滑块 + 两套配色主题卡片 + 简洁模式开关 + Android 桌面小组件入口
 class _ExperienceCard extends StatelessWidget {
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onModeChanged;
@@ -542,26 +542,15 @@ class _ExperienceCard extends StatelessWidget {
     );
   }
 
-  /// 四套配色主题 2×2 卡片网格:每张按当前深浅模式展示实时微缩色板(底色/主强调/气泡/思考/工具)
+  /// 两套配色主题并排两张卡:每张按当前深浅模式展示实时微缩色板(底色/主强调/气泡/思考/工具)
   Widget _colorThemeGrid(BuildContext context, Brightness brightness) {
     const themes = AppColorTheme.values;
-    return Column(
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(child: _colorThemeTile(context, themes[0], brightness)),
-            const SizedBox(width: 8),
-            Expanded(child: _colorThemeTile(context, themes[1], brightness)),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(child: _colorThemeTile(context, themes[2], brightness)),
-            const SizedBox(width: 8),
-            Expanded(child: _colorThemeTile(context, themes[3], brightness)),
-          ],
-        ),
+        for (final (i, t) in themes.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: _colorThemeTile(context, t, brightness)),
+        ],
       ],
     );
   }

@@ -48,7 +48,7 @@ void main() {
     );
   });
 
-  testWidgets('上下文用量:顶边条常显 + 路径条右端百分比,点百分比直开明细', (
+  testWidgets('上下文用量:顶边条常显 + 路径条右端百分比', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -93,13 +93,8 @@ void main() {
     await tester.pump();
     expect(find.text('65%'), findsOneWidget);
 
-    // 点百分比 → 直开用量明细(7 行明细不变)
-    addTearDown(() => LayerGuard.end('ctxSheet'));
-    await tester.tap(find.byKey(const ValueKey('ctx-pct')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('上下文窗口'), findsOneWidget);
-    expect(find.text('其中缓存命中'), findsOneWidget);
-    expect(find.text('总计'), findsOneWidget);
+    // 百分比小字仍在(明细弹层已砍:数字与颜色已足够表达)
+    expect(find.byKey(const ValueKey('ctx-pct')), findsOneWidget);
   });
 
   testWidgets('无 usage 快照或窗口未知时用量条与百分比整块隐藏', (tester) async {

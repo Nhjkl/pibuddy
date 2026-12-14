@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:file_selector/file_selector.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -344,7 +343,7 @@ class _ProgressChip extends StatelessWidget {
 }
 
 /// 气泡里的文件附件卡片(用户气泡,品牌渐变底上用白色透明度派生层次):
-/// 类型图标 + 文件名;点开底部弹层看路径、复制路径、下载/打开。
+/// 类型图标 + 文件名;点按直接下载/打开。
 class FileCard extends StatelessWidget {
   final ChatController c;
   final String path;
@@ -357,114 +356,19 @@ class FileCard extends StatelessWidget {
     return m?.group(1) ?? base;
   }
 
-  Future<void> _sheet(BuildContext context) async {
-    final name = displayName(path);
+  Future<void> _open(BuildContext context) async {
     Haptics.light();
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) {
-        final cs = Theme.of(ctx).colorScheme;
-        final pal = ctx.palette;
-        final api = c.api;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(T.sp4, 0, T.sp4, T.sp4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: pal.fillSubtle,
-                        borderRadius: BorderRadius.circular(T.rInner),
-                      ),
-                      child: Icon(
-                        fileIcon(fileExt(name)),
-                        size: 24,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(width: T.sp3),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: T.fsBody,
-                              fontWeight: FontWeight.w600,
-                              color: cs.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          SelectableText(
-                            path,
-                            maxLines: 2,
-                            style: TextStyle(
-                              fontSize: T.fsMicro,
-                              color: pal.microInk,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: T.sp3),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: path));
-                          if (!ctx.mounted) return;
-                          toast(ctx, '路径已复制', small: true);
-                        },
-                        icon: const Icon(Icons.content_copy_outlined, size: 18),
-                        label: const Text('复制路径'),
-                      ),
-                    ),
-                    const SizedBox(width: T.sp2),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: api == null
-                            ? null
-                            : () async {
-                                final ok = await launchDownload(
-                                  api.s.serverUrl,
-                                  api.s.token,
-                                  path,
-                                  name,
-                                ).catchError((_) => false);
-                                if (!ok && ctx.mounted) {
-                                  toast(
-                                    ctx,
-                                    '无法打开下载链接',
-                                    error: true,
-                                    small: true,
-                                  );
-                                }
-                              },
-                        icon: const Icon(Icons.download_outlined, size: 18),
-                        label: Text(kIsWeb ? '下载' : '下载 / 打开'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    final api = c.api;
+    if (api == null) return;
+    final ok = await launchDownload(
+      api.s.serverUrl,
+      api.s.token,
+      path,
+      displayName(path),
+    ).catchError((_) => false);
+    if (!ok && context.mounted) {
+      toast(context, '无法打开下载链接', error: true, small: true);
+    }
   }
 
   @override
@@ -478,7 +382,7 @@ class FileCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(T.rInner),
         child: InkWell(
           borderRadius: BorderRadius.circular(T.rInner),
-          onTap: () => _sheet(context),
+          onTap: () => _open(context),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(

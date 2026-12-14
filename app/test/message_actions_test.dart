@@ -45,13 +45,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets('长按答案正文:弹出选区工具条(复制选中/引用/复制全文/再问一次)', (tester) async {
+  testWidgets('长按答案正文:弹出选区工具条(复制选中/引用/复制全文)', (tester) async {
     await pumpChat(tester);
     await openToolbar(tester);
     expect(find.text('复制选中'), findsOneWidget);
     expect(find.text('引用'), findsOneWidget);
     expect(find.text('复制全文'), findsOneWidget);
-    expect(find.text('再问一次'), findsOneWidget);
+    expect(find.text('再问一次'), findsNothing); // 已砍:用户气泡有「编辑重发」
   });
 
   testWidgets('答案工具条·引用:选区进输入框 chip 区', (tester) async {
@@ -65,24 +65,6 @@ void main() {
     // chip 出现在输入框上方
     expect(find.byIcon(Icons.format_quote_rounded), findsOneWidget);
     expect(find.textContaining('已加入输入框'), findsOneWidget);
-  });
-
-  testWidgets('答案工具条·再问一次:把原提问放回输入框', (tester) async {
-    final c = await pumpChat(tester);
-    await openToolbar(tester);
-    await tester.tap(find.text('再问一次'));
-    await tester.pumpAndSettle();
-    expect(c.input.text, '帮我看看登录页');
-  });
-
-  testWidgets('答案工具条·再问一次:任务进行中不动输入框', (tester) async {
-    final c = await pumpChat(tester, busy: true);
-    await openToolbar(tester);
-    await tester.tap(find.text('再问一次'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(c.input.text, isEmpty);
-    expect(find.textContaining('任务进行中'), findsOneWidget);
   });
 
   testWidgets('流式中的答案不套选区(没有工具条)', (tester) async {

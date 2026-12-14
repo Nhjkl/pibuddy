@@ -41,8 +41,8 @@ _ParsedUser _parseUser(UserMsg m) {
   );
 }
 
-/// 完成的答案卡:套 SelectionArea,长按选词 → 工具条(复制选中 / 引用 / 复制全文 /
-/// 再问一次):引用只对「选中的那一段」有意义。
+/// 完成的答案卡:套 SelectionArea,长按选词 → 工具条(复制选中 / 引用 / 复制全文):
+/// 引用只对「选中的那一段」有意义。
 /// 流式中不套(每帧重建 + 不该引用半截答案),直接透传。
 class _SelectableAnswer extends StatefulWidget {
   final ChatController c;
@@ -64,21 +64,6 @@ class _SelectableAnswerState extends State<_SelectableAnswer> {
   // 当前选区;工具条弹出时已就位(选区回调先于 showToolbar)。SelectableRegionState
   // 没有公开的取选区文字接口,只能这样自己记
   String _sel = '';
-
-  void _askAgain(BuildContext ctx) {
-    final c = widget.c;
-    final q = _questionBefore(c, widget.m);
-    if (q == null) {
-      toast(ctx, '找不到对应的提问', small: true);
-      return;
-    }
-    if (c.busy) {
-      toast(ctx, '任务进行中,先终止再重试', small: true);
-      return;
-    }
-    c.restoreToInput(q.text);
-    c.send();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -127,13 +112,6 @@ class _SelectableAnswerState extends State<_SelectableAnswer> {
                 Clipboard.setData(ClipboardData(text: m.text));
                 close();
                 toast(ctx, '已复制全文', small: true);
-              },
-            ),
-            ContextMenuButtonItem(
-              label: '再问一次',
-              onPressed: () {
-                close();
-                _askAgain(ctx);
               },
             ),
           ],

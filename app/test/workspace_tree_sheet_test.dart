@@ -295,32 +295,6 @@ void main() {
     expect(c.uses.single['temp'], true);
   });
 
-  testWidgets('搜索跨工作区:自动加载全部子列表,只显示匹配;无结果有提示', (tester) async {
-    await pump(tester);
-    await open(tester);
-    await settle(tester);
-    await tester.enterText(find.byType(TextField), '登录');
-    await settle(tester);
-    expect(find.text('搜索结果'), findsOneWidget);
-    expect(find.text('登录页调试'), findsOneWidget); // proj-a
-    expect(find.text('登录页 UI'), findsOneWidget); // proj-b(原本折叠,搜索时自动拉取)
-    expect(find.text('发版流程'), findsNothing);
-    expect(find.text('路由重构'), findsNothing);
-    // 归属小标题
-    expect(find.text('proj-b'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField), '不存在xyz');
-    await settle(tester);
-    expect(find.textContaining('没有匹配'), findsOneWidget);
-
-    // 清空回到树
-    await tester.enterText(find.byType(TextField), '');
-    await settle(tester);
-    expect(find.text('工作区 / 历史'), findsOneWidget);
-    expect(find.text('proj-a'), findsOneWidget);
-    await close(tester);
-  });
-
   testWidgets('长按会话 → 重命名 → POST /rename 并即时更新列表', (tester) async {
     final (c, api) = await pump(tester);
     await open(tester);
@@ -329,7 +303,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('重命名'));
     await tester.pumpAndSettle();
-    // 对话框里有两个 TextField 断言风险:搜索框在底层 sheet 仍在树上,用 hint 定位
     await tester.enterText(find.widgetWithText(TextField, '会话名称'), '新名字会话');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();

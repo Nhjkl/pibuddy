@@ -1,6 +1,6 @@
 part of 'workspace_tree_sheet.dart';
 
-/// 行渲染:工作区行、会话行、加载/出错/空占位行、左滑删除壳
+/// 行渲染:工作区行、会话行、加载/出错/空占位行
 extension _TreeRows on _TreeSheetState {
   /// 会话行标题:选中态主色加粗,其余 onSurface
   Expanded _sessionTitle(String name, bool picked) {
@@ -156,64 +156,60 @@ extension _TreeRows on _TreeSheetState {
     final accent = cur || s.running;
     final radius = BorderRadius.circular(T.rCard);
     return _treeChild(
-      child: _slideDelete(
-        key: ValueKey('sess-${s.id}'),
-        onDismiss: () => _deleteOne(s),
-        child: Material(
-          color: cur ? cs.primary.withValues(alpha: 0.10) : Colors.transparent,
+      child: Material(
+        color: cur ? cs.primary.withValues(alpha: 0.10) : Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
           borderRadius: radius,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: () => _resume(s),
-            onLongPress: () => _actions(s),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                8,
-                _kSessPadV,
-                cur ? 10 : 2,
-                _kSessPadV,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    s.running
-                        ? Icons.play_circle_rounded
-                        : pinned
-                        ? Icons.push_pin_rounded
-                        : Icons.chat_bubble_outline_rounded,
-                    size: 15,
-                    color: accent ? cs.primary : cs.onSurfaceVariant,
+          onTap: () => _resume(s),
+          onLongPress: () => _actions(s),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              8,
+              _kSessPadV,
+              cur ? 10 : 2,
+              _kSessPadV,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  s.running
+                      ? Icons.play_circle_rounded
+                      : pinned
+                      ? Icons.push_pin_rounded
+                      : Icons.chat_bubble_outline_rounded,
+                  size: 15,
+                  color: accent ? cs.primary : cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                _sessionTitle(s.name, cur),
+                const SizedBox(width: 8),
+                Text(
+                  relTime(s.modified),
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    color: cs.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 8),
-                  _sessionTitle(s.name, cur),
-                  const SizedBox(width: 8),
-                  Text(
-                    relTime(s.modified),
-                    style: TextStyle(
-                      fontSize: T.fsMicro,
+                ),
+                const SizedBox(width: 2),
+                if (cur)
+                  _tag(context, '当前')
+                else
+                  IconButton(
+                    tooltip: '更多',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    icon: Icon(
+                      Icons.more_horiz_rounded,
+                      size: 18,
                       color: cs.onSurfaceVariant,
                     ),
+                    onPressed: () => _actions(s),
                   ),
-                  const SizedBox(width: 2),
-                  if (cur)
-                    _tag(context, '当前')
-                  else
-                    IconButton(
-                      tooltip: '更多',
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 36,
-                        minHeight: 36,
-                      ),
-                      icon: Icon(
-                        Icons.more_horiz_rounded,
-                        size: 18,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      onPressed: () => _actions(s),
-                    ),
-                ],
-              ),
+              ],
             ),
           ),
         ),
@@ -297,33 +293,4 @@ extension _TreeRows on _TreeSheetState {
     padding: const EdgeInsets.only(left: _kSessIndent),
     child: child,
   );
-
-  /// 左滑删除/移除:确认后不真的 dismiss(列表由我们自己更新)
-  Widget _slideDelete({
-    required Key key,
-    required Future<void> Function() onDismiss,
-    required Widget child,
-    bool enabled = true,
-  }) {
-    if (!enabled) return child;
-    final cs = Theme.of(context).colorScheme;
-    return Dismissible(
-      key: key,
-      direction: DismissDirection.endToStart,
-      confirmDismiss: (_) async {
-        await onDismiss();
-        return false;
-      },
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        decoration: BoxDecoration(
-          color: cs.errorContainer,
-          borderRadius: BorderRadius.circular(T.rCard),
-        ),
-        child: Icon(Icons.delete_outline_rounded, color: cs.onErrorContainer),
-      ),
-      child: child,
-    );
-  }
 }

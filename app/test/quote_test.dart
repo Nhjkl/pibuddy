@@ -256,7 +256,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('引用'), findsOneWidget);
       expect(find.text('复制全部'), findsOneWidget);
-      expect(find.text('再问一次'), findsNothing); // 不是外层答案卡的工具条
       await tester.tap(find.text('引用'));
       await tester.pumpAndSettle();
       expect(c.pendingQuotes.single.source, 'assistant');

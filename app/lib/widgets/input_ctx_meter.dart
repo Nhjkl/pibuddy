@@ -1,4 +1,4 @@
-// 输入卡上下文用量:顶边细条常显(低用量淡色)+ 路径条右端百分比小字(点开明细)
+// 输入卡上下文用量:顶边细条常显(低用量淡色)+ 路径条右端百分比小字
 part of 'input_bar.dart';
 
 /// 顶边条淡化阈值:低于 60% 半透明,过线实色,70 / 85% 再转琥珀 / 红
@@ -50,11 +50,10 @@ class _CtxBar extends StatelessWidget {
   }
 }
 
-/// 路径条右端百分比小字:常驻,过阈值跟条同色报警;点按直开用量明细
+/// 路径条右端百分比小字:常驻,过阈值跟条同色报警
 class _CtxPctLabel extends StatelessWidget {
   final double pct; // 已用 / 窗口,0–1
-  final VoidCallback onTap; // 点按 → 用量明细弹层
-  const _CtxPctLabel(this.pct, {required this.onTap});
+  const _CtxPctLabel(this.pct);
 
   @override
   Widget build(BuildContext context) {
@@ -65,27 +64,19 @@ class _CtxPctLabel extends StatelessWidget {
         : pct >= 0.70
         ? p.warn
         : cs.onSurfaceVariant.withValues(alpha: 0.5);
-    return Tooltip(
-      message: '上下文用量明细',
-      child: Semantics(
-        button: true,
-        label: '上下文用量 ${(pct * 100).round()}%,查看明细',
-        child: GestureDetector(
-          key: const ValueKey('ctx-pct'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            child: Text(
-              '${(pct * 100).round()}%',
-              style: TextStyle(
-                fontSize: T.fsMicroDecor,
-                height: 1,
-                fontFamily: 'monospace',
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
+    return Semantics(
+      key: const ValueKey('ctx-pct'),
+      label: '上下文用量 ${(pct * 100).round()}%',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Text(
+          '${(pct * 100).round()}%',
+          style: TextStyle(
+            fontSize: T.fsMicroDecor,
+            height: 1,
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.w600,
+            color: color,
           ),
         ),
       ),

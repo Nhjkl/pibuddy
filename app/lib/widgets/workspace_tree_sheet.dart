@@ -20,7 +20,6 @@ part 'tree_cache.dart';
 part 'tree_layout.dart';
 part 'tree_load.dart';
 part 'tree_rows.dart';
-part 'tree_search.dart';
 
 /// 工作区树几何(逻辑 px),2026-12 原型 ws-style「紧凑」拍板:
 /// 列表边距 12 / 卡片间距 4 / 父子间距 4 / 搜索框到首卡 10 / 工作区行内距 4 / 会话行内距 5 / 会话缩进 40
@@ -34,9 +33,8 @@ const double _kSessIndent = 40; // 只有工作区 → 会话两层,不画树线
 
 /// 工作区 + 历史会话合并为一棵树(输入卡顶部路径条 / AppBar 标题的唯一入口):
 /// - 工作区 = 父节点:点行展开/收起;长按 → 置顶(或临时节点新建临时会话)
-/// - 会话 = 子节点:点按恢复;长按或「⋯」→ 重命名 / 置顶 / 删除;左滑 → 删除
+/// - 会话 = 子节点:点按恢复;长按或「⋯」→ 重命名 / 置顶 / 删除
 /// - 临时会话(/tmp)作为末尾一个伪工作区节点
-/// - 顶部搜索框跨工作区过滤会话(首次输入时自动拉全部子列表)
 /// - 数据缓存在弹层外(按 serverUrl 隔离):再次打开直接渲染缓存并后台静默刷新;
 ///   标题栏右侧的刷新按钮可手动强刷所有已加载列表
 Future<void> showWorkspaceTreeSheet(
@@ -95,12 +93,8 @@ class _TreeSheetState extends State<_TreeSheet> {
   List<WorkspaceInfo> _ordered = [];
   final Set<String> _loadingWs = {};
   Set<String> _pinned = {};
-  final TextEditingController _search = TextEditingController();
-  String _query = '';
 
-  String get _cur =>
-      c.cwdPath;
-  bool get _searching => _query.trim().isNotEmpty;
+  String get _cur => c.cwdPath;
   static bool _isTemp(String cwd) => cwd == ChatController.tempCwd;
 
   /// extension 里的方法经这里刷 UI(setState 是 @protected,extension 不算子类)
@@ -136,12 +130,6 @@ class _TreeSheetState extends State<_TreeSheet> {
     }
   }
 
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
   static List<String> _strs(Map r, String k) =>
       ((r[k] as List?) ?? const []).cast<String>();
 
@@ -149,30 +137,24 @@ class _TreeSheetState extends State<_TreeSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final mq = MediaQuery.of(context);
-    final h = mq.size.height;
-    final kb = mq.viewInsets.bottom;
-    // 键盘弹出时给搜索框让位,列表区随之压缩但不低于 220
-    final sheetH = math.max(220.0, math.min(h * 0.82, h - kb - kToolbarHeight));
-    return Padding(
-      padding: EdgeInsets.only(bottom: kb),
-      child: SizedBox(
-        height: sheetH,
-        child: Column(
-          children: [
-            _header(context),
-            _searchField(context),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: T.durBase,
-                switchInCurve: T.curve,
-                switchOutCurve: T.curve,
-                child: _body(context),
-              ),
+    // 弹层固定高,不随键盘让位(弹层内没有输入框;重命名走对话框)
+    final h = MediaQuery.sizeOf(context).height;
+    final sheetH = math.max(220.0, math.min(h * 0.82, h - kToolbarHeight));
+    return SizedBox(
+      height: sheetH,
+      child: Column(
+        children: [
+          _header(context),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: T.durBase,
+              switchInCurve: T.curve,
+              switchOutCurve: T.curve,
+              child: _body(context),
             ),
-            _footer(context),
-          ],
-        ),
+          ),
+          _footer(context),
+        ],
       ),
     );
   }
