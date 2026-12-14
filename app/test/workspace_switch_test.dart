@@ -279,20 +279,6 @@ void main() {
     expect(c.sessionId, isNull);
   });
 
-  test('forgetWorkspace:从 recentCwds/lastSession 抹掉并持久化', () async {
-    final c = ChatController();
-    addTearDown(c.dispose);
-    c.recentCwds = ['/a', '/b'];
-    c.lastSession['/a'] = '/p/a.jsonl';
-
-    c.forgetWorkspace('/a');
-    expect(c.recentCwds, ['/b']);
-    expect(c.lastSession.containsKey('/a'), isFalse);
-
-    c.forgetWorkspace('/zz'); // 不在记忆里:静默无变化
-    expect(c.recentCwds, ['/b']);
-  });
-
   test('从历史进入其它目录的会话:当前工作区跟着切过去并持久化;临时会话不改', () async {
     final server = await stubServer({
       '/b': [rowB],

@@ -173,7 +173,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
         // path 供客户端站内通知回跳(服务器重启后旧 id 失效,path 是可靠凭据),
         // aborted 供客户端把被中止的轮次标为「已中止」(旧客户端忽略);at 与标记行同一时钟,推进客户端 seen 账本
         gSend({ t: "task_done", id, cwd: entry.cwd, name: entry.sm?.getSessionName?.() || "", path: entry.s.sessionFile, ...settled });
-        hooks.onSettled?.(entry, id); // AI 可能刚写了 .agents/scripts:签名变了才广播
+        hooks.onSettled?.(entry, id); // 会话收尾钩子(如延迟补刷 dirty skills)
         autoName(entry, id).catch(() => {}); // 异步命名,失败不影响主流程
       }
     });

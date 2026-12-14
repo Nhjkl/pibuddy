@@ -32,10 +32,9 @@ const double _kSessPadV = 5;
 const double _kSessIndent = 40; // 只有工作区 → 会话两层,不画树线
 
 /// 工作区 + 历史会话合并为一棵树(输入卡顶部路径条 / AppBar 标题的唯一入口):
-/// - 工作区 = 父节点:点行展开/收起;行尾箭头切换过去(恢复上次会话);
-///   长按 → 切换 / 置顶 / 移除(隐藏记录 或 删会话并隐藏);左滑 → 移除
+/// - 工作区 = 父节点:点行展开/收起;长按 → 置顶(或临时节点新建临时会话)
 /// - 会话 = 子节点:点按恢复;长按或「⋯」→ 重命名 / 置顶 / 删除;左滑 → 删除
-/// - 临时会话(/tmp)作为末尾一个伪工作区节点;已隐藏工作区在底部可展开恢复/彻底删除
+/// - 临时会话(/tmp)作为末尾一个伪工作区节点
 /// - 顶部搜索框跨工作区过滤会话(首次输入时自动拉全部子列表)
 /// - 数据缓存在弹层外(按 serverUrl 隔离):再次打开直接渲染缓存并后台静默刷新;
 ///   标题栏右侧的刷新按钮可手动强刷所有已加载列表
@@ -84,8 +83,6 @@ class _TreeSheetState extends State<_TreeSheet> {
   set _items(List<WorkspaceInfo> v) => _c.items = v;
   List<String> get _pins => _c.pins;
   set _pins(List<String> v) => _c.pins = v;
-  List<String> get _hidden => _c.hidden;
-  set _hidden(List<String> v) => _c.hidden = v;
   Set<String> get _expanded => _c.expanded;
   // cwd → 子会话列表(已加载);临时目录也走这张表,key 固定为 tempCwd
   Map<String, List<SessionInfo>> get _sessions => _c.sessions;
@@ -96,14 +93,9 @@ class _TreeSheetState extends State<_TreeSheet> {
   String? _error;
   List<WorkspaceInfo> _ordered = [];
   final Set<String> _loadingWs = {};
-  bool _hiddenOpen = false;
   Set<String> _pinned = {};
   final TextEditingController _search = TextEditingController();
   String _query = '';
-
-  /// 批量删除模式:会话行变多选,标题行换计数 + 全选,底栏换删除钮
-  bool _selecting = false;
-  final Set<String> _sel = {};
 
   String get _cur =>
       c.cwdPath;
@@ -151,11 +143,6 @@ class _TreeSheetState extends State<_TreeSheet> {
 
   static List<String> _strs(Map r, String k) =>
       ((r[k] as List?) ?? const []).cast<String>();
-
-  static String _basename(String p) {
-    final i = p.lastIndexOf('/');
-    return i < 0 || i == p.length - 1 ? p : p.substring(i + 1);
-  }
 
   // ---------------- 布局 ----------------
 

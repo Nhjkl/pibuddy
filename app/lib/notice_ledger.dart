@@ -25,9 +25,7 @@ class NoticeLedger extends ChangeNotifier {
     required this.sweepCwds,
     required this.serverUrl,
     required this.gen,
-    required this.onScriptsChanged,
     required this.onSkillsChanged,
-    this.onPackageProgress,
   });
 
   final Api? Function() api;
@@ -36,9 +34,7 @@ class NoticeLedger extends ChangeNotifier {
   final List<String> Function() sweepCwds; // 未读扫描的工作区范围
   final String Function() serverUrl; // 持久化键后缀
   final int Function() gen; // 会话代际:切了会话就作废在途扫描
-  final void Function() onScriptsChanged; // scripts_changed 事件
   final void Function() onSkillsChanged; // skills_changed 事件(skill 启停后列表重拉)
-  final void Function(Map<String, dynamic> ev)? onPackageProgress; // package_progress 事件(包更新实时进度)
 
   final List<NoticeEntry> notices = [];
   String? _noticesServer;
@@ -214,16 +210,8 @@ class NoticeLedger extends ChangeNotifier {
           unawaited(_sweepUnread()); // 重连扫描:补出断线(App 关着/后台被杀)期间收尾的任务
           return;
         }
-        if (ev['t'] == 'scripts_changed') {
-          onScriptsChanged(); // AI 刚写了 / 用户改了 .agents/scripts:按钮菜单自动刷新(服务端已按签名去重)
-          return;
-        }
         if (ev['t'] == 'skills_changed') {
           onSkillsChanged(); // 设置页/别的客户端启停了 skill:/ 联想列表作废重拉
-          return;
-        }
-        if (ev['t'] == 'package_progress') {
-          onPackageProgress?.call(ev); // Pi 包更新进度事件:转发给包管理页
           return;
         }
         final gid = ev['id'];

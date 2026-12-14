@@ -6,8 +6,6 @@ import 'package:flutter/scheduler.dart';
 import '../chat_controller.dart';
 import '../models.dart';
 import '../error_log.dart';
-import '../notify.dart';
-import '../scripts.dart';
 import '../tokens.dart';
 import '../util.dart';
 import '../widget_sync.dart';
@@ -15,7 +13,6 @@ import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
 import 'notice_sheet.dart';
-import 'script_button.dart';
 import 'workspace_tree_sheet.dart';
 import 'settings_screen.dart';
 
@@ -99,24 +96,13 @@ class _ChatScreenState extends State<ChatScreen>
       _lastSig = sig;
       setState(() {});
     }
-    final n = c.notice; // 后台会话完成等站内通知
+    final n = c.notice; // 操作反馈轻提示(如引用上限/提交失败)
     if (n != null) {
       c.notice = null;
       ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar() // 新通知顶掉旧的,不排队堆积
+        ..hideCurrentSnackBar() // 新提示顶掉旧的,不排队堆积
         ..showSnackBar(
-          SnackBar(
-            content: Text(n.text),
-            // 带回跳动作时给足点击时间;全局 snackBarTheme 已定位在输入卡上方
-            duration: Duration(seconds: n.canJump ? 6 : 3),
-            action: n.canJump
-                ? SnackBarAction(
-                    label: '查看',
-                    onPressed: () =>
-                        c.openSession(sid: n.sid!, cwd: n.cwd!, path: n.path),
-                  )
-                : null,
-          ),
+          SnackBar(content: Text(n.text), duration: const Duration(seconds: 3)),
         );
     }
     _scrollDown();
@@ -139,11 +125,11 @@ class _ChatScreenState extends State<ChatScreen>
     super.dispose();
   }
 
-  /// 通知面板:只读展示,不取走托盘;进哪个会话消哪条,其余保留(左滑/全部已读兑底)
+  /// 通知面板:统一展示后台待答(置顶)与未读任务完成;只读不取走托盘
   Future<void> _openNotices() async {
     if (!LayerGuard.begin('notices')) return; // 连点防重:面板已在栈顶时忽略
     try {
-      if (!mounted || c.noticeTotal == 0) return;
+      if (!mounted || c.bellCount == 0) return;
       await showNoticeSheet(
         context,
         controller: c,
@@ -162,7 +148,6 @@ class _ChatScreenState extends State<ChatScreen>
         MaterialPageRoute(
           builder: (_) => SettingsScreen(
             settings: c.settings,
-            packageProgress: c.packageProgress,
             // Skill 管理里的「交给 AI」:预填到输入框并回到会话页
             onPrefill: (p) {
               c.input.text = p;
@@ -176,10 +161,6 @@ class _ChatScreenState extends State<ChatScreen>
     } finally {
       LayerGuard.end('settings');
     }
-  }
-
-  Future<void> _doSend() async {
-    if (await c.send() == false) _openSettings(); // 缺服务器配置
   }
 
   void _scrollDown() {
@@ -324,15 +305,7 @@ class _ChatScreenState extends State<ChatScreen>
                       children: [
                         if (c.historyFailed)
                           _HistoryFailedBanner(onRetry: c.retryHistory),
-                        Expanded(
-                          child: _EmptyState(
-                            c: c,
-                            onPrompt: (p) {
-                              c.input.text = p;
-                              _doSend();
-                            },
-                          ),
-                        ),
+                        Expanded(child: _EmptyState(c: c)),
                       ],
                     )
                   else
@@ -347,7 +320,6 @@ class _ChatScreenState extends State<ChatScreen>
                   if (!stick && c.items.isNotEmpty)
                     _ToBottomFab(onTap: _toBottom),
                   CollapseRunsPill(c, scroll),
-                  ScriptRunsPill(c),
                 ],
               ),
             ),
@@ -392,11 +364,10 @@ class _HistoryFailedBanner extends StatelessWidget {
   }
 }
 
-/// 空状态:徽标 → 名称 → 副标 → 提示词,首次进入依次浮出(总长 600ms)。
+/// 空状态:徽标 → 名称 → 副标 → 最近会话,首次进入依次浮出(总长 600ms)。
 class _EmptyState extends StatefulWidget {
   final ChatController c; // 拉最近会话 + 点击恢复
-  final void Function(String prompt) onPrompt;
-  const _EmptyState({required this.c, required this.onPrompt});
+  const _EmptyState({required this.c});
 
   @override
   State<_EmptyState> createState() => _EmptyStateState();
@@ -522,11 +493,9 @@ class _EmptyStateState extends State<_EmptyState>
                 ),
               ),
             ),
-            const SizedBox(height: T.sp6),
-            _reveal(3, _PromptChips(onTap: widget.onPrompt)),
             // 最近会话:空状态最有价值的快捷入口,一键恢复上次的工作
             if (_recent != null && _recent!.isNotEmpty)
-              _reveal(4, _RecentSessions(recent: _recent!, onResume: _resume)),
+              _reveal(3, _RecentSessions(recent: _recent!, onResume: _resume)),
           ],
         ),
       ),
@@ -679,230 +648,6 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 运行中的项目快捷按钮:会话顶部浮条(非模态运行的锚点)——启动后不弹运行卡,
-/// 进度在这里实时走;点任意一条回运行卡看详情。结束回执(toast/后台通知)也在这接线。
-class ScriptRunsPill extends StatefulWidget {
-  final ChatController c;
-  const ScriptRunsPill(this.c, {super.key});
-
-  @override
-  State<ScriptRunsPill> createState() => _ScriptRunsPillState();
-}
-
-class _ScriptRunsPillState extends State<ScriptRunsPill> {
-  @override
-  void initState() {
-    super.initState();
-    widget.c.scripts.onRunFinished = _onFinished;
-  }
-
-  @override
-  void didUpdateWidget(covariant ScriptRunsPill old) {
-    super.didUpdateWidget(old);
-    if (old.c != widget.c) widget.c.scripts.onRunFinished = _onFinished;
-  }
-
-  @override
-  void dispose() {
-    final sc = widget.c.scripts;
-    if (sc.onRunFinished == _onFinished) sc.onRunFinished = null;
-    super.dispose();
-  }
-
-  // 结束后浮条转入「已完成」段(pushRecent),常驻顶部作回看入口,不发 SnackBar
-  // (4 秒即逝,而它是唯一回看桥);失败直达「交给 AI」在浮条上。
-  // 已停止不打扰(刚点完停止,结果就在眼前)。app 在后台时 Notifier 同步弹本地通知。
-  void _onFinished(ScriptRun r) {
-    if (r.state == 'aborted') return;
-    Notifier.showRunDone(
-      title: r.ok ? '「${r.title}」完成' : '「${r.title}」${stateLabel(r)}',
-      body: [
-        fmtMs(r.ms),
-        if (r.error.isNotEmpty) r.error,
-        if (!r.ok && r.lines.isNotEmpty) r.lines.last.line,
-      ].where((x) => x.isNotEmpty).join(' · '),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final cs = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: widget.c.scripts,
-      builder: (context, _) {
-        final runs = widget.c.scripts.activeRuns;
-        final fin = widget.c.scripts.recentFinished;
-        return Positioned(
-          left: 12,
-          right: 12,
-          top: 8,
-          child: IgnorePointer(
-            ignoring: runs.isEmpty && fin.isEmpty,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final r in runs)
-                  _runChip(
-                    // 显式 button + 描述,不靠 InkWell 默认(generic 会被读屏略过,review a11y)
-                    '「${r.title}」运行中${r.detached ? ',连接断开重连中' : ''},点按查看',
-                    r.id,
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.5,
-                              color: p.accent,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              [
-                                '「${r.title}」',
-                                fmtMs(
-                                  DateTime.now().millisecondsSinceEpoch -
-                                      r.startedAt +
-                                      widget.c.serverSkewMs,
-                                ),
-                                if (r.detached) '重连中',
-                              ].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: T.fsLabel,
-                                fontWeight: FontWeight.w600,
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 16,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                for (final r in fin) _recentRow(r),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  // 运行中/已完成条公共外壳:胶囊底 + 语义按钮 + 点击回运行卡
-  Widget _runChip(String label, String runId, Widget child) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: DecoratedBox(
-        // 阴影走 palette.shadowLift:tokens 规定阴影不写死
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(T.rChip),
-          boxShadow: p.shadowLift,
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(T.rChip),
-          child: Semantics(
-            button: true,
-            excludeSemantics: true,
-            label: label,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(T.rChip),
-              onTap: () => showScriptRunSheet(context, widget.c, runId),
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // 已完成条:状态图标 + 标题·耗时,点回运行卡;失败直达「交给 AI」,✕ 收走。
-  // 结束后不自动消失——跑完要能回看,4 秒即逝的 SnackBar 抓不住。
-  Widget _recentRow(ScriptRun r) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    final ok = r.ok;
-    final stopped = r.state == 'aborted';
-    return _runChip(
-      '「${r.title}」${stopped
-          ? '已停止'
-          : ok
-          ? '完成'
-          : '失败'},耗时 ${fmtMs(r.ms)},点按查看',
-      r.id,
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              stopped
-                  ? Icons.stop_circle_rounded
-                  : ok
-                  ? Icons.check_circle_rounded
-                  : Icons.error_rounded,
-              size: 16,
-              color: stopped
-                  ? cs.onSurfaceVariant
-                  : ok
-                  ? p.success
-                  : cs.error,
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                '「${r.title}」 · ${fmtMs(r.ms)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: T.fsLabel,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            ),
-            if (!ok && !stopped)
-              IconButton(
-                padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                color: cs.onSurfaceVariant,
-                tooltip: '交给 AI',
-                onPressed: () => scriptHandToAi(widget.c, r),
-              ),
-            IconButton(
-              padding: const EdgeInsets.all(6),
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              icon: const Icon(Icons.close_rounded, size: 16),
-              color: cs.onSurfaceVariant,
-              tooltip: '关闭',
-              onPressed: () => widget.c.scripts.dismissRecent(r.id),
-            ),
-          ],
         ),
       ),
     );

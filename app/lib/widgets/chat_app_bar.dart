@@ -2,8 +2,7 @@ part of 'chat_screen.dart';
 
 // ---------------- 顶栏 ----------------
 
-/// 聊天页顶栏。简洁模式 / 临时会话 / 新会话已收归输入栏底部 + 菜单(会话组);
-/// 这里只留铃铛(有未读任务完成通知才出现)+ 设置(带更新角标)。
+/// 聊天页顶栏:左标题(点开工作区/历史树),右铃铛(后台待答/任务完成统一收口)+ 设置(带更新角标)。
 class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final ChatController c;
   final VoidCallback onOpenTree;
@@ -23,13 +22,16 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final hasAsk = c.bgAsks.isNotEmpty;
     return AppBar(
       title: _ChatTitle(c: c, onTap: onOpenTree),
       actions: [
-        if (c.noticeTotal > 0)
+        if (c.bellCount > 0)
           IconButton(
-            icon: NoticeBell(count: c.noticeTotal),
-            tooltip: c.noticeTotal > 1 ? '通知(${c.noticeTotal} 条)' : '通知',
+            icon: NoticeBell(count: c.bellCount, urgent: hasAsk),
+            tooltip: hasAsk
+                ? '通知(${c.bgAsks.length} 条待选择${c.noticeTotal > 0 ? '，${c.noticeTotal} 条已完成' : ''})'
+                : (c.noticeTotal > 1 ? '通知(${c.noticeTotal} 条)' : '通知'),
             onPressed: onOpenNotices,
           ),
         IconButton(
@@ -133,17 +135,6 @@ class _ChatTitle extends StatelessWidget {
                 pulse: c.busy,
                 semLabel: _dotLabel,
               ),
-              // 后台会话待答警示点:稳定不呼吸(等待人输入,不是进行态);
-              // 断线副标题仍是最高优先级(连接状态单独占行)
-              if (c.bgAsks.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                _StatusDot(
-                  color: p.warn,
-                  pulse: false,
-                  tooltip: '后台会话等待你的选择',
-                  semLabel: '后台会话等待你的选择',
-                ),
-              ],
               const SizedBox(width: 10),
               // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
               Expanded(
@@ -199,15 +190,13 @@ class _ChatTitle extends StatelessWidget {
 class _StatusDot extends StatefulWidget {
   final Color color;
   final bool pulse;
-  final String? tooltip;
 
   /// 读屏可读的状态文字(颜色不可达)
-  final String? semLabel;
+  final String semLabel;
   const _StatusDot({
     required this.color,
     required this.pulse,
-    this.tooltip,
-    this.semLabel,
+    required this.semLabel,
   });
 
   @override
@@ -278,11 +267,6 @@ class _StatusDotState extends State<_StatusDot>
         ),
       ),
     );
-    return Semantics(
-      label: widget.semLabel ?? (widget.tooltip ?? ''),
-      child: widget.tooltip == null
-          ? dot
-          : Tooltip(message: widget.tooltip!, child: dot),
-    );
+    return Semantics(label: widget.semLabel, child: dot);
   }
 }

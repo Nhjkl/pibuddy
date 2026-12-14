@@ -109,13 +109,6 @@ class MainActivity : FlutterActivity() {
                         PiBuddyWidgetProvider.updateAll(applicationContext)
                         result.success(null)
                     }
-                    "syncTheme" -> {
-                        val colorTheme = call.argument<String>("colorTheme") ?: "deep_space"
-                        val themeMode = call.argument<String>("themeMode") ?: "dark"
-                        WidgetStore.saveTheme(applicationContext, colorTheme, themeMode)
-                        PiBuddyWidgetProvider.updateAll(applicationContext)
-                        result.success(null)
-                    }
                     "syncSnapshot" -> {
                         val raw = call.arguments as? String
                         if (!raw.isNullOrBlank()) {
@@ -170,12 +163,6 @@ class MainActivity : FlutterActivity() {
                         if (!sid.isNullOrBlank()) {
                             AskNotifier.cancelAsk(applicationContext, sid)
                         }
-                        result.success(null)
-                    }
-                    "showRunDone" -> {
-                        val title = call.argument<String>("title") ?: ""
-                        val body = call.argument<String>("body") ?: ""
-                        if (title.isNotBlank()) AskNotifier.showRunDone(applicationContext, title, body)
                         result.success(null)
                     }
                     "requestNotifPermission" -> {

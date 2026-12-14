@@ -67,50 +67,6 @@ class _EmptyLogo extends StatelessWidget {
   }
 }
 
-/// 示例提示词 chip:点一下填入输入框并直接发送
-class _PromptChips extends StatelessWidget {
-  final ValueChanged<String> onTap;
-  const _PromptChips({required this.onTap});
-
-  static const _prompts = ['列出当前目录的文件', '用一句话介绍你自己', '帮我看看这个项目是做什么的'];
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      alignment: WrapAlignment.center,
-      children: [
-        for (final p in _prompts)
-          Material(
-            color: context.palette.fillSubtle,
-            borderRadius: BorderRadius.circular(T.rChip),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(T.rChip),
-              onTap: () => onTap(p),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Text(
-                  p,
-                  style: TextStyle(
-                    fontSize: T.fsBody,
-                    height: 1.2,
-                    color: cs.onSurface,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 /// 最近会话:空状态最有价值的快捷入口,一键恢复上次的工作
 class _RecentSessions extends StatelessWidget {
   final List<SessionInfo> recent;

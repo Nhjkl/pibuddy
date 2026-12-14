@@ -20,7 +20,6 @@ class SkillPrefs extends ChangeNotifier {
   final DateTime Function() _now;
   final List<String> _pins = [];
   final Map<String, int> _recent = {}; // skill name -> epoch ms
-  Map<String, SkillUsage> _usage = {}; // 服务端扫会话得来的用量:key = SKILL.md 路径或 name:<名>
   bool _loaded = false;
 
   SkillPrefs({DateTime Function()? clock}) : _now = clock ?? DateTime.now;
@@ -44,32 +43,6 @@ class SkillPrefs extends ChangeNotifier {
     final ms = _recent[name];
     if (ms == null) return false;
     return _now().millisecondsSinceEpoch - ms <= recentWindow.inMilliseconds;
-  }
-
-  /// 服务端用量按路径找,找不到再按名字(老路径 / 已删 skill 的历史记录也能对上)
-  SkillUsage? usageOf(SkillInfo s) =>
-      _usage[s.path] ?? (s.path.isEmpty ? null : _usage['name:${s.name}']);
-
-  /// ChatController 拉到 GET /api/skills/usage 后回灌;空列表也要设(换机器/清会话后别留着旧的)
-  void setUsage(Iterable<SkillUsage> list) {
-    _usage = {for (final u in list) u.key: u};
-    notifyListeners();
-  }
-
-  /// 本机点选时间与服务端最近一次(含桌面端 Pi 会话、模型自动匹配)取较晚者
-  DateTime? lastUsedAnywhere(SkillInfo s) {
-    final local = lastUsed(s.name);
-    final remote = DateTime.tryParse(usageOf(s)?.last ?? '');
-    if (local == null) return remote;
-    if (remote == null) return local;
-    return remote.isAfter(local) ? remote : local;
-  }
-
-  /// 本机或服务端任一处 30 天内用过(面板的「最近」标)
-  bool isRecentAnywhere(SkillInfo s) {
-    final d = lastUsedAnywhere(s);
-    if (d == null) return false;
-    return _now().millisecondsSinceEpoch - d.millisecondsSinceEpoch <= recentWindow.inMilliseconds;
   }
 
   /// 从 [Store.instance] 读回偏好(失败静默,保持当前内存态)
@@ -140,8 +113,7 @@ class SkillPrefs extends ChangeNotifier {
 
   /// `/` 联想面板排序:
   /// 1. 有查询词时名称前缀匹配永远优先(防止描述里碰巧含查询词的置顶项抢掉精确前缀)
-  /// 2. 同匹配度内:置顶(按 pin 顺序) → 30 天内用过(本机点选与服务端会话统计取较晚,越近越靠前)
-  ///    → 都没在窗口内用过时历史用量多的靠前 → 名称
+  /// 2. 同匹配度内:置顶(按 pin 顺序) → 30 天内本机用过(越近越靠前) → 名称
   int compareForPanel(SkillInfo a, SkillInfo b, String query) {
     final q = query.toLowerCase();
     if (q.isNotEmpty) {
@@ -159,9 +131,8 @@ class SkillPrefs extends ChangeNotifier {
     final win = recentWindow.inMilliseconds;
     // 窗口内用过的返回时间戳,否则 -1
     int recentMs(SkillInfo s) {
-      final d = lastUsedAnywhere(s);
-      if (d == null) return -1;
-      return now - d.millisecondsSinceEpoch <= win ? d.millisecondsSinceEpoch : -1;
+      final ms = _recent[s.name];
+      return ms == null || now - ms > win ? -1 : ms;
     }
 
     final ra = recentMs(a);
@@ -169,9 +140,6 @@ class SkillPrefs extends ChangeNotifier {
     if (ra >= 0 || rb >= 0) {
       if (ra != rb) return rb.compareTo(ra); // 越近越靠前
     }
-    final ta = usageOf(a)?.total ?? 0;
-    final tb = usageOf(b)?.total ?? 0;
-    if (ta != tb) return tb.compareTo(ta);
     return a.name.compareTo(b.name);
   }
 }

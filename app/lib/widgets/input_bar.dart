@@ -11,7 +11,6 @@ import 'image_viewer.dart';
 import 'quotes.dart';
 import 'radial_send_button.dart';
 import 'skill_panel.dart';
-import 'script_button.dart';
 import 'workspace_tree_sheet.dart';
 
 part 'input_bottom_row.dart';
@@ -123,8 +122,7 @@ class _Chip extends StatelessWidget {
 /// 完整路径折 ~ 、过长保留末两段(末段最有信息量),右侧「切换 ▾」提示可点。
 class _PathBar extends StatelessWidget {
   final ChatController c;
-  final bool ctxTop; // 右上角用量小数字存在时,路径行让出顶部空间
-  const _PathBar(this.c, {this.ctxTop = false});
+  const _PathBar(this.c);
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +138,7 @@ class _PathBar extends StatelessWidget {
         borderRadius: radius,
         onTap: () => showWorkspaceTreeSheet(context, c),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(2, ctxTop ? 16 : 0, 2, 10),
+          padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
           child: Row(
             children: [
               Icon(
@@ -451,13 +449,15 @@ class InputBar extends StatelessWidget {
     final thinkTag = (c.thinkLevels.length > 1 && c.curThink != null)
         ? ' · 思:${thinkZh[c.curThink] ?? c.curThink}'
         : '';
-    // 上下文用量(C 方案):卡片顶边细条 + 右上角小数字,可点开用量明细;
-    // 没有快照或当前模型窗口未知时整块隐藏,不占位
+    // 上下文用量:卡片顶边细条 ≥60% 才亮,平时静默不占位(明细在模型弹层查看)
     final used = c.ctxUsed();
     final mid = c.pendingModel ?? c.curModel;
     final win = mid == null ? null : c.modelCw[mid];
-    final ctxPct = (used != null && win != null && win > 0)
+    final rawPct = (used != null && win != null && win > 0)
         ? (used / win).clamp(0.0, 1.0)
+        : null;
+    final ctxPct = (rawPct != null && rawPct >= ctxBarThreshold)
+        ? rawPct
         : null;
     _reportCardHeight(context);
     return SafeArea(
@@ -482,7 +482,6 @@ class InputBar extends StatelessWidget {
               ctxPct: ctxPct,
               modelLabel: '$modelName$thinkTag',
               onModelTap: () => _modelSheet(context),
-              onCtxTap: () => _ctxSheet(context),
             ),
           ],
         ),

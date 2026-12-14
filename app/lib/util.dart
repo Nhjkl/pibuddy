@@ -79,17 +79,6 @@ String fmtDur(int ms) {
   return '${s ~/ 3600}h${((s % 3600) ~/ 60).toString().padLeft(2, '0')}m';
 }
 
-/// 时长(一次性运行的结果口径):<1s / 84s / 3m12s / 1h5m。
-/// 与 fmtDur 的差异是刻意的:亚秒显示 <1s(「0s」像没跑起来)、整分钟不带尾 0s;
-/// 秒表滚动用 fmtDur。原先 scripts.dart 里另有同名逻辑,已收敛到此
-String fmtMs(int ms) {
-  final s = ms ~/ 1000;
-  if (s < 1) return '<1s';
-  if (s < 60) return '${s}s';
-  final m = s ~/ 60;
-  return m >= 60 ? '${m ~/ 60}h${m % 60}m' : '${m}m${s % 60}s';
-}
-
 const thinkZh = {
   'off': '关',
   'minimal': '极低',

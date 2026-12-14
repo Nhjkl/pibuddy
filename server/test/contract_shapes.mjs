@@ -60,7 +60,6 @@ const PROBES = [
   { name: 'GET /api/skills', method: 'GET', path: `/api/skills?cwd=${encodeURIComponent(CWD)}` },
   { name: 'GET /api/workspaces', method: 'GET', path: '/api/workspaces?recent=[]' },
   { name: 'GET /api/sessions', method: 'GET', path: `/api/sessions?cwd=${encodeURIComponent(CWD)}` },
-  { name: 'GET /api/scripts', method: 'GET', path: `/api/scripts?cwd=${encodeURIComponent(CWD)}` },
   { name: 'GET /api/sessions/:id/messages (未加载 → 404)', method: 'GET', path: '/api/sessions/__contract_nope__/messages' },
   { name: 'POST /api/sessions/:id/message (未加载 → 404)', method: 'POST', path: '/api/sessions/__contract_nope__/message', body: { text: 'x' } },
   { name: 'POST /api/sessions/:id/ui_response (未加载 → 404)', method: 'POST', path: '/api/sessions/__contract_nope__/ui_response', body: { id: 'x', value: 'y' } },
@@ -71,11 +70,8 @@ const PROBES = [
   // 现状:pin 缺 cwd 时 path.resolve("") → 服务端 cwd 放行 200(不修改此行为);
   // 探测用 pinned:false 摘除不存在的目录 → 无副作用地拿到同一响应形状
   { name: 'POST /api/workspaces/pin (pinned:false → 200)', method: 'POST', path: '/api/workspaces/pin', body: { cwd: '/tmp/__contract_probe_nope__', pinned: false } },
-  { name: 'POST /api/workspaces/hide (缺 cwd → 400)', method: 'POST', path: '/api/workspaces/hide', body: {} },
-  { name: 'POST /api/workspaces/clear-sessions (缺参 → 400)', method: 'POST', path: '/api/workspaces/clear-sessions', body: {} },
   { name: 'POST /api/upload', method: 'POST', path: '/api/upload?name=contract-probe.txt', raw: 'pibuddy contract probe' },
   { name: 'GET /api/file (白名单外 → 404)', method: 'GET', path: '/api/file?path=/etc/hostname' },
-  { name: 'GET /api/scripts/file (不在 @output 白名单 → 404)', method: 'GET', path: `/api/scripts/file?cwd=${encodeURIComponent(CWD)}&path=/etc/hostname` },
   { name: 'GET /api/toolimg (未加载会话 → 404)', method: 'GET', path: '/api/toolimg/__contract_nope__/x' },
   { name: 'GET /api/nope (未知接口 → 404)', method: 'GET', path: '/api/nope' },
   { name: 'GET /nope (非 /api → 404)', method: 'GET', path: '/nope' },

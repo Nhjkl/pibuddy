@@ -9,7 +9,6 @@ import 'notify.dart';
 import 'skill_prefs.dart';
 import 'tokens.dart';
 import 'util.dart';
-import 'widget_sync.dart';
 import 'widgets/chat_screen.dart';
 import 'store.dart';
 
@@ -42,10 +41,6 @@ Future<void> main() async {
     Haptics.enabled = await p.getString(K.haptics) != 'off';
     await SkillPrefs.instance.load();
   } catch (_) {}
-  WidgetSync.syncTheme(
-    colorTheme: appColorTheme.value,
-    themeMode: appThemeMode.value,
-  );
   await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload
   await Deeplinker.init(); // 外部派活入口(pibuddy:// 链接/分享面板,Android only,失败静默);同上先拿到冷启动 intent
   runApp(const PiBuddyApp());

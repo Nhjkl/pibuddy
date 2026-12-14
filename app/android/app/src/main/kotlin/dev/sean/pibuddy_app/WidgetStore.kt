@@ -18,39 +18,25 @@ data class WidgetConfig(
         get() = serverUrl.isNotBlank() && token.isNotBlank()
 }
 
-data class WidgetThemePref(
-    val colorTheme: String, // deep_space | graphite | celadon | atelier
-    val themeMode: String, // dark | light | system
-)
-
 data class WidgetSessionState(
     val id: String,
-    val name: String, // 会话标题(主标题)
+    val name: String,
     val cwd: String,
     val path: String,
-    val lastUser: String = "", // 用户最后一条指令(副标题)
+    val lastUser: String = "",
     val kind: String = KIND_RUNNING, // ask | running | recent
     val updatedAt: Long = 0L,
-    val startedAt: Long = 0L, // 本轮起点(ms);0 = 未知(老服务端 / App 推送的快照)
-    val tool: String = "", // 正在执行的工具标题(bash 命令 / read 路径);空 = 模型思考中
-    val aborted: Boolean = false, // 最近列表:上一轮是被中止的
-    val snippet: String = "", // 运行中 AI 最新输出尾部片段(供小组件无工具时直读进度)
-    val answer: String = "", // 已完成会话的 AI 回答摘要(供小组件与完成通知直读结论)
-    val queued: Int = 0, // 运行中会话排队等待执行的后续指令条数
+    val startedAt: Long = 0L,
+    val tool: String = "",
+    val aborted: Boolean = false,
+    val snippet: String = "",
+    val answer: String = "",
+    val queued: Int = 0,
 ) {
-    /** 已运行时长的紧凑写法:12s / 3m05s / 1h12m;起点未知返回空串 */
-    fun elapsedLabel(now: Long): String = WidgetStore.elapsedLabel(startedAt, now)
-
-    /** 列表行主标题:服务端已给出截断后的会话标题,未命名才用指令 */
     val primaryTitle: String
         get() = if (name.isBlank()) lastUser else name
 
-    /** 列表行副标题:用户最后一条指令;与主标题相同时省略,避免重复 */
-    val secondaryText: String
-        get() = if (lastUser.isBlank() || lastUser == primaryTitle) "" else lastUser
-
     companion object {
-        const val KIND_ASK = "ask"
         const val KIND_RUNNING = "running"
         const val KIND_RECENT = "recent"
     }
@@ -85,20 +71,19 @@ data class WidgetState(
     val ask: WidgetAskState?,
     val asks: List<WidgetAskState> = emptyList(),
     val updatedAt: Long,
-    val runStartedAt: Long = 0L, // 单卡「已运行多久」;与 runningSessions[0] 同源
+    val runStartedAt: Long = 0L,
     val tool: String = "",
-    val snippet: String = "", // 单卡运行态 AI 最新输出片段
-    val answer: String = "", // 单卡空闲/已完成 AI 回答摘要
-    val queuedCount: Int = 0, // 单卡运行态排队中的后续指令条数
-    val offlineFrom: String = "", // 掉线前的状态(ask | running | idle):离线卡片据此保留原内容
-    val offlineReason: String = "", // 掉线原因(人话);空 = 未细分
-    val offlineKind: String = "", // 掉线类别(FailKind 名):决定离线卡片是「重试」还是「打开 App 处理」
+    val snippet: String = "",
+    val answer: String = "",
+    val queuedCount: Int = 0,
+    val offlineFrom: String = "",
+    val offlineReason: String = "",
+    val offlineKind: String = "",
 )
 
 /**
- * 桌面小组件独立存储(`pibuddy_widget` SharedPreferences):
- * 与 Flutter SharedPreferences 解耦,避免依赖插件前缀或底层迁移细节。
- * 维护单调递增 `stateGen` 代际号,拦截慢速后台拉取反写覆盖更新的前台推送。
+ * 桌面小组件与后台通知独立存储(`pibuddy_widget` SharedPreferences):
+ * 与 Flutter SharedPreferences 解耦,维护单调递增 `stateGen` 代际号拦截旧后台拉取覆盖新前台推送。
  */
 object WidgetStore {
     private const val PREFS = "pibuddy_widget"
@@ -107,33 +92,21 @@ object WidgetStore {
     private const val KEY_CWD = "cwd"
     private const val KEY_SNAPSHOT = "snapshot_json"
     private const val KEY_OFFLINE_TRIES = "offline_tries"
-    private const val KEY_OFFLINE_RETRY_AT = "offline_retry_at" // SystemClock.elapsedRealtime 基准
+    private const val KEY_OFFLINE_RETRY_AT = "offline_retry_at"
     private const val KEY_DIAG = "diag"
     private const val DIAG_MAX = 40
-    private const val KEY_SEEN_DONE = "seen_done" // 「会话@收尾时刻」:已计过未读/已通知的完成事件
-    private const val KEY_SEEN_ASKS = "seen_asks" // 「会话|请求id」:原生轮询已补过通知的决策卡
+    private const val KEY_SEEN_DONE = "seen_done"
+    private const val KEY_SEEN_ASKS = "seen_asks"
     private const val SEEN_MAX = 120
-    private const val KEY_PENDING_ABORT = "pending_abort" // 「会话id@elapsedRealtime」:小组件「停止」二次确认窗口
-    private const val KEY_VERIFY_AT = "verify_at" // elapsedRealtime:横幅后核实服务的最短刷新时刻
-    private const val KEY_RECENT_PROMPTS = "recent_prompts" // {cwd: [最近派发的指令]}
-    private const val RECENT_PROMPTS_MAX = 8
-    private const val KEY_COLOR_THEME = "color_theme"
-    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_VERIFY_AT = "verify_at"
 
-    /**
-     * 离线自动重连阶梯:4s → 8s → 16s → 32s → 64s → 2m → 5m(封顶;手动刷新与恢复在线时归零)。
-     * 亮屏后 VPN/热点通常几秒内恢复,所以前几跳排得密;Doze 下系统会把闹钟压到维护窗口,不会真的按此频率唤醒。
-     */
+    /** 离线自动重连阶梯:4s → 8s → 16s → 32s → 64s → 2m → 5m(封顶;手动刷新与恢复在线时归零) */
     private val OFFLINE_RETRY_STEPS = longArrayOf(4_000L, 8_000L, 16_000L, 32_000L, 64_000L, 120_000L, 300_000L)
 
     private val stateGen = AtomicLong(0L)
 
     fun currentGen(): Long = stateGen.get()
 
-    /**
-     * 诊断环形缓冲(最新在前,最多 [DIAG_MAX] 条):手机上没有 adb 可看,小组件的后台异常、拉取失败原因
-     * 都记在这里,App「设置 → 桌面小组件 → 小组件诊断」可查看复制。只记低频事件,轮询成功不记。
-     */
     fun diag(ctx: Context, msg: String) {
         try {
             val p = prefs(ctx)
@@ -164,18 +137,6 @@ object WidgetStore {
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** 已运行时长的紧凑写法:12s / 3m05s / 1h12m;起点未知或时钟异常返回空串 */
-    fun elapsedLabel(startedAt: Long, now: Long): String {
-        if (startedAt <= 0L || now <= startedAt) return ""
-        val s = (now - startedAt) / 1000L
-        return when {
-            s < 60L -> "${s}s"
-            s < 3_600L -> "${s / 60L}m${"%02d".format(s % 60L)}s"
-            else -> "${s / 3_600L}h${(s % 3_600L) / 60L}m"
-        }
-    }
-
-    /** 去重账本(最新在前,最多 [SEEN_MAX] 条):key 未见过则记下并返回 true */
     private fun markSeenIfNew(ctx: Context, key: String, rawKey: String): Boolean {
         val p = prefs(ctx)
         val arr = try {
@@ -201,22 +162,6 @@ object WidgetStore {
     fun markAskSeenIfNew(ctx: Context, sid: String, reqId: String): Boolean =
         markSeenIfNew(ctx, "$sid|$reqId", KEY_SEEN_ASKS)
 
-    fun pendingAbort(ctx: Context): Pair<String, Long> {
-        val raw = prefs(ctx).getString(KEY_PENDING_ABORT, "") ?: ""
-        val sid = raw.substringBefore('@', "")
-        val at = raw.substringAfter('@', "0").toLongOrNull() ?: 0L
-        return sid to at
-    }
-
-    fun setPendingAbort(ctx: Context, sid: String, atElapsed: Long) {
-        prefs(ctx).edit().putString(KEY_PENDING_ABORT, "$sid@$atElapsed").apply()
-    }
-
-    fun clearPendingAbort(ctx: Context) {
-        prefs(ctx).edit().remove(KEY_PENDING_ABORT).apply()
-    }
-
-    /** 横幅(已选择 ✓ / 提交失败)之后核实服务端真实态的时刻;排常规轮询时不得晚于它 */
     fun setVerifyAt(ctx: Context, atElapsed: Long) {
         prefs(ctx).edit().putLong(KEY_VERIFY_AT, atElapsed).apply()
     }
@@ -229,38 +174,6 @@ object WidgetStore {
         val at = prefs(ctx).getLong(KEY_VERIFY_AT, 0L)
         if (at <= 0L) return Long.MAX_VALUE
         return at - SystemClock.elapsedRealtime()
-    }
-
-    /** 某工作区最近派发过的指令(最新在前),派活浮层用作快捷芯片 */
-    fun recentPrompts(ctx: Context, cwd: String): List<String> {
-        val raw = prefs(ctx).getString(KEY_RECENT_PROMPTS, "{}") ?: return emptyList()
-        return try {
-            val arr = JSONObject(raw).optJSONArray(cwd) ?: return emptyList()
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-        } catch (_: Throwable) {
-            emptyList()
-        }
-    }
-
-    fun addRecentPrompt(ctx: Context, cwd: String, text: String) {
-        val t = text.trim().replace('\n', ' ')
-        if (t.isEmpty() || cwd.isBlank()) return
-        mutatePrompts(ctx, cwd) { listOf(t) + it.filter { s -> s != t } }
-    }
-
-    fun removeRecentPrompt(ctx: Context, cwd: String, text: String) {
-        mutatePrompts(ctx, cwd) { list -> list.filter { s -> s != text } }
-    }
-
-    private fun mutatePrompts(ctx: Context, cwd: String, f: (List<String>) -> List<String>) {
-        try {
-            val p = prefs(ctx)
-            val obj = JSONObject(p.getString(KEY_RECENT_PROMPTS, "{}") ?: "{}")
-            val next = JSONArray()
-            for (s in f(recentPrompts(ctx, cwd)).take(RECENT_PROMPTS_MAX)) next.put(s)
-            obj.put(cwd, next)
-            p.edit().putString(KEY_RECENT_PROMPTS, obj.toString()).apply()
-        } catch (_: Throwable) {}
     }
 
     fun saveConfig(ctx: Context, url: String, token: String, cwd: String) {
@@ -280,30 +193,6 @@ object WidgetStore {
         )
     }
 
-    fun saveTheme(ctx: Context, colorTheme: String, themeMode: String) {
-        val ct = when (colorTheme.trim()) {
-            "graphite", "celadon", "atelier", "deep_space" -> colorTheme.trim()
-            else -> "deep_space"
-        }
-        val tm = when (themeMode.trim()) {
-            "dark", "light", "system" -> themeMode.trim()
-            else -> "dark"
-        }
-        prefs(ctx).edit()
-            .putString(KEY_COLOR_THEME, ct)
-            .putString(KEY_THEME_MODE, tm)
-            .apply()
-    }
-
-    fun loadTheme(ctx: Context): WidgetThemePref {
-        val p = prefs(ctx)
-        // 未同步前沿用系统深浅,App 启动后立即同步用户实际选择的配色与明暗模式
-        return WidgetThemePref(
-            colorTheme = p.getString(KEY_COLOR_THEME, "deep_space") ?: "deep_space",
-            themeMode = p.getString(KEY_THEME_MODE, "system") ?: "system",
-        )
-    }
-
     fun saveSnapshotJson(ctx: Context, rawJson: String) {
         stateGen.incrementAndGet()
         prefs(ctx).edit().putString(KEY_SNAPSHOT, rawJson).apply()
@@ -313,10 +202,6 @@ object WidgetStore {
         saveSnapshotJson(ctx, encodeState(state))
     }
 
-    /**
-     * 离线自动重连的下一跳延迟。同一轮内重复调用(每次重绘都会排闹钟)返回同一时刻,不会把闹钟越推越远;
-     * 闹钟触发后由 [offlineRetryFired] 清掉本轮时刻,下次探测失败才沿阶梯推进一级。
-     */
     fun offlineRetryDelayMs(ctx: Context): Long {
         val p = prefs(ctx)
         val now = SystemClock.elapsedRealtime()
@@ -336,28 +221,20 @@ object WidgetStore {
         prefs(ctx).edit().remove(KEY_OFFLINE_RETRY_AT).apply()
     }
 
-    /** 恢复在线或手动刷新:阶梯归零,下次掉线从 4s 起步 */
     fun resetOfflineRetry(ctx: Context) {
         prefs(ctx).edit().remove(KEY_OFFLINE_TRIES).remove(KEY_OFFLINE_RETRY_AT).apply()
     }
 
-    /** 仅当期间无更新的本地写入时落盘(防止发消息后旧的后台拉取把 running 覆盖回 idle) */
     fun saveStateIfGenMatches(ctx: Context, expectedGen: Long, state: WidgetState): Boolean {
         if (!stateGen.compareAndSet(expectedGen, expectedGen + 1)) return false
         prefs(ctx).edit().putString(KEY_SNAPSHOT, encodeState(state)).apply()
         return true
     }
 
-    /**
-     * 合并来自 App(仅知当前会话)的快照与本地已知的多会话并发/最近列表:
-     * 避免切到空闲会话时瞬间抹掉仍在后台跑的其它会话或大卡最近列表。
-     */
+    /** 合并来自 App(仅知当前会话)的快照与本地已知的多会话并发/最近列表 */
     fun mergeFromApp(prev: WidgetState, incoming: WidgetState): WidgetState {
-        if (incoming.status == "unconfigured") {
-            return incoming
-        }
+        if (incoming.status == "unconfigured") return incoming
         if (incoming.status == "offline") {
-            // App 的事件流断了不代表服务端不可达:保留掉线前已知的列表/决策卡/标题(首次掉线由 syncFromApp 探测后落盘)
             return incoming.copy(
                 offlineFrom = prev.offlineFrom,
                 offlineReason = prev.offlineReason,
@@ -379,9 +256,7 @@ object WidgetStore {
             )
         }
         val curSid = incoming.sessionId
-        val others = prev.runningSessions.filter { s ->
-            s.id.isNotBlank() && s.id != curSid
-        }
+        val others = prev.runningSessions.filter { it.id.isNotBlank() && it.id != curSid }
         val prevById = prev.runningSessions.associateBy { it.id }
         val mergedSessions = buildList<WidgetSessionState> {
             for (s in incoming.runningSessions) {
@@ -390,7 +265,6 @@ object WidgetStore {
                         val old = prevById[s.id]
                         if (old != null && old.lastUser.isNotBlank()) s.copy(lastUser = old.lastUser) else s
                     } else s
-                    // App 快照不带运行起点/当前工具/实时片段(那是服务端 /api/status 才有的):沿用上次已知值,紧随其后的服务端拉取会校正
                     val old = if (s.id.isNotBlank()) prevById[s.id] else null
                     if (old != null) {
                         filled = filled.copy(
@@ -408,7 +282,6 @@ object WidgetStore {
         }
         val runningIds = mergedSessions.mapNotNull { it.id.ifBlank { null } }.toSet()
         val prevRecentById = prev.recentSessions.associateBy { it.id }
-        // 保留已知最近会话,同时把当前非运行会话置顶进最近列表,避免大卡空闲态闪空
         val mergedRecent = buildList<WidgetSessionState> {
             if (curSid.isNotBlank() && curSid !in runningIds &&
                 (incoming.sessionName.isNotBlank() || incoming.lastUser.isNotBlank())
@@ -432,9 +305,7 @@ object WidgetStore {
             }
             for (r in prev.recentSessions) {
                 if (r.id.isNotBlank() && r.id in runningIds) continue
-                if (none { sameSession(it, r) }) {
-                    add(r.copy(kind = WidgetSessionState.KIND_RECENT))
-                }
+                if (none { sameSession(it, r) }) add(r.copy(kind = WidgetSessionState.KIND_RECENT))
                 if (size >= 6) break
             }
         }
@@ -454,7 +325,6 @@ object WidgetStore {
             resolvedSid.isNotBlank() && resolvedSid == prev.sessionId -> prev.lastUser
             else -> ""
         }
-        // App 仅知单张 ask 时,尽量保留本地已知的其它排队决策卡
         val mergedAsks = buildList {
             if (incoming.ask != null) add(incoming.ask)
             for (a in prev.asks) {
@@ -487,9 +357,7 @@ object WidgetStore {
         )
     }
 
-    /**
-     * 乐观摘除已应答的决策卡:答完决策卡后即使后续网络刷新失败,也不会死锁在「已选择 ✓」横幅或旧卡片上。
-     */
+    /** 通知栏直答后乐观摘除已应答决策卡 */
     fun optimisticDismissAsk(prev: WidgetState, sid: String, reqId: String): WidgetState {
         val remaining = prev.asks.filterNot { it.sid == sid && (reqId.isBlank() || it.reqId == reqId) }
         val nextAsk = remaining.firstOrNull()
@@ -507,74 +375,11 @@ object WidgetStore {
         )
     }
 
-    /**
-     * 4×4 大卡统一任务合流列表:按优先级(待决策 → 运行中 → 最近/当前会话)合并去重,最多 6 条。
-     * 4×2 并发列表仍只取 `state.runningSessions`。
-     */
-    fun unifiedTaskItems(state: WidgetState): List<WidgetSessionState> {
-        val out = mutableListOf<WidgetSessionState>()
-        fun addUnique(item: WidgetSessionState) {
-            if (out.size >= 6) return
-            if (out.none { sameSession(it, item) }) out += item
-        }
-        val allAsks = if (state.asks.isNotEmpty()) state.asks else listOfNotNull(state.ask)
-        for (a in allAsks) {
-            addUnique(
-                WidgetSessionState(
-                    id = a.sid,
-                    name = a.title.ifBlank { a.sessionName.ifBlank { "等待你的选择" } },
-                    cwd = a.cwd,
-                    path = a.path,
-                    lastUser = a.sessionName.takeIf { it.isNotBlank() && it != a.title } ?: a.hint,
-                    kind = WidgetSessionState.KIND_ASK,
-                ),
-            )
-        }
-        for (r in state.runningSessions) {
-            addUnique(r.copy(kind = WidgetSessionState.KIND_RUNNING))
-        }
-        for (rec in state.recentSessions) {
-            addUnique(rec.copy(kind = WidgetSessionState.KIND_RECENT))
-        }
-        if (out.isEmpty() && (state.sessionName.isNotBlank() || state.lastUser.isNotBlank()) &&
-            state.status != "unconfigured" && state.status != "offline"
-        ) {
-            addUnique(
-                WidgetSessionState(
-                    id = state.sessionId,
-                    name = state.sessionName,
-                    cwd = state.cwd,
-                    path = state.sessionPath,
-                    lastUser = state.lastUser,
-                    kind = if (state.status == "running") WidgetSessionState.KIND_RUNNING else WidgetSessionState.KIND_RECENT,
-                    updatedAt = state.updatedAt,
-                ),
-            )
-        }
-        return out
-    }
-
     private fun sameSession(a: WidgetSessionState, b: WidgetSessionState): Boolean {
         if (a.id.isNotBlank() && b.id.isNotBlank()) return a.id == b.id
         if (a.path.isNotBlank() && b.path.isNotBlank()) return a.path == b.path
         return false
     }
-
-    /** 大卡决策卡态:决策卡问题与选项占主体,其下列表只放「其它」任务(其它待决策 → 运行中 → 最近) */
-    fun itemsBesideAsk(state: WidgetState, ask: WidgetAskState): List<WidgetSessionState> =
-        unifiedTaskItems(state).filterNot { it.id.isNotBlank() && it.id == ask.sid }
-
-    /** 大卡运行焦点态:顶部展示主运行任务详情(含工具与停止钮),下方列表展示其余运行中与最近任务 */
-    fun itemsBesideRunning(state: WidgetState, primarySid: String): List<WidgetSessionState> =
-        unifiedTaskItems(state).filterNot { primarySid.isNotBlank() && it.id == primarySid }
-
-    /** 掉线后是否还有值得保留展示的内容(没有就退回通用离线卡并说明原因) */
-    fun hasOfflineContent(state: WidgetState): Boolean =
-        state.ask != null ||
-            state.runningSessions.isNotEmpty() ||
-            state.recentSessions.isNotEmpty() ||
-            state.unreadCount > 0 ||
-            (state.offlineFrom == "running" && (state.sessionName.isNotBlank() || state.lastUser.isNotBlank()))
 
     fun loadState(ctx: Context): WidgetState {
         val raw = prefs(ctx).getString(KEY_SNAPSHOT, null)
@@ -687,7 +492,6 @@ object WidgetStore {
         }
         val runningSessions = decodeSessions(j.optJSONArray("runningSessions"), WidgetSessionState.KIND_RUNNING)
         val recentSessions = decodeSessions(j.optJSONArray("recentSessions"), WidgetSessionState.KIND_RECENT)
-
         val cwd = j.optString("cwd", "")
         val rc = maxOf(j.optInt("runningCount", 0), runningSessions.size)
         WidgetState(

@@ -315,47 +315,5 @@ void main() {
       await tester.pump(const Duration(milliseconds: 700));
     });
 
-    testWidgets('服务端用量:30 天内用过的带「最近」标并排在未用过之前;60s TTL 内只拉一次', (tester) async {
-      MemStore.install();
-      SkillPrefs.reset();
-      final api = skillApi();
-      final now = DateTime.now();
-      api.onGet = (p) => p == '/api/skills'
-          ? {'skills': fakeSkills()}
-          : p == '/api/skills/usage'
-          ? {
-              'usage': [
-                {
-                  'key': '/b',
-                  'name': 'toktok-publish',
-                  'path': '/b',
-                  'command': 3,
-                  'model': 1,
-                  'last': now.subtract(const Duration(days: 1)).toIso8601String(),
-                },
-              ],
-            }
-          : <String, dynamic>{};
-      final (c, a) = await pumpBar(tester, api: api);
-      await tester.enterText(find.byType(TextField), '/');
-      await tester.pump();
-      await tester.pumpAndSettle();
-
-      expect(find.text('最近'), findsOneWidget);
-      double yOf(String name) => tester.getTopLeft(find.text(name)).dy;
-      expect(yOf('toktok-publish'), lessThan(yOf('proj-lint')), reason: '服务端最近用过 > 本机没碰过');
-      expect(yOf('toktok-publish'), lessThan(yOf('toktok-api')), reason: '字典序靠后也排在未用过之前');
-      expect(a.gets.where((g) => g == '/api/skills/usage'), hasLength(1));
-      expect(c.skillUsage['/b']?.total, 4);
-
-      // 收起再打开面板:TTL 内不重复拉用量
-      await tester.enterText(find.byType(TextField), 'x');
-      await tester.pump();
-      await tester.enterText(find.byType(TextField), '/');
-      await tester.pump();
-      await tester.pumpAndSettle();
-      expect(find.text('最近'), findsOneWidget);
-      expect(a.gets.where((g) => g == '/api/skills/usage'), hasLength(1));
-    });
   });
 }

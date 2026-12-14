@@ -17,7 +17,6 @@ import 'error_log.dart';
 import 'models.dart';
 import 'notices.dart';
 import 'notify.dart';
-import 'scripts.dart';
 import 'notice_ledger.dart';
 import 'session_link.dart';
 import 'skill_info.dart';
@@ -82,8 +81,6 @@ class ChatController extends ChangeNotifier {
   bool skillsLoading = false; // 首拉骨架屏
   DateTime? skillsAt; // 60s TTL;过期后台刷新不阻塞输入(面板先用旧列表)
   SkillInfo? selectedSkill; // 已选待发 skill(tag):发送时拼 /skill:name 前缀
-  Map<String, SkillUsage> skillUsage = const {}; // key -> 本机 Pi 会话里的用量(/ 面板排序、详情「用过几次」)
-  DateTime? skillUsageAt; // 60s TTL;与 skills 分开计时——启停 skill 不改变历史用量
   bool busy = false; // a run is streaming
   // 服务端时钟 − 客户端时钟(ms):由用户消息回显/轮结束事件顺手估,折叠条活表用它换算,
   // 手机与 PC 钟差几秒时收敛值不会跳;估不出来按 0
@@ -150,23 +147,17 @@ class ChatController extends ChangeNotifier {
     sweepCwds: () => [if (settings.cwd.isNotEmpty) settings.cwd, ...recentCwds],
     serverUrl: () => settings.serverUrl,
     gen: () => _sessGen,
-    onScriptsChanged: () => _refreshScripts(force: true),
     // 管理页刚启停了 skill(或别的客户端改了 settings):联想列表立即重拉,过期时间作废
     onSkillsChanged: () {
       invalidateSkills();
       ensureSkills();
     },
-    onPackageProgress: (ev) {
-      if (!_disposed) _pkgProgress.add(ev);
-    },
   );
-  final StreamController<Map<String, dynamic>> _pkgProgress =
-      StreamController<Map<String, dynamic>>.broadcast();
-
-  /// 包更新实时进度流(转发自全局 SSE package_progress),供 Pi 包管理页订阅
-  Stream<Map<String, dynamic>> get packageProgress => _pkgProgress.stream;
   List<NoticeEntry> get notices => ledger.notices;
   int get noticeTotal => ledger.noticeTotal;
+
+  /// 顶栏铃铛角标总数:后台待答 + 未读完成(两者统一收口到铃铛)
+  int get bellCount => ledger.noticeTotal + ledger.bgAsks.length;
 
   String? curPath; // 当前会话文件路径(useSession 收到时记录),_safeCurPath 判可信
 
@@ -201,12 +192,9 @@ class ChatController extends ChangeNotifier {
 
   ChatController() {
     input.addListener(_onDraftChanged);
-    scripts.addListener(_notify); // 项目快捷按钮:列表/运行态变化 → 整体重建
     ledger.addListener(_notify);
   }
 
-  /// 项目快捷按钮(.agents/scripts 规范):列表 + 运行流;UI 用 ScriptButton(底行 + 键左侧 ▷ 钮)
-  final scripts = ScriptController();
   String get cwdPath => _cwd;
 
   @override
@@ -215,10 +203,8 @@ class ChatController extends ChangeNotifier {
     link.dispose();
     _draftTimer?.cancel();
     ledger.dispose();
-    unawaited(_pkgProgress.close());
     input.dispose();
     uploading.dispose();
-    scripts.dispose();
     super.dispose();
   }
 
@@ -317,7 +303,6 @@ class ChatController extends ChangeNotifier {
     var profileDirty = false;
     if (cwd != null && cwd.isNotEmpty) {
       openCwd = cwd;
-      _refreshScripts();
       // 进入某工作区的历史会话 = 切到那个工作区:之后新建的会话也落在这里。
       // 临时会话不算工作区,不动 settings.cwd
       if (!this.temp && cwd != settings.cwd) {

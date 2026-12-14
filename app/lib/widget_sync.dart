@@ -2,13 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
 
 import 'models.dart';
-import 'tokens.dart' show AppColorTheme, colorThemeKey, themeModeKey;
 
-/// 桌面小组件(Android AppWidget / OriginOS 原子风格卡片)的数据快照。
+/// 桌面小组件(Android AppWidget 极简状态条)的数据快照。
 /// 与原生 `WidgetStore.kt` 共享同一份 JSON 字段约定。
 class WidgetAsk {
   final String sid;
@@ -342,34 +340,14 @@ class WidgetSync {
 
   static String? _lastConfigSig;
   static String? _lastSnapSig;
-  static String? _lastThemeSig;
 
   @visibleForTesting
   static void resetDedupeForTest() {
     _lastConfigSig = null;
     _lastSnapSig = null;
-    _lastThemeSig = null;
   }
 
-  /// 同步外观配色与深浅模式给 Android 桌面小组件及原生派活/决策浮层
-  static void syncTheme({
-    required AppColorTheme colorTheme,
-    required ThemeMode themeMode,
-  }) {
-    if (!_supported) return;
-    final ct = colorThemeKey(colorTheme);
-    final tm = themeModeKey(themeMode);
-    final sig = '$ct|$tm';
-    if (sig == _lastThemeSig) return;
-    _lastThemeSig = sig;
-    unawaited(
-      _ch
-          .invokeMethod<void>('syncTheme', {'colorTheme': ct, 'themeMode': tm})
-          .catchError((Object _) {}),
-    );
-  }
-
-  /// 同步服务器连接配置给原生小组件(供小组件独立刷新/直答决策卡)
+  /// 同步服务器连接配置给原生小组件(供小组件独立刷新/通知栏直答与追问)
   static void syncConfig({
     required String serverUrl,
     required String token,

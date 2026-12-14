@@ -38,7 +38,6 @@ extension _TreeLoad on _TreeSheetState {
       if (!mounted) return;
       final home = (r['home'] ?? '') as String;
       _pins = _TreeSheetState._strs(r, 'pins');
-      _hidden = _TreeSheetState._strs(r, 'hidden');
       _home = home;
       if (home.isNotEmpty && home != c.serverHome) {
         c.serverHome = home;

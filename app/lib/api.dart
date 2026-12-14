@@ -211,8 +211,4 @@ class Api {
   /// 全局事件流(后台会话完成通知等,与具体会话无关)
   SseHandle globalEvents() =>
       connectSse(uri('/api/events').toString(), s.token);
-
-  /// 项目脚本运行流:先补快照再直播
-  SseHandle runEvents(String runId) =>
-      connectSse(uri('/api/scripts/runs/$runId').toString(), s.token);
 }

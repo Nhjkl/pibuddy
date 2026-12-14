@@ -83,7 +83,7 @@ void main() {
     expect(find.text('切换或管理服务器'), findsNothing);
     expect(find.text('Pi 扩展'), findsOneWidget);
     expect(find.text('Skill 管理'), findsOneWidget);
-    expect(find.text('Pi 包管理'), findsOneWidget);
+    expect(find.text('Pi 包管理'), findsNothing);
     expect(find.text('外观与交互'), findsOneWidget);
 
     // 切换主题为浅色：即时落盘（测试默认视口高 600px，先滚到可见）
@@ -101,6 +101,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(Haptics.enabled, isFalse);
     expect((Store.instance as MemStore)[K.haptics], 'off');
+
+    // 开启简洁模式：即时落盘并同步到 Settings
+    await tester.ensureVisible(find.text('简洁模式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('简洁模式'));
+    await tester.pumpAndSettle();
+    expect(settings.compact, isTrue);
+    expect(await Store.instance.getBool(K.compact), isTrue);
 
     // 滚动到底部看诊断与版本（无更新时不显示顶部横幅）
     await tester.drag(find.byType(ListView), const Offset(0, -400));
@@ -172,17 +180,13 @@ void main() {
   });
 
   testWidgets(
-    '切换配色主题与明暗模式：即时落盘并同步 Android 桌面小组件',
+    '切换配色主题与明暗模式：即时落盘',
     (tester) async {
-      final themeCalls = <Map<Object?, Object?>>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('pibuddy/widget'), (
             call,
           ) async {
             if (call.method == 'widgetCount') return 1;
-            if (call.method == 'syncTheme') {
-              themeCalls.add(call.arguments as Map<Object?, Object?>);
-            }
             return null;
           });
 
@@ -210,7 +214,7 @@ void main() {
       await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
       await settleAsync(tester);
 
-      // 滚到「外观与交互」组，四套配色均可见，点「石墨信号」即时落盘并触发 syncTheme
+      // 滚到「外观与交互」组，四套配色均可见，点「石墨信号」即时落盘
       await tester.drag(find.byType(ListView), const Offset(0, -350));
       await tester.pumpAndSettle();
       expect(find.text('静谧深空'), findsOneWidget);
@@ -222,15 +226,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(appColorTheme.value, AppColorTheme.graphite);
       expect((Store.instance as MemStore)[K.colorTheme], 'graphite');
-      expect(themeCalls.last, {'colorTheme': 'graphite', 'themeMode': 'dark'});
 
-      // 切换明暗模式为浅色 → 也带最新配色同步给桌面小组件
+      // 切换明暗模式为浅色
       await tester.ensureVisible(find.text('浅色'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('浅色'));
       await tester.pumpAndSettle();
       expect(appThemeMode.value, ThemeMode.light);
-      expect(themeCalls.last, {'colorTheme': 'graphite', 'themeMode': 'light'});
+      expect((Store.instance as MemStore)[K.themeMode], 'light');
 
       // 再切「工坊纸墨」
       await tester.ensureVisible(find.text('工坊纸墨'));
@@ -239,7 +242,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(appColorTheme.value, AppColorTheme.atelier);
       expect((Store.instance as MemStore)[K.colorTheme], 'atelier');
-      expect(themeCalls.last, {'colorTheme': 'atelier', 'themeMode': 'light'});
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
@@ -318,56 +320,23 @@ void main() {
       await tester.runAsync(() => srvB.close());
     });
 
-    // 服务器 A:3/4 skill 启用,2 个包(查更新时有 1 个可更新),2 个 MCP,1 个插件 + 1 个报错
+    // 服务器 A:3/4 skill 启用,2 个 MCP,1 个插件 + 1 个报错
     srvA.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
     });
     srvA.routes['GET /api/overview'] = (req, _) => FakeServer.json(req, {
       'skills': {'total': 4, 'enabled': 3, 'diagnostics': 0},
-      'packages': {'total': 2, 'failures': 0},
       'mcp': {'count': 2},
       'extensions': {'count': 1, 'errors': 1},
     });
-    // Pi 包管理页仍走 /api/packages(列表 + updates=1 查更新)
-    srvA.routes['GET /api/packages'] = (req, _) {
-      final hasUpd = req.uri.queryParameters['updates'] == '1';
-      return FakeServer.json(req, {
-        'packages': [
-          {
-            'source': 'npm:pkg-a',
-            'name': 'pkg-a',
-            'scope': 'user',
-            'installed': true,
-            'version': '1.0.0',
-            'skills': 1,
-            'extensions': 0,
-            if (hasUpd) 'update': {'displayName': 'pkg-a@1.1.0'},
-          },
-          {
-            'source': 'npm:pkg-b',
-            'name': 'pkg-b',
-            'scope': 'user',
-            'installed': true,
-            'version': '2.0.0',
-            'skills': 0,
-            'extensions': 1,
-          },
-        ],
-        'failures': [],
-        'offline': false,
-        'cwd': '/work/a',
-      });
-    };
-
-    // 服务器 B:全部启用 2 个 skill,0 包 + 1 异常,0 MCP,3 插件无错
+    // 服务器 B:全部启用 2 个 skill,0 MCP,3 插件无错
     srvB.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
     });
     srvB.routes['GET /api/overview'] = (req, _) => FakeServer.json(req, {
       'skills': {'total': 2, 'enabled': 2, 'diagnostics': 0},
-      'packages': {'total': 0, 'failures': 1},
       'mcp': {'count': 0},
       'extensions': {'count': 3, 'errors': 0},
     });
@@ -397,24 +366,9 @@ void main() {
     await settleAsync(tester);
 
     expect(find.text('3/4 启用'), findsOneWidget);
-    expect(find.text('2 个'), findsNWidgets(2)); // Pi 包 2 个 + MCP 2 个
+    expect(find.text('2 个'), findsOneWidget); // MCP 2 个
     expect(find.text('1 个报错'), findsOneWidget);
-    // 默认打开设置页不得自动发 updates=1 联网查更新
-    expect(
-      srvA.hits.where((h) => h.contains('updates=1')),
-      isEmpty,
-    );
-
-    // 进 Pi 包管理页手动点「检查更新」,返回后「Pi 包管理」行应显示「1 个可更新」胶囊
-    await tester.tap(find.text('Pi 包管理'));
-    await settleAsync(tester);
-    await tester.tap(find.byTooltip('检查更新'));
-    await settleAsync(tester);
-    await tester.pageBack();
-    await settleAsync(tester);
-    expect(find.text('1 个可更新'), findsOneWidget);
-
-    // 切换到服务器 B 后,四项摘要切到 B 的结果
+    // 切换到服务器 B 后,三项摘要切到 B 的结果
     await tester.tap(find.text('切换或管理服务器'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('机器 B'));
@@ -423,10 +377,8 @@ void main() {
     await settleAsync(tester);
 
     expect(find.text('2 个'), findsOneWidget); // Skill 2/2 启用
-    expect(find.text('1 个异常'), findsOneWidget); // Pi 包 failure
     expect(find.text('未配置'), findsOneWidget); // MCP 0
     expect(find.text('3 个'), findsOneWidget); // 插件 3
-    expect(find.text('1 个可更新'), findsNothing);
   });
 
   testWidgets('编辑服务器子页:URL 校验拦截测试与浏览、测试成功/失败与改字段重置状态', (

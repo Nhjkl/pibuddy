@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/util.dart';
@@ -110,8 +111,11 @@ void main() {
     expect(FileCard.displayName('/tmp/pibuddy/oldformat.jpg'), 'oldformat.jpg');
   });
 
-  testWidgets('+键:纵向栈菜单两组(会话组+附件组),中心为关闭;点遮罩收起', (tester) async {
+  testWidgets('+键回归纯附件菜单(相册/拍照/文件),新会话钮短按新会话/长按临时会话', (
+    tester,
+  ) async {
     final c = ChatController();
+    c.api = Api(c.settings);
     addTearDown(c.dispose);
     await tester.pumpWidget(
       // 输入栏贴底,与真机一致:菜单要在锚点上方弹出需要上方有足够空间
@@ -119,28 +123,33 @@ void main() {
         home: Scaffold(body: Column(children: [const Spacer(), InputBar(c)])),
       ),
     );
-    await tester.tap(find.byTooltip('更多操作'));
+    await tester.tap(find.byTooltip('添加附件'));
     await tester.pumpAndSettle();
-    // 会话组(原顶栏三入口收归于此)
-    expect(find.text('简洁模式'), findsOneWidget);
-    expect(find.text('临时会话'), findsOneWidget);
-    expect(find.text('新会话'), findsOneWidget);
-    // 附件组
+    // 纯附件组,不再混放会话入口
+    expect(find.text('简洁模式'), findsNothing);
+    expect(find.text('临时会话'), findsNothing);
+    expect(find.text('新会话'), findsNothing);
     expect(find.text('相册'), findsOneWidget);
     expect(find.text('拍照'), findsOneWidget);
     expect(find.text('文件'), findsOneWidget);
     expect(find.byTooltip('关闭菜单'), findsOneWidget);
-    // 菜单弹出在锚点右上方:纵向栈,所有动作都在锚点上方、右缘对齐
     final anchor = tester.getCenter(find.byType(AttachButton));
     expect(tester.getCenter(find.text('文件')).dy, lessThan(anchor.dy));
     expect(tester.getCenter(find.text('拍照')).dy, lessThan(anchor.dy));
     expect(tester.getCenter(find.text('相册')).dy, lessThan(anchor.dy));
-    expect(tester.getCenter(find.text('新会话')).dy, lessThan(anchor.dy));
-    expect(tester.getCenter(find.text('临时会话')).dy, lessThan(anchor.dy));
-    expect(tester.getCenter(find.text('简洁模式')).dy, lessThan(anchor.dy));
     await tester.tapAt(const Offset(5, 5)); // 遮罩
     await tester.pumpAndSettle();
     expect(find.text('相册'), findsNothing);
+
+    // 底行新会话钮:长按进入临时会话,短按回到正式新会话
+    final newBtn = find.byKey(const ValueKey('new-session-btn'));
+    expect(newBtn, findsOneWidget);
+    await tester.longPress(newBtn);
+    await tester.pumpAndSettle();
+    expect(c.temp, isTrue);
+    await tester.tap(newBtn);
+    await tester.pumpAndSettle();
+    expect(c.temp, isFalse);
   });
 
   testWidgets('有待发送文件时发送键不再变淡(与图片一致)', (tester) async {

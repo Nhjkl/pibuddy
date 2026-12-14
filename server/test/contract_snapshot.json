@@ -56,10 +56,6 @@
       "mcp": {
         "count": "number"
       },
-      "packages": {
-        "failures": "number",
-        "total": "number"
-      },
       "skills": {
         "diagnostics": "number",
         "enabled": "number",
@@ -107,10 +103,6 @@
   "GET /api/workspaces": {
     "status": 200,
     "shape": {
-      "hidden": [
-        "array",
-        "string"
-      ],
       "home": "string",
       "pins": [
         "array",
@@ -146,97 +138,6 @@
           "running": "boolean",
           "settledAborted": "boolean",
           "settledAt": "number"
-        }
-      ]
-    }
-  },
-  "GET /api/scripts": {
-    "status": 200,
-    "shape": {
-      "dir": "string",
-      "dirs": [
-        "array",
-        {
-          "dir": "string",
-          "root": "string"
-        }
-      ],
-      "disabled": "boolean",
-      "root": "string",
-      "scripts": [
-        "array",
-        {
-          "oneOf": [
-            {
-              "confirm": "string",
-              "cwd": "string",
-              "desc": "string",
-              "dir": "string",
-              "env": {},
-              "executable": "boolean",
-              "ext": "string",
-              "file": "string",
-              "group": "string",
-              "icon": "string",
-              "id": "string",
-              "long": "boolean",
-              "mtime": "number",
-              "open": "string",
-              "order": "number",
-              "outputs": "array",
-              "params": "array",
-              "port": "number",
-              "prompt": "string",
-              "root": "string",
-              "running": "null",
-              "shell": "string",
-              "then": "string",
-              "timeout": "number",
-              "title": "string",
-              "type": "string"
-            },
-            {
-              "confirm": "string",
-              "cwd": "string",
-              "desc": "string",
-              "dir": "string",
-              "env": {},
-              "executable": "boolean",
-              "ext": "string",
-              "file": "string",
-              "group": "string",
-              "icon": "string",
-              "id": "string",
-              "long": "boolean",
-              "mtime": "number",
-              "open": "string",
-              "order": "number",
-              "outputs": [
-                "array",
-                "string"
-              ],
-              "params": [
-                "array",
-                {
-                  "choices": "array",
-                  "default": "string",
-                  "desc": "string",
-                  "hasDefault": "boolean",
-                  "name": "string",
-                  "required": "boolean"
-                }
-              ],
-              "port": "number",
-              "prompt": "string",
-              "root": "string",
-              "running": "null",
-              "shell": "string",
-              "then": "string",
-              "timeout": "number",
-              "title": "string",
-              "type": "string"
-            }
-          ]
         }
       ]
     }
@@ -286,27 +187,11 @@
   "POST /api/workspaces/pin (pinned:false → 200)": {
     "status": 200,
     "shape": {
-      "hidden": [
-        "array",
-        "string"
-      ],
       "ok": "boolean",
       "pins": [
         "array",
         "string"
       ]
-    }
-  },
-  "POST /api/workspaces/hide (缺 cwd → 400)": {
-    "status": 400,
-    "shape": {
-      "error": "string"
-    }
-  },
-  "POST /api/workspaces/clear-sessions (缺参 → 400)": {
-    "status": 400,
-    "shape": {
-      "error": "string"
     }
   },
   "POST /api/upload": {
@@ -318,12 +203,6 @@
     }
   },
   "GET /api/file (白名单外 → 404)": {
-    "status": 404,
-    "shape": {
-      "error": "string"
-    }
-  },
-  "GET /api/scripts/file (不在 @output 白名单 → 404)": {
     "status": 404,
     "shape": {
       "error": "string"

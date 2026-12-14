@@ -320,17 +320,15 @@ class _ConnectionCard extends StatelessWidget {
   }
 }
 
-/// Pi 扩展组:高频可管理项在前(Skill / Pi 包),只读查看项在后(MCP / 插件)
+/// Pi 扩展组:高频可管理项在前(Skill),只读查看项在后(MCP / 插件)
 class _ExtensionsCard extends StatelessWidget {
   final _ExtSummary? summary;
   final VoidCallback onOpenSkills;
-  final VoidCallback onOpenPackages;
   final VoidCallback onOpenMcp;
   final VoidCallback onOpenExtensions;
   const _ExtensionsCard({
     required this.summary,
     required this.onOpenSkills,
-    required this.onOpenPackages,
     required this.onOpenMcp,
     required this.onOpenExtensions,
   });
@@ -351,32 +349,6 @@ class _ExtensionsCard extends StatelessWidget {
     final enabled = summary?.skillsEnabled ?? total;
     if (total == 0) return _countText(context, '0 个');
     if (enabled < total) return _countText(context, '$enabled/$total 启用');
-    return _countText(context, '$total 个');
-  }
-
-  Widget? _packagesTrailing(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    final upd = summary?.packagesUpdatable ?? 0;
-    if (upd > 0) {
-      return _statusPill(
-        context,
-        '$upd 个可更新',
-        color: cs.primary,
-        bg: cs.primary.withValues(alpha: 0.13),
-      );
-    }
-    final fails = summary?.packagesFailures ?? 0;
-    if (fails > 0) {
-      return _statusPill(
-        context,
-        '$fails 个异常',
-        color: p.warn,
-        bg: p.warn.withValues(alpha: 0.14),
-      );
-    }
-    final total = summary?.packagesTotal;
-    if (total == null) return null;
     return _countText(context, '$total 个');
   }
 
@@ -421,16 +393,6 @@ class _ExtensionsCard extends StatelessWidget {
           _hairline(context, indent: 52),
           _entryRow(
             context,
-            icon: Icons.inventory_2_outlined,
-            color: cs.primary,
-            title: 'Pi 包管理',
-            subtitle: '已装 npm / git / 本地包与更新',
-            trailing: _packagesTrailing(context),
-            onTap: onOpenPackages,
-          ),
-          _hairline(context, indent: 52),
-          _entryRow(
-            context,
             icon: Icons.extension_outlined,
             title: 'MCP 服务器',
             subtitle: '模型可调用的外部工具服务',
@@ -452,7 +414,7 @@ class _ExtensionsCard extends StatelessWidget {
   }
 }
 
-/// 外观与交互组:明暗模式滑块 + 四套配色主题网格 + 触感反馈开关 + Android 桌面小组件入口
+/// 外观与交互组:明暗模式滑块 + 四套配色主题网格 + 触感反馈/简洁模式开关 + Android 桌面小组件入口
 class _ExperienceCard extends StatelessWidget {
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onModeChanged;
@@ -460,6 +422,8 @@ class _ExperienceCard extends StatelessWidget {
   final ValueChanged<AppColorTheme> onColorThemeChanged;
   final bool haptics;
   final ValueChanged<bool> onHapticsChanged;
+  final bool compact;
+  final ValueChanged<bool> onCompactChanged;
   final bool showDesktopWidget;
   final int widgetCount;
   final VoidCallback onOpenDesktopWidget;
@@ -470,6 +434,8 @@ class _ExperienceCard extends StatelessWidget {
     required this.onColorThemeChanged,
     required this.haptics,
     required this.onHapticsChanged,
+    required this.compact,
+    required this.onCompactChanged,
     required this.showDesktopWidget,
     required this.widgetCount,
     required this.onOpenDesktopWidget,
@@ -766,6 +732,16 @@ class _ExperienceCard extends StatelessWidget {
             value: haptics,
             onChanged: onHapticsChanged,
           ),
+          _hairline(context, indent: 52),
+          _switchRow(
+            context,
+            icon: Icons.visibility_off_outlined,
+            color: compact ? cs.primary : null,
+            title: '简洁模式',
+            subtitle: '隐藏思考与工具过程，只看最终回答',
+            value: compact,
+            onChanged: onCompactChanged,
+          ),
           if (showDesktopWidget) ...[
             _hairline(context, indent: 52),
             _entryRow(
@@ -774,8 +750,8 @@ class _ExperienceCard extends StatelessWidget {
               color: cs.primary,
               title: '桌面小组件与后台',
               subtitle: widgetCount > 0
-                  ? '任务流卡片、通知与保活设置'
-                  : '添加桌面卡片、后台保活与诊断',
+                  ? '极简状态条、通知与保活设置'
+                  : '添加状态条、后台保活与诊断',
               trailing: widgetCount > 0
                   ? _statusPill(
                       context,

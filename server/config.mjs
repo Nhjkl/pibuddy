@@ -13,7 +13,5 @@ export function loadConfig(env = process.env) {
     tempCwd: path.join(os.tmpdir(), "pibuddy-scratch"),
     idleTtlMs: 30 * 60_000, // live 会话 TTL 回收阈值:30 分钟未用且不在跑、无待答决策 → dispose 断流
     sweepIntervalMs: 5 * 60_000,
-    // 快捷按钮总开关:设 1/true 时 /api/scripts/run 一律 403(克隆陌生仓库时的保险闸;改 env 需重启服务)
-    disableScripts: ["1", "true"].includes((env.PIBUDDY_DISABLE_SCRIPTS || "").toLowerCase()),
   };
 }

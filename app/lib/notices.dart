@@ -111,16 +111,9 @@ String encodeSeen(Map<String, int> m) {
   return jsonEncode(m);
 }
 
-/// 站内通知(前台轻提示):由 ChatScreen 消费后置 null。任务完成提醒不走这里
-/// (走通知托盘 notice_ledger.dart);带 sid/cwd 的是可回跳形态,SnackBar 附「查看」动作
-/// 打开该会话(path 可空时回跳退化为按会话 id 匹配)
+/// 站内轻提示(前台操作反馈,如引用上限/提交失败):由 ChatScreen 消费后置 null。
+/// 任务完成与后台待答统一走通知托盘(notice_ledger.dart)与顶栏铃铛
 class AppNotice {
   final String text;
-  final String? sid; // 跳转目标会话 id
-  final String? cwd; // 目标会话所在工作区
-  final String? path; // 会话文件路径(可靠凭据,服务器重启后 id 会失效)
-  const AppNotice(this.text, {this.sid, this.cwd, this.path});
-
-  /// 可回跳:至少要有目标会话 id 与工作区
-  bool get canJump => sid != null && cwd != null;
+  const AppNotice(this.text);
 }

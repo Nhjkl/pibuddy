@@ -1,31 +1,10 @@
 part of 'chat_controller.dart';
 
 /// 命令面(类本体只留状态字段与生命周期):启动/设置应用、会话与工作区切换、发送链
-/// (外部派活/终止/撤回)、草稿与引用、skill 联想、模型/思考/显示开关、项目快捷按钮。
+/// (外部派活/终止/撤回)、草稿与引用、skill 联想、模型/思考/显示开关。
 /// send()/useSession()/refresh()/pickModel()/pickThink()/unqueue() 留在类本体:测试要 override
 /// 它们,或经 dynamic / 不 import chat_controller.dart 直接调用,看不见 extension
 extension ChatCommands on ChatController {
-  Future<void> _refreshScripts({bool force = false}) async {
-    final a = api;
-    if (a == null || _disposed) return;
-    await scripts.refresh(a, _cwd, force: force);
-  }
-
-  /// 空态 chip / 「+」菜单:把预置提示词发进当前会话,让 AI 按规范生成按钮
-  Future<void> generateScripts({bool regenerate = false}) async {
-    if (busy || api == null) return;
-    final p = regenerate
-        ? scriptsRegeneratePrompt(scripts.scripts.map((s) => s.title))
-        : scriptsGeneratePrompt;
-    await _sendPrompt(p);
-  }
-
-  /// 填入输入框并发送(走普通消息接口:可见、可插话、记入会话)
-  Future<void> _sendPrompt(String text) async {
-    input.text = text;
-    await send();
-  }
-
   void error(String text) {
     ErrorLog.add(text);
     busy = false;
@@ -39,14 +18,6 @@ extension ChatCommands on ChatController {
     ErrorLog.add(text);
     transcript.addError(text);
     _notify();
-  }
-
-  /// 简洁模式开关:隐藏中间过程只看最终回答;prefs 持久化
-  /// (入口在输入栏 + 菜单的会话组,不占顶栏键)
-  Future<void> toggleCompact() async {
-    settings.compact = !settings.compact;
-    refresh();
-    await Store.instance.setBool(K.compact, settings.compact);
   }
 
   // ---- startup ----
@@ -217,7 +188,6 @@ extension ChatCommands on ChatController {
     );
     unawaited(ledger.ensureLoaded());
     ledger.watch();
-    _refreshScripts();
     if (cwdChanged) {
       // 只改了工作目录:当前会话还属于旧目录,按新目录恢复现场(设置页已保存)
       await switchWorkspace(settings.cwd, persist: false);
@@ -450,7 +420,6 @@ TextFormField(
     if (fresh || skillsLoading) return;
     skillsLoading = true;
     _notify();
-    unawaited(ensureSkillUsage());
     try {
       final r = await api!.get('/api/skills', {'cwd': _cwd});
       if (_disposed) return;
@@ -475,26 +444,6 @@ TextFormField(
   /// skill 启停后(SSE skills_changed)作废缓存:下一次 ensureSkills 必重拉
   void invalidateSkills() {
     skillsAt = null;
-  }
-
-  /// 用量是附加信息:失败静默,面板照常按本机偏好(置顶/本机最近)排序;旧服务端没这个路由也一样
-  Future<void> ensureSkillUsage() async {
-    if (api == null) return;
-    final fresh =
-        skillUsageAt != null &&
-        DateTime.now().difference(skillUsageAt!) < const Duration(seconds: 60);
-    if (fresh) return;
-    skillUsageAt = DateTime.now(); // 先记时间:失败也要等下个 TTL 再试,别每次按键都打
-    try {
-      final r = await api!.get('/api/skills/usage', {'cwd': _cwd});
-      if (_disposed) return;
-      final list = [
-        for (final u in (r['usage'] as List? ?? const []))
-          if (u is Map) SkillUsage.fromJson(Map<String, dynamic>.from(u)),
-      ];
-      skillUsage = {for (final u in list) u.key: u};
-      SkillPrefs.instance.setUsage(list); // 排序在 SkillPrefs 里,和置顶/本机最近合并考虑
-    } catch (_) {}
   }
 
   void selectSkill(SkillInfo s) {
@@ -525,7 +474,6 @@ TextFormField(
     sessionName = temp ? '临时会话' : '新会话';
     this.temp = temp;
     openCwd = null;
-    _refreshScripts(); // 临时/常规会话 cwd 不同,按钮跟着换
     // 会话态的模型/思考随会话结束;最近选择暂存到 pending,否则残留的 curModel
     // 会遮住新选择(chip 与弹层高亮都读 curModel ?? pending),看起来像点了没反应
     pendingModel ??= curModel;
@@ -571,7 +519,6 @@ TextFormField(
     busy = false;
     _appliedCwd = cwd;
     _touchCwd(cwd);
-    _refreshScripts();
     _notify();
     if (persist) unawaited(_persistProfile());
     await _restoreLastSession(cwd);
@@ -581,17 +528,6 @@ TextFormField(
     recentCwds = [cwd, ...recentCwds.where((x) => x != cwd)];
     if (recentCwds.length > ServerProfile.kMaxRecent) {
       recentCwds.removeRange(ServerProfile.kMaxRecent, recentCwds.length);
-    }
-  }
-
-  /// 彻底删除工作区后抹掉客户端记忆:cwd 留在 recentCwds/lastSession 时,
-  /// 工作区列表的 recent 兜底会让删干净的目录又以空条目回到「最近」
-  void forgetWorkspace(String cwd) {
-    final had = recentCwds.remove(cwd);
-    final hadLast = lastSession.remove(cwd) != null;
-    if (had || hadLast) {
-      unawaited(_persistProfile());
-      _notify();
     }
   }
 

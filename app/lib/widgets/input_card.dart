@@ -1,20 +1,18 @@
 // 输入卡外壳:自上而下路径条 / skill tag / 排队 / 输入框 / 底行,用量条浮在顶边
 part of 'input_bar.dart';
 
-/// 输入卡本体:内容竖排成列;顶边用量条与右上角小数字是 Stack 上的浮层,
-/// 显隐由 ctxPct 是否为 null 决定(无快照或窗口未知时整块不占位)
+/// 输入卡本体:内容竖排成列;顶边用量条是 Stack 上的浮层,
+/// 显隐由 ctxPct 是否为 null 决定(低于 60% 或窗口未知时整块不占位)
 class _InputCard extends StatelessWidget {
   final ChatController c;
-  final double? ctxPct; // 已用 / 窗口,0–1;null = 用量条整块隐藏
+  final double? ctxPct; // 已用 / 窗口,≥60% 才传入;null = 隐藏
   final String modelLabel; // 模型 chip 文字:模型名 + 思考档
   final VoidCallback onModelTap; // 点模型 chip → 模型 / 思考等级弹层
-  final VoidCallback onCtxTap; // 点右上角小数字 → 用量明细
   const _InputCard(
     this.c, {
     required this.ctxPct,
     required this.modelLabel,
     required this.onModelTap,
-    required this.onCtxTap,
   });
 
   @override
@@ -39,9 +37,8 @@ class _InputCard extends StatelessWidget {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // 顶部路径条:当前工作区常驻可见,是工作区/历史树的唯一入口(C 方案);
-              // 右上角有用量小数字时让出顶部空间
-              _PathBar(c, ctxTop: pct != null),
+              // 顶部路径条:当前工作区常驻可见,点按打开工作区/历史树
+              _PathBar(c),
               _SkillTag(c),
               if (c.pendingQ.isNotEmpty) _QueueStrip(c),
               _InputField(c),
@@ -49,7 +46,6 @@ class _InputCard extends StatelessWidget {
             ],
           ),
           if (pct != null) _CtxBar(pct),
-          if (pct != null) _CtxPctBadge(pct, onTap: onCtxTap),
         ],
       ),
     );

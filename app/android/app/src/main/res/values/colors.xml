@@ -4,7 +4,7 @@
     <!-- 冷启动底色:对齐 app/lib/tokens.dart deepSpace 浅色 bgGradient 中段,避免启动页 → Flutter 首帧闪一下 -->
     <color name="launch_bg">#EEF1F8</color>
 
-    <!-- 默认桌面小组件配色(浅色「静谧深空」:对齐 app/lib/tokens.dart deepSpace light,供预览与缺省回退) -->
+    <!-- 桌面小组件配色(浅色:跟随系统亮/暗模式自动切换) -->
     <color name="widget_surface">#F7F4F6FB</color>
     <color name="widget_surface_ask_top">#F7FEF4E4</color>
     <color name="widget_surface_run_top">#F7E9F4FC</color>
@@ -25,41 +25,6 @@
     <color name="widget_status_offline">#525E73</color>
     <color name="widget_status_offline_bg">#14111827</color>
 
-    <!-- 推荐项(高亮主胶囊)与普通项(次胶囊)含按压态 -->
-    <color name="widget_accent">#146696</color>
-    <color name="widget_accent_fill">#24146696</color>
-    <color name="widget_accent_fill_pressed">#3D146696</color>
-    <color name="widget_accent_stroke">#59146696</color>
-    <color name="widget_accent_ink">#0C4A6E</color>
-
-    <color name="widget_opt_bg">#FFE8EEF7</color>
-    <color name="widget_opt_bg_pressed">#FFD9E3F0</color>
-    <color name="widget_opt_stroke">#22111827</color>
-
-    <color name="widget_chip_bg">#0F111827</color>
-    <color name="widget_chip_bg_pressed">#1C111827</color>
-    <color name="widget_chip_stroke">#1F111827</color>
     <color name="widget_icon_btn_bg">#0F111827</color>
     <color name="widget_icon_btn_pressed">#1F111827</color>
-    <color name="widget_add_btn_bg">#1C146696</color>
-    <color name="widget_add_btn_pressed">#33146696</color>
-
-    <!-- 列表行语义柔和底 -->
-    <color name="widget_row_ask_bg">#1AA34A08</color>
-    <color name="widget_row_ask_pressed">#2EA34A08</color>
-    <color name="widget_row_run_bg">#17146696</color>
-    <color name="widget_row_run_pressed">#2B146696</color>
-    <color name="widget_row_recent_bg">#0D111827</color>
-    <color name="widget_row_recent_pressed">#1A111827</color>
-
-    <!-- 运行中实时工具胶囊 & 浮层抓手 -->
-    <color name="widget_tool_bg">#1A0E7064</color>
-    <color name="widget_tool_ink">#0B665A</color>
-    <color name="widget_handle">#33111827</color>
-
-    <!-- 「确认停止?」按钮(危险动作)配色 -->
-    <color name="widget_danger">#B41F1F</color>
-    <color name="widget_danger_fill">#1CBF2424</color>
-    <color name="widget_danger_fill_pressed">#33BF2424</color>
-    <color name="widget_danger_stroke">#45BF2424</color>
 </resources>

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// 决策卡与快捷按钮的后台提醒,单一产线:全部经 MethodChannel(pibuddy/widget)落到
+/// 决策卡的后台提醒,单一产线:全部经 MethodChannel(pibuddy/widget)落到
 /// 原生 AskNotifier(Android),不再引入 flutter_local_notifications。
 /// 初始化/发送失败一律静默;通知点击主体走 pibuddy:// 深链(deeplink.dart),不经这里。
 class Notifier {
@@ -65,19 +65,5 @@ class Notifier {
     try {
       await _widgetCh.invokeMethod<void>('cancelAskNotification', sessionKey);
     } catch (_) {}
-  }
-
-  /// 项目快捷按钮运行结束的后台提醒(app 在前台时不打扰,由界面 toast 承担);
-  /// 不路由会话,点开 App 后顶部浮条/运行卡即是结果
-  static void showRunDone({required String title, required String body}) {
-    if (!_androidReady ||
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      return;
-    }
-    unawaited(
-      _widgetCh
-          .invokeMethod<void>('showRunDone', {'title': title, 'body': body})
-          .catchError((Object _) {}),
-    );
   }
 }

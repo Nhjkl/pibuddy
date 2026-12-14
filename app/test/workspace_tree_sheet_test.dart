@@ -16,17 +16,11 @@ class _FakeApi extends Api {
   _FakeApi(super.s);
 
   List<String> pinList = ['/home/u/proj-b'];
-  List<String> hiddenList = [];
   final pinCalls = <Map<String, dynamic>>[];
-  final hideCalls = <Map<String, dynamic>>[];
-  final clearCalls = <Map<String, dynamic>>[];
   final renameCalls = <Map<String, dynamic>>[];
   final openCalls = <Map<String, dynamic>>[];
   final deleteCalls = <String>[];
   final failDelete = <String>{}; // 命中即抛:删失败的用例用
-  final Set<String> purged = {};
-  int clearDeleted = 3;
-  int clearSkipped = 0;
 
   static Map<String, dynamic> ws(
     String cwd,
@@ -92,16 +86,13 @@ class _FakeApi extends Api {
     Duration timeout = const Duration(seconds: 10),
   ]) async {
     if (path == '/api/workspaces') {
-      // 模拟服务端:按 hidden 过滤,逐项标 pinned
       final visible = [
         for (final w in _workspaces)
-          if (!hiddenList.contains(w['cwd']) && !purged.contains(w['cwd']))
-            Map<String, dynamic>.of(w)..['pinned'] = pinList.contains(w['cwd']),
+          Map<String, dynamic>.of(w)..['pinned'] = pinList.contains(w['cwd']),
       ];
       return {
         'home': '/home/u',
         'pins': pinList,
-        'hidden': hiddenList,
         'workspaces': visible,
       };
     }
@@ -128,26 +119,7 @@ class _FakeApi extends Api {
       } else {
         pinList = pinList.where((p) => p != cwd).toList();
       }
-      return {'ok': true, 'pins': pinList, 'hidden': hiddenList};
-    }
-    if (path == '/api/workspaces/hide') {
-      hideCalls.add(body);
-      final list = (body['cwds'] as List).cast<String>();
-      if (body['hidden'] == false) {
-        hiddenList = hiddenList.where((c) => !list.contains(c)).toList();
-      } else {
-        hiddenList = [
-          ...hiddenList,
-          ...list.where((c) => !hiddenList.contains(c)),
-        ];
-        pinList = pinList.where((p) => !list.contains(p)).toList();
-      }
-      return {'ok': true, 'pins': pinList, 'hidden': hiddenList};
-    }
-    if (path == '/api/workspaces/clear-sessions') {
-      clearCalls.add(body);
-      purged.addAll((body['cwds'] as List).cast<String>());
-      return {'ok': true, 'deleted': clearDeleted, 'skipped': clearSkipped};
+      return {'ok': true, 'pins': pinList};
     }
     if (path == '/api/sessions') {
       openCalls.add(body);
@@ -382,36 +354,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('左滑工作区:移除对话框,仅隐藏记录 → 行消失并进已隐藏段;恢复后回来', (tester) async {
-    final (_, api) = await pump(tester);
-    await open(tester);
-    await settle(tester);
-    expect(find.textContaining('已隐藏'), findsNothing);
-    await tester.drag(
-      find.byKey(const ValueKey('ws-/home/u/deep/new-cwd')),
-      const Offset(-400, 0),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('移除「new-cwd」'), findsOneWidget);
-    await tester.tap(find.text('仅隐藏记录'));
-    await tester.pumpAndSettle();
-    expect(api.hideCalls.single['cwds'], ['/home/u/deep/new-cwd']);
-    expect(api.hideCalls.single['hidden'], true);
-    expect(find.text('new-cwd'), findsNothing);
-    expect(find.text('已隐藏 (1)'), findsOneWidget);
-
-    await tester.tap(find.text('已隐藏 (1)'));
-    await tester.pumpAndSettle();
-    expect(find.text('new-cwd'), findsOneWidget);
-    await tester.tap(find.text('恢复'));
-    await tester.pumpAndSettle();
-    expect(api.hideCalls.last['hidden'], false);
-    expect(find.textContaining('已隐藏'), findsNothing);
-    expect(find.text('new-cwd'), findsOneWidget); // 回到树里
-    await close(tester);
-  });
-
-  testWidgets('工作区行没有「切换到此工作区」入口:长按非当前工作区只有置顶/移除', (tester) async {
+  testWidgets('工作区行没有「切换到此工作区」入口:长按非当前工作区只有置顶', (tester) async {
     await pump(tester);
     await open(tester);
     await settle(tester);
@@ -420,78 +363,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('切换到此工作区'), findsNothing);
     expect(find.text('取消置顶'), findsOneWidget); // proj-b 已置顶
-    expect(find.text('移除…'), findsOneWidget);
+    expect(find.text('移除…'), findsNothing);
     await tester.tapAt(const Offset(10, 10)); // 点遮罩关菜单
     await tester.pumpAndSettle();
     await close(tester);
   });
 
-  testWidgets('多选删除:菜单进多选 → 勾选/全选 → 删除 → 逐个 DELETE → 行消失并退出多选', (tester) async {
-    final (_, api) = await pump(tester);
-    await open(tester);
-    await settle(tester);
-
-    await tester.longPress(find.text('发版流程'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('多选'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选 1 个会话'), findsOneWidget);
-    expect(find.text('删除 (1)'), findsOneWidget);
-    expect(find.text('添加工作区'), findsNothing);
-
-    // 运行中的不可选
-    await tester.tap(find.text('登录页调试'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选 1 个会话'), findsOneWidget);
-    expect(find.text('运行中'), findsOneWidget);
-
-    // 多选态下点工作区卡仍是展开/收起(缓存跨用例留存,proj-b 可能已展开)
-    final wasOpen = find.text('路由重构').evaluate().isNotEmpty;
-    await tester.tap(find.text('proj-b'));
-    await tester.pumpAndSettle();
-    expect(find.text('路由重构').evaluate().isNotEmpty, !wasOpen);
-    if (wasOpen) {
-      await tester.tap(find.text('proj-b'));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.text('路由重构'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选 2 个会话'), findsOneWidget);
-
-    // 全选 = 已加载的全部非运行中会话(a2 + b1 + b2 + 临时 t1)
-    await tester.tap(find.text('全选'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选 4 个会话'), findsOneWidget);
-    expect(find.text('取消全选'), findsOneWidget);
-    await tester.tap(find.text('取消全选'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选 0 个会话'), findsOneWidget);
-    expect(find.text('删除 (0)'), findsNothing);
-
-    // 重新勾两条后删除
-    await tester.tap(find.text('发版流程'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('路由重构'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除 (2)'));
-    await tester.pumpAndSettle();
-    expect(find.text('删除 2 个会话?'), findsOneWidget);
-    await tester.tap(find.text('删除'));
-    await settleConfirm(tester);
-    expect(
-      api.deleteCalls,
-      unorderedEquals([
-        '/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a',
-        '/api/sessions/b1?file=1&cwd=%2Fhome%2Fu%2Fproj-b',
-      ]),
-    );
-    expect(find.text('发版流程'), findsNothing);
-    expect(find.text('路由重构'), findsNothing);
-    expect(find.text('登录页 UI'), findsOneWidget); // 未选的不动
-    expect(find.text('登录页调试'), findsOneWidget);
-    expect(find.text('添加工作区'), findsOneWidget); // 已退出多选
-    await close(tester);
-  });
   testWidgets('单删:确认后发 DELETE,行移除;失败则行保留并 toast', (tester) async {
     final (_, api) = await pump(tester);
     await open(tester);

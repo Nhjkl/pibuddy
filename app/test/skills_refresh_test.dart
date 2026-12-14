@@ -31,7 +31,6 @@ void main() {
     c.invalidateSkills();
     await c.ensureSkills();
     expect(skillGets(), 2);
-    expect(api.gets.where((g) => g == '/api/skills/usage'), hasLength(1), reason: '用量走独立 TTL:启停 skill 不重拉用量');
   });
 
   test('全局 SSE skills_changed → 联想列表重拉(不管 60s TTL)', () async {

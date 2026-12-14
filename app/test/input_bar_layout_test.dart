@@ -48,36 +48,53 @@ void main() {
     );
   });
 
-  testWidgets('顶边用量条 + 右上角小数字,点数字直开用量明细', (tester) async {
+  testWidgets('上下文用量条 ≥60% 才亮且不显示常驻百分比,用量明细从模型弹层打开', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
-    // ctxUsed = input+cacheRead+cacheWrite+output = 130k,窗口 200k → 65%
     c.curModel = 'kimi/kimi-k2';
     c.modelCw['kimi/kimi-k2'] = 200000;
+    c.thinkLevels = ['minimal', 'high'];
+    c.curThink = 'low';
+    // 50% (100k / 200k) < 60%:用量条静默隐藏
     c.items.add(
       AssistantMsg()
         ..streaming = false
-        ..usage = {
-          'input': 80000,
-          'cacheRead': 40000,
-          'cacheWrite': 8000,
-          'output': 2000,
-        },
+        ..usage = {'input': 90000, 'cacheRead': 8000, 'cacheWrite': 0, 'output': 2000},
     );
-    c.thinkLevels = ['minimal', 'high'];
-    c.curThink = 'low';
-    // 明细层是固定高度底部弹层,默认 600px 测试面会溢出,给个真机比例
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InputBar(c))));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(listenable: c, builder: (_, _) => InputBar(c)),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('ctx-bar')), findsNothing);
+    expect(find.textContaining('%'), findsNothing);
+
+    // 65% (130k / 200k) ≥ 60%:顶边细条亮起,仍无常驻百分比小字
+    (c.items.single as AssistantMsg).usage = {
+      'input': 80000,
+      'cacheRead': 40000,
+      'cacheWrite': 8000,
+      'output': 2000,
+    };
+    c.refresh();
+    await tester.pump();
     expect(find.byKey(const ValueKey('ctx-bar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('ctx-pct')), findsOneWidget);
-    expect(find.text('65%'), findsOneWidget);
-    // 点小数字 → 直接开用量明细层,不再绕模型弹层
+    expect(find.textContaining('%'), findsNothing);
+
+    // 点模型 chip → 弹层顶部点击用量摘要 → 打开用量明细
+    addTearDown(() => LayerGuard.end('modelSheet'));
     addTearDown(() => LayerGuard.end('ctxSheet'));
-    await tester.tap(find.text('65%'));
+    await tester.tap(find.textContaining('思:低'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('上下文用量明细'));
     await tester.pumpAndSettle();
     expect(find.textContaining('上下文窗口'), findsOneWidget);
   });

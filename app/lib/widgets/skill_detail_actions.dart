@@ -94,21 +94,10 @@ extension on _SkillDetailSheetState {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '来自包 ${s.package}:改内容请升级包;不想用就用列表里的开关;pi remove 可卸载整个包。',
+              '来自包 ${s.package}:改内容请升级包;不想用就用列表里的开关;终端 pi remove 可卸载整个包。',
               style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: cs.onSurfaceVariant),
             ),
           ),
-          if (widget.onOpenPackages != null) ...[
-            const SizedBox(width: 6),
-            TextButton(
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-              onPressed: () {
-                Navigator.pop(context);
-                widget.onOpenPackages!();
-              },
-              child: const Text('管理包'),
-            ),
-          ],
         ],
       ),
     );

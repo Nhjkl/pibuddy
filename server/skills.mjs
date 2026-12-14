@@ -12,7 +12,6 @@ import path from "node:path";
 import { DefaultPackageManager, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
 import { createTtlCache } from "./concurrency.mjs";
-import { skillUsageFor } from "./skill_usage.mjs";
 import { isProjectTrusted, trustProject } from "./trust.mjs";
 import { safeReal, backup, localStamp, settingsFileFor } from "./fsutil.mjs";
 import { makeSettings } from "./resource_env.mjs";
@@ -178,7 +177,6 @@ function moveToTrash(src, trashDir) {
 // 返回 handle(req, res, url):命中 /api/skills* 回包并返回 true。缓存与在途表按实例持有(可测、可多实例)
 export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = () => {} }) {
   const cache = createTtlCache(SKILL_TTL); // 解析失败不落缓存,调用方退回纯文件扫描
-  const usageScanners = new Map(); // agentDir -> 扫描器(每文件偏移是状态,按 agentDir 各一份;测试会换目录)
 
   async function resolveAll(cwd, agentDir, { project = true, trusted = true } = {}) {
     // 全局视角(忽略项目设置)用 agentDir 当 cwd:那里没有 .pi/settings.json 也未被信任,项目层即为空
@@ -402,7 +400,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     const found = await findItem(cwd, p);
     if (!found.item) return found;
     const { item } = found;
-    if (item.origin === "package") return { code: 400, error: "包内 skill 不能删:用开关禁用,或 pi remove 卸载整个包" };
+    if (item.origin === "package") return { code: 400, error: "包内 skill 不能删:用开关禁用,或在终端 pi remove 卸载整个包" };
     const isDirSkill = path.basename(item.path) === "SKILL.md";
     if (isDirSkill && isSkillRoot(item.dir, cwd, getAgentDir())) return { code: 400, error: "这是发现根目录,不能删除" };
     const target = isDirSkill ? item.dir : item.path;
@@ -436,13 +434,8 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
       return true;
     }
     if (url.pathname === "/api/skills/usage" && req.method === "GET") {
-      // 用量是附加信息:扫不动也不该拖垮列表,失败回空数组
-      try {
-        const r = await skillUsageFor(getAgentDir(), usageScanners).scan({ force: url.searchParams.get("fresh") === "1" });
-        send(res, 200, r);
-      } catch (e) {
-        send(res, 200, { usage: [], files: 0, ms: 0, error: `扫描失败:${e?.message ?? e}` });
-      }
+      // 已下线:客户端若仍请求只回空,不扫描
+      send(res, 200, { usage: [], files: 0, ms: 0 });
       return true;
     }
     if (url.pathname === "/api/skills/trust" && req.method === "POST") {

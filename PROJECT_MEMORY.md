@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-13, 当前版本 v1.2.115。本文只写两样东西:看代码不易看出的机制,和变更史。定位/运行/API 表在 README.md,工作约定在 CLAUDE.md。
+> 最后更新: 2026-12-14, 当前版本 v1.2.134。本文只写两样东西:看代码不易看出的机制,和变更史。定位/运行/API 表在 README.md,工作约定在 CLAUDE.md。
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
@@ -8,8 +8,8 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - Flutter: `/home/sean/.local/share/mise/installs/flutter/3.50.1/bin/flutter`
 
 ## 目录
-- `server/*.mjs`:一域一文件,各自头注释说明职责;`index.mjs` 只是组装根。`project_scripts.mjs` 是快捷按钮的纯函数+runner。测试 `npm test`(源码守卫 + 行为 + 对运行中服务的契约快照 `test/contract_shapes.mjs`,`CONTRACT_UPDATE=1` 重生成)
-- `app/lib/`: `chat_controller.dart`(ChangeNotifier 门面:命令链/transcript reducer/决策卡)、`session_link.dart`(会话 SSE 生命周期)、`notice_ledger.dart`(通知托盘/未读账本/后台决策卡/全局流)、`api.dart`、`models.dart`、`scripts.dart`、`tokens.dart`(T.* 设计令牌)、`widgets/`
+- `server/*.mjs`:一域一文件,各自头注释说明职责;`index.mjs` 只是组装根。测试 `npm test`(源码守卫 + 行为);契约快照 `test/contract_shapes.mjs` 不在 npm test 的 glob 内,要单独跑 `node --test test/contract_shapes.mjs`(服务不可达则 SKIP,`CONTRACT_UPDATE=1` 重生成)
+- `app/lib/`: `chat_controller.dart`(ChangeNotifier 门面:命令链/transcript reducer/决策卡)、`session_link.dart`(会话 SSE 生命周期)、`notice_ledger.dart`(通知托盘/未读账本/后台决策卡/全局流)、`api.dart`、`models.dart`、`tokens.dart`(T.* 设计令牌)、`widgets/`
 - `app/test/`: widget/单元测试,`flutter test` 全绿才算完
 
 ## 核心机制(易忘)
@@ -37,6 +37,7 @@ Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK �
 - `main.dart.js` 被 python http.server 无 Cache-Control 地启发式缓存,改完代码重截会拿到旧包:每个构建换一个端口 = 新 origin(`APP_PORT`),字体缓存仍共享;localStorage 注入键是 `flutter.<key>`(SharedPreferences 前缀)
 
 ## 近期已交付
+- (v1.2.134) 极简瘦身(用户以「崇尚极简的产品经理」视角逐题采访后拍板,4 批):**服务端**删 `/api/scripts*`(project-scripts 快捷按钮服务端:project_scripts.mjs + scripts_routes)、`/api/workspaces/hide`、`/api/workspaces/clear-sessions`、`/api/extensions/update`;**App** 删 ScriptController/script_button/script_*_sheet/scripts.dart/ScriptRunsPill(▷ 钮与「让 AI 生成」入口一并去掉),工作区弹层改长按菜单(置顶 / 清空会话),SkillManagePage 删「检查更新」;**小组件**从 4×4 任务流卡片 + 派活浮层(QuickAskActivity/QuickPromptActivity/PiBuddyWidgetService/WidgetTheme + 348 个 wt_* drawable + gen_widget_themes.py)砍成 4×1/4×2 极简状态条(运行中/待决策/空闲离线三态,点击直达会话),删 `WidgetSync.syncTheme` 与原生 syncTheme 通道,不再随 App 配色主题变化、只跟系统深浅色;桌面小组件页文案同步。验证:analyze 0 err/warn,flutter test 281,server npm test 62 + 契约快照对 8799 隔离实例重建(23 探针)。APK 9.7M→9.3M。删 `/api/workspaces/hide` 的同时保留 `GET /api/workspaces` 的 `hidden[]` 字段(兼容旧客户端),长期可一并去掉
 
 - (未发版) 四套配色主题(深浅各一):`AppColorTheme` 枚举 `deep_space 静谧深空`(默认,原蓝灰)/ `graphite 石墨信号`(中性灰 + 信号橙)/ `celadon 松烟青瓷`(墨松绿 + 玉青)/ `atelier 工坊纸墨`(暖棉纸 + 普鲁士蓝),与 `appThemeMode` 并列为全局 `ValueNotifier`,`MaterialApp` 用 `PiBuddyApp.themeFor(colorTheme, brightness)` 生成 theme/darkTheme;`Palette.of(brightness, colorTheme)` / `SchemeTones.of(...)` 按 `(brightness, colorTheme)` 做 const 查表(`Map<(Brightness, AppColorTheme), …>`),lib 内其余文件仍只读 `context.palette` / `T.*`;持久化 `K.colorTheme`(`colorThemeKey`/`parseColorTheme`,未知值回退深空);设置页「外观与交互」新增 4 格色卡(`_colorThemeGrid`)。**桌面小组件与原生浮层同步**:`app/lib/widget_sync.dart` 切主题/切明暗都走 `syncTheme`(按 `(colorTheme, themeMode)` 去重)→ `MainActivity` 方法通道 `syncTheme` → `WidgetStore.saveTheme` + `PiBuddyWidgetProvider.updateAll`;Android 侧 `WidgetTheme.kt`(`WidgetThemePack` 29 drawable + 11 color 字段,12 个包 = 4 配色 × dark/light/system)由 `app/android/scripts/gen_widget_themes.py` 生成(`values/widget_themes_colors.xml` + `values-night/` + 348 个 `drawable/wt_*.xml`,内含 8 组色板 WCAG 断言,改色改脚本重跑,不手改 wt_* 文件);`system` 模式的色值是 values/values-night 配对资源,`setTextColorRes` 在 API 31+ 走 `RemoteViews.setColor(viewId, "setTextColor", colorRes)` 让桌面切深浅时自动重解,以下用 `context.getColor`;provider 的 `applyChrome` 每次 render 绑定与状态无关的 chrome(标题/副标题/胶囊/按钮/计时器),`QuickAskActivity`/`QuickPromptActivity` 用 `WidgetTheme.resolve(this)` 染底/把手/标题/状态点。测试坑:`settings_screen_test` 曾把未 mock 的 LAN IP 当第二台服务器,靠 `_AboutCard` 的转圈落在 `cacheExtent` 内偶然拖住 `pumpAndSettle` 到 10s 超时过期,色卡一加高就露馅——多服务器用例必须两台都起 `FakeServer`
 - (v1.2.132) 主题体验打磨:① 设置页四张主题卡片改为「卡片即预览」——整张卡用该主题自己的 `Palette.of(brightness, theme).bgGradient` 铺底,上面画右上用户气泡色条(`bubbleGradient`)与左下「accent 状态点 + 两行 ink 色线」,标题/标签用 `SchemeTones.of(...).ink/inkMuted`,选中态用该主题 `accent` 描边 1.5 + 勾,未选中 `tones.outline`;**不能借当前主题的 primary**——每张卡要说明「选了以后长什么样」;`Semantics(button, selected, excludeSemantics, label)` 补读屏;四套主题按当前深浅模式各自出图(`settings_sections.dart` `_colorThemeTile/_themePreview`)。② Android 冷启动:新增 `color/launch_bg`(浅 #EEF1F8 / 夜 #0D111C,对齐 deepSpace bgGradient 中段),`drawable/`、`drawable-v21/launch_background.xml` 改用它,新增 `values-v31`、`values-night-v31/styles.xml` 显式 `windowSplashScreenBackground`,消除夜间的黑→藏青闪屏;原生层只认系统深浅,不认用户选的配色。③ 输入框占位改全角标点「输入消息，/ 调用技能，Shift+Enter 换行」。浏览器截图管线见 PROJECT_MEMORY 的 E2E 技巧。

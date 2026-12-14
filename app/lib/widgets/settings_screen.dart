@@ -15,7 +15,6 @@ import '../util.dart';
 import '../widget_sync.dart';
 import 'dialogs.dart';
 import 'log_screen.dart';
-import 'package_manage_page.dart';
 import 'skill_manage_page.dart';
 
 part 'asset_list_page.dart';
@@ -238,12 +237,10 @@ Widget _footer(BuildContext context, String text) => Center(
 class SettingsScreen extends StatefulWidget {
   final Settings settings;
   final void Function(String prompt)? onPrefill; // Skill 管理「交给 AI」的落点(聊天输入框)
-  final Stream<Map<String, dynamic>>? packageProgress; // 全局 SSE 转发的包更新进度流
   const SettingsScreen({
     super.key,
     required this.settings,
     this.onPrefill,
-    this.packageProgress,
   });
 
   /// 清空设置页「Pi 扩展」摘要内存缓存(测试隔离用)
@@ -446,7 +443,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _mode = m);
     appThemeMode.value = m;
     await Store.instance.setString(K.themeMode, themeModeKey(m));
-    WidgetSync.syncTheme(colorTheme: _colorTheme, themeMode: m);
   }
 
   Future<void> _setColorTheme(AppColorTheme t) async {
@@ -455,13 +451,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _colorTheme = t);
     appColorTheme.value = t;
     await Store.instance.setString(K.colorTheme, colorThemeKey(t));
-    WidgetSync.syncTheme(colorTheme: t, themeMode: _mode);
   }
 
   Future<void> _toggleHaptics(bool v) async {
     Haptics.enabled = v;
     if (v) Haptics.light();
     await Store.instance.setString(K.haptics, v ? 'on' : 'off');
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleCompact(bool v) async {
+    Haptics.light();
+    widget.settings.compact = v;
+    await Store.instance.setBool(K.compact, v);
     if (mounted) setState(() {});
   }
 
@@ -511,30 +513,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (_) => SkillManagePage(
           settings: widget.settings,
           onPrefill: widget.onPrefill,
-          onOpenPackages: () => _openPackages(context),
-        ),
-      ),
-    );
-    if (mounted) unawaited(_loadExtSummary(force: true));
-  }
-
-  // Pi 包管理页:列表、检查更新、单包/全部更新与进度回显
-  Future<void> _openPackages(BuildContext context) async {
-    final key = _ExtSummaryCache.keyOf(widget.settings);
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PackageManagePage(
-          settings: widget.settings,
-          progressStream: widget.packageProgress,
-          onUpdatesChecked: (n) {
-            final updated = _ExtSummaryCache.setPackagesUpdatable(key, n);
-            if (mounted && _ExtSummaryCache.keyOf(widget.settings) == key) {
-              setState(
-                () => _summary = updated ?? _summary?.withPackagesUpdatable(n),
-              );
-            }
-          },
         ),
       ),
     );
@@ -614,7 +592,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _ExtensionsCard(
                 summary: _summary,
                 onOpenSkills: () => _openSkills(context),
-                onOpenPackages: () => _openPackages(context),
                 onOpenMcp: () => _openMcp(context),
                 onOpenExtensions: () => _openExtensions(context),
               ),
@@ -626,6 +603,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onColorThemeChanged: _setColorTheme,
                 haptics: Haptics.enabled,
                 onHapticsChanged: _toggleHaptics,
+                compact: widget.settings.compact,
+                onCompactChanged: _toggleCompact,
                 showDesktopWidget: _isAndroid,
                 widgetCount: _widgetCount,
                 onOpenDesktopWidget: _openDesktopWidget,

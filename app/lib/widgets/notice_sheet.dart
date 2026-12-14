@@ -5,25 +5,37 @@ import '../notices.dart';
 import '../tokens.dart';
 import '../util.dart';
 
-/// 铃铛图标 + 未读数字角标(数字变化时轻微回弹一下;系统减少动画时静止)
+/// 铃铛图标 + 未读数字角标(数字变化时轻微回弹一下;系统减少动画时静止)。
+/// [urgent] 为真表示存在后台待答决策卡,角标与铃铛走琥珀警示色
 class NoticeBell extends StatelessWidget {
   final int count;
-  const NoticeBell({super.key, required this.count});
+  final bool urgent;
+  const NoticeBell({super.key, required this.count, this.urgent = false});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
     final reduce = reduceMotion(context);
     final label = count > 99 ? '99+' : '$count';
+    final badgeBg = urgent ? p.warn : cs.error;
+    final badgeFg = urgent
+        ? (cs.brightness == Brightness.dark ? cs.surface : Colors.white)
+        : cs.onError;
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        const Icon(Icons.notifications_outlined),
+        Icon(
+          urgent
+              ? Icons.notifications_active_outlined
+              : Icons.notifications_outlined,
+          color: urgent ? p.warn : null,
+        ),
         Positioned(
           top: -5,
           right: -7,
           child: TweenAnimationBuilder<double>(
-            key: ValueKey(count), // 计数变化即重放一次弹跳
+            key: ValueKey('$count|$urgent'), // 计数或紧急态变化即重放一次弹跳
             tween: Tween(begin: reduce ? 1 : 0.4, end: 1),
             duration: reduce ? Duration.zero : T.durBase,
             curve: T.curveSpring,
@@ -36,7 +48,7 @@ class NoticeBell extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
               padding: const EdgeInsets.symmetric(horizontal: 3),
               decoration: BoxDecoration(
-                color: cs.error,
+                color: badgeBg,
                 borderRadius: BorderRadius.circular(9),
                 border: Border.all(color: cs.surface, width: 1.5),
               ),
@@ -48,7 +60,7 @@ class NoticeBell extends StatelessWidget {
                   fontSize: T.fsMicroDecor,
                   height: 1.1,
                   fontWeight: FontWeight.w600,
-                  color: cs.onError,
+                  color: badgeFg,
                 ),
               ),
             ),
@@ -102,7 +114,7 @@ class _NoticeSheetState extends State<_NoticeSheet> {
   void _onChanged() {
     if (!mounted || _closing) return;
     setState(() {});
-    if (c.notices.isEmpty) _close(); // 读空了自动收起
+    if (c.notices.isEmpty && c.bgAsks.isEmpty) _close(); // 读空且无待答时自动收起
   }
 
   /// 收起面板,整个生命周期只发一次。退场动画期间本 State 仍 mounted、监听仍在:
@@ -117,7 +129,9 @@ class _NoticeSheetState extends State<_NoticeSheet> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
+    final asks = c.bgAsks.entries.toList();
     final list = c.notices;
+    final empty = asks.isEmpty && list.isEmpty;
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -147,7 +161,7 @@ class _NoticeSheetState extends State<_NoticeSheet> {
               ),
             ),
             Flexible(
-              child: list.isEmpty
+              child: empty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(
                         vertical: T.sp6,
@@ -166,12 +180,124 @@ class _NoticeSheetState extends State<_NoticeSheet> {
                         T.sp4,
                         T.sp4,
                       ),
-                      itemCount: list.length,
-                      itemBuilder: (_, i) =>
-                          _tile(context, list[i], cs: cs, p: p),
+                      itemCount: asks.length + list.length,
+                      itemBuilder: (_, i) => i < asks.length
+                          ? _askTile(
+                              context,
+                              asks[i].key,
+                              asks[i].value,
+                              cs: cs,
+                              p: p,
+                            )
+                          : _tile(
+                              context,
+                              list[i - asks.length],
+                              cs: cs,
+                              p: p,
+                            ),
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 后台待答决策卡条目:置顶展示、琥珀标,不可左滑消掉(需进会话应答或等自动收敛)
+  Widget _askTile(
+    BuildContext context,
+    String sid,
+    String title, {
+    required ColorScheme cs,
+    required Palette p,
+  }) {
+    final meta = c.bgAskMeta[sid] ?? const <String, String>{};
+    final cwd = meta['cwd'] ?? '';
+    final path = meta['path'];
+    final dir = cwd.split('/').where((s) => s.isNotEmpty).lastOrNull;
+    final sub = [
+      if (dir != null) dir else if (cwd.isNotEmpty) cwd,
+      '等待你的选择',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: T.sp2),
+      child: Material(
+        color: p.warn.withValues(alpha: 0.12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(T.rBubble),
+          side: BorderSide(color: p.warn.withValues(alpha: 0.30)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            _close();
+            widget.onOpen(
+              NoticeEntry(
+                sid: sid,
+                cwd: cwd,
+                path: path != null && path.isNotEmpty ? path : null,
+                name: title.isEmpty ? '后台会话' : title,
+                ts: 0,
+              ),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: T.sp3,
+              vertical: T.sp3,
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.help_outline_rounded, color: p.warn, size: 24),
+                const SizedBox(width: T.sp3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title.isEmpty ? '等待你的选择' : title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsBody,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          color: p.microInk,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.only(left: T.sp2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.warn.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(T.rChip),
+                  ),
+                  child: Text(
+                    '待答',
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      fontWeight: FontWeight.w600,
+                      color: p.warn,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

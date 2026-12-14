@@ -53,13 +53,11 @@ class SkillManagePage extends StatefulWidget {
   final Settings settings;
   final Api? api; // 测试注入;缺省按 settings 新建
   final void Function(String prompt)? onPrefill; // 「交给 AI」的落点:预填到聊天输入框
-  final VoidCallback? onOpenPackages; // 包内 skill 详情里跳到「Pi 包管理」
   const SkillManagePage({
     super.key,
     required this.settings,
     this.api,
     this.onPrefill,
-    this.onOpenPackages,
   });
 
   @override
@@ -442,7 +440,6 @@ class _SkillManagePageState extends State<SkillManagePage> {
                 widget.settings.cwd,
                 s,
                 onPrefill: widget.onPrefill,
-                onOpenPackages: widget.onOpenPackages,
                 onChanged: () => _reload(),
                 onDeleted: (trash) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                   SnackBar(content: Text('已移到 $trash')),

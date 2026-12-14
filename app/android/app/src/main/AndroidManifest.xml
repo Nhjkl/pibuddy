@@ -50,7 +50,7 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
-        <!-- 桌面运行态与决策卡小组件(4x2/4x4):不声明 vivo_widget,否则未上架 vivo 商店的自签包会被 OriginOS 同时从「应用挂件」与「原子组件」隐藏 -->
+        <!-- 桌面极简状态条小组件(4x1/4x2):不声明 vivo_widget,否则未上架 vivo 商店的自签包会被 OriginOS 同时从「应用挂件」与「原子组件」隐藏 -->
         <receiver
             android:name=".PiBuddyWidgetProvider"
             android:exported="true"
@@ -72,29 +72,6 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <!-- 桌面「+」秒开原生派活浮层(不启动 Flutter 引擎) -->
-        <activity
-            android:name=".QuickPromptActivity"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@style/QuickPromptTheme"
-            android:windowSoftInputMode="adjustResize|stateVisible" />
-        <!-- 桌面决策卡完整查看与自定义回复原生浮层(不启动 Flutter 引擎) -->
-        <activity
-            android:name=".QuickAskActivity"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@style/QuickPromptTheme"
-            android:windowSoftInputMode="adjustResize|stateHidden" />
-        <!-- 多会话/任务合流列表 RemoteViewsService (Android 12 以下兜底;12+ 走 RemoteCollectionItems) -->
-        <service
-            android:name=".PiBuddyWidgetService"
-            android:exported="false"
-            android:permission="android.permission.BIND_REMOTEVIEWS" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

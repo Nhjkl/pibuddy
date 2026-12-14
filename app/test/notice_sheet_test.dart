@@ -187,4 +187,46 @@ void main() {
     expect(find.text('没有未读'), findsOneWidget);
     expect(find.text('全部已读'), findsNothing, reason: '空了不提供已读按钮');
   });
+
+  testWidgets('后台待答置顶展示并带「待答」琥珀标,点按回传跳转凭据', (tester) async {
+    final opened = <NoticeEntry>[];
+    final c = mk();
+    c.ledger.bgAsks['s_ask'] = '是否删除临时目录？';
+    c.ledger.bgAskMeta['s_ask'] = {
+      'reqId': 'r1',
+      'cwd': '/home/u/demo',
+      'path': '/home/u/demo/s_ask.jsonl',
+    };
+    expect(c.bellCount, 4, reason: '3 条未读完成(1+2) + 1 条后台待答');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () =>
+                    showNoticeSheet(context, controller: c, onOpen: opened.add),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('是否删除临时目录？'), findsOneWidget);
+    expect(find.text('待答'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('是否删除临时目录？')).dy,
+      lessThan(tester.getCenter(find.text('「编译修复」已完成')).dy),
+      reason: '后台待答置顶排在已完成之前',
+    );
+    await tester.tap(find.text('是否删除临时目录？'));
+    await tester.pumpAndSettle();
+    expect(opened.single.sid, 's_ask');
+    expect(opened.single.cwd, '/home/u/demo');
+    expect(opened.single.path, '/home/u/demo/s_ask.jsonl');
+  });
 }

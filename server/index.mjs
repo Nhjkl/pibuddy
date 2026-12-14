@@ -14,9 +14,7 @@ import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
 import { createStatusApi } from "./status.mjs";
 import { createSkills, syncSkillsToSessions, flushDirtySkills } from "./skills.mjs";
 import { createExtensions } from "./extensions.mjs";
-import { createPackages } from "./packages.mjs";
 import { createWorkspaces } from "./workspaces.mjs";
-import { createScriptsRoutes } from "./scripts_routes.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
 import { createSessionCore } from "./sessions.mjs";
 import { loadConfig } from "./config.mjs";
@@ -28,13 +26,11 @@ process.env.PATH = path.dirname(process.execPath) + ":" + (process.env.PATH || "
 const config = loadConfig();
 const TOKEN = config.token || randomBytes(16).toString("hex");
 let modelRuntime = null; // loaded at listen() below
-// 跨域回调要用的 live/gSend 由 core 创建,故 wsStore/scriptRoutes 声明在前、赋值在 core 之后(回调只在事件时才触发)
+// 跨域回调要用的 live/gSend 由 core 创建,故 wsStore 声明在前、赋值在 core 之后(回调只在事件时才触发)
 let wsStore;
-let scriptRoutes;
 const hooks = {
   onSessionCreated: () => wsStore.invalidate(),
   onSettled: (entry, id) => {
-    scriptRoutes.settled(entry.cwd);
     if (entry.skillsDirty) {
       // 进会话 cmdLock 补刷,避免与紧接着到达的 prompt 并发 reload 撞车
       core.cmdLock.run(id, () => (core.live.get(id) === entry ? flushDirtySkills(entry) : false)).catch(() => {});
@@ -44,9 +40,7 @@ const hooks = {
 const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks });
 // /api/status 运行态快照(小组件轮询)与 /api/toolimg 工具图片:实现在 status.mjs
 const statusApi = createStatusApi({ live: core.live });
-wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd, unloadEntry: core.unloadEntry });
-// 项目脚本(.agents/scripts 规范):运行器+目录监听收进 scripts_routes.mjs;变了走全局通道 scripts_changed
-scriptRoutes = createScriptsRoutes({ gSend: core.gSend, defaultCwd: config.defaultCwd, disableScripts: config.disableScripts });
+wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd });
 const handleSkillsApi = createSkills({
   defaultCwd: config.defaultCwd,
   gSend: core.gSend, // 启停后走全局通道 skills_changed,客户端联想列表自动重拉
@@ -54,17 +48,6 @@ const handleSkillsApi = createSkills({
   onSkillsChanged: (cwd, { global } = {}) => syncSkillsToSessions(core.live, cwd, { global, cmdLock: core.cmdLock }),
 });
 const handleExtensionsApi = createExtensions({ defaultCwd: config.defaultCwd });
-// Pi 包列表 / 更新(P2a):更新会换掉包内 skill 与扩展,结束后与启停同一条路——活会话 reload + skills_changed
-const packages = createPackages({
-  defaultCwd: config.defaultCwd,
-  gSend: core.gSend, // 进度事件走全局通道 package_progress
-  onChanged: async (cwd) => {
-    handleSkillsApi.clearCache();
-    handleExtensionsApi.clearCache();
-    await syncSkillsToSessions(core.live, cwd, { global: true, cmdLock: core.cmdLock });
-    core.gSend({ t: "skills_changed", cwd });
-  },
-});
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({
   live: core.live, cmdLock: core.cmdLock, openSession: core.open, runPrompt: core.runPrompt,
@@ -136,18 +119,12 @@ async function route(req, res) {
   // 插件(扩展)列表(设置页):实现在 extensions.mjs
   if (await handleExtensionsApi(req, res, url)) return;
 
-  // Pi 包列表 / 更新(P2a):实现在 packages.mjs
-  if (await packages.handle(req, res, url)) return;
-
-  if (await handleMiscApi(req, res, url, { skills: handleSkillsApi.overview, packages: packages.overview, extensions: handleExtensionsApi.overview })) return;
+  if (await handleMiscApi(req, res, url, { skills: handleSkillsApi.overview, extensions: handleExtensionsApi.overview })) return;
 
   if (await handleUploadApi(req, res, url)) return;
 
   // 工作区列表/置顶/隐藏/清空会话:实现在 workspaces.mjs
   if (await wsStore.handle(req, res, url)) return;
-
-  // /api/scripts:项目快捷按钮;实现在 scripts_routes.mjs(运行器+目录监听在那边持有)
-  if (await scriptRoutes.handle(req, res, url, parts)) return;
 
   // /api/sessions 域全部路由:实现在 session_routes.mjs(core.live 表/锁/broadcast 经 deps 注入);
   // 抛错统一交给 createServer 的外层 catch(EBADJSON → 400,其余 500)

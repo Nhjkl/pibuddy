@@ -4,49 +4,6 @@ part of 'workspace_tree_sheet.dart';
 extension _TreeLayout on _TreeSheetState {
   Widget _header(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    if (_selecting) {
-      final all = _selCandidates();
-      final allSel = all.isNotEmpty && all.every((s) => _sel.contains(s.id));
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: '取消',
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              padding: EdgeInsets.zero,
-              icon: Icon(
-                Icons.close_rounded,
-                size: 20,
-                color: cs.onSurfaceVariant,
-              ),
-              onPressed: _exitSelect,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '已选 ${_sel.length} 个会话',
-                style: const TextStyle(
-                  fontSize: 15,
-                  height: 1.3,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              onPressed: all.isEmpty ? null : _toggleSelAll,
-              child: Text(allSel ? '取消全选' : '全选'),
-            ),
-          ],
-        ),
-      );
-    }
     final showTemp =
         _sessions.containsKey(ChatController.tempCwd) &&
         ((_sessions[ChatController.tempCwd]?.isNotEmpty ?? false) || c.temp);
@@ -171,15 +128,6 @@ extension _TreeLayout on _TreeSheetState {
       }
       children.addAll(g);
     }
-    if (_hidden.isNotEmpty) {
-      if (children.isNotEmpty) {
-        children.add(const SizedBox(height: _kGroupGap));
-      }
-      children.add(_hiddenHeader(context));
-      if (_hiddenOpen) {
-        children.addAll([for (final cwd in _hidden) _hiddenRow(context, cwd)]);
-      }
-    }
     children.add(const SizedBox(height: 6));
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -195,31 +143,6 @@ extension _TreeLayout on _TreeSheetState {
   Widget _footer(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final hairline = context.palette.hairline;
-    if (_selecting) {
-      return Container(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: hairline)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(_kListPadH, 8, _kListPadH, 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: cs.error,
-                  foregroundColor: cs.onError,
-                ),
-                onPressed: _sel.isEmpty ? null : _deleteSelected,
-                icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                label: Text(_sel.isEmpty ? '删除' : '删除 (${_sel.length})'),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
     return Container(
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: hairline)),

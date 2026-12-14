@@ -1,13 +1,16 @@
-// 输入卡顶边上下文用量条 + 右上角百分比小数字
+// 输入卡顶边上下文用量条(≥60% 才亮,平时静默,明细在模型弹层查看)
 part of 'input_bar.dart';
 
-/// 顶边用量条:宽度 = ctxUsed/modelCw,像电量条,平时无感快满变色。
+/// 上下文用量条显现阈值:低于 60% 不占位不打扰,满载前再渐进警示
+const double ctxBarThreshold = 0.60;
+
+/// 顶边用量条:宽度 = ctxUsed/modelCw,像电量条,达到阈值后亮起、快满变色。
 /// 作为 Stack 的直接子级定位在卡顶,不套 ClipRRect,端部保持方角
 class _CtxBar extends StatelessWidget {
   final double pct; // 已用 / 窗口,0–1
   const _CtxBar(this.pct);
 
-  /// 配色:青→紫正常;70–85% 琥珀;>85% 红
+  /// 配色:60–70% 青→紫;70–85% 琥珀;>85% 红
   List<Color> _colors(Palette p) {
     if (pct >= 0.85) return [p.danger, p.danger];
     if (pct >= 0.70) return [p.warn, p.warn];
@@ -33,49 +36,6 @@ class _CtxBar extends StatelessWidget {
               height: 2,
               decoration: BoxDecoration(
                 gradient: LinearGradient(colors: _colors(context.palette)),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 右上角小数字:低时弱化,过阈值后跟条同色报警;点按直开用量明细
-class _CtxPctBadge extends StatelessWidget {
-  final double pct; // 已用 / 窗口,0–1
-  final VoidCallback onTap; // 点按 → 用量明细弹层
-  const _CtxPctBadge(this.pct, {required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    final color = pct >= 0.85
-        ? p.danger
-        : pct >= 0.70
-        ? p.warn
-        : cs.onSurfaceVariant.withValues(alpha: 0.5);
-    return Positioned(
-      key: const ValueKey('ctx-pct'),
-      top: 0,
-      right: 6,
-      child: Tooltip(
-        message: '上下文用量明细',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Text(
-              '${(pct * 100).round()}%',
-              style: TextStyle(
-                fontSize: T.fsMicroDecor,
-                height: 1,
-                fontFamily: 'monospace',
-                fontWeight: FontWeight.w600,
-                color: color,
               ),
             ),
           ),

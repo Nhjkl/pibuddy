@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 /// shadows) come from `context.palette`; don't hardcode Color(0x…) in widgets.
 ///
 /// 四套配色主题(静谧深空 / 石墨信号 / 松烟青瓷 / 工坊纸墨),每套自带深/浅配对,
-/// 与 ThemeMode(跟随系统 / 浅色 / 深色)正交组合,同步驱动 Android 桌面小组件。
+/// 与 ThemeMode(跟随系统 / 浅色 / 深色)正交组合。
 
 // ---------------------------------------------------------------------------
 // 配色主题枚举与全局偏好(与 appThemeMode 并列,MaterialApp 共同监听)
