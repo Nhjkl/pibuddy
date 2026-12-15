@@ -1,30 +1,94 @@
 # PiBuddy
 
-Pi 编码助手(pi-coding-agent)的手机客户端:Flutter App ↔ 本机 Node 服务(HTTP + SSE)↔ Pi SDK。
-复用 `~/.pi/agent` 的模型配置、凭据、MCP、会话文件,与 pi CLI 完全互通;一个 token,仅限局域网/ZeroTier。
+> [!WARNING]
+> **个人项目,一直处于开发中**:接口、数据格式、目录结构随时可能重构,不承诺向后兼容,也不保证及时处理 issue。
+> 想使用的话建议 **fork 一份代码改成自己的版本**(按自己的机器环境调整路径、脚本与配置),不要直接依赖上游。
 
-```
-pibuddy/
-├── server/   Node 服务端(@earendil-works/pi-coding-agent 之上的最小后端,无框架)
-├── app/      Flutter 客户端(Android + web)
-├── release.sh  发版:版本校验 → analyze/test/build → 提交 → APK 到 server/dl → 验证
-├── README.md           本文:定位、运行、API 表
-├── PROJECT_MEMORY.md   机制索引 + 变更日志
-└── CLAUDE.md           给 AI 的工作约定
+用手机遥控自己电脑上的 AI 编程助手 [pi](https://github.com/earendil-works/pi):在外面派活、看进度、回答 AI 的提问,回家接着用终端继续。
+
+| 对话与流式回复 | 过程时间轴 | 决策卡 |
+|----|----|----|
+| <img src="docs/screenshots/01-chat.jpg" width="230"/> | <img src="docs/screenshots/06-running.jpg" width="230"/> | <img src="docs/screenshots/07-decision.jpg" width="230"/> |
+
+| 模型 / 思考等级 | 设置 |
+|----|----|
+| <img src="docs/screenshots/03-model.jpg" width="230"/> | <img src="docs/screenshots/04-settings.jpg" width="230"/> |
+
+## 这是什么
+
+PiBuddy = Flutter App(Android + web)+ 跑在自己电脑上的 Node 服务(HTTP + SSE),底下是 Pi SDK:
+
+```mermaid
+flowchart LR
+  phone["手机<br/>Android App · web · 桌面小组件"] -- "局域网 / ZeroTier 等组网<br/>HTTP + SSE,单 token" --> srv["自己的电脑<br/>Node 服务(server/)"] --> pi["Pi SDK<br/>@earendil-works/pi-coding-agent"] --> conf["~/.pi/agent<br/>模型凭据 · MCP · 会话文件"]
 ```
 
-## 服务端
+- 与 pi CLI 完全互通:同一份 `~/.pi/agent` 配置、凭据、MCP 与会话文件,手机派的活和终端里干的是一回事
+- 服务端是 pi-coding-agent 之上的薄壳(无框架,每域一个 `*.mjs`);客户端不引入状态管理框架(ChangeNotifier + 构造直传)
+- 一个 token,仅限局域网 / 自建组网使用;不做公网暴露,不做多人
+
+## 功能一览
+
+- **会话**:工作区切换(最近 + 置顶 + 运行中标记)、懒创建(首条消息才建)、历史恢复;断线重连,服务重启后按会话文件恢复
+- **流式回复**:思考/工具过程折叠成一行状态条,点开是扁平时间轴;失败工具自动展开
+- **忙时插话**:AI 干活时可以插话(⚡ 注入当前轮)、排队(⏳ 当前轮后接上)、终止(■,排队的继续跑)
+- **决策卡**(`ask_user`):AI 需要拍板时手机弹单选卡,推荐项高亮,可撤销类决策带倒计时;后台会话提问 → 标题栏警示点 + 系统通知,点通知直达
+- **模型与思考等级**:常驻胶囊随时切换;上下文占用一目了然(顶边细条 + 路径条百分比)
+- **附件**:相册/拍照/文件(单文件 ≤15M),图片气泡全屏缩放,PDF 等交给 AI 自己用工具读
+- **桌面小组件**:Android 原生 4×1 / 4×2 状态条,不打开 App 也能看到在跑什么、卡在哪个问题上;决策卡与任务完成走系统通知
+- **外部派活**:任意 App 分享文字给 PiBuddy 直接变成任务;`pibuddy://run?text=…&cwd=…` 链接一键派活
+- **Pi 生态**:MCP 工具(`~/.pi/agent/mcp.json`,与 pi CLI 共用)、Skill 启停/详情/使用统计、Pi 包安装/更新/卸载、插件列表,全部与 pi CLI 同源
+- **web 版**:同一套 Flutter 代码 build web;CanvasKit 本地化,不依赖 gstatic
+
+## 使用场景
+
+**在家里 / 同一 WiFi**:手机连电脑 IP 即用,躺沙发上改代码。
+
+**在外面 → 家里(推荐玩法)**:给电脑和手机装 [ZeroTier](https://zerotier.com) 或 [Tailscale](https://tailscale.com)(免费档够用),组成虚拟局域网后,手机在任何网络下都能连到家里那台常开的电脑:
+
+1. 地铁上用桌面小组件瞄一眼昨天派的任务跑完没有,结论直接在通知里
+2. 给家里电脑发一条「把 X 模块的重试逻辑改掉,跑完测试」→ AI 开跑,思考与工具过程实时推到手机
+3. AI 改到一半拿不准方案,弹决策卡问你,点一下推荐项,它接着干
+4. 微信里收到一段需求文字 → 分享给 PiBuddy → 直接变成任务
+
+## 快速开始
+
+前置:一台常开的电脑;Node 22+;Flutter stable(开发时用 3.50.x);先在电脑上把 [pi](https://github.com/earendil-works/pi) CLI 跑通——模型凭据在 `~/.pi/agent`,PiBuddy 直接复用。
+
+**1. 跑服务端**
 
 ```bash
-cd server && npm install
-./start.sh                                   # 手动起;监听 0.0.0.0:8788
-systemctl --user status pibuddy              # 本机常驻方式:systemd 用户单元(token 在单元环境里)
+git clone https://github.com/Nhjkl/pibuddy.git
+cd pibuddy/server && npm install
+PIBUDDY_TOKEN=换成一串长随机字符 node index.mjs
+# 监听 0.0.0.0:8788;不设 PIBUDDY_TOKEN 会随机生成并打印
 ```
 
-环境变量:`PIBUDDY_PORT`(8788)、`PIBUDDY_TOKEN`(空则随机生成并打印)、`PIBUDDY_HOST`、`PIBUDDY_HOME`(新会话默认工作目录)。
-`start.sh` 与 `release.sh` 都从 systemd 单元读 token,仓库里不存副本。会话文件在 `~/.pi/agent/sessions/`。
+环境变量:`PIBUDDY_PORT`(默认 8788)、`PIBUDDY_TOKEN`、`PIBUDDY_HOST`(默认 0.0.0.0)、`PIBUDDY_HOME`(新会话默认工作目录)。想常驻就注册成 systemd 用户单元 / launchd / 计划任务,仓库不带,按自己的系统配。
 
-### API(除 `/api/health` 与 `/dl/*` 外均需 `Authorization: Bearer <token>`)
+> ⚠️ HTTP 明文 + 单 token = 拿到 token 等于拿到整台电脑的编码 agent。只在内网或自建组网里用,**不要**端口转发到公网。
+
+**2. 编译客户端**
+
+```bash
+cd app
+flutter pub get
+flutter build apk --release --target-platform android-arm64
+# 产物:app/build/app/outputs/flutter-apk/app-release.apk
+```
+
+web 版(可选):`flutter build web`,把 `app/build/web` 交给任意静态服务器托管。
+
+**3. 连接**
+
+装上 APK → 设置:服务器地址 `http://<电脑IP>:8788`、token → 测试连接 → 保存;工作目录选一个要让 AI 干活的目录即可开聊。
+
+## API
+
+<details>
+<summary>展开全部端点</summary>
+
+除 `/api/health` 与 `/dl/*` 外均需 `Authorization: Bearer <token>`。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -68,38 +132,7 @@ systemctl --user status pibuddy              # 本机常驻方式:systemd 用户
 | POST | `/api/workspaces/pin` `{cwd,pinned}` | 置顶/取消置顶(存 `~/.pi/agent/pibuddy-workspaces.json`) |
 | POST | `/api/workspaces/clear-sessions` `{cwd或cwds}` | 删除工作区全部本地会话文件;在跑的跳过,内存中空闲的先逐出再删;返 `{ok,deleted,skipped}` |
 
-## 客户端
-
-APK:`app/build/app/outputs/flutter-apk/app-release.apk`,或服务端 `/dl/` 里的 `PiBuddy-vX.Y.Z.apk`(App 内「检查更新」也读这里)。
-首次打开 → 设置:服务器地址 `http://<电脑IP>:8788`、令牌、工作目录 → 测试连接 → 保存。
-
-功能:
-
-- 工作区:输入栏弹层切换(最近 + 置顶 + 运行中标记),进工作区默认恢复其最近活跃会话;长按条目可置顶/清空会话
-- 会话懒创建(首条消息才建),历史恢复/删除,草稿按会话持久化
-- 流式回复带思考/工具状态;过程折叠条(生命周期 chips,展开为扁平时间轴),失败工具自动展开
-- 忙时发送键变菜单键:⚡ 插话(注入当前轮,不打断)/ ⏳ 排队(当前轮后接上,输入栏上方挂「排队 N」)/ ■ 终止(排队的继续跑)
-- 模型与思考等级常驻胶囊;上下文占用指示(顶边细条 + 路径条右端百分比)
-- 决策卡(`ask_user`):单选卡,推荐项高亮;可撤销类决策默认带倒计时(模型经 `autoDelaySec` 开启,默认 3 秒,服务端计时、按字数自动加长;不可逆/澄清类不带),碰卡即转手动;后台会话提问时标题栏警示点 + Android 系统通知,点通知回跳
-- 附件:相册/拍照/文件(单文件 ≤15M);气泡内图片全屏缩放,文件卡片可下载/打开
-- 断线重连(指数退避,服务重启后按会话文件恢复);标题栏状态灯(灰无会话/绿在线/青生成中/红断线)
-- 设置页:目录浏览器选 cwd、多服务器、错误日志、检查更新
-- MCP 工具自动可用(`~/.pi/agent/mcp.json`,与 pi CLI 共用)
-- web:canvaskit 本地化,不依赖 gstatic;视觉规范集中在 `app/lib/tokens.dart`
-
-### 桌面小组件(极简状态条)
-
-- 原生 Kotlin(`app/android/app/src/main/kotlin/dev/sean/pibuddy_app/`),4×1 / 4×2 两种尺寸的极简状态条;不随 App 配色主题变化,跟随系统深浅色
-- 三种状态:运行中(会话名 + 工具 + 计时)、待决策(问题 + 选项按钮,点击直达对应会话)、空闲/离线(点「打开」进 App)
-- 数据源:`GET /api/status`,亮屏 30 秒、灭屏 150 秒轮询,全空闲时降到 15 分钟;App 在前台时经 `pibuddy/widget` 通道即时同步,不必等轮询
-- 通知:决策卡与任务完成通知点开直达对应会话;通知栏「立即回答」按钮打开 App 内决策卡
-
-### 外部派活(pibuddy:// 链接 / 分享面板 / 选中文字)
-
-- `pibuddy://run?text=<prompt>&cwd=<工作目录>`(URL 编码):打开 app 即填入并发送(忙时自动排队),带 `cwd` 先切工作区;服务器未配置时文字留在输入框
-- 任意 App 分享纯文本 → PiBuddy → 直接发送;选中文字 →「PiBuddy 发送」同效
-- 实现:`app/lib/deeplink.dart` + `MainActivity.kt`(`pibuddy/links` 通道)+ AndroidManifest 三个 intent-filter
-- 验证:`adb shell am start -a android.intent.action.VIEW -d "pibuddy://run?text=hi"`
+</details>
 
 ## 开发
 
@@ -107,25 +140,14 @@ APK:`app/build/app/outputs/flutter-apk/app-release.apk`,或服务端 `/dl/` 里�
 cd app
 flutter analyze --no-fatal-warnings --no-fatal-infos   # 0 error
 flutter test                                           # 全绿
-cd ../server && npm test                               # 含源码守卫 + 对运行中服务的契约快照
-./release.sh              # 自动 patch +1;./release.sh 1.1.0 "说明" 指定版本
+cd ../server && npm test
 ```
 
-代码约定:服务端每域一个 `*.mjs`,`index.mjs` 只是组装根;客户端颜色/圆角/间距只改 `tokens.dart`;注释只写当前约束,不写变更史(变更史在 PROJECT_MEMORY.md)。
+代码约定:服务端每域一个 `*.mjs`,`index.mjs` 只做组装;客户端颜色/圆角/间距只改 `app/lib/tokens.dart`;无状态管理框架,ChangeNotifier + 构造直传。机制细节与变更史见 `PROJECT_MEMORY.md`;`CLAUDE.md` 是作者给 AI 协作的工作约定(内容偏作者本机环境,仅供参考)。
 
-## WSL2 局域网暴露(本机已配置)
+> 仓库里的 `server/start.sh`、`release.sh`、`device-check.sh` 绑定了作者本机环境(systemd 单元、本机路径),fork 后请按自己的环境改写或重写。
 
-WSL2 mirrored 模式,服务监听 `0.0.0.0` 后还需**双层防火墙**(管理员 PowerShell,已有规则 `WSL-PiBuddy-8788` + `PiBuddy-8788`):
-
-```powershell
-New-NetFirewallHyperVRule -Name 'WSL-PiBuddy-8788' -Direction Inbound `
-  -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8788 -Action Allow
-New-NetFirewallRule -Name 'PiBuddy-8788' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8788 -Profile Any
-```
-
-⚠️ mirrored 模式**不要**用 `netsh portproxy`。手机同一 WiFi 用 `http://192.168.1.100:8788`,ZeroTier 用 `http://192.168.193.99:8788`;Windows 宿主机自测只能用 `http://127.0.0.1:8788`。
-
-## 已知取舍
+## 设计取舍
 
 - HTTP 明文 + 单 token:token 等于整台电脑的编码 agent,不暴露公网
 - 工具调用只显示标题状态行,点开看结果文本;不做参数结构化视图(结果里的图片经 `/api/toolimg` 回显)
