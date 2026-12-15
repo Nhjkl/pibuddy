@@ -17,7 +17,8 @@ class Settings {
   // the H5 build runs in a browser on the Windows host where only loopback works.
   static const vpnUrl = 'http://192.168.193.99:8788';
   static const localUrl = 'http://127.0.0.1:8788';
-  static const defToken = 'pibuddy-7f3a9c2e1d';
+  // 仓库公开,默认 token 留空:真实 token 只在服务端 systemd 单元环境,新装设备在设置里手填
+  static const defToken = '';
   static const defCwd = '/home/sean/.local/learn/docs';
 }
 

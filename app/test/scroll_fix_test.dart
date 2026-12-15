@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,7 +24,12 @@ void _seed(dynamic c, {required List<double> heights}) {
 }
 
 Future<void> _pumpApp(WidgetTester t) async {
-  SharedPreferences.setMockInitialValues({});
+  // defToken 现为空串(仓库公开不内置 token):不种配置会弹设置页盖住聊天页,拖动打不到列表
+  SharedPreferences.setMockInitialValues({
+    K.serverUrl: 'http://127.0.0.1:9',
+    K.token: 'test-token',
+    K.cwd: '/tmp',
+  });
   await t.pumpWidget(const MaterialApp(home: ChatScreen()));
   await t.pump(); // _boot microtask
 }

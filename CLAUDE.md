@@ -5,7 +5,7 @@ PiBuddy:Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 
 ## 环境
 
 - Flutter: `/home/sean/.local/share/mise/installs/flutter/3.50.1/bin/flutter`(须 export PATH)
-- 服务: `systemd --user` 单元 `pibuddy`,端口 8788,token `pibuddy-7f3a9c2e1d`;web 静态 8789
+- 服务: `systemd --user` 单元 `pibuddy`,端口 8788,token 在单元环境(PIBUDDY_TOKEN,仓库不存);web 静态 8789
 - 浏览器调试: `http://127.0.0.1:8789/?v=19`
 - UI 布局探讨: 全局 html-proto skill(单文件原型)→ `/tmp/proto/pibuddy/`,桌面 `:8790` 手机 `:18790`(中继);用户说「留着」才拷进 repo `proto/`
 

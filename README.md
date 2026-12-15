@@ -147,6 +147,10 @@ cd ../server && npm test
 
 > 仓库里的 `server/start.sh`、`release.sh`、`device-check.sh` 绑定了作者本机环境(systemd 单元、本机路径),fork 后请按自己的环境改写或重写。
 
+## License
+
+[MIT](LICENSE)。可以自由 fork、修改、自用;不提供任何担保,也不承诺对上游 issue 的响应。
+
 ## 设计取舍
 
 - HTTP 明文 + 单 token:token 等于整台电脑的编码 agent,不暴露公网
