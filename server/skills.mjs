@@ -13,7 +13,7 @@ import { DefaultPackageManager, getAgentDir, loadSkillsFromDir } from "@earendil
 import { send, readBody } from "./http.mjs";
 import { createTtlCache } from "./concurrency.mjs";
 import { isProjectTrusted, trustProject } from "./trust.mjs";
-import { safeReal, backup, localStamp, settingsFileFor } from "./fsutil.mjs";
+import { safeReal, backup, localStamp, settingsFileFor, moveToTrash } from "./fsutil.mjs";
 import { makeSettings } from "./resource_env.mjs";
 
 const SKILL_TTL = 60_000;
@@ -158,20 +158,6 @@ export function setFrontmatterFlag(src, key, value) {
   const lines = (m ? m[1].split(/\r?\n/) : []).filter((l) => !re.test(l));
   if (value !== false) lines.push(`${key}: ${String(value)}`);
   return `---${nl}${lines.join(nl)}${nl}---${nl}${m ? src.slice(m[0].length) : src}`;
-}
-
-// 移进回收站:同文件系统 rename;跨盘(EXDEV)退回 cp+rm
-function moveToTrash(src, trashDir) {
-  fs.mkdirSync(trashDir, { recursive: true });
-  const dest = path.join(trashDir, `${path.basename(src)}-${localStamp()}`);
-  try {
-    fs.renameSync(src, dest);
-  } catch (e) {
-    if (e?.code !== "EXDEV") throw e;
-    fs.cpSync(src, dest, { recursive: true });
-    fs.rmSync(src, { recursive: true, force: true });
-  }
-  return dest;
 }
 
 // 返回 handle(req, res, url):命中 /api/skills* 回包并返回 true。缓存与在途表按实例持有(可测、可多实例)

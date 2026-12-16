@@ -14,6 +14,7 @@ import '../tokens.dart';
 import '../util.dart';
 import '../widget_sync.dart';
 import 'dialogs.dart';
+import 'agent_manage_page.dart';
 import 'log_screen.dart';
 import 'skill_manage_page.dart';
 
@@ -512,6 +513,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) unawaited(_loadExtSummary(force: true));
   }
 
+  // 子代理管理页;返回后刷新角标(新建/删除/启停都会变 overview 的 agents 计数)
+  Future<void> _openAgents(BuildContext context) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => AgentManagePage(settings: widget.settings)),
+    );
+    if (mounted) unawaited(_loadExtSummary(force: true));
+  }
+
   Future<void> _openExtensions(BuildContext context) async {
     final q = widget.settings.cwd.isEmpty
         ? null
@@ -585,6 +595,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _ExtensionsCard(
                 summary: _summary,
                 onOpenSkills: () => _openSkills(context),
+                onOpenAgents: () => _openAgents(context),
                 onOpenMcp: () => _openMcp(context),
                 onOpenExtensions: () => _openExtensions(context),
               ),

@@ -7,6 +7,8 @@ part of 'settings_screen.dart';
 class _ExtSummary {
   final int? skillsEnabled;
   final int? skillsTotal;
+  final int? agentsEnabled;
+  final int? agentsTotal;
   final int? mcpCount;
   final int? extensionsCount;
   final int? extensionsErrors;
@@ -15,6 +17,8 @@ class _ExtSummary {
   const _ExtSummary({
     this.skillsEnabled,
     this.skillsTotal,
+    this.agentsEnabled,
+    this.agentsTotal,
     this.mcpCount,
     this.extensionsCount,
     this.extensionsErrors,
@@ -60,6 +64,14 @@ class _ExtSummaryCache {
       skillsEnabled = sk['enabled'] is int ? sk['enabled'] as int : null;
     }
 
+    int? agentsEnabled;
+    int? agentsTotal;
+    final ag = res['agents'];
+    if (ag is Map) {
+      agentsTotal = ag['count'] is int ? ag['count'] as int : null;
+      agentsEnabled = ag['enabled'] is int ? ag['enabled'] as int : null;
+    }
+
     int? mcpCount;
     final mc = res['mcp'];
     if (mc is Map && mc['count'] is int) mcpCount = mc['count'] as int;
@@ -72,14 +84,19 @@ class _ExtSummaryCache {
       extErrors = ex['errors'] is int ? ex['errors'] as int : null;
     }
 
-    // 三域全 null(旧服务端/全部失败):不写空缓存
-    if (skillsTotal == null && mcpCount == null && extCount == null) {
+    // 四域全 null(旧服务端/全部失败):不写空缓存
+    if (skillsTotal == null &&
+        agentsTotal == null &&
+        mcpCount == null &&
+        extCount == null) {
       return _entries[key];
     }
 
     final summary = _ExtSummary(
       skillsEnabled: skillsEnabled,
       skillsTotal: skillsTotal,
+      agentsEnabled: agentsEnabled,
+      agentsTotal: agentsTotal,
       mcpCount: mcpCount,
       extensionsCount: extCount,
       extensionsErrors: extErrors,

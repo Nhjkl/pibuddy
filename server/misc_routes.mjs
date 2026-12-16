@@ -65,15 +65,15 @@ export async function handleMiscApi(req, res, url, overviews = null) {
     send(res, 200, { servers: await readMcpServers() }); return true;
   }
 
-  // 设置页摘要:三域计数一次拿全;单项失败为 null,客户端按 null 隐藏对应卡片
+  // 设置页摘要:各域计数一次拿全;单项失败为 null,客户端按 null 隐藏对应卡片
   if (url.pathname === "/api/overview" && req.method === "GET") {
     const cwd = url.searchParams.get("cwd") || undefined;
-    const [skills, extensions] = overviews
-      ? await Promise.all([overviews.skills?.(cwd), overviews.extensions?.(cwd)])
-      : [null, null];
+    const [skills, extensions, agents] = overviews
+      ? await Promise.all([overviews.skills?.(cwd), overviews.extensions?.(cwd), overviews.agents?.(cwd)])
+      : [null, null, null];
     let mcp = null;
     try { mcp = { count: (await readMcpServers()).length }; } catch {}
-    return send(res, 200, { skills, mcp, extensions });
+    return send(res, 200, { skills, mcp, extensions, agents });
   }
 
   // 目录浏览(设置页选 cwd 用):只返回子目录列表

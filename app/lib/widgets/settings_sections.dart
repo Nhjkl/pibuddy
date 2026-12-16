@@ -324,11 +324,13 @@ class _ConnectionCard extends StatelessWidget {
 class _ExtensionsCard extends StatelessWidget {
   final _ExtSummary? summary;
   final VoidCallback onOpenSkills;
+  final VoidCallback onOpenAgents;
   final VoidCallback onOpenMcp;
   final VoidCallback onOpenExtensions;
   const _ExtensionsCard({
     required this.summary,
     required this.onOpenSkills,
+    required this.onOpenAgents,
     required this.onOpenMcp,
     required this.onOpenExtensions,
   });
@@ -348,6 +350,15 @@ class _ExtensionsCard extends StatelessWidget {
     if (total == null) return null;
     final enabled = summary?.skillsEnabled ?? total;
     if (total == 0) return _countText(context, '0 个');
+    if (enabled < total) return _countText(context, '$enabled/$total 启用');
+    return _countText(context, '$total 个');
+  }
+
+  Widget? _agentsTrailing(BuildContext context) {
+    final total = summary?.agentsTotal;
+    if (total == null) return null;
+    final enabled = summary?.agentsEnabled ?? total;
+    if (total == 0) return _countText(context, '未配置');
     if (enabled < total) return _countText(context, '$enabled/$total 启用');
     return _countText(context, '$total 个');
   }
@@ -389,6 +400,16 @@ class _ExtensionsCard extends StatelessWidget {
             subtitle: '查看与启停',
             trailing: _skillsTrailing(context),
             onTap: onOpenSkills,
+          ),
+          _hairline(context, indent: 52),
+          _entryRow(
+            context,
+            icon: Icons.groups_outlined,
+            color: cs.secondary,
+            title: '子代理',
+            subtitle: '创建、删除、启停',
+            trailing: _agentsTrailing(context),
+            onTap: onOpenAgents,
           ),
           _hairline(context, indent: 52),
           _entryRow(

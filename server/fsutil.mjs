@@ -54,6 +54,20 @@ export function localStamp(d = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
+// 移进回收站:同文件系统 rename;跨盘(EXDEV)退回 cp+rm(skills / agents 两域共用)
+export function moveToTrash(src, trashDir) {
+  fs.mkdirSync(trashDir, { recursive: true });
+  const dest = path.join(trashDir, `${path.basename(src)}-${localStamp()}`);
+  try {
+    fs.renameSync(src, dest);
+  } catch (e) {
+    if (e?.code !== "EXDEV") throw e;
+    fs.cpSync(src, dest, { recursive: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  }
+  return dest;
+}
+
 // scope → settings.json 路径:project 写 <cwd>/.pi/settings.json,user 写全局(skill 启停与包安装同一份)
 export const settingsFileFor = (cwd, scope) =>
   scope === "project" ? path.join(cwd, ".pi", "settings.json") : path.join(getAgentDir(), "settings.json");

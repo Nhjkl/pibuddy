@@ -24,7 +24,7 @@ const EVENT_TEXT_CAP = 4_000; // 轨迹单行文本上限
 const MAX_EVENTS = 400; // 轨迹行数上限(子会话可能跑很久)
 const UPDATE_MS = 1_000; // child_update 节流
 const KEEP_RUNS = 300; // 注册表里保留的已完成 run 记录数(防长驻进程涨内存)
-const DEFAULT_TOOLS = ["read", "grep", "find", "ls"]; // frontmatter 未写 tools 时的白名单:只读研究
+export const DEFAULT_TOOLS = ["read", "grep", "find", "ls"]; // frontmatter 未写 tools 时的白名单:只读研究
 
 // ---------- agent 发现与 frontmatter ----------
 // 简化行式解析(只认 key: value 与 "- item" 列表),兼容 name/description/tools/model/thinking/
@@ -40,12 +40,15 @@ export function parseAgentMeta(raw, source) {
     thinking: "",
     readonly: false,
     enabled: true,
+    body: "", // frontmatter 之后的正文(运行时不消费,管理页详情用)
     source,
   };
   if (!m) {
     if (source) meta.name = path.basename(source, ".md");
+    meta.body = text;
     return meta;
   }
+  meta.body = text.slice(m[0].length).replace(/^\r?\n/, "");
   let listKey = null;
   for (const line of m[1].split(/\r?\n/)) {
     const li = /^\s*-\s+(.+)$/.exec(line);
@@ -89,17 +92,16 @@ export function parseAgentMeta(raw, source) {
 const LIST_TTL_MS = 5_000;
 let listCache = { at: 0, key: "", list: [] };
 
-/// 发现 agent:`~/.pi/agent/agents/*.md`(全局)+ `<cwd>/.pi/agents/*.md`(项目,仅信任项目);
-/// 同名后者不覆盖前者;5s TTL 缓存(测试用 resetAgentCache 清)
-export function listAgents(cwd, agentDir = getAgentDir()) {
-  const key = `${agentDir}|${cwd || ""}`;
-  const now = Date.now();
-  if (listCache.key === key && now - listCache.at < LIST_TTL_MS) return listCache.list;
+/// 全量定义(管理页用):含 enabled:false;项目级同名被「已启用的用户级」遮住时标 shadowed(仍返回)。
+/// 遮蔽语义与运行时一致:用户级禁用项不进名册也不遮蔽(项目级同名仍可用);同名后者不覆盖前者。
+/// 无缓存,现扫现回——管理页每次打开都要看到磁盘上的最新状态。
+export function listAgentDefs(cwd, agentDir = getAgentDir()) {
   const dirs = [[path.join(agentDir, "agents"), "user"]];
   try {
     if (cwd && isProjectTrusted(cwd, agentDir)) dirs.push([path.join(cwd, ".pi", "agents"), "project"]);
   } catch {}
-  const seen = new Set();
+  const seen = new Set(); // 已列出(source/name):跨目录同名两条都列,同目录内同名只进一份
+  const liveUser = new Set(); // 已启用的用户级名:决定项目级同名是否 shadowed
   const list = [];
   for (const [dir, source] of dirs) {
     let files = [];
@@ -116,12 +118,25 @@ export function listAgents(cwd, agentDir = getAgentDir()) {
         continue;
       }
       const meta = parseAgentMeta(raw, path.join(dir, f));
-      if (!meta.enabled || !meta.name || seen.has(meta.name)) continue;
+      const key = `${source}/${meta.name}`;
+      if (!meta.name || seen.has(key)) continue;
+      seen.add(key);
       meta.origin = source;
-      seen.add(meta.name);
+      // 用户级启用的同名把项目级标为 shadowed;两条都返回——被遮蔽的文件也要能在管理页编辑/删除
+      meta.shadowed = source === "project" && liveUser.has(meta.name);
+      if (source === "user" && meta.enabled) liveUser.add(meta.name);
       list.push(meta);
     }
   }
+  return list;
+}
+
+/// 运行时名册:listAgentDefs 滤掉禁用与被遮蔽;5s TTL 缓存(测试用 resetAgentCache 清)
+export function listAgents(cwd, agentDir = getAgentDir()) {
+  const key = `${agentDir}|${cwd || ""}`;
+  const now = Date.now();
+  if (listCache.key === key && now - listCache.at < LIST_TTL_MS) return listCache.list;
+  const list = listAgentDefs(cwd, agentDir).filter((a) => a.enabled && !a.shadowed);
   listCache = { at: now, key, list };
   return list;
 }

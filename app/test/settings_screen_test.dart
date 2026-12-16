@@ -478,4 +478,27 @@ void main() {
     expect(profile.token, 'bad-tok');
     expect(profile.cwd, '/work');
   });
+
+  testWidgets('Pi 扩展摘要含子代理计数(overview 的 agents 域)', (tester) async {
+    final srv = (await tester.runAsync(() => FakeServer.start()))!;
+    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
+      'latest': '1.2.100',
+      'apk': 'PiBuddy-v1.2.100.apk',
+    });
+    srv.routes['GET /api/overview'] = (req, _) => FakeServer.json(req, {
+      'skills': {'total': 1, 'enabled': 1, 'diagnostics': 0},
+      'agents': {'count': 3, 'enabled': 2},
+      'mcp': {'count': 0},
+      'extensions': {'count': 0, 'errors': 0},
+    });
+    await ServerProfile.save([
+      ServerProfile(id: 's', name: '本机', serverUrl: srv.baseUrl, token: 'tok', cwd: '/work'),
+    ], 's');
+    final settings = Settings(serverUrl: srv.baseUrl, token: 'tok', cwd: '/work');
+    await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
+    await settleAsync(tester);
+
+    expect(find.text('2/3 启用'), findsOneWidget);
+  });
 }

@@ -13,6 +13,7 @@ import { handleUploadApi } from "./upload.mjs";
 import { handleMiscPublic, handleMiscApi } from "./misc_routes.mjs";
 import { createStatusApi } from "./status.mjs";
 import { createSkills, syncSkillsToSessions, flushDirtySkills } from "./skills.mjs";
+import { createAgentDefs } from "./agent_defs.mjs";
 import { createExtensions } from "./extensions.mjs";
 import { createWorkspaces } from "./workspaces.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
@@ -49,6 +50,8 @@ const handleSkillsApi = createSkills({
   onSkillsChanged: (cwd, { global } = {}) => syncSkillsToSessions(core.live, cwd, { global, cmdLock: core.cmdLock }),
 });
 const handleExtensionsApi = createExtensions({ defaultCwd: config.defaultCwd });
+// 子代理定义管理:写 agents/*.md 纯文件,写后 resetAgentCache 即生效(运行时名册每次现查,活会话无需 reload)
+const handleAgentsApi = createAgentDefs({ defaultCwd: config.defaultCwd, gSend: core.gSend });
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({
   live: core.live, cmdLock: core.cmdLock, openSession: core.open, runPrompt: core.runPrompt,
@@ -118,10 +121,13 @@ async function route(req, res) {
   // skill 列表(输入框 / 联想用):实现在 skills.mjs
   if (await handleSkillsApi(req, res, url)) return;
 
+  // 子代理定义管理(设置页):实现在 agent_defs.mjs
+  if (await handleAgentsApi(req, res, url)) return;
+
   // 插件(扩展)列表(设置页):实现在 extensions.mjs
   if (await handleExtensionsApi(req, res, url)) return;
 
-  if (await handleMiscApi(req, res, url, { skills: handleSkillsApi.overview, extensions: handleExtensionsApi.overview })) return;
+  if (await handleMiscApi(req, res, url, { skills: handleSkillsApi.overview, extensions: handleExtensionsApi.overview, agents: handleAgentsApi.overview })) return;
 
   if (await handleUploadApi(req, res, url)) return;
 
