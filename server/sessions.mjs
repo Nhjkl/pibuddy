@@ -258,5 +258,6 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
     live, cmdLock, gClients,
     gSend, broadcast, touch, simplifiedMessages, chatModels,
     open: openSession, runPrompt, unloadEntry, startSweeper, settleAndDisposeAll,
+    subagents, // 透传给 session_routes 的 /children 路由;不透传则详情/中止接口永远 404
   };
 }

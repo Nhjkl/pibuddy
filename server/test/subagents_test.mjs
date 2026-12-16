@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun } from "../subagents.mjs";
 import { simplifyMessage, toolTitle } from "../messages.mjs";
+import { createSessionCore } from "../sessions.mjs";
+import { createSessionRoutes } from "../session_routes.mjs";
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-agents-"));
@@ -129,4 +131,55 @@ test("simplifyMessage/toolTitle: subagent 摘要与标题", () => {
   assert.ok(out.child.runs[0].task.length <= 200);
   // 无 details 的普通工具结果不带 child
   assert.equal(simplifyMessage({ role: "toolResult", toolCallId: "c2", toolName: "bash", content: [], isError: false }).child, undefined);
+});
+
+// ---- 装配级回归:subagents 必须从 core 透传到 routes,否则 /children 永远落兜底 404 ----
+const stubRuntime = {
+  findRun: (sid, runId) => (runId === "rr" ? { runId: "rr", agent: "scout", task: "t", status: "completed", steps: 1, elapsedMs: 10, result: "ok", events: [] } : undefined),
+  runSnapshot: (r) => ({ runId: r.runId, agent: r.agent, task: r.task, status: r.status, steps: r.steps, elapsedMs: r.elapsedMs, result: r.result, events: [] }),
+  abortRun: () => false,
+  abortBySession: () => {},
+};
+
+function fakeRes() {
+  const captured = {};
+  return {
+    captured,
+    writeHead(code, headers) { captured.code = code; captured.headers = headers; },
+    end(body) { captured.body = body; },
+  };
+}
+
+async function hitRoutes(deps, method, pathname) {
+  const url = new URL(pathname, "http://x");
+  const parts = url.pathname.split("/").filter(Boolean);
+  const res = fakeRes();
+  const routes = createSessionRoutes(deps);
+  await routes.handle({ method, headers: {}, on: () => {} }, res, url, parts);
+  return res.captured;
+}
+
+test("装配: createSessionCore 把 subagents 透传进返回对象", () => {
+  const core = createSessionCore({ config: { defaultCwd: os.tmpdir() }, getModelRuntime: async () => null, subagents: stubRuntime });
+  assert.equal(core.subagents, stubRuntime);
+});
+
+test("装配: routes 拿到 subagents 后 /children/:runId 能命中内存注册表", async () => {
+  const entry = { s: { messages: [] }, clients: new Set(), cwd: os.tmpdir(), seq: 0 };
+  const captured = await hitRoutes(
+    {
+      live: new Map([["s1", entry]]), cmdLock: { run: (fn) => fn() },
+      openSession: async () => entry, runPrompt: async () => {}, chatModels: [],
+      getModelRuntime: async () => null, broadcast: () => {}, gSend: () => {}, touch: () => {},
+      defaultCwd: os.tmpdir(), sessionList: async () => [], simplifiedMessages: async () => [],
+      unloadEntry: () => {}, invalidateWorkspaces: () => {},
+      subagents: stubRuntime,
+    },
+    "GET", "/api/sessions/s1/children/rr",
+  );
+  assert.equal(captured.code, 200);
+  const body = JSON.parse(captured.body);
+  assert.equal(body.runId, "rr");
+  assert.equal(body.agent, "scout");
+  assert.equal(body.status, "completed");
 });

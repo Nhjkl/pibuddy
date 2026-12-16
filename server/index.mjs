@@ -58,6 +58,7 @@ const sessionRoutes = createSessionRoutes({
   sessionList: (cwd) => SessionManager.list(cwd),
   simplifiedMessages: core.simplifiedMessages,
   unloadEntry: core.unloadEntry,
+  subagents: core.subagents,
   invalidateWorkspaces: () => wsStore.invalidate(),
 });
 const server = http.createServer((req, res) => {
