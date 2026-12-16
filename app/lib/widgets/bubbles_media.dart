@@ -124,7 +124,7 @@ extension on _TranscriptViewState {
     );
   }
 
-  /// subagent 工具行:紫罗兰分组图标 + 状态/步数/耗时,点击进详情页(锁定决策:详情不在行内展开)
+  /// subagent 工具行:图标由时间轴节点(_tlNode groups)提供,行内只有标签 + 步数/耗时,点击进详情页(锁定决策:详情不在行内展开)
   Widget _childRow(BuildContext context, ToolItem t) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
@@ -155,8 +155,6 @@ extension on _TranscriptViewState {
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(
           children: [
-            Icon(Icons.groups, size: 14, color: p.violet),
-            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 label,
