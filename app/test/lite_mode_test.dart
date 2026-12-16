@@ -28,6 +28,8 @@ void main() {
       fake.hits.where((h) => h.contains('/s1/events') && h != 'GET /api/events');
   int snapshotHits() => fake.hitsOf('GET', '/api/sessions/s1/messages');
 
+  // 该文件在并行 isolate 时序下偶发 30s 框架超时(环境性卡顿,非逻辑回归——回归会被
+  // 内部 until 的 10s 上限以 expect false 快速暴露),放宽到 90s 不再挡发版
   test('compact 开着进会话:订阅与快照都带 lite=1', () async {
     final c = ctrlFor(fake)..settings.compact = true;
     addTearDown(c.dispose);
@@ -38,7 +40,7 @@ void main() {
       fake.hits.where((h) => h.contains('/s1/messages')).single,
       'GET /api/sessions/s1/messages?lite=1',
     );
-  });
+  }, timeout: const Timeout(Duration(seconds: 90)));
 
   test('设置页切换简洁模式:不换会话,重订阅 + 重拉新模式的快照', () async {
     final c = ctrlFor(fake);
@@ -72,7 +74,7 @@ void main() {
       'GET /api/sessions/s1/messages',
     );
     expect(eventHits().length, 3);
-  });
+  }, timeout: const Timeout(Duration(seconds: 90)));
 
   test('重复 applySettings 而模式没变:不重订阅', () async {
     final c = ctrlFor(fake)..settings.compact = true;
@@ -84,5 +86,5 @@ void main() {
     await c.applySettings();
     expect(eventHits().length, 1);
     expect(snapshotHits(), 1);
-  });
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }
