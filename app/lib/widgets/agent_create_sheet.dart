@@ -7,30 +7,30 @@ class AgentModelOpt {
   const AgentModelOpt({required this.id, required this.label});
 }
 
-/// AI 极简创建底单:一句话描述 + 可选模型/思考,其余字段(name/tools/body 等)由服务端
-/// 一次性零工具小会话生成并直接落盘。生成可能要几十秒:提交后按钮转圈禁用;
-/// 成功关底单(管理页已用响应刷新),失败 SnackBar 留在原地改描述重试。
-Future<void> showAgentCreateSheet(
+/// AI 极简创建底单:一句话描述 + 可选模型/思考 → 组装成提示词回传给上层。
+/// 上层新开临时会话并直接发送(生成过程在会话里全程可见,AI 自己写文件),
+/// 本底单只负责拼提示词,不调任何接口。
+Future<String?> showAgentCreateSheet(
   BuildContext context, {
   required String scope,
+  required String targetDir,
   required List<AgentModelOpt> models,
-  required Future<String?> Function(String prompt, String model, String thinking) onGenerate,
-}) => showModalBottomSheet<void>(
+}) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
   builder: (ctx) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-    child: _AgentCreateSheet(scope: scope, models: models, onGenerate: onGenerate),
+    child: _AgentCreateSheet(scope: scope, targetDir: targetDir, models: models),
   ),
 );
 
 class _AgentCreateSheet extends StatefulWidget {
   final String scope;
+  final String targetDir;
   final List<AgentModelOpt> models;
-  final Future<String?> Function(String prompt, String model, String thinking) onGenerate;
-  const _AgentCreateSheet({required this.scope, required this.models, required this.onGenerate});
+  const _AgentCreateSheet({required this.scope, required this.targetDir, required this.models});
 
   @override
   State<_AgentCreateSheet> createState() => _AgentCreateSheetState();
@@ -40,7 +40,6 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
   final _prompt = TextEditingController();
   String _model = ''; // ''=继承父会话
   String _thinking = ''; // ''=继承
-  bool _busy = false;
 
   @override
   void dispose() {
@@ -60,28 +59,27 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
     );
   }
 
-  Future<void> _go() async {
-    if (_busy || _prompt.text.trim().isEmpty) return;
-    setState(() => _busy = true);
-    String? err;
-    try {
-      err = await widget.onGenerate(_prompt.text.trim(), _model, _thinking);
-    } catch (e) {
-      err = '$e';
-    }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (err == null) {
-      Navigator.pop(context);
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('生成失败:$err')));
+  // 目标目录/模型/思考都写死进提示词;会话里的 AI 只负责起名、写正文并落盘
+  String _composedPrompt() {
+    final desc = _prompt.text.trim();
+    final model = _model.isEmpty ? '省略 model 行(继承父会话)' : 'model: $_model';
+    final think = _thinking.isEmpty ? '省略 thinking 行(继承默认)' : 'thinking: $_thinking';
+    return '请帮我创建一个 Pi 子代理定义文件,写到 ${widget.targetDir} 目录,文件名为 <name>.md。\n\n'
+        '需求描述:\n$desc\n\n'
+        '文件格式:YAML frontmatter + 正文。frontmatter 字段:\n'
+        '- name: 小写字母/数字/-/_,字母或数字开头,不超过 32 字符,体现职责\n'
+        '- description: 一句中文,说明它负责什么、什么时候该委派给它(不超过 500 字)\n'
+        '- tools: 从 read,grep,find,ls,bash,write,edit 里按需选;纯调研/审查类给 read,grep,find,ls\n'
+        '- readonly: 纯调研/审查/规划类加 readonly: true\n'
+        '- $model;$think;enabled: true\n\n'
+        '正文是子代理的 system prompt,500~2000 字中文:写清角色目标、工作步骤、输出格式、边界禁止事项。\n\n'
+        '创建成功后回复一行「已创建 <name>」即可,不要创建其他文件。';
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final canGo = !_busy && _prompt.text.trim().isNotEmpty;
+    final canGo = _prompt.text.trim().isNotEmpty;
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
       child: Column(
@@ -110,7 +108,6 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _prompt,
-                    enabled: !_busy,
                     minLines: 3,
                     maxLines: 5,
                     maxLength: 2000,
@@ -131,7 +128,7 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                       for (final m in widget.models)
                         DropdownMenuItem(value: m.id, child: Text(m.label, overflow: TextOverflow.ellipsis)),
                     ],
-                    onChanged: _busy ? null : (v) => setState(() => _model = v ?? ''),
+                    onChanged: (v) => setState(() => _model = v ?? ''),
                   ),
                   const SizedBox(height: 10),
                   SizedBox(
@@ -146,12 +143,12 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                       ],
                       selected: {_thinking},
                       showSelectedIcon: false,
-                      onSelectionChanged: _busy ? null : (set) => setState(() => _thinking = set.first),
+                      onSelectionChanged: (set) => setState(() => _thinking = set.first),
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '名称、描述、工具与正文由 AI 生成,创建后可在行内「编辑」微调。',
+                    '提交后新开一个临时会话,AI 在里面生成并写入定义文件,全过程可见;写完可在行内「编辑」微调。',
                     style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
                   ),
                 ],
@@ -163,15 +160,9 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
             child: SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: canGo ? _go : null,
-                icon: _busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: Text(_busy ? '生成中,可能要几十秒…' : 'AI 生成并创建'),
+                onPressed: canGo ? () => Navigator.pop(context, _composedPrompt()) : null,
+                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                label: const Text('AI 生成并创建'),
               ),
             ),
           ),

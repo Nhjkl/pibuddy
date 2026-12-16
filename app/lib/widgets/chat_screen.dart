@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -141,6 +142,15 @@ class _ChatScreenState extends State<ChatScreen>
             onPrefill: (p) {
               c.input.text = p;
               c.input.selection = TextSelection.collapsed(offset: p.length);
+            },
+            // 子代理「AI 创建」:直接新开临时会话提交提示词,生成过程全程可见
+            onAskTemp: (p) {
+              unawaited(() async {
+                await c.newSession(temp: true); // 先开会话(内部会恢复草稿),再覆盖为提示词
+                c.input.text = p;
+                c.input.selection = TextSelection.collapsed(offset: p.length);
+                await c.send();
+              }());
             },
           ),
         ),

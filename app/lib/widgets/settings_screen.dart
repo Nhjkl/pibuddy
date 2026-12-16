@@ -238,10 +238,12 @@ Widget _footer(BuildContext context, String text) => Center(
 class SettingsScreen extends StatefulWidget {
   final Settings settings;
   final void Function(String prompt)? onPrefill; // Skill 管理「交给 AI」的落点(聊天输入框)
+  final void Function(String prompt)? onAskTemp; // 子代理「AI 创建」的落点:新开临时会话直接发送
   const SettingsScreen({
     super.key,
     required this.settings,
     this.onPrefill,
+    this.onAskTemp,
   });
 
   /// 清空设置页「Pi 扩展」摘要内存缓存(测试隔离用)
@@ -513,13 +515,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) unawaited(_loadExtSummary(force: true));
   }
 
-  // 子代理管理页;返回后刷新角标(新建/删除/启停都会变 overview 的 agents 计数)
+  // 子代理管理页;返回后刷新角标(新建/删除/启停都会变 overview 的 agents 计数)。
+  // AI 创建回传提示词 → 关本页露出临时会话(会话已在底层新开并发送)
   Future<void> _openAgents(BuildContext context) async {
-    await Navigator.push<void>(
+    final prompt = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (_) => AgentManagePage(settings: widget.settings)),
+      MaterialPageRoute(builder: (_) => AgentManagePage(settings: widget.settings, onAskTemp: widget.onAskTemp)),
     );
     if (mounted) unawaited(_loadExtSummary(force: true));
+    if (prompt != null && mounted) Navigator.pop(context);
   }
 
   Future<void> _openExtensions(BuildContext context) async {

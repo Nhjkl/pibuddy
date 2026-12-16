@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pibuddy_app/api.dart' show ApiException;
 import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/widgets/agent_manage_page.dart';
 
@@ -34,7 +33,7 @@ Map<String, dynamic> ag(
 };
 
 Map<String, dynamic> pack(List<Map<String, dynamic>> agents, {bool trusted = true}) =>
-    {'agents': agents, 'trusted': trusted, 'cwd': '/w/proj'};
+    {'agents': agents, 'trusted': trusted, 'cwd': '/w/proj', 'userDir': '/h/agents'};
 
 void main() {
   initTestEnv();
@@ -86,10 +85,26 @@ void main() {
     };
   });
 
+  String? popped; // AI 创建回传给上层的提示词
+
   Future<void> pump(WidgetTester t) async {
+    popped = null;
     await t.pumpWidget(
-      MaterialApp(home: AgentManagePage(settings: Settings()..cwd = '/w/proj', api: api)),
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () async {
+              popped = await Navigator.push<String>(
+                ctx,
+                MaterialPageRoute(builder: (_) => AgentManagePage(settings: Settings()..cwd = '/w/proj', api: api)),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
     );
+    await t.tap(find.text('open'));
     await t.pumpAndSettle();
   }
 
@@ -177,13 +192,13 @@ void main() {
     expect(find.text('正文(系统提示)'), findsNothing);
   });
 
-  testWidgets('AI 创建:空描述禁用;payload(prompt/scope/model/thinking)→ 成功关单', (t) async {
+  testWidgets('AI 创建:空描述禁用;提交组装提示词(目标目录/模型/思考)并回传上页', (t) async {
     await pump(t);
     await t.tap(find.byIcon(Icons.add_rounded));
     await t.pumpAndSettle();
     expect(find.text('AI 创建子代理'), findsOneWidget);
     FilledButton go() => t.widget<FilledButton>(find.widgetWithText(FilledButton, 'AI 生成并创建'));
-    expect(go().onPressed, isNull, reason: '空描述时生成按钮禁用');
+    expect(go().onPressed, isNull, reason: '空描述时按钮禁用');
 
     await t.enterText(find.byType(TextField).first, '审查我的代码改动');
     await t.pumpAndSettle();
@@ -196,33 +211,19 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('AI 生成并创建'));
     await t.pumpAndSettle();
-    expect(api.posts.any((p) => p.startsWith('/api/agent/generate')), isTrue);
-    expect(bodies.last, {
-      'prompt': '审查我的代码改动',
-      'scope': 'user',
-      'model': 'prov/glm-5.4',
-      'thinking': 'low',
-    });
-    expect(find.text('AI 创建子代理'), findsNothing); // 成功后关底单
+    // 底单关、页面也关,提示词回传给上层(由上层新开临时会话发送)
+    expect(find.text('AI 创建子代理'), findsNothing);
+    expect(popped, isNotNull);
+    final p = popped!;
+    expect(p, contains('审查我的代码改动'));
+    expect(p, contains('/h/agents'), reason: '全局级目标目录来自服务端 userDir');
+    expect(p, contains('model: prov/glm-5.4'));
+    expect(p, contains('thinking: low'));
+    expect(p, contains('read,grep,find,ls,bash,write,edit'), reason: '工具口径写进提示词');
+    expect(api.posts.where((x) => x.startsWith('/api/agent/generate')), isEmpty, reason: '不再调生成接口');
   });
 
-  testWidgets('AI 创建:生成失败 SnackBar 报错,底单留在原地', (t) async {
-    await pump(t);
-    api.onPost = (p, body) {
-      bodies.add(body ?? {});
-      throw ApiException(502, '{"error":"模型没有返回有效的定义,请换个说法重试"}');
-    };
-    await t.tap(find.byIcon(Icons.add_rounded));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).first, '帮我跑测试');
-    await t.pumpAndSettle();
-    await t.tap(find.text('AI 生成并创建'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('模型没有返回有效的定义'), findsOneWidget);
-    expect(find.text('AI 创建子代理'), findsOneWidget, reason: '失败不关底单');
-  });
-
-  testWidgets('AI 创建:项目 tab 下 scope=project 进 payload', (t) async {
+  testWidgets('AI 创建:项目 tab 下目标目录为工作区 .pi/agents;模型思考留空写「省略」', (t) async {
     await pump(t);
     await t.tap(find.text('本项目'));
     await t.pumpAndSettle();
@@ -233,9 +234,10 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('AI 生成并创建'));
     await t.pumpAndSettle();
-    expect(bodies.last['scope'], 'project');
-    expect(bodies.last['model'], '');
-    expect(bodies.last['thinking'], '');
+    final p = popped!;
+    expect(p, contains('/w/proj/.pi/agents'));
+    expect(p, contains('省略 model 行'));
+    expect(p, contains('省略 thinking 行'));
   });
 
   testWidgets('编辑:只读开关清掉非只读工具并禁选', (t) async {

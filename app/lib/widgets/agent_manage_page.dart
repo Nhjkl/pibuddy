@@ -13,15 +13,17 @@ import '../tokens.dart';
 part 'agent_edit_sheet.dart';
 part 'agent_create_sheet.dart';
 
-/// GET /api/agents 的整包:全量列表(含禁用与被遮蔽)+ 项目是否受信 + cwd
+/// GET /api/agents 的整包:全量列表(含禁用与被遮蔽)+ 项目是否受信 + cwd/userDir(拼 AI 创建提示词的目标目录)
 class AgentCatalog {
   final List<AgentInfo> agents;
   final bool trusted;
   final String cwd;
+  final String userDir;
   const AgentCatalog({
     required this.agents,
     required this.trusted,
     required this.cwd,
+    required this.userDir,
   });
 
   factory AgentCatalog.fromJson(Map<String, dynamic> r) => AgentCatalog(
@@ -31,6 +33,7 @@ class AgentCatalog {
     ],
     trusted: r['trusted'] != false,
     cwd: r['cwd'] as String? ?? '',
+    userDir: r['userDir'] as String? ?? '~/.pi/agent/agents',
   );
 }
 
@@ -52,7 +55,8 @@ String describeAgentError(Object e) {
 class AgentManagePage extends StatefulWidget {
   final Settings settings;
   final Api? api; // 测试注入;缺省按 settings 新建
-  const AgentManagePage({super.key, required this.settings, this.api});
+  final void Function(String prompt)? onAskTemp; // AI 创建的落点:新开临时会话并直接发送提示词
+  const AgentManagePage({super.key, required this.settings, this.api, this.onAskTemp});
 
   @override
   State<AgentManagePage> createState() => _AgentManagePageState();
@@ -148,8 +152,15 @@ class _AgentManagePageState extends State<AgentManagePage> {
   Future<void> _newAgent() async {
     final models = await _ensureModels();
     if (!mounted) return;
-    await showAgentCreateSheet(context, scope: _scope, models: models, onGenerate: _generate);
+    final prompt = await showAgentCreateSheet(context, scope: _scope, targetDir: _targetDir, models: models);
+    if (prompt == null) return;
+    widget.onAskTemp?.call(prompt); // 新开临时会话发送;页面随之关闭露出会话,生成全程可见
+    if (mounted) Navigator.pop(context, prompt); // 提示词继续沿导航栈回传(chat_screen 落临时会话)
   }
+
+  /// AI 创建提示词里的目标目录:项目级跟工作区,全局级用服务端告知的用户目录
+  String get _targetDir =>
+      _scope == 'project' ? '${widget.settings.cwd}/.pi/agents' : (_cat?.userDir ?? '~/.pi/agent/agents');
 
   // 模型下拉数据懒加载一次;/api/models 失败只剩「继承父会话」,不阻断创建
   List<AgentModelOpt> _models = const [];
@@ -172,21 +183,6 @@ class _AgentManagePageState extends State<AgentManagePage> {
       }
     } catch (_) {}
     return _models;
-  }
-
-  /// AI 极简创建:prompt 必填,模型/思考可选;成功 _adopt 刷新列表并返回 null,失败返回错误文案
-  Future<String?> _generate(String prompt, String model, String thinking) async {
-    try {
-      final r = await _api.post(
-        '/api/agent/generate?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}',
-        {'prompt': prompt, 'scope': _scope, 'model': model, 'thinking': thinking},
-        const Duration(seconds: 120), // 生成是一次小会话,比默认 10s 宽裕
-      );
-      _adopt(r);
-      return null;
-    } catch (e) {
-      return describeAgentError(e);
-    }
   }
 
   Future<void> _remove(AgentInfo a) async {
