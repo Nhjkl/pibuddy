@@ -151,6 +151,9 @@ class _TranscriptViewState extends State<TranscriptView> {
                         (it.steered ? 8 : 0))) *
                 0x9E3779B1 &
             0x7FFFFFFF;
+        // runFilter 变化要重分块;必须单独一步混合:字符串 hashCode 与 flag 位
+        // OR 会相互掩盖
+        sig = (sig ^ (it.runFilter?.hashCode ?? 0)) * 0x9E3779B1 & 0x7FFFFFFF;
       } else if (it is AssistantMsg) {
         sig =
             (sig ^
@@ -218,7 +221,14 @@ class _TranscriptViewState extends State<TranscriptView> {
         );
         if (curUser?.runOpen == true) {
           // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
-          out.add(_TimelineBlock(curUser, run, skipText: !live));
+          out.add(
+            _TimelineBlock(
+              curUser,
+              run,
+              skipText: !live,
+              filter: curUser?.runFilter,
+            ),
+          );
         }
         out.add(_TurnBlock(run.last));
       } else {
@@ -267,7 +277,13 @@ class _TranscriptViewState extends State<TranscriptView> {
       );
     }
     if (b is _TimelineBlock) {
-      return _timeline(context, b.turns, skipLastText: b.skipText);
+      return _timeline(
+        context,
+        b.turns,
+        skipLastText: b.skipText,
+        user: b.user,
+        filter: b.filter,
+      );
     }
     if (b is _TurnBlock) return _assistantTurn(context, b.m);
     if (b is _DotsBlock) return _compactDotsBubble(context);

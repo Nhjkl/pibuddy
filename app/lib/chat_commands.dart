@@ -645,6 +645,16 @@ TextFormField(
 
   void toggleRun(UserMsg m) {
     m.runOpen = !m.runOpen;
+    // 收起即清筛选:再展开是全部行,不残留上次类别
+    if (!m.runOpen) m.runFilter = null;
+    _notify();
+  }
+
+  /// chip 筛选:cat 为 null 或与当前相同 → 清除;否则设为 cat 并保证展开
+  /// (点 chip 时若该轮收着 → 展开;点「显示全部」走 setRunFilter(m, null))
+  void setRunFilter(UserMsg m, String? cat) {
+    m.runFilter = (cat != null && m.runFilter != cat) ? cat : null;
+    m.runOpen = true;
     _notify();
   }
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show precisionErrorTolerance; // hitTest 夹紧用
 import 'package:flutter/rendering.dart'; // 折叠条胶囊绘制层(RenderBox 容器 mixin)
 import 'package:flutter/scheduler.dart' show Ticker; // 胶囊过渡自驱
 import 'package:flutter/services.dart';
@@ -209,6 +210,7 @@ int _toolsFp(List<ToolItem> tools) => tools.fold(
 int _userFp(UserMsg u) => Object.hash(
   identityHashCode(u.text),
   u.runOpen,
+  u.runFilter,
   u.failed,
   u.steered,
   u.ts,
@@ -295,6 +297,7 @@ class _StripBlock extends _Block {
   int get fingerprint => Object.hash(
     identityHashCode(user),
     user?.runOpen,
+    user?.runFilter, // chip 选中态随筛选变化,条要重烘
     waiting,
     live,
     user?.ts,
@@ -308,7 +311,13 @@ class _TimelineBlock extends _Block {
   final UserMsg? user;
   final List<AssistantMsg> turns;
   final bool skipText; // 末轮文本行是否跳过(答案气泡已展示时 true)
-  const _TimelineBlock(this.user, this.turns, {this.skipText = false});
+  final String? filter; // chip 筛选:非 null 时只渲染该类行并附轮次胶囊
+  const _TimelineBlock(
+    this.user,
+    this.turns, {
+    this.skipText = false,
+    this.filter,
+  });
   @override
   Key get key => ValueKey('tl#${user?.hashCode}');
   @override
@@ -316,6 +325,7 @@ class _TimelineBlock extends _Block {
     identityHashCode(user),
     user?.runOpen,
     skipText,
+    filter,
     turns.fold(turns.length, (acc, a) => Object.hash(acc, _assistantFp(a))),
   );
 }

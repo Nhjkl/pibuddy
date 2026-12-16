@@ -1,6 +1,32 @@
 // _TranscriptViewState 气泡构建:用户/错误气泡、日期条、折叠条、时间轴骨架、动作 chip
 part of 'bubbles.dart';
 
+// 筛选类别 → 中文名(折叠条 chip 语义标签/选中态与时间轴筛选条共用)
+const _filterCatNames = {
+  'req': '请求',
+  'think': '思考',
+  'ask': '询问',
+  'tool': '工具',
+  'child': '子代理',
+  'fail': '失败',
+  'img': '图片',
+  'reply': '回复',
+};
+
+// 筛选类别色:与折叠条同图标同色,chip 选中态与筛选条类别名一致
+Color _filterCatColor(BuildContext context, String cat) {
+  final cs = Theme.of(context).colorScheme;
+  final p = context.palette;
+  return switch (cat) {
+    'req' || 'ask' => cs.primary,
+    'think' => p.thinking,
+    'tool' => p.warn,
+    'child' || 'img' => p.violet,
+    'fail' => cs.error,
+    _ => cs.onSurfaceVariant, // reply
+  };
+}
+
 extension on _TranscriptViewState {
   /// 跨天日期分隔:细线 + 小字胶囊,不抢视觉重心
   Widget _dateDivider(BuildContext context, String label) {
@@ -28,11 +54,13 @@ extension on _TranscriptViewState {
   }
 
   /// 无边框的可点胶囊底:折叠条 / 单轮 meta 共用,ink 波纹裁在圆角内
-  /// 内距横 6(间距原型 strip-spacing 2026-12-06 拍板;共用底一起收紧,用户已确认)
+  /// 默认内距横 6 竖 8(间距原型 strip-spacing 2026-12-06 拍板;共用底一起收紧,用户已确认);
+  /// 折叠条传竖向 0:条高让给 chips 行热区,整条高度内都是 chip 的命中区
   Widget _chipSurface(
     BuildContext context,
     Widget child, {
     VoidCallback? onTap,
+    EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
   }) {
     final r = BorderRadius.circular(T.rInner);
     return Material(
@@ -41,10 +69,7 @@ extension on _TranscriptViewState {
       child: InkWell(
         borderRadius: r,
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          child: child,
-        ),
+        child: Padding(padding: padding, child: child),
       ),
     );
   }
@@ -152,80 +177,173 @@ extension on _TranscriptViewState {
         : dur != null
         ? Text(dur, style: tailStyle)
         : null;
-    // 生命周期 chips(☁→🧠→❓→⚒→✕→🖼→💬),单行排布;顺序即 loop 里的阶段顺序,
-    // 胶囊按这个顺序走位
+    // 生命周期 chips(☁→🧠→❓→⚒→👥→✕→🖼→💬),单行排布;顺序即 loop 里的阶段顺序,
+    // 胶囊按这个顺序走位。每个 chip 包成可点入口(原型 strip-locate B 拍板):
+    // 点 chip = 只看该类行(收着则先展开),再点同一个清除;chips 行盒内热区
+    // 全归最近 chip(见 _RenderPhaseRow.hitTestChildren),chevron/耗时区才是整条开合
+    final filter = user?.runFilter;
+    Widget chipTap(String key, int count, Widget inner) {
+      final color = _filterCatColor(context, key);
+      final selected = filter == key;
+      final name = _filterCatNames[key] ?? key;
+      return Semantics(
+        button: true,
+        label:
+            '$name $count 个,${selected ? '只看这类,再点显示全部' : '点按只看这类'}',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => _tapChip(context, user, key),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Container(
+              // 选中态:类别色淡底 + 不占布局的 1px 内描边(foregroundDecoration,
+              // 避免切换时 chips 宽度抖 2px)
+              decoration: selected
+                  ? BoxDecoration(
+                      color: color.withValues(alpha: 0.24),
+                      borderRadius: BorderRadius.circular(8),
+                    )
+                  : null,
+              foregroundDecoration: selected
+                  ? BoxDecoration(
+                      border: Border.all(color: color.withValues(alpha: 0.6)),
+                      borderRadius: BorderRadius.circular(8),
+                    )
+                  : null,
+              child: inner,
+            ),
+          ),
+        ),
+      );
+    }
+
     final chips = <(String, Widget)>[
       if (requests > 0)
         (
           'req',
-          _actChip(
-            cs,
-            Icons.cloud_outlined,
-            cs.primary,
+          chipTap(
+            'req',
             requests,
-            running: breath == 'req',
+            _actChip(
+              cs,
+              Icons.cloud_outlined,
+              cs.primary,
+              requests,
+              running: breath == 'req',
+              active: filter == 'req',
+            ),
           ),
         ),
       if (segs > 0)
         (
           'think',
-          _actChip(
-            cs,
-            Icons.psychology_alt,
-            p.thinking,
+          chipTap(
+            'think',
             segs,
-            running: breath == 'think',
+            _actChip(
+              cs,
+              Icons.psychology_alt,
+              p.thinking,
+              segs,
+              running: breath == 'think',
+              active: filter == 'think',
+            ),
           ),
         ),
       // 决策分岔独立 chip:与普通工具分开计数,挂起中由它呼吸(等回答也是"在工作")
       if (asks.isNotEmpty)
         (
           'ask',
-          _actChip(
-            cs,
-            Icons.alt_route,
-            cs.primary,
+          chipTap(
+            'ask',
             asks.length,
-            running: breath == 'ask',
+            _actChip(
+              cs,
+              Icons.alt_route,
+              cs.primary,
+              asks.length,
+              running: breath == 'ask',
+              active: filter == 'ask',
+            ),
           ),
         ),
       if (plain.isNotEmpty)
         (
           'tool',
-          _actChip(
-            cs,
-            Icons.build_outlined,
-            p.warn, // 与 ☁ primary 色相拉开(原 p.tool 深色下与 primary 几乎同色)
+          chipTap(
+            'tool',
             plain.length,
-            running: breath == 'tool',
+            _actChip(
+              cs,
+              Icons.build_outlined,
+              p.warn, // 与 ☁ primary 色相拉开(原 p.tool 深色下与 primary 几乎同色)
+              plain.length,
+              running: breath == 'tool',
+              active: filter == 'tool',
+            ),
           ),
         ),
       if (childs.isNotEmpty)
         (
           'child',
-          _actChip(
-            cs,
-            Icons.groups,
-            p.violet,
+          chipTap(
+            'child',
             childs.length,
-            running: breath == 'child',
+            _actChip(
+              cs,
+              Icons.groups,
+              p.violet,
+              childs.length,
+              running: breath == 'child',
+              active: filter == 'child',
+            ),
           ),
         ),
       if (fails > 0)
         (
           'fail',
-          _actChip(cs, Icons.cancel_outlined, cs.error, fails, strong: true),
+          chipTap(
+            'fail',
+            fails,
+            _actChip(
+              cs,
+              Icons.cancel_outlined,
+              cs.error,
+              fails,
+              strong: true,
+              active: filter == 'fail',
+            ),
+          ),
         ),
-      if (imgs > 0) ('img', _actChip(cs, Icons.photo_outlined, p.violet, imgs)),
+      if (imgs > 0)
+        (
+          'img',
+          chipTap(
+            'img',
+            imgs,
+            _actChip(
+              cs,
+              Icons.photo_outlined,
+              p.violet,
+              imgs,
+              active: filter == 'img',
+            ),
+          ),
+        ),
       if (replies > 0)
         (
           'reply',
-          _actChip(
-            cs,
-            Icons.chat_bubble_outline,
-            cs.onSurfaceVariant, // 已完成态用中性灰,不和链接/选中色撞色
+          chipTap(
+            'reply',
             replies,
-            running: breath == 'reply',
+            _actChip(
+              cs,
+              Icons.chat_bubble_outline,
+              cs.onSurfaceVariant, // 已完成态用中性灰,不和链接/选中色撞色
+              replies,
+              running: breath == 'reply',
+              active: filter == 'reply',
+            ),
           ),
         ),
     ];
@@ -251,6 +369,8 @@ extension on _TranscriptViewState {
       if (imgs > 0) '图片×$imgs',
       if (replies > 0) '回复×$replies',
       if (dur != null) '用时$dur',
+      // 有筛选时读屏能听见当前只看哪类
+      if (filter != null) '筛选:${_filterCatNames[filter] ?? filter}',
     ].join(' ');
     final k = user != null
         ? (c.strips[user] ??= RunStripAnchor()).key
@@ -263,6 +383,9 @@ extension on _TranscriptViewState {
         child: Semantics(
           label: '$srLabel,点按${open ? '收起' : '展开'}',
           button: true,
+          // 不加 explicitChildNodes:chip 的 Semantics(button,label) 与条的
+          // label 冲突,本来就各自成节点;加了反而把外层 InkWell 自带的 onTap
+          // 拆成无 label 的独立节点,条节点丢 tap 动作(读屏无法开合整条)
           child: _chipSurface(
             context,
             Row(
@@ -276,18 +399,25 @@ extension on _TranscriptViewState {
                     alignment: Alignment.centerLeft,
                     child: Row(
                       children: [
-                        Icon(
-                          open ? Icons.expand_less : Icons.expand_more,
-                          size: 14,
-                          color: cs.onSurfaceVariant,
+                        // chevron 垫足条高热区(与 chips 行热区一致,不留死区):
+                        // 点 chevron 上下的空白也是整条开合,不是 chip
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Icon(
+                            open ? Icons.expand_less : Icons.expand_more,
+                            size: 14,
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                         const SizedBox(width: 2),
                         // chips 行自带胶囊绘制层:活动 chip 背后的高亮在 chip 间滑动,
-                        // 回绕到 ☁ 时原位淡出再淡入;减少动画时直接跳位
+                        // 回绕到 ☁ 时原位淡出再淡入;减少动画时直接跳位。
+                        // 纵向 8 撑出条高,整行都是 chip 热区
                         _PhaseRow(
                           active: activeIdx,
                           color: capColor,
                           animate: !reduceMotion(context),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
                           children: [for (final ch in chips) ch.$2],
                         ),
                       ],
@@ -298,15 +428,54 @@ extension on _TranscriptViewState {
                 if (tail != null) ...[const SizedBox(width: 6), tail],
               ],
             ),
+            // 条本身仍可点(chevron/空白处):整条展开/收起;竖向 0:
+            // 条高让给 chips 行热区,整条高度内点到哪个 chip 区域就触发哪个 chip
             onTap: () => user != null ? c.toggleRun(user) : null,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
           ),
         ),
       ),
     );
   }
 
+  /// 点折叠条上的分类 chip:切换筛选(走 setRunFilter,自动展开),
+  /// 帧后把条滚到视口顶部下方给筛选结果腾地方(几何必须帧后取)
+  void _tapChip(BuildContext context, UserMsg? user, String key) {
+    if (user == null) return;
+    c.setRunFilter(user, key);
+    _revealStrip(context, user);
+  }
+
+  /// 筛选切换后:若折叠条顶端已落进视口下部(>40%),帧后把它滚到视口顶下方 12px,
+  /// 让新出的筛选结果露出来;已在视口上部则不动。几何必须在 addPostFrameCallback 里取
+  /// (回调发生时布局已落地),减少动画时 jumpTo
+  void _revealStrip(BuildContext context, UserMsg user) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      final scrollable = Scrollable.maybeOf(context);
+      if (scrollable == null) return;
+      final pos = scrollable.position;
+      if (!pos.hasContentDimensions || !pos.hasPixels) return;
+      final vp = scrollable.context.findRenderObject() as RenderBox?;
+      final box = c.strips[user]?.key.currentContext?.findRenderObject()
+          as RenderBox?;
+      if (vp == null || !vp.attached || !vp.hasSize) return;
+      if (box == null || !box.attached || !box.hasSize) return;
+      final y =
+          box.localToGlobal(Offset.zero).dy - vp.localToGlobal(Offset.zero).dy;
+      if (y <= vp.size.height * 0.4) return; // 已在视口上部:不动
+      final target = (pos.pixels + y - 12).clamp(0.0, pos.maxScrollExtent);
+      if (reduceMotion(context)) {
+        pos.jumpTo(target);
+      } else {
+        pos.animateTo(target, duration: T.durBase, curve: T.curve);
+      }
+    });
+  }
+
   /// 单个动作 chip:图标 + 计数(次数>1 才显示 ×N,失败恒显),图标↔计数贴死(隙 0);
-  /// running 时图标变实(轮廓→填充)+放大脉冲
+  /// running 时图标变实(轮廓→填充)+放大脉冲;active(chip 被选中筛选)时
+  /// 计数变类别色加粗,与外层选中底色呼应
   Widget _actChip(
     ColorScheme cs,
     IconData icon,
@@ -314,6 +483,7 @@ extension on _TranscriptViewState {
     int count, {
     bool strong = false,
     bool running = false,
+    bool active = false,
   }) {
     final showCount = count > 1 || strong;
     return Row(
@@ -326,8 +496,8 @@ extension on _TranscriptViewState {
             style: TextStyle(
               fontSize: T.fsMicro,
               height: 1.2,
-              color: strong ? color : cs.onSurfaceVariant,
-              fontWeight: strong ? FontWeight.w600 : FontWeight.w500,
+              color: strong || active ? color : cs.onSurfaceVariant,
+              fontWeight: strong || active ? FontWeight.w600 : FontWeight.w500,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -479,48 +649,96 @@ extension on _TranscriptViewState {
 
   /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿。
   /// 整块包在 AnimatedSize 里:行内展开/收起时高度平滑过渡。
+  /// skipLastText:末轮文本由答案气泡展示,非筛选视图不再铺该行(筛选视图保留,
+  /// 💬 筛选才能对上条上的 💬 计数)。filter 非空时只显示该类别的行(原型
+  /// strip-locate B 拍板):行尾挂「第 N 轮」胶囊、面板顶部出筛选条;user 用于
+  /// 「显示全部」回调
   Widget _timeline(
     BuildContext context,
     List<AssistantMsg> turns, {
     bool skipLastText = false,
+    UserMsg? user,
+    String? filter,
   }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
-    final rows = <(Widget, Widget)>[];
+    // 行记录带类别集合:一行可属多类(tool/child/fail/img 重叠),按集合包含判断;
+    // skip = 非筛选视图不铺的行(收起时的末轮文本,答案气泡已展示),筛选视图保留
+    final rows =
+        <({Widget node, Widget content, Set<String> cats, int turn, bool skip})>[];
     for (var ti = 0; ti < turns.length; ti++) {
       final m = turns[ti];
       if (m.thinking.isNotEmpty) {
         rows.add((
-          _tlNode(Icons.psychology_alt, p.thinking),
-          _tlThinking(context, m),
+          node: _tlNode(Icons.psychology_alt, p.thinking),
+          content: _tlThinking(context, m),
+          cats: {'think'},
+          turn: ti,
+          skip: false,
         ));
       }
       for (final t in m.tools) {
         final ask = AskStep.of(t);
         if (ask != null) {
           rows.add((
-            _tlNode(Icons.alt_route, t.isError ? cs.error : cs.primary),
-            _tlAsk(context, t, ask),
+            node: _tlNode(Icons.alt_route, t.isError ? cs.error : cs.primary),
+            content: _tlAsk(context, t, ask),
+            cats: {'ask'},
+            turn: ti,
+            skip: false,
           ));
         } else {
           final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
+          // 类别集合:普通工具恒有 tool;子代理另有 child;失败/图片与子代理叠加
+          final cats = <String>{'tool'};
+          if (t.children.isNotEmpty) cats.add('child');
+          if (t.isError) cats.add('fail');
+          if (t.imgs > 0) cats.add('img');
           rows.add((
-            t.children.isNotEmpty
+            node: t.children.isNotEmpty
                 ? _tlNode(Icons.groups, p.violet)
                 : _tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
-            _tlTool(context, t),
+            content: _tlTool(context, t),
+            cats: cats,
+            turn: ti,
+            skip: false,
           ));
         }
       }
+      // 末轮文本行始终生成记录、按需标 skip:不生成的话筛选模式里 💬 计数
+      // 会比可见的回复行多 1(单轮已收敛点 💬 只见空态)
       final isLast = ti == turns.length - 1;
-      if (m.text.isNotEmpty && !(isLast && skipLastText)) {
+      if (m.text.isNotEmpty) {
         rows.add((
-          _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
-          _tlText(context, m),
+          node: _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
+          content: _tlText(context, m),
+          cats: {'reply'},
+          turn: ti,
+          skip: isLast && skipLastText,
         ));
       }
     }
-    if (rows.isEmpty) return const SizedBox.shrink();
+    // skip 记录只在筛选模式保留:非筛选视图先跳过,视图与不生成该记录时一致
+    final kept = filter == null ? rows.where((r) => !r.skip).toList() : rows;
+    // 每轮第 1 行是请求(req);空轮(没有任何行)不计。在 skip 跳过之后再算:
+    // 非筛选视图与旧行为一致,筛选模式按全部保留记录算
+    final firstIdxOfTurn = <int, int>{};
+    for (var i = 0; i < kept.length; i++) {
+      firstIdxOfTurn.putIfAbsent(kept[i].turn, () => i);
+    }
+    // 筛选:只留含该类的行('req' 取每轮第 1 行);没命中也不整个隐藏,
+    // 面板里给一句空态说明
+    final shown = filter == null
+        ? kept
+        : [
+            for (var i = 0; i < kept.length; i++)
+              if (kept[i].cats.contains(filter) ||
+                  (filter == 'req' && firstIdxOfTurn[kept[i].turn] == i))
+                kept[i],
+          ];
+    // 非筛选视图没内容:整块隐藏;筛选模式仍渲染(筛选条 + 空态),点 chip
+    // 展开不能是一块空白、没有「显示全部」的出口
+    if (kept.isEmpty && filter == null) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
       child: _tlPanel(
@@ -528,14 +746,123 @@ extension on _TranscriptViewState {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (var i = 0; i < rows.length; i++)
-              _tlRow(
-                context,
-                rows[i].$1,
-                rows[i].$2,
-                last: i == rows.length - 1,
-              ),
+            if (filter != null) _filterBar(context, filter, shown.length, user),
+            if (shown.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  '还没有这类内容',
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              for (var i = 0; i < shown.length; i++)
+                _tlRow(
+                  context,
+                  shown[i].node,
+                  shown[i].content,
+                  last: i == shown.length - 1,
+                  // 筛选模式行尾挂轮次胶囊:被打散的行还能看出来自哪轮
+                  tag: filter == null ? null : _turnTag(context, shown[i].turn),
+                ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 筛选条:「仅显示 <类别名> ×N ……… [显示全部]」,下边细线与行分隔;
+  /// 显示全部走 setRunFilter(user, null),同样帧后滚回条的位置
+  Widget _filterBar(
+    BuildContext context,
+    String filter,
+    int count,
+    UserMsg? user,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final color = _filterCatColor(context, filter);
+    final name = _filterCatNames[filter] ?? filter;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.palette.hairline)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                text: '仅显示 ',
+                children: [
+                  TextSpan(
+                    text: '$name ×$count',
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              style: TextStyle(
+                fontSize: T.fsMicro,
+                color: cs.onSurfaceVariant,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Material(
+            color: Colors.transparent,
+            shape: StadiumBorder(
+              side: BorderSide(color: cs.outlineVariant),
+            ),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: user == null
+                  ? null
+                  : () {
+                      c.setRunFilter(user, null);
+                      _revealStrip(context, user);
+                    },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                child: Text(
+                  '显示全部',
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 轮次胶囊「第 N 轮」:筛选模式下标在行尾,中性不抢行内容
+  Widget _turnTag(BuildContext context, int turn) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: ShapeDecoration(
+        color: context.palette.fillSubtle,
+        shape: const StadiumBorder(),
+      ),
+      child: Text(
+        '第 ${turn + 1} 轮',
+        style: TextStyle(
+          fontSize: T.fsMicro,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
     );

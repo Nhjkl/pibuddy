@@ -41,12 +41,14 @@ Widget _tlNode(IconData icon, Color color) {
   );
 }
 
-/// 轨道行:左侧节点圆 + 向下竖线(末行无),右侧内容
+/// 轨道行:左侧节点圆 + 向下竖线(末行无),右侧内容。
+/// tag 非空(筛选模式)时内容右挂轮次胶囊,不占内容宽
 Widget _tlRow(
   BuildContext context,
   Widget node,
   Widget content, {
   bool last = false,
+  Widget? tag,
 }) {
   // 不用 IntrinsicHeight:内部代码块的横向滚动文本在 intrinsic 查询下会按
   // "换行后"的高度虚报(布局实际是不换行横向滚动),导致行被撑高、底部留白。
@@ -69,7 +71,21 @@ Widget _tlRow(
           Expanded(
             child: Padding(
               padding: EdgeInsets.only(bottom: last ? 8 : 16),
-              child: content,
+              child: tag == null
+                  ? content
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: content),
+                        const SizedBox(width: 8),
+                        // 顶对齐 + 1px 视觉微调:行内容很高(展开的工具行)时,
+                        // 轮次胶囊与首行文字对齐,不悬在行中间
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: tag,
+                        ),
+                      ],
+                    ),
             ),
           ),
         ],

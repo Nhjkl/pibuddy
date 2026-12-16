@@ -89,7 +89,7 @@ void main() {
     expect(ro.debugTickerActive, isTrue);
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(reqL - 1, .01),
+      closeTo(reqL - 3, .01),
     );
     await tester.pump(const Duration(milliseconds: 200));
     expect(ro.debugAlpha, closeTo(1, .01));
@@ -109,7 +109,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(thinkL - 1, .01),
+      closeTo(thinkL - 3, .01),
     );
     expect(ro.debugTickerActive, isFalse);
 
@@ -125,7 +125,7 @@ void main() {
     final toolL = tester.getRect(chipOf(Icons.build_outlined)).left;
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(toolL - 1, .01),
+      closeTo(toolL - 3, .01),
     );
 
     // 工具跑完、末轮结束 = 回到 ☁ 等接口:回绕 → ⚧ 原位淡出
@@ -138,19 +138,19 @@ void main() {
     expect(ro.debugTickerActive, isTrue);
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(toolL2 - 1, .01),
+      closeTo(toolL2 - 3, .01),
     );
     await tester.pump(const Duration(milliseconds: 75));
     expect(ro.debugAlpha, closeTo(0.5, .05)); // 还在 ⚧ 上变淡,没有滑回去
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(toolL2 - 1, .01),
+      closeTo(toolL2 - 3, .01),
     );
     await tester.pump(const Duration(milliseconds: 80)); // 淡出完 → 跳到 ☁ 开始淡入
     expect(ro.debugAlpha, closeTo(0, .05));
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(reqL2 - 1, .01),
+      closeTo(reqL2 - 3, .01),
     );
     await tester.pump(const Duration(milliseconds: 90));
     expect(ro.debugAlpha, closeTo(0.5, .05));
@@ -193,7 +193,7 @@ void main() {
     expect(ro.debugAlpha, 1);
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(reqL - 1, .01),
+      closeTo(reqL - 3, .01),
     );
     expect(ro.debugTickerActive, isFalse);
 
@@ -205,7 +205,7 @@ void main() {
     expect(ro.debugAlpha, 1);
     expect(
       ro.debugCap!.left + tester.getRect(phaseRow()).left,
-      closeTo(thinkL - 1, .01),
+      closeTo(thinkL - 3, .01),
     );
     expect(ro.debugTickerActive, isFalse);
   });

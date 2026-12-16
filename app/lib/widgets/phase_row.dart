@@ -122,11 +122,17 @@ class _PhaseRow extends StatefulWidget {
   final int active; // 活动 chip 下标,-1 = 无(run 已收敛)
   final Color? color; // 胶囊底色,随阶段
   final bool animate;
+
+  /// chips 行外热区(如条高内的纵向余量):布局层把子项整体偏移、size 同步加大,
+  /// 让整条高度内点到哪个 chip 区域就命中哪个 chip,不留死区;胶囊矩形按
+  /// 子项 offset 量出,自动跟随,不受影响
+  final EdgeInsets padding;
   final List<Widget> children;
   const _PhaseRow({
     required this.active,
     required this.color,
     required this.animate,
+    this.padding = EdgeInsets.zero,
     required this.children,
   });
 
@@ -142,6 +148,7 @@ class _PhaseRowState extends State<_PhaseRow>
     active: widget.active,
     color: widget.color,
     animate: widget.animate,
+    padding: widget.padding,
     children: widget.children,
   );
 }
@@ -151,11 +158,13 @@ class _PhaseRowRender extends MultiChildRenderObjectWidget {
   final int active;
   final Color? color;
   final bool animate;
+  final EdgeInsets padding;
   const _PhaseRowRender({
     required this.vsync,
     required this.active,
     required this.color,
     required this.animate,
+    this.padding = EdgeInsets.zero,
     required super.children,
   });
 
@@ -164,14 +173,16 @@ class _PhaseRowRender extends MultiChildRenderObjectWidget {
       _RenderPhaseRow(vsync)
         ..active = active
         ..color = color
-        ..animate = animate;
+        ..animate = animate
+        ..padding = padding;
 
   @override
   void updateRenderObject(BuildContext context, _RenderPhaseRow renderObject) {
     renderObject
       ..active = active
       ..color = color
-      ..animate = animate;
+      ..animate = animate
+      ..padding = padding;
   }
 }
 
@@ -201,6 +212,7 @@ class _RenderPhaseRow extends RenderBox
   bool _activeChanged = false;
   Color? _color;
   bool _animate = true;
+  EdgeInsets _padding = EdgeInsets.zero;
 
   int get active => _active;
   set active(int v) {
@@ -221,6 +233,13 @@ class _RenderPhaseRow extends RenderBox
   set animate(bool v) {
     if (v == _animate) return;
     _animate = v;
+    markNeedsLayout();
+  }
+
+  EdgeInsets get padding => _padding;
+  set padding(EdgeInsets v) {
+    if (v == _padding) return;
+    _padding = v;
     markNeedsLayout();
   }
 
@@ -253,16 +272,20 @@ class _RenderPhaseRow extends RenderBox
 
   @override
   double computeMinIntrinsicWidth(double height) =>
-      _sumIntrinsicWidth((c) => c.getMinIntrinsicWidth(height));
+      _sumIntrinsicWidth((c) => c.getMinIntrinsicWidth(height)) +
+      _padding.horizontal;
   @override
   double computeMaxIntrinsicWidth(double height) =>
-      _sumIntrinsicWidth((c) => c.getMaxIntrinsicWidth(height));
+      _sumIntrinsicWidth((c) => c.getMaxIntrinsicWidth(height)) +
+      _padding.horizontal;
   @override
   double computeMinIntrinsicHeight(double width) =>
-      _maxIntrinsicHeight((c) => c.getMinIntrinsicHeight(width));
+      _maxIntrinsicHeight((c) => c.getMinIntrinsicHeight(width)) +
+      _padding.vertical;
   @override
   double computeMaxIntrinsicHeight(double width) =>
-      _maxIntrinsicHeight((c) => c.getMaxIntrinsicHeight(width));
+      _maxIntrinsicHeight((c) => c.getMaxIntrinsicHeight(width)) +
+      _padding.vertical;
   @override
   double? computeDistanceToActualBaseline(TextBaseline baseline) =>
       defaultComputeDistanceToFirstActualBaseline(baseline);
@@ -303,14 +326,17 @@ class _RenderPhaseRow extends RenderBox
       idx++;
     }
     size = constraints.constrain(
-      Size(w + _gap * math.max(0, childCount - 1), h),
+      Size(
+        w + _gap * math.max(0, childCount - 1) + _padding.horizontal,
+        h + _padding.vertical,
+      ),
     );
-    // 横排 + 交叉轴居中
-    var x = 0.0;
+    // 横排 + 交叉轴居中,整体偏移进热区(胶囊矩形按 cd.offset 量,自动跟随)
+    var x = _padding.left;
     c = firstChild;
     while (c != null) {
       final cd = c.parentData as _PhaseParentData;
-      cd.offset = Offset(x, (h - c.size.height) / 2);
+      cd.offset = Offset(x, _padding.top + (h - c.size.height) / 2);
       x += c.size.width + _gap;
       c = childAfter(c);
     }
@@ -447,7 +473,51 @@ class _RenderPhaseRow extends RenderBox
     defaultPaint(context, offset);
   }
 
+  // 热区 = 整行高度且 chip 间无死区:盒内任意点命中水平距离最近的 chip
+  // (矩形内距离 0),position 夹进该 chip 矩形后转发,上下 padding 与 chip
+  // 间隙都不留死区;胶囊矩形按子项 offset 量出,不受命中逻辑影响。
+  // chevron 区与右侧时长区在盒外,仍走外层条的开合
   @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    RenderBox? nearest;
+    _PhaseParentData? nearestData;
+    var best = double.infinity;
+    var c = firstChild;
+    while (c != null) {
+      final cd = c.parentData as _PhaseParentData;
+      final rect = cd.offset & c.size;
+      final dx = position.dx < rect.left
+          ? rect.left - position.dx
+          : position.dx > rect.right
+          ? position.dx - rect.right
+          : 0.0;
+      // 同距取先者(<):点到 chip 正中间隙时命中靠左的 chip
+      if (dx < best) {
+        best = dx;
+        nearest = c;
+        nearestData = cd;
+      }
+      c = childAfter(c);
+    }
+    if (nearest == null || nearestData == null) return false;
+    final child = nearest;
+    final rect = nearestData.offset & child.size;
+    // 右/下边界往内收 1 个精度误差:child.hitTest 的 contains 是半开区间,
+    // 恰好落在右/下缘的夹紧点会被排除,又穿透回外层
+    final clamped = Offset(
+      math.max(
+        rect.left,
+        math.min(position.dx, rect.right - precisionErrorTolerance),
+      ),
+      math.max(
+        rect.top,
+        math.min(position.dy, rect.bottom - precisionErrorTolerance),
+      ),
+    );
+    return result.addWithPaintOffset(
+      offset: nearestData.offset,
+      position: clamped,
+      hitTest: (r, p) => child.hitTest(r, position: p),
+    );
+  }
 }
