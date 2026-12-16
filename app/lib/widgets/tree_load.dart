@@ -23,13 +23,19 @@ extension _TreeLoad on _TreeSheetState {
         c.serverHome = home;
         c.refresh();
       }
+      // 临时目录不算工作区,只由末尾「临时会话」伪节点承载;旧服务端的 recent
+      // 兜底没排除 tempCwd 时会把它回显成普通工作区行,这里兜底滤掉
       _items = [
         for (final j in ((r['workspaces'] as List?) ?? const []))
-          WorkspaceInfo.fromJson((j as Map).cast<String, dynamic>()),
+          if (!_TreeSheetState._isTemp((j['cwd'] ?? '') as String))
+            WorkspaceInfo.fromJson((j as Map).cast<String, dynamic>()),
       ];
       // 当前目录刚切过去还没会话时,服务端派生列表里没有它:补一个占位节点
+      // (临时目录不算工作区:settings.cwd 残留为 tempCwd 时不补;「临时会话」伪节点仅在 c.temp 或已有临时会话时显示)
       final cur = _cur;
-      if (!c.temp && !_items.any((w) => w.cwd == cur)) {
+      if (!c.temp &&
+          !_TreeSheetState._isTemp(cur) &&
+          !_items.any((w) => w.cwd == cur)) {
         final cut = cur.lastIndexOf('/');
         _items = [
           WorkspaceInfo(

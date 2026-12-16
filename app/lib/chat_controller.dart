@@ -167,6 +167,10 @@ class ChatController extends ChangeNotifier {
   /// 最近切换过的工作目录(最新在前):内存镜像启用的 ServerProfile.recentCwds
   List<String> recentCwds = [];
 
+  /// recentCwds 清洗:剔除临时目录(不算工作区;持久化档案里可能残留)
+  static List<String> sanitizeRecentCwds(Iterable<String> raw) =>
+      [for (final p in raw) if (p != tempCwd) p];
+
   /// 服务端的 home 目录(/api/workspaces 返回),路径条把 /home/<u> 折成 ~ 用;
   /// 空表示未知,显示层会按路径形态推断
   String serverHome = '';

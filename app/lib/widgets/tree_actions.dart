@@ -150,6 +150,12 @@ extension _TreeActions on _TreeSheetState {
     );
     if (dir == null || dir.trim().isEmpty) return;
     final target = dir.trim(); // 与 switchWorkspace 的 trim 保持一致
+    // 选中的就是临时目录:它不算工作区,等价于新建临时会话(不进 recent、
+    // 不改 settings.cwd,也无需解除移除)
+    if (target == ChatController.tempCwd) {
+      if (!c.temp) await c.newSession(temp: true); // 已在临时会话里就原地不动
+      return;
+    }
     // 解除移除的唯一入口在这里:switchWorkspace 不解除(启动恢复/编辑服务器也走它);
     // fire-and-forget:失败只记错误日志,不拦切换、不 toast 打断
     unawaited(() async {

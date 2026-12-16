@@ -175,3 +175,28 @@ test("workspaces: hide 过滤 sessions 派生的工作区(软链路径也能对�
     restore();
   }
 });
+
+test("workspaces: recent 兜底排除临时目录与 /tmp(realpath 归一,软链路径也命中)", async () => {
+  const dir = tmp();
+  const restore = seal(dir);
+  const scratch = path.join(dir, "scratch");
+  const other = path.join(dir, "other");
+  const link = path.join(dir, "link");
+  fs.mkdirSync(scratch, { recursive: true });
+  fs.mkdirSync(other, { recursive: true });
+  fs.symlinkSync(scratch, link); // 客户端可能发选择器拼接的软链路径
+  try {
+    const ws = createWorkspaces({ live: new Map(), tempCwd: scratch });
+    const recentQ = `?recent=${encodeURIComponent(
+      JSON.stringify([scratch, link, "/tmp", other]),
+    )}`;
+    const res = mockRes();
+    await ws.handle(mockReq(undefined, "GET"), res, new URL(`http://x/api/workspaces${recentQ}`));
+    assert.equal(res.code, 200);
+    // scratch(直接路径)与 link(软链,realpath 后同 scratch)都被排除集挡下,
+    // /tmp 整个被排除,只剩 other
+    assert.deepEqual(jget(res).workspaces.map((w) => w.cwd), [fs.realpathSync(other)]);
+  } finally {
+    restore();
+  }
+});

@@ -21,6 +21,18 @@ export function createWorkspaces({ live, tempCwd }) {
   const WORKSPACE_PREFS = path.join(getAgentDir(), "pibuddy-workspaces.json");
   const wsCache = createTtlCache(30e3); // 派生结果缓存 30s;openSession/删会话时 invalidate()
 
+  // /tmp 与临时目录不算工作区(临时会话只由客户端的「临时会话」伪节点承载):
+  // 派生列表与 recent 兜底共用这份排除集。元素放 resolve + realpath 两种形态,
+  // 会话 cwd 与 recent 都是 realpath 后再比对(macOS 的 os.tmpdir() 与 /tmp 都在
+  // /var 软链下,只 path.resolve 会对不上 /private 前缀);目录尚不存在时只有
+  // resolve 形态可用
+  const excluded = new Set([path.resolve(tempCwd), path.resolve("/tmp")]);
+  for (const p of [tempCwd, "/tmp"]) {
+    try {
+      excluded.add(fs.realpathSync(path.resolve(p)));
+    } catch {} // 目录还不存在:只挡 resolve 形态
+  }
+
   // 置顶/移除偏好:读不到或损坏视为空
   async function readWorkspacePrefs() {
     const clean = (a) =>
@@ -39,7 +51,8 @@ export function createWorkspaces({ live, tempCwd }) {
   }
 
   // 扫 sessions 目录全部会话头,按 cwd 聚合(realpath 归一并合并软链重复;
-  // 目录不存在/不可进直接不返回,/tmp 与临时目录排除)
+  // 目录不存在/不可进直接不返回;/tmp 与临时目录不算工作区,经上方 excluded
+  // 排除,该集合同样用于 GET 的 recent 兜底)
   async function deriveWorkspaces() {
     return wsCache.get("all", async () => {
     const rootsDir = path.join(getAgentDir(), "sessions");
@@ -49,7 +62,6 @@ export function createWorkspaces({ live, tempCwd }) {
     } catch {
       return [];
     }
-    const excluded = new Set([path.resolve(tempCwd), "/tmp"]);
     const runningByCwd = new Map(); // realpath → 在跑会话数
     for (const e of live.values()) {
       if (!e.s?.isStreaming || !e.cwd) continue;
@@ -100,7 +112,8 @@ export function createWorkspaces({ live, tempCwd }) {
 
   // 处理 GET /api/workspaces、POST /api/workspaces/pin、POST /api/workspaces/hide。命中并回包返回 true。
   async function handle(req, res, url) {
-    // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做
+    // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做。
+    // 兜底同样经 excluded 排除临时目录:客户端 recentCwds 里历史残留的 tempCwd 不回显
     if (url.pathname === "/api/workspaces" && req.method === "GET") {
       let recent = [];
       try {
@@ -123,7 +136,7 @@ export function createWorkspaces({ live, tempCwd }) {
           real = await fs.promises.realpath(r);
           await dirReadable(real);
         } catch {}
-        if (!real || seen.has(real) || hiddenSet.has(real)) continue;
+        if (!real || seen.has(real) || hiddenSet.has(real) || excluded.has(real)) continue;
         seen.add(real);
         items.push({
           cwd: real,

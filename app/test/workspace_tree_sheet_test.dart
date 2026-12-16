@@ -25,6 +25,7 @@ class _FakeApi extends Api {
   final openCalls = <Map<String, dynamic>>[];
   final deleteCalls = <String>[];
   final failDelete = <String>{}; // 命中即抛:删失败的用例用
+  bool leakTempWs = false; // true: /api/workspaces 额外回显 tempCwd(旧服务端行为)
 
   static Map<String, dynamic> ws(
     String cwd,
@@ -95,6 +96,7 @@ class _FakeApi extends Api {
           if (!hiddenList.contains(w['cwd']))
             Map<String, dynamic>.of(w)
               ..['pinned'] = pinList.contains(w['cwd']),
+        if (leakTempWs) ws(ChatController.tempCwd, '/tmp', 1, recent: true),
       ];
       return {
         'home': '/home/u',
@@ -263,6 +265,21 @@ void main() {
     expect(find.text('添加工作区'), findsOneWidget);
     expect(c.serverHome, '/home/u'); // 路径条折 ~ 用
     expect(find.text('临时会话'), findsOneWidget); // 末尾伪节点(有临时会话才显示)
+    await close(tester);
+  });
+
+  // 计数断言依赖本用例排在展开 proj-b 的用例之前:静态 _TreeCache 会缓存 proj-b 的子会话,展开后标题变「5 个会话」
+  testWidgets('服务端回显临时目录行(recent 兜底残留)被客户端滤掉,不与伪节点重复', (
+    tester,
+  ) async {
+    final (_, api) = await pump(tester);
+    api.leakTempWs = true; // 模拟旧服务端把 tempCwd 回显成 fromRecent 工作区
+    await open(tester);
+    await settle(tester);
+    expect(find.text('pibuddy-scratch'), findsNothing);
+    expect(find.text('临时会话'), findsOneWidget); // 只剩伪节点承载
+    // 计数不含被滤掉的行:仍是 4 个工作区 · 6 个会话(未过滤会是 5 个工作区 · 7 个会话)
+    expect(find.text('4 个工作区 · 6 个会话'), findsOneWidget);
     await close(tester);
   });
 

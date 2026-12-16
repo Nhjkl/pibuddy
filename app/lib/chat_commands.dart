@@ -37,7 +37,8 @@ extension ChatCommands on ChatController {
       ..token = act.token
       ..cwd = act.cwd
       ..compact = await Store.instance.getBool(K.compact) ?? false;
-    recentCwds = List.of(act.recentCwds);
+    // 临时目录不算工作区:清洗持久化档案里可能残留的 tempCwd
+    recentCwds = ChatController.sanitizeRecentCwds(act.recentCwds);
     lastSession = Map.of(act.lastSession);
     if (_disposed) return;
     if (settings.serverUrl.isEmpty || settings.token.isEmpty) {
@@ -523,6 +524,7 @@ TextFormField(
   }
 
   void _touchCwd(String cwd) {
+    if (cwd == ChatController.tempCwd) return; // 临时目录不算工作区,不进 recent
     recentCwds = [cwd, ...recentCwds.where((x) => x != cwd)];
     if (recentCwds.length > ServerProfile.kMaxRecent) {
       recentCwds.removeRange(ServerProfile.kMaxRecent, recentCwds.length);

@@ -308,4 +308,21 @@ void main() {
     expect(c.settings.cwd, '/b');
     expect(c.temp, isTrue);
   });
+
+  test('recentCwds 清洗:剔除临时目录残留', () {
+    expect(
+      ChatController.sanitizeRecentCwds(['/a', ChatController.tempCwd, '/b']),
+      ['/a', '/b'],
+    );
+  });
+
+  test('switchWorkspace 到临时目录:不记入 recentCwds', () async {
+    final server = await stubServer({}); // 临时目录无会话:落地新会话
+    final c = await controller(server);
+
+    await c.switchWorkspace(ChatController.tempCwd);
+
+    expect(c.recentCwds, isNot(contains(ChatController.tempCwd)));
+    expect(c.recentCwds, isEmpty);
+  });
 }

@@ -130,7 +130,7 @@ web 版(可选):`flutter build web`,把 `app/build/web` 交给任意静态服务
 | DELETE | `/api/sessions/:id` | 从内存卸载(文件保留);`?file=1` 连会话文件一起删 |
 | GET/POST | `/api/sessions/:id/model` | 查看/切换模型(GET 返 `{id:"provider/id"}`,未加载返 null;POST `{id}` 未知返 400) |
 | GET/POST | `/api/sessions/:id/thinking` | 查看/设置思考等级(POST `{level}`,自动钳制到模型支持范围) |
-| GET | `/api/workspaces` | 工作区列表(置顶 + 扫 `~/.pi/agent/sessions` 按 cwd 聚合 + 最近),返回 `{home,pins,hidden,workspaces:[{cwd,name,parent,sessionCount,running,modified,pinned,fromRecent}]}` |
+| GET | `/api/workspaces` | 工作区列表(置顶 + 扫 `~/.pi/agent/sessions` 按 cwd 聚合 + 最近;临时目录与 `/tmp` 不算工作区,派生与 `recent` 兜底都排除),返回 `{home,pins,hidden,workspaces:[{cwd,name,parent,sessionCount,running,modified,pinned,fromRecent}]}` |
 | POST | `/api/workspaces/pin` `{cwd,pinned}` | 置顶/取消置顶(存 `~/.pi/agent/pibuddy-workspaces.json`) |
 | POST | `/api/workspaces/hide` `{cwd,hidden}` | 从列表移除/恢复(hidden:false),只记偏好不删文件;存同一偏好文件 |
 
