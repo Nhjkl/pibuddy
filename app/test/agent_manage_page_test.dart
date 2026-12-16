@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/api.dart' show ApiException;
 import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/widgets/agent_manage_page.dart';
 
 import 'support/fake_server.dart';
 
-// 设置页「子代理」:分组/徽章/置灰排序、启停与删除的请求、未信任横幅、新建/编辑表单的校验与 payload。
+// 设置页「子代理」:分组/徽章/置灰排序、启停与删除的请求、未信任横幅、AI 极简创建、编辑表单校验。
 // 走 FakeApi(widget 测试不开真 socket),与 skill_manage_page_test 同构。
 
 Map<String, dynamic> ag(
@@ -53,7 +54,18 @@ void main() {
     ];
     trusted = true;
     api = FakeApi();
-    api.onGet = (p) => p == '/api/agents' ? pack(agents, trusted: trusted) : <String, dynamic>{};
+    api.onGet = (p) {
+      if (p == '/api/agents') return pack(agents, trusted: trusted);
+      if (p == '/api/models') {
+        return {
+          'models': [
+            {'id': 'prov/glm-5.4', 'name': 'GLM 5.4'},
+            {'id': 'prov/mini', 'name': ''},
+          ],
+        };
+      }
+      return <String, dynamic>{};
+    };
     api.onPost = (p, body) {
       final b = body ?? <String, dynamic>{};
       bodies.add(b);
@@ -165,46 +177,73 @@ void main() {
     expect(find.text('正文(系统提示)'), findsNothing);
   });
 
-  testWidgets('新建:表单校验 + 默认 payload(小写化、四件套工具、默认作用域)', (t) async {
+  testWidgets('AI 创建:空描述禁用;payload(prompt/scope/model/thinking)→ 成功关单', (t) async {
     await pump(t);
     await t.tap(find.byIcon(Icons.add_rounded));
     await t.pumpAndSettle();
-    // 非法名(中文被输入过滤器剥掉)→ 校验拦截,不发请求
-    await t.enterText(find.byType(TextFormField).at(0), '新代理');
-    await t.enterText(find.byType(TextFormField).at(1), '写文档的');
-    await t.tap(find.text('保存'));
-    await t.pumpAndSettle();
-    expect(find.text('起个名字'), findsOneWidget);
-    expect(bodies, isEmpty);
+    expect(find.text('AI 创建子代理'), findsOneWidget);
+    FilledButton go() => t.widget<FilledButton>(find.widgetWithText(FilledButton, 'AI 生成并创建'));
+    expect(go().onPressed, isNull, reason: '空描述时生成按钮禁用');
 
-    // 合法名:输入自动转小写
-    await t.enterText(find.byType(TextFormField).at(0), 'Doc-Review');
+    await t.enterText(find.byType(TextField).first, '审查我的代码改动');
     await t.pumpAndSettle();
-    await t.tap(find.text('保存'));
+    expect(go().onPressed, isNotNull);
+    await t.tap(find.text('继承父会话').first); // 打开模型下拉
     await t.pumpAndSettle();
-    expect(api.posts.any((p) => p.startsWith('/api/agent?')), isTrue);
+    await t.tap(find.text('GLM 5.4'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('低'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('AI 生成并创建'));
+    await t.pumpAndSettle();
+    expect(api.posts.any((p) => p.startsWith('/api/agent/generate')), isTrue);
     expect(bodies.last, {
-      'name': 'doc-review',
-      'description': '写文档的',
+      'prompt': '审查我的代码改动',
       'scope': 'user',
-      'tools': ['read', 'grep', 'find', 'ls'],
-      'model': '',
-      'thinking': '',
-      'readonly': false,
-      'enabled': true,
-      'body': '',
+      'model': 'prov/glm-5.4',
+      'thinking': 'low',
     });
-    expect(find.text('新建子代理'), findsNothing); // 成功后关表单
+    expect(find.text('AI 创建子代理'), findsNothing); // 成功后关底单
   });
 
-  testWidgets('新建:只读开关清掉非只读工具并禁选;项目作用域进 payload', (t) async {
+  testWidgets('AI 创建:生成失败 SnackBar 报错,底单留在原地', (t) async {
+    await pump(t);
+    api.onPost = (p, body) {
+      bodies.add(body ?? {});
+      throw ApiException(502, '{"error":"模型没有返回有效的定义,请换个说法重试"}');
+    };
+    await t.tap(find.byIcon(Icons.add_rounded));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '帮我跑测试');
+    await t.pumpAndSettle();
+    await t.tap(find.text('AI 生成并创建'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('模型没有返回有效的定义'), findsOneWidget);
+    expect(find.text('AI 创建子代理'), findsOneWidget, reason: '失败不关底单');
+  });
+
+  testWidgets('AI 创建:项目 tab 下 scope=project 进 payload', (t) async {
     await pump(t);
     await t.tap(find.text('本项目'));
     await t.pumpAndSettle();
     await t.tap(find.byIcon(Icons.add_rounded));
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextFormField).at(0), 'probe');
-    await t.enterText(find.byType(TextFormField).at(1), '调研的');
+    expect(find.text('创建到:本项目'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '调研依赖');
+    await t.pumpAndSettle();
+    await t.tap(find.text('AI 生成并创建'));
+    await t.pumpAndSettle();
+    expect(bodies.last['scope'], 'project');
+    expect(bodies.last['model'], '');
+    expect(bodies.last['thinking'], '');
+  });
+
+  testWidgets('编辑:只读开关清掉非只读工具并禁选', (t) async {
+    await pump(t);
+    await t.tap(find.byType(PopupMenuButton<String>).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('编辑'));
+    await t.pumpAndSettle();
     // 勾一个写工具,再开只读 → 被清回四件套且写工具禁选
     await t.tap(find.text('bash'));
     await t.pumpAndSettle();
@@ -218,7 +257,7 @@ void main() {
       (m) => m['tools'],
       'tools',
       ['read', 'grep', 'find', 'ls'],
-    ).having((m) => m['scope'], 'scope', 'project').having((m) => m['readonly'], 'readonly', true));
+    ).having((m) => m['readonly'], 'readonly', true).having((m) => m['scope'], 'scope', 'user'));
   });
 
   testWidgets('编辑:名称锁定、初始值填充、payload 带 overwrite', (t) async {

@@ -11,6 +11,7 @@ import '../settings.dart';
 import '../tokens.dart';
 
 part 'agent_edit_sheet.dart';
+part 'agent_create_sheet.dart';
 
 /// GET /api/agents 的整包:全量列表(含禁用与被遮蔽)+ 项目是否受信 + cwd
 class AgentCatalog {
@@ -144,6 +145,50 @@ class _AgentManagePageState extends State<AgentManagePage> {
     _adopt(r);
   }
 
+  Future<void> _newAgent() async {
+    final models = await _ensureModels();
+    if (!mounted) return;
+    await showAgentCreateSheet(context, scope: _scope, models: models, onGenerate: _generate);
+  }
+
+  // 模型下拉数据懒加载一次;/api/models 失败只剩「继承父会话」,不阻断创建
+  List<AgentModelOpt> _models = const [];
+  bool _modelsLoaded = false;
+
+  Future<List<AgentModelOpt>> _ensureModels() async {
+    if (_modelsLoaded) return _models;
+    _modelsLoaded = true;
+    try {
+      final r = await _api.get('/api/models');
+      if (mounted) {
+        _models = [
+          for (final m in (r['models'] ?? []) as List)
+            if (m is Map && m['id'] is String)
+              AgentModelOpt(
+                id: m['id'] as String,
+                label: ((m['name'] ?? '') as String).isEmpty ? m['id'] as String : m['name'] as String,
+              ),
+        ];
+      }
+    } catch (_) {}
+    return _models;
+  }
+
+  /// AI 极简创建:prompt 必填,模型/思考可选;成功 _adopt 刷新列表并返回 null,失败返回错误文案
+  Future<String?> _generate(String prompt, String model, String thinking) async {
+    try {
+      final r = await _api.post(
+        '/api/agent/generate?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}',
+        {'prompt': prompt, 'scope': _scope, 'model': model, 'thinking': thinking},
+        const Duration(seconds: 120), // 生成是一次小会话,比默认 10s 宽裕
+      );
+      _adopt(r);
+      return null;
+    } catch (e) {
+      return describeAgentError(e);
+    }
+  }
+
   Future<void> _remove(AgentInfo a) async {
     final cs = Theme.of(context).colorScheme;
     final ok = await showDialog<bool>(
@@ -224,8 +269,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
             tooltip: '新建子代理',
             onPressed: cat == null
                 ? null
-                : () => showAgentEditSheet(context, initial: null, scope: _scope, onSave: _save)
-            , // 新建底单
+                : _newAgent, // 新建 = AI 极简底单(描述/模型/思考,其余 AI 生成)
             icon: const Icon(Icons.add_rounded, size: 22),
           ),
           IconButton(

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseAgentMeta, listAgents, listAgentDefs, resetAgentCache } from "../subagents.mjs";
-import { renderAgentFile, setAgentEnabled, createAgentDefs } from "../agent_defs.mjs";
+import { renderAgentFile, setAgentEnabled, createAgentDefs, sanitizeGenerated } from "../agent_defs.mjs";
 import { handleMiscApi } from "../misc_routes.mjs";
 import { trustProject } from "../trust.mjs";
 
@@ -226,4 +226,60 @@ test("装配级:/api/overview 回包含 agents 键(misc_routes + agents 取数�
   assert.deepEqual(body.agents, { count: 3, enabled: 2 });
   fs.rmSync(agentDir, { recursive: true, force: true });
   fs.rmSync(cwd, { recursive: true, force: true });
+});
+
+test("sanitizeGenerated:slug 化/冲突后缀/readonly 与工具收口", () => {
+  const exists = (f) => ["a.md", "b.md"].includes(f);
+  const g = sanitizeGenerated(
+    { name: "Doc Review! 审查", description: "多\n行\n描述", tools: ["read", "nonsense", "write"], readonly: true, body: " x " },
+    exists,
+  );
+  assert.equal(g.name, "doc-review");
+  assert.equal(g.description, "多 行 描述");
+  assert.deepEqual(g.tools, [], "readonly 清空工具");
+  assert.equal(g.readonly, true);
+  assert.equal(g.body, "x");
+  // 非 readonly 空工具兜底四件套;非法工具被滤掉;冲突自动 -2
+  const g2 = sanitizeGenerated({ name: "b", tools: ["nonsense"] }, exists);
+  assert.equal(g2.name, "b-2");
+  assert.deepEqual(g2.tools, ["read", "grep", "find", "ls"]);
+  // 全非法 slug 兜底时间戳名(可过 NAME_RE)
+  const g3 = sanitizeGenerated({ name: "!!!" }, () => false);
+  assert.match(g3.name, /^agent-\d/);
+});
+
+test("generate 路由:假生成器落盘/冲突后缀/错误路径", async () => {
+  const agentDir = tmpAgentDir();
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-cwd-"));
+  const sent = [];
+  const gen = async () => ({ name: "Doc Review", description: "审查文档", tools: ["read", "grep"], readonly: false, body: "负责审查" });
+  const handle = createAgentDefs({ defaultCwd: cwd, gSend: (ev) => sent.push(ev.t), generateDefinition: gen });
+  const post = (b) => call(handle, "POST", "/api/agent/generate", b);
+  assert.equal((await post({ prompt: " " })).code, 400, "空描述");
+  const r1 = await post({ prompt: "帮我审查文档" });
+  assert.equal(r1.code, 200);
+  assert.equal(r1.body.name, "doc-review");
+  const meta1 = parseAgentMeta(fs.readFileSync(path.join(agentDir, "agents", "doc-review.md"), "utf8"), "p");
+  assert.equal(meta1.name, "doc-review");
+  assert.equal(meta1.enabled, true);
+  const r2 = await post({ prompt: "再生成一个文档审查" });
+  assert.equal(r2.body.name, "doc-review-2", "同名冲突自动后缀");
+  assert.ok(sent.includes("agents_changed"));
+  // 假生成器失败路径:null / throw
+  const bad = createAgentDefs({ defaultCwd: cwd, gSend: () => {}, generateDefinition: async () => null });
+  assert.equal((await call(bad, "POST", "/api/agent/generate", { prompt: "x" })).code, 502);
+  const throwing = createAgentDefs({ defaultCwd: cwd, gSend: () => {}, generateDefinition: async () => { throw new Error("boom"); } });
+  const rt = await call(throwing, "POST", "/api/agent/generate", { prompt: "x" });
+  assert.equal(rt.code, 502);
+  assert.match(rt.body.error, /生成失败:boom/);
+  // project 未信任 → 400(cwd 带 .pi/settings.json 才是需信任资源;/tmp 这类裸目录视为已信任)
+  const projCwd = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-projgen-"));
+  fs.mkdirSync(path.join(projCwd, ".pi"), { recursive: true });
+  fs.writeFileSync(path.join(projCwd, ".pi", "settings.json"), "{}");
+  const proj = createAgentDefs({ defaultCwd: cwd, gSend: () => {}, generateDefinition: gen });
+  assert.equal((await call(proj, "POST", `/api/agent/generate?cwd=${encodeURIComponent(projCwd)}`, { prompt: "x", scope: "project" })).code, 400);
+  fs.rmSync(projCwd, { recursive: true, force: true });
+  fs.rmSync(agentDir, { recursive: true, force: true });
+  fs.rmSync(cwd, { recursive: true, force: true });
+  resetAgentCache();
 });

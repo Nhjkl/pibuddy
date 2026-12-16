@@ -51,7 +51,7 @@ const handleSkillsApi = createSkills({
 });
 const handleExtensionsApi = createExtensions({ defaultCwd: config.defaultCwd });
 // 子代理定义管理:写 agents/*.md 纯文件,写后 resetAgentCache 即生效(运行时名册每次现查,活会话无需 reload)
-const handleAgentsApi = createAgentDefs({ defaultCwd: config.defaultCwd, gSend: core.gSend });
+const handleAgentsApi = createAgentDefs({ defaultCwd: config.defaultCwd, gSend: core.gSend, getModelRuntime: () => modelRuntime });
 // /api/sessions 域路由:基础设施(live 表/命令锁/openSession/runPrompt/broadcast)注入,路由层纯委托
 const sessionRoutes = createSessionRoutes({
   live: core.live, cmdLock: core.cmdLock, openSession: core.open, runPrompt: core.runPrompt,

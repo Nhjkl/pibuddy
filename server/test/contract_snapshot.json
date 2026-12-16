@@ -49,6 +49,10 @@
   "GET /api/overview": {
     "status": 200,
     "shape": {
+      "agents": {
+        "count": "number",
+        "enabled": "number"
+      },
       "extensions": {
         "count": "number",
         "errors": "number"
