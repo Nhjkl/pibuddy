@@ -29,7 +29,7 @@ flowchart LR
 
 ## 功能一览
 
-- **会话**:工作区切换(最近 + 置顶 + 运行中标记)、懒创建(首条消息才建)、历史恢复;断线重连,服务重启后按会话文件恢复
+- **会话**:工作区切换(最近 + 置顶 + 运行中标记 + 从列表移除;移除只藏不删,会话保留,添加工作区可恢复)、懒创建(首条消息才建)、历史恢复;断线重连,服务重启后按会话文件恢复
 - **流式回复**:思考/工具过程折叠成一行状态条,点开是扁平时间轴;失败工具自动展开
 - **忙时插话**:AI 干活时可以插话(⚡ 注入当前轮)、排队(⏳ 当前轮后接上)、终止(■,排队的继续跑)
 - **决策卡**(`ask_user`):AI 需要拍板时手机弹单选卡,推荐项高亮,可撤销类决策带倒计时;后台会话提问 → 标题栏警示点 + 系统通知,点通知直达
@@ -132,7 +132,7 @@ web 版(可选):`flutter build web`,把 `app/build/web` 交给任意静态服务
 | GET/POST | `/api/sessions/:id/thinking` | 查看/设置思考等级(POST `{level}`,自动钳制到模型支持范围) |
 | GET | `/api/workspaces` | 工作区列表(置顶 + 扫 `~/.pi/agent/sessions` 按 cwd 聚合 + 最近),返回 `{home,pins,hidden,workspaces:[{cwd,name,parent,sessionCount,running,modified,pinned,fromRecent}]}` |
 | POST | `/api/workspaces/pin` `{cwd,pinned}` | 置顶/取消置顶(存 `~/.pi/agent/pibuddy-workspaces.json`) |
-| POST | `/api/workspaces/clear-sessions` `{cwd或cwds}` | 删除工作区全部本地会话文件;在跑的跳过,内存中空闲的先逐出再删;返 `{ok,deleted,skipped}` |
+| POST | `/api/workspaces/hide` `{cwd,hidden}` | 从列表移除/恢复(hidden:false),只记偏好不删文件;存同一偏好文件 |
 
 </details>
 

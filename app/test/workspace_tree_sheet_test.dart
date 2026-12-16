@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/error_log.dart';
 import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/workspace_tree_sheet.dart';
@@ -18,6 +19,9 @@ class _FakeApi extends Api {
 
   List<String> pinList = ['/home/u/proj-b'];
   final pinCalls = <Map<String, dynamic>>[];
+  List<String> hiddenList = <String>[];
+  final hideCalls = <Map<String, dynamic>>[];
+  final failHide = <String>{}; // 命中即抛:移除失败的用例用
   final openCalls = <Map<String, dynamic>>[];
   final deleteCalls = <String>[];
   final failDelete = <String>{}; // 命中即抛:删失败的用例用
@@ -88,11 +92,14 @@ class _FakeApi extends Api {
     if (path == '/api/workspaces') {
       final visible = [
         for (final w in _workspaces)
-          Map<String, dynamic>.of(w)..['pinned'] = pinList.contains(w['cwd']),
+          if (!hiddenList.contains(w['cwd']))
+            Map<String, dynamic>.of(w)
+              ..['pinned'] = pinList.contains(w['cwd']),
       ];
       return {
         'home': '/home/u',
         'pins': pinList,
+        'hidden': hiddenList,
         'workspaces': visible,
       };
     }
@@ -120,6 +127,15 @@ class _FakeApi extends Api {
         pinList = pinList.where((p) => p != cwd).toList();
       }
       return {'ok': true, 'pins': pinList};
+    }
+    if (path == '/api/workspaces/hide') {
+      hideCalls.add(body);
+      final cwd = body['cwd'] as String;
+      if (failHide.contains(cwd)) throw Exception('hide boom');
+      hiddenList = body['hidden'] == false
+          ? hiddenList.where((p) => p != cwd).toList()
+          : [...hiddenList, cwd];
+      return {'ok': true, 'hidden': hiddenList};
     }
     if (path == '/api/sessions') {
       openCalls.add(body);
@@ -299,9 +315,9 @@ void main() {
     );
     await tester.longPress(find.text('proj-a'));
     await tester.pumpAndSettle();
-    // 当前工作区不提供「切换」「移除」,只有置顶
+    // 当前工作区不提供「切换」「从列表移除」,只有置顶
     expect(find.text('切换到此工作区'), findsNothing);
-    expect(find.text('移除…'), findsNothing);
+    expect(find.text('从列表移除'), findsNothing);
     await tester.tap(find.text('置顶'));
     await tester.pumpAndSettle();
     expect(api.pinCalls.single, {'cwd': '/home/u/proj-a', 'pinned': true});
@@ -313,7 +329,9 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('工作区行没有「切换到此工作区」入口:长按非当前工作区只有置顶', (tester) async {
+  testWidgets('工作区行没有「切换到此工作区」入口:长按非当前工作区有置顶 + 从列表移除', (
+    tester,
+  ) async {
     await pump(tester);
     await open(tester);
     await settle(tester);
@@ -322,9 +340,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('切换到此工作区'), findsNothing);
     expect(find.text('取消置顶'), findsOneWidget); // proj-b 已置顶
-    expect(find.text('移除…'), findsNothing);
+    expect(find.text('从列表移除'), findsOneWidget); // 非当前工作区可移除
     await tester.tapAt(const Offset(10, 10)); // 点遮罩关菜单
     await tester.pumpAndSettle();
+    await close(tester);
+  });
+
+  testWidgets('长按非当前工作区 → 从列表移除:父行与子会话行消失、弹层仍开、toast 提示', (
+    tester,
+  ) async {
+    final (_, api) = await pump(tester);
+    await open(tester);
+    await settle(tester);
+    // _TreeCache 是静态的,展开态会跨用例残留:proj-b 可能已展开(直接可见子行)
+    // 或折叠(点一下展开),统一保证子会话行可见再移除
+    if (find.text('路由重构').evaluate().isEmpty) {
+      await tester.tap(find.text('proj-b'));
+      await settle(tester);
+    }
+    expect(find.text('路由重构'), findsOneWidget);
+    await tester.longPress(find.text('proj-b'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('从列表移除'));
+    await settle(tester);
+    expect(api.hideCalls.single, {'cwd': '/home/u/proj-b', 'hidden': true});
+    expect(find.text('proj-b'), findsNothing); // 乐观移除成功
+    expect(find.text('路由重构'), findsNothing); // 子会话行一并移除
+    expect(find.text('工作区 / 历史'), findsOneWidget); // 弹层仍开着
+    expect(find.textContaining('已移除「proj-b」'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5)); // toast 退场
+    await close(tester);
+  });
+
+  testWidgets('从列表移除失败:父行与子会话行回滚保留并写错误日志', (tester) async {
+    final (_, api) = await pump(tester);
+    ErrorLog.entries.clear();
+    await open(tester);
+    await settle(tester);
+    // 同上:静态缓存的展开态跨用例残留,先保证子会话行可见
+    if (find.text('路由重构').evaluate().isEmpty) {
+      await tester.tap(find.text('proj-b'));
+      await settle(tester);
+    }
+    expect(find.text('路由重构'), findsOneWidget);
+    api.failHide.add('/home/u/proj-b');
+    await tester.longPress(find.text('proj-b'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('从列表移除'));
+    await settle(tester);
+    expect(api.hideCalls.single, {'cwd': '/home/u/proj-b', 'hidden': true});
+    expect(find.text('proj-b'), findsOneWidget); // 回滚:父行原样保留
+    expect(find.text('路由重构'), findsOneWidget); // 子会话行也回来
+    expect(find.text('取消置顶'), findsNothing); // 菜单已关
+    await tester.runAsync(() async {}); // ErrorLog.add 异步落库
+    expect(ErrorLog.entries.any((e) => e.contains('移除失败')), isTrue);
     await close(tester);
   });
 

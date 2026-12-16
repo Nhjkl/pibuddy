@@ -1,6 +1,6 @@
 part of 'workspace_tree_sheet.dart';
 
-/// 动作面:工作区(展开/切换/置顶)、会话(长按删除)、恢复会话
+/// 动作面:工作区(展开/切换/置顶/移除)、会话(长按删除)、恢复会话
 extension _TreeActions on _TreeSheetState {
   // ---------------- 工作区动作 ----------------
 
@@ -51,6 +51,44 @@ extension _TreeActions on _TreeSheetState {
     }
   }
 
+  /// 从列表移除:服务端只记 hidden,目录与会话文件不动;「添加工作区」选回即恢复。
+  /// 乐观更新,失败回滚三个容器(列表/展开态/子会话缓存)
+  Future<void> _hideWs(WorkspaceInfo w) async {
+    final beforeItems = _items;
+    final beforeExpanded = Set<String>.of(_expanded);
+    final beforeSessions = Map<String, List<SessionInfo>>.of(_sessions);
+    _refresh(() {
+      _items = [
+        for (final it in _items)
+          if (it.cwd != w.cwd) it,
+      ];
+      _expanded.remove(w.cwd);
+      _sessions.remove(w.cwd);
+      _rerank();
+    });
+    try {
+      await c.api!.post('/api/workspaces/hide', {
+        'cwd': w.cwd,
+        'hidden': true,
+      });
+      if (!mounted) return;
+      toast(context, '已移除「${w.name}」· 想再看时用「添加工作区」选回它', small: true);
+    } catch (e) {
+      if (!mounted) return;
+      _refresh(() {
+        _items = beforeItems;
+        _expanded
+          ..clear()
+          ..addAll(beforeExpanded);
+        _sessions
+          ..clear()
+          ..addAll(beforeSessions);
+        _rerank();
+      });
+      c.error('移除失败: $e');
+    }
+  }
+
   void _wsActions(WorkspaceInfo w) {
     final cur = w.cwd == _cur;
     final temp = _TreeSheetState._isTemp(w.cwd);
@@ -79,6 +117,13 @@ extension _TreeActions on _TreeSheetState {
                 title: Text(pinned ? '取消置顶' : '置顶'),
                 onTap: () => Navigator.pop(sheetCtx, 'pin'),
               ),
+            // 当前工作区不提供移除:列表会为当前目录补占位节点,移了也会被补回来
+            if (!cur && !temp)
+              ListTile(
+                leading: const Icon(Icons.folder_off_rounded),
+                title: const Text('从列表移除'),
+                onTap: () => Navigator.pop(sheetCtx, 'hide'),
+              ),
           ],
         ),
       ),
@@ -86,6 +131,8 @@ extension _TreeActions on _TreeSheetState {
       if (v == null || !mounted) return;
       if (v == 'switch') {
         _switchTo(w);
+      } else if (v == 'hide') {
+        _hideWs(w);
       } else if (v == 'pin') {
         _togglePinWs(w);
       }
@@ -101,7 +148,21 @@ extension _TreeActions on _TreeSheetState {
             CwdPicker(settings: c.settings, initial: c.settings.cwd),
       ),
     );
-    if (dir != null && dir.trim().isNotEmpty) await c.switchWorkspace(dir);
+    if (dir == null || dir.trim().isEmpty) return;
+    final target = dir.trim(); // 与 switchWorkspace 的 trim 保持一致
+    // 解除移除的唯一入口在这里:switchWorkspace 不解除(启动恢复/编辑服务器也走它);
+    // fire-and-forget:失败只记错误日志,不拦切换、不 toast 打断
+    unawaited(() async {
+      try {
+        await c.api!.post('/api/workspaces/hide', {
+          'cwd': target,
+          'hidden': false,
+        });
+      } catch (e) {
+        ErrorLog.add('解除移除失败: $e');
+      }
+    }());
+    await c.switchWorkspace(target);
   }
 
   // ---------------- 会话动作 ----------------

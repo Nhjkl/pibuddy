@@ -107,6 +107,7 @@
   "GET /api/workspaces": {
     "status": 200,
     "shape": {
+      "hidden": "array",
       "home": "string",
       "pins": [
         "array",
@@ -196,6 +197,13 @@
         "array",
         "string"
       ]
+    }
+  },
+  "POST /api/workspaces/hide (hidden:false → 200)": {
+    "status": 200,
+    "shape": {
+      "hidden": "array",
+      "ok": "boolean"
     }
   },
   "POST /api/upload": {

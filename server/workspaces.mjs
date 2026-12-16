@@ -1,12 +1,16 @@
-// workspaces.mjs — 工作区列表派生 + 置顶偏好
-// 「最近用过」=「最近有会话」,不落盘;置顶存 ~/.pi/agent/pibuddy-workspaces.json(原子写 0600)。
+// workspaces.mjs — 工作区列表派生 + 置顶偏好 + 从列表移除(hidden)
+// 「最近用过」=「最近有会话」,不落盘;置顶/移除记录存 ~/.pi/agent/pibuddy-workspaces.json(原子写 0600)。
 // live 会话表经 createWorkspaces({ live, tempCwd }) 注入:派生列表时只读(统计运行中会话)。
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
-import { createTtlCache } from "./concurrency.mjs";
+import { createTtlCache, createCmdLock } from "./concurrency.mjs";
+
+// pin/hide 的读-改-写串行:偏好文件只有一份,多端并发写会互相覆盖(后写丢前写),
+// 两个写路径都必须经同一把锁包住整个读-算-写
+const prefsLock = createCmdLock();
 
 // 目录可读可进(R_OK|X_OK):派生列表与 recent 补全都靠这个探测,探测失败即不展示
 async function dirReadable(real) {
@@ -17,15 +21,15 @@ export function createWorkspaces({ live, tempCwd }) {
   const WORKSPACE_PREFS = path.join(getAgentDir(), "pibuddy-workspaces.json");
   const wsCache = createTtlCache(30e3); // 派生结果缓存 30s;openSession/删会话时 invalidate()
 
-  // 置顶偏好:读不到或损坏视为空
+  // 置顶/移除偏好:读不到或损坏视为空
   async function readWorkspacePrefs() {
     const clean = (a) =>
       Array.isArray(a) ? a.filter((p) => typeof p === "string" && path.isAbsolute(p)) : [];
     try {
       const j = JSON.parse(await fs.promises.readFile(WORKSPACE_PREFS, "utf8"));
-      return { version: 1, pins: clean(j.pins) };
+      return { version: 1, pins: clean(j.pins), hidden: clean(j.hidden) };
     } catch {}
-    return { version: 1, pins: [] };
+    return { version: 1, pins: [], hidden: [] };
   }
 
   async function writeWorkspacePrefs(prefs) {
@@ -94,7 +98,7 @@ export function createWorkspaces({ live, tempCwd }) {
     wsCache.clear(); // 会话文件增删后调用:派生缓存失效
   }
 
-  // 处理 GET /api/workspaces、POST /api/workspaces/pin。命中并回包返回 true。
+  // 处理 GET /api/workspaces、POST /api/workspaces/pin、POST /api/workspaces/hide。命中并回包返回 true。
   async function handle(req, res, url) {
     // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做
     if (url.pathname === "/api/workspaces" && req.method === "GET") {
@@ -107,7 +111,10 @@ export function createWorkspaces({ live, tempCwd }) {
       const derived = await deriveWorkspaces();
       const prefs = await readWorkspacePrefs();
       const pinSet = new Set(prefs.pins);
-      const items = derived.map((w) => ({ ...w, pinned: pinSet.has(w.cwd) }));
+      const hiddenSet = new Set(prefs.hidden);
+      const items = derived
+        .filter((w) => !hiddenSet.has(w.cwd))
+        .map((w) => ({ ...w, pinned: pinSet.has(w.cwd) }));
       const seen = new Set(items.map((w) => w.cwd));
       for (const r of recent) {
         if (seen.has(r)) continue;
@@ -116,7 +123,7 @@ export function createWorkspaces({ live, tempCwd }) {
           real = await fs.promises.realpath(r);
           await dirReadable(real);
         } catch {}
-        if (!real || seen.has(real)) continue;
+        if (!real || seen.has(real) || hiddenSet.has(real)) continue;
         seen.add(real);
         items.push({
           cwd: real,
@@ -129,7 +136,12 @@ export function createWorkspaces({ live, tempCwd }) {
           fromRecent: true,
         });
       }
-      send(res, 200, { home: os.homedir(), pins: prefs.pins, workspaces: items });
+      send(res, 200, {
+        home: os.homedir(),
+        pins: prefs.pins,
+        hidden: prefs.hidden,
+        workspaces: items,
+      });
       return true;
     }
 
@@ -141,12 +153,40 @@ export function createWorkspaces({ live, tempCwd }) {
         send(res, 400, { error: "cwd must be absolute" });
         return true;
       }
-      const prefs = await readWorkspacePrefs();
-      const pins = prefs.pins.filter((p) => p !== cwd);
-      if (body.pinned !== false) pins.unshift(cwd); // 最近置顶在前
-      if (pins.length > 50) pins.length = 50;
-      await writeWorkspacePrefs({ version: 1, pins });
+      let pins;
+      await prefsLock.run("ws-prefs", async () => {
+        const prefs = await readWorkspacePrefs();
+        pins = prefs.pins.filter((p) => p !== cwd);
+        if (body.pinned !== false) pins.unshift(cwd); // 最近置顶在前
+        if (pins.length > 50) pins.length = 50;
+        // 置顶不动移除记录:恢复显示后置顶状态还在
+        await writeWorkspacePrefs({ version: 1, pins, hidden: prefs.hidden });
+      });
       send(res, 200, { ok: true, pins });
+      return true;
+    }
+
+    // 从列表移除/恢复:只记偏好不删文件;恢复入口是「添加工作区」(客户端选目录后发 hidden:false)
+    if (url.pathname === "/api/workspaces/hide" && req.method === "POST") {
+      const body = await readBody(req);
+      const raw = typeof body.cwd === "string" ? body.cwd : "";
+      // 先验原始入参再 resolve:resolve("") 会落到服务端 cwd,缺参数就把根工作区藏了
+      if (!path.isAbsolute(raw)) {
+        send(res, 400, { error: "cwd must be absolute" });
+        return true;
+      }
+      const resolved = path.resolve(raw);
+      // 过滤键与 GET 一致用 realpath:客户端发的是选择器拼接路径,settings.cwd 可能是软链,
+      // 只 resolve 不解链会对不上 GET 的派生项,解除移除就静默失效;目录已删时退回 resolve 值
+      const key = await fs.promises.realpath(resolved).catch(() => resolved);
+      let hidden;
+      await prefsLock.run("ws-prefs", async () => {
+        const prefs = await readWorkspacePrefs();
+        const rest = prefs.hidden.filter((p) => p !== key);
+        hidden = body.hidden === false ? rest : [...rest, key].slice(-200); // 上限防偏好文件膨胀
+        await writeWorkspacePrefs({ version: 1, pins: prefs.pins, hidden });
+      });
+      send(res, 200, { ok: true, hidden });
       return true;
     }
 

@@ -37,6 +37,29 @@ function shapeOf(v, depth = 0) {
   return o;
 }
 
+// 形状比对:快照里的裸 "array" 表示采快照时该列表为空,只要求 live 仍是数组
+// (空列表的 "array" 或带元素形状的 ["array", …] 都算过);
+// 快照本身是 ["array", <元素形状>] 时仍逐位严格匹配,元素形状仍是契约的一部分
+function shapeMatches(got, want) {
+  if (want === 'array') return got === 'array' || (Array.isArray(got) && got[0] === 'array');
+  if (Array.isArray(want)) {
+    return (
+      Array.isArray(got) &&
+      want.length === got.length &&
+      want.every((w, i) => shapeMatches(got[i], w))
+    );
+  }
+  if (want !== null && typeof want === 'object') {
+    if (got === null || typeof got !== 'object' || Array.isArray(got)) return false;
+    const wk = Object.keys(want);
+    return (
+      wk.length === Object.keys(got).length &&
+      wk.every((k) => k in got && shapeMatches(got[k], want[k]))
+    );
+  }
+  return want === got;
+}
+
 const auth = (withToken = true) => (withToken ? { authorization: `Bearer ${TOKEN}` } : {});
 
 function systemdToken() {
@@ -70,6 +93,7 @@ const PROBES = [
   // 现状:pin 缺 cwd 时 path.resolve("") → 服务端 cwd 放行 200(不修改此行为);
   // 探测用 pinned:false 摘除不存在的目录 → 无副作用地拿到同一响应形状
   { name: 'POST /api/workspaces/pin (pinned:false → 200)', method: 'POST', path: '/api/workspaces/pin', body: { cwd: '/tmp/__contract_probe_nope__', pinned: false } },
+  { name: 'POST /api/workspaces/hide (hidden:false → 200)', method: 'POST', path: '/api/workspaces/hide', body: { cwd: '/tmp/__contract_probe_nope__', hidden: false } },
   { name: 'POST /api/upload', method: 'POST', path: '/api/upload?name=contract-probe.txt', raw: 'pibuddy contract probe' },
   { name: 'GET /api/file (白名单外 → 404)', method: 'GET', path: '/api/file?path=/etc/hostname' },
   { name: 'GET /api/toolimg (未加载会话 → 404)', method: 'GET', path: '/api/toolimg/__contract_nope__/x' },
@@ -124,9 +148,8 @@ test('contract: 接口响应形状与快照一致(服务不可达则 SKIP)', asy
   assert.deepEqual({ missing, extra }, { missing: [], extra: [] }, '探测清单与快照不一致(接口增删后请 CONTRACT_UPDATE=1 重新生成并评审)');
 
   for (const name of Object.keys(want)) {
-    assert.deepEqual(
-      got[name],
-      want[name],
+    assert.ok(
+      shapeMatches(got[name], want[name]),
       `契约形状变了: ${name}\n  期望 ${JSON.stringify(want[name])}\n  实际 ${JSON.stringify(got[name])}\n  若协议变更已评审,用 CONTRACT_UPDATE=1 npm test 重新生成快照`,
     );
   }

@@ -220,7 +220,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
 
   // ---------- 统一卸载 / 回收 ----------
   // settle → 断流 → dispose → 摘表,四步一处。swallowDispose=false 时 dispose 抛错向上传
-  // (DELETE 语义:出错 500 且不摘表);true 吞掉继续(clear-sessions 批量清理不能被单个坏会话打断)
+  // (DELETE 语义:出错 500 且不摘表);true 吞掉继续(后台回收不能被单个坏会话的 dispose 失败打断)
   async function unloadEntry(id, entry, { swallowDispose = true } = {}) {
     subagents?.abortBySession(id); // 在跑的子代理随父会话一起中止(工具 Promise 随 prompt 解析收尾)
     settleAllPendingUi(entry); // 先解决未决决策卡,别让工具 Promise 吊死
