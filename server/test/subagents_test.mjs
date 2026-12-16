@@ -183,3 +183,70 @@ test("装配: routes 拿到 subagents 后 /children/:runId 能命中内存注册
   assert.equal(body.agent, "scout");
   assert.equal(body.status, "completed");
 });
+
+test("装配: children GET 未加载会话按 id 找回(懒加载)后再查注册表", async () => {
+  const entry = { s: { messages: [] }, clients: new Set(), cwd: os.tmpdir(), seq: 0 };
+  const live = new Map();
+  let opened = 0;
+  const captured = await hitRoutes(
+    {
+      live, cmdLock: { run: (fn) => fn() },
+      openSession: async ({ path }) => { opened++; live.set("s9", entry); return { id: "s9", path }; },
+      runPrompt: async () => {}, chatModels: [],
+      getModelRuntime: async () => null, broadcast: () => {}, gSend: () => {}, touch: () => {},
+      defaultCwd: os.tmpdir(), sessionList: async () => [{ id: "s9", path: "/tmp/x.jsonl" }],
+      simplifiedMessages: async () => [], unloadEntry: () => {}, invalidateWorkspaces: () => {},
+      subagents: stubRuntime,
+    },
+    "GET", "/api/sessions/s9/children/rr",
+  );
+  assert.equal(captured.code, 200);
+  assert.equal(opened, 1);
+  assert.equal(JSON.parse(captured.body).runId, "rr");
+
+  // 找不回会话 id → 404 session not loaded
+  const miss = await hitRoutes(
+    {
+      live: new Map(), cmdLock: { run: (fn) => fn() },
+      openSession: async () => { throw new Error("不应被调"); },
+      runPrompt: async () => {}, chatModels: [],
+      getModelRuntime: async () => null, broadcast: () => {}, gSend: () => {}, touch: () => {},
+      defaultCwd: os.tmpdir(), sessionList: async () => [],
+      simplifiedMessages: async () => [], unloadEntry: () => {}, invalidateWorkspaces: () => {},
+      subagents: stubRuntime,
+    },
+    "GET", "/api/sessions/nope/children/rr",
+  );
+  assert.equal(miss.code, 404);
+  assert.ok(String(miss.body).includes("session not loaded"));
+});
+
+test("tool_result 钩子:含失败/中止 run 时返回 { isError: true },正常时无返回值", async () => {
+  const agentDir = tmpDir();
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const runtime = createSubagentRuntime({ getModelRuntime: () => null });
+    const ext = runtime.makeExtension({ broadcast: () => {}, getSessionId: () => "s1" });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const hook = captured.hooks.find(([n]) => n === "tool_result")?.[1];
+    assert.ok(hook, "tool_result 钩子已注册");
+    // SDK 约定:事件载 event.details(非 .result),修改靠返回值而非原地赋值
+    const failed = { details: { pibuddy: { runs: [{ status: "completed" }, { status: "aborted" }] } } };
+    assert.deepEqual(hook(failed), { isError: true });
+    const aborted = { details: { pibuddy: { runs: [{ status: "failed" }] } } };
+    assert.deepEqual(hook(aborted), { isError: true });
+    const ok = { details: { pibuddy: { runs: [{ status: "completed" }] } } };
+    assert.equal(hook(ok), undefined);
+    assert.equal(hook({}), undefined); // 无 details 不炸
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    fs.rmSync(agentDir, { recursive: true, force: true });
+    resetAgentCache();
+  }
+});

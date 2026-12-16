@@ -151,6 +151,35 @@ export function createSessionRoutes(deps) {
           return send(res, 200, { ok: true });
         }
 
+        // 子代理:详情 GET /children/:runId、中止 POST /children/:runId/abort。
+        // 放在通用 !entry 闸门之前:GET 允许未加载会话按 id 找回后查历史(重启后注册表为空,
+        // 轨迹随父会话 toolResult 的 details.pibuddy 落在 jsonl;与 message 幂等入口同思路)
+        if (sub === "children" && parts[4] && subagents) {
+          const runId = parts[4];
+          if (req.method === "POST" && parts[5] === "abort") {
+            if (entry) touch(entry);
+            const ok = subagents.abortRun(id, runId);
+            return ok ? send(res, 200, { ok: true }) : send(res, 404, { error: "子代理不存在或已结束" });
+          }
+          if (req.method === "GET") {
+            let e = entry;
+            if (!e) {
+              const hit = (await sessionList(url.searchParams.get("cwd") || defaultCwd)).find((s) => s.id === id);
+              if (hit) {
+                await openSession({ path: hit.path });
+                e = live.get(id);
+              }
+            }
+            if (!e) return send(res, 404, { error: "session not loaded (POST /api/sessions {path}) to load" });
+            touch(e);
+            const run = subagents.findRun(id, runId);
+            if (run) return send(res, 200, subagents.runSnapshot(run));
+            const hist = findHistoricalRun(e.s.messages, runId);
+            if (hist) return send(res, 200, hist);
+            return send(res, 404, { error: "子代理记录不存在" });
+          }
+        }
+
         if (!entry) return send(res, 404, { error: "session not loaded (POST /api/sessions {path}) to load" });
 
         if (sub === "messages" && req.method === "GET") {
@@ -274,24 +303,6 @@ export function createSessionRoutes(deps) {
           return send(res, out.status, out.body);
         }
 
-        // 子代理:详情 GET /children/:runId、中止 POST /children/:runId/abort。
-        // live 查注册表(在跑的含增量轨迹);历史查父会话 toolResult 的 details.pibuddy(随 jsonl 落盘)
-        if (sub === "children" && parts[4] && subagents) {
-          const runId = parts[4];
-          if (req.method === "POST" && parts[5] === "abort") {
-            touch(entry);
-            const ok = subagents.abortRun(id, runId);
-            return ok ? send(res, 200, { ok: true }) : send(res, 404, { error: "子代理不存在或已结束" });
-          }
-          if (req.method === "GET") {
-            touch(entry);
-            const run = subagents.findRun(id, runId);
-            if (run) return send(res, 200, subagents.runSnapshot(run));
-            const hist = findHistoricalRun(entry.s.messages, runId);
-            if (hist) return send(res, 200, hist);
-            return send(res, 404, { error: "子代理记录不存在" });
-          }
-        }
       }
       return false;
     },

@@ -15,6 +15,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   int _sel = 0; // 并行时选中的运行下标
   Map<String, dynamic>? _snap; // 服务端 runSnapshot / 历史记录
   bool _fetching = false;
+  int _failStreak = 0; // 连续拉取失败计数,到 5 停轮询(服务重启/会话被删后别空打到 pop)
   Timer? _poll;
   final Set<int> _open = {}; // 轨线里展开的长文本行
 
@@ -39,9 +40,12 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final sid = _c.sessionId;
     if (sid == null || _tool.children.isEmpty || _fetching) return;
     _fetching = true;
+    final want = _run.runId;
     try {
-      final snap = await _c.api!.childDetail(sid, _run.runId);
-      if (!mounted) return;
+      final snap = await _c.api!.childDetail(sid, want);
+      // 请求在途时可能已切到别的并行 run(_pick),旧响应不得覆盖新页签
+      if (!mounted || _run.runId != want) return;
+      _failStreak = 0;
       setState(() => _snap = snap);
       if ((snap['status'] ?? '') == 'running') {
         _poll ??= Timer.periodic(const Duration(seconds: 2), (_) => _fetch());
@@ -51,6 +55,10 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       }
     } catch (_) {
       // 详情拉不到就退回工具行已有状态(服务端重启/历史会话都可能出现),不弹错
+      if (++_failStreak >= 5) {
+        _poll?.cancel();
+        _poll = null;
+      }
     } finally {
       _fetching = false;
     }
@@ -58,7 +66,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
 
   Future<void> _abort() async {
     final sid = _c.sessionId;
-    if (sid == null) return;
+    if (sid == null || _tool.children.isEmpty) return;
     try {
       await _c.api!.abortChild(sid, _run.runId);
     } catch (_) {}
@@ -72,6 +80,8 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       _snap = null;
       _open.clear();
     });
+    // 放行一次新请求:旧请求无法取消,但其响应会被 _fetch 里的 want 校验丢弃
+    _fetching = false;
     _fetch();
   }
 

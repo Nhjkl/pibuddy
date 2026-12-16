@@ -166,10 +166,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
 
   const cap = (s, n = EVENT_TEXT_CAP) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-  async function runChild({ meta, task, cwd, parentModel, parentThinking, signal, runId, sessionId, broadcast }) {
+  async function runChild({ meta, task, cwd, parentModel, parentThinking, signal, runId, callId, sessionId, broadcast }) {
     const startedAt = Date.now();
     const run = {
-      runId, sessionId, agent: meta.name, task, status: "running",
+      runId, callId: callId ?? null, sessionId, agent: meta.name, task, status: "running",
       steps: 0, elapsedMs: 0, startedAt, curTool: "", lastText: "",
       result: "", error: "", events: [], session: null,
     };
@@ -181,7 +181,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
       if (!force && now - lastSent < UPDATE_MS) return;
       lastSent = now;
       broadcast({
-        t: "child_update", runId, steps: run.steps, curTool: run.curTool,
+        t: "child_update", runId, callId: run.callId, steps: run.steps, curTool: run.curTool,
         ...(run.lastText ? { lastText: run.lastText.slice(-120) } : {}),
       });
     };
@@ -249,7 +249,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
     run.result = cap(finalText(run.session) || "", 20_000);
     run.elapsedMs = Date.now() - startedAt;
     sendUpdate(true);
-    broadcast({ t: "child_end", runId, status: run.status, steps: run.steps, elapsedMs: run.elapsedMs });
+    broadcast({ t: "child_end", runId, callId: run.callId, status: run.status, steps: run.steps, elapsedMs: run.elapsedMs });
     try {
       await run.session?.dispose();
     } catch {}
@@ -333,11 +333,16 @@ export function createSubagentRuntime({ getModelRuntime }) {
                   const i = next++;
                   const meta = byName.get(jobs[i].agent);
                   const runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${i}-${Math.random().toString(36).slice(2)}`;
+                  // 预检:父已中止时排队任务不再建子会话/广播(否则空转构建 + UI 闪出幽灵胶囊)
+                  if (signal?.aborted) {
+                    results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "aborted", steps: 0, elapsedMs: 0, result: "", events: [] };
+                    continue;
+                  }
                   broadcast({ t: "child_begin", callId: toolCallId, runId, agent: meta.name, task: cap(jobs[i].task, 2_000) });
                   results[i] = await runChild({
                     meta, task: jobs[i].task, cwd,
                     parentModel: ctx.model, parentThinking: ctx.thinkingLevel,
-                    signal, runId, sessionId: getSessionId?.() ?? "", broadcast,
+                    signal, runId, callId: toolCallId, sessionId: getSessionId?.() ?? "", broadcast,
                   });
                 }
               }),
@@ -345,11 +350,13 @@ export function createSubagentRuntime({ getModelRuntime }) {
             return { content: [{ type: "text", text: parentText(results) }], details: { pibuddy: { runs: results.map(liteRun) } } };
           },
         });
-        // 失败/被中止的子代理在父会话里标红(toolResult.isError),轨迹与终稿不受影响
+        // 失败/被中止的子代理在父会话里标红(toolResult.isError),轨迹与终稿不受影响。
+        // SDK 钩子约定:事件字段是 event.details(无 .result),且浅拷贝传入——必须用返回值
+        // { isError: true } 修改,原地赋值不生效
         try {
           pi.on?.("tool_result", (event) => {
-            const rs = event?.result?.details?.pibuddy?.runs;
-            if (Array.isArray(rs) && rs.some((r) => r.status !== "completed")) event.result.isError = true;
+            const rs = event?.details?.pibuddy?.runs;
+            if (Array.isArray(rs) && rs.some((r) => r.status !== "completed")) return { isError: true };
           });
         } catch {}
       },

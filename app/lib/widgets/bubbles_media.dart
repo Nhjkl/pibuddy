@@ -130,7 +130,7 @@ extension on _TranscriptViewState {
     final p = context.palette;
     final runs = t.children;
     final running = runs.any((r) => r.status == 'running');
-    final failed = runs.any((r) => r.status == 'failed');
+    final failed = runs.any((r) => r.status == 'failed' || r.status == 'aborted');
     final label = runs.length > 1
         ? '子代理 × ${runs.length}'
         : '子代理 · ${runs.first.agent}';

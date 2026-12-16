@@ -101,27 +101,48 @@ class Transcript {
       }
       return;
     }
-    // update / end:按 runId 找到运行记录原地改(单行遍历;并行时各自独立推进)
+    // update / end:按 runId 找到运行记录原地改;断线重连后快照重建会丢 children(重放不含
+    // child_begin),靠 update/end 新增的 callId 补挂,否则该 run 的进度/终态静默丢失
     final runId = ev['runId'] as String;
+    final callId = ev['callId'] as String?;
+    ToolItem? owner;
+    ChildRun? r;
     for (final a in items.whereType<AssistantMsg>()) {
+      var hit = false;
       for (final tool in a.tools) {
-        final idx = tool.children.indexWhere((r) => r.runId == runId);
+        final idx = tool.children.indexWhere((x) => x.runId == runId);
         if (idx < 0) continue;
-        final r = tool.children[idx];
-        if (kind == 'child_update') {
-          r
-            ..steps = ((ev['steps'] ?? 0) as num).toInt()
-            ..curTool = (ev['curTool'] ?? '') as String;
-        } else if (kind == 'child_end') {
-          r
-            ..status = (ev['status'] ?? 'completed') as String
-            ..steps = ((ev['steps'] ?? 0) as num).toInt()
-            ..elapsedMs = ((ev['elapsedMs'] ?? 0) as num).toInt()
-            ..curTool = '';
-        }
-        tool.childRev++;
+        r = tool.children[idx];
+        owner = tool;
+        hit = true;
+        break;
       }
+      if (hit) break;
     }
+    if (r == null && callId != null) {
+      var tool = findTool(callId);
+      if (tool == null) {
+        tool = ToolItem(id: callId, name: 'subagent', title: (ev['agent'] ?? '') as String);
+        _addTool(streamMsg(now: now)..thinkOpen = false, tool);
+      }
+      final nr = ChildRun(runId: runId, agent: (ev['agent'] ?? '') as String, task: (ev['task'] ?? '') as String);
+      tool.children.add(nr);
+      r = nr;
+      owner = tool;
+    }
+    if (r == null || owner == null) return;
+    if (kind == 'child_update') {
+      r
+        ..steps = ((ev['steps'] ?? 0) as num).toInt()
+        ..curTool = (ev['curTool'] ?? '') as String;
+    } else if (kind == 'child_end') {
+      r
+        ..status = (ev['status'] ?? 'completed') as String
+        ..steps = ((ev['steps'] ?? 0) as num).toInt()
+        ..elapsedMs = ((ev['elapsedMs'] ?? 0) as num).toInt()
+        ..curTool = '';
+    }
+    owner.childRev++;
   }
 
   /// 轮收尾(message_end 的完整消息):[endTs] 由调用方按服务端时间轴算好传入;
@@ -404,7 +425,8 @@ class Transcript {
         run
           ..status = (r['status'] ?? 'completed') as String
           ..steps = ((r['steps'] ?? 0) as num).toInt()
-          ..elapsedMs = ((r['elapsedMs'] ?? 0) as num).toInt();
+          ..elapsedMs = ((r['elapsedMs'] ?? 0) as num).toInt()
+          ..curTool = '';
         tool.childRev++;
       }
     }
