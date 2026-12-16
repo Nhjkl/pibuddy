@@ -76,7 +76,13 @@ extension on _TranscriptViewState {
     final thinking = liveTurn?.thinkOpen == true;
     final tools = turns.expand((a) => a.tools).toList();
     final asks = tools.where((t) => t.name == 'ask_user').toList();
-    final plain = tools.where((t) => t.name != 'ask_user').toList();
+    final childs = tools.where((t) => t.children.isNotEmpty).toList();
+    final childRunning = childs.any(
+      (t) => t.children.any((r) => r.status == 'running'),
+    );
+    final plain = tools
+        .where((t) => t.name != 'ask_user' && t.children.isEmpty)
+        .toList();
     final toolRunning = plain.any((t) => t.running);
     final askRunning = asks.any((t) => t.running);
     final replying =
@@ -92,7 +98,11 @@ extension on _TranscriptViewState {
     if (liveTurn != null) {
       if (liveTurn.tools.isNotEmpty) {
         final last = liveTurn.tools.last;
-        hold = last.name == 'ask_user' ? 'ask' : 'tool';
+        hold = last.name == 'ask_user'
+            ? 'ask'
+            : last.children.isNotEmpty
+            ? 'child'
+            : 'tool';
       } else if (liveTurn.thinkSegs > 0) {
         hold = 'think';
       } else {
@@ -107,6 +117,8 @@ extension on _TranscriptViewState {
         ? 'tool'
         : askRunning
         ? 'ask'
+        : childRunning
+        ? 'child'
         : replying
         ? 'reply'
         : hold;
@@ -188,6 +200,17 @@ extension on _TranscriptViewState {
             running: breath == 'tool',
           ),
         ),
+      if (childs.isNotEmpty)
+        (
+          'child',
+          _actChip(
+            cs,
+            Icons.groups,
+            p.violet,
+            childs.length,
+            running: breath == 'child',
+          ),
+        ),
       if (fails > 0)
         (
           'fail',
@@ -213,6 +236,7 @@ extension on _TranscriptViewState {
       'ask' => cs.primary.withValues(alpha: 0.18),
       'think' => p.thinking.withValues(alpha: 0.18),
       'tool' => p.warn.withValues(alpha: 0.16),
+      'child' => p.violet.withValues(alpha: 0.16),
       'reply' => cs.onSurface.withValues(alpha: 0.12),
       _ => null,
     };
@@ -222,6 +246,7 @@ extension on _TranscriptViewState {
       if (segs > 0) '思考×$segs',
       if (asks.isNotEmpty) '询问×${asks.length}',
       if (plain.isNotEmpty) '工具×${plain.length}',
+      if (childs.isNotEmpty) '子代理×${childs.length}',
       if (fails > 0) '失败×$fails',
       if (imgs > 0) '图片×$imgs',
       if (replies > 0) '回复×$replies',
@@ -484,7 +509,9 @@ extension on _TranscriptViewState {
         } else {
           final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
           rows.add((
-            _tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
+            t.children.isNotEmpty
+                ? _tlNode(Icons.groups, p.violet)
+                : _tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
             _tlTool(context, t),
           ));
         }

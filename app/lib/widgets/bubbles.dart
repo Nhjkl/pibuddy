@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -24,6 +25,7 @@ part 'bubbles_ask.dart';
 part 'bubbles_assistant.dart';
 part 'bubbles_media.dart';
 part 'bubbles_user.dart';
+part 'child_detail.dart';
 part 'phase_row.dart';
 part 'run_clock.dart';
 part 'transcript_view.dart';
@@ -198,6 +200,7 @@ int _toolsFp(List<ToolItem> tools) => tools.fold(
     identityHashCode(t.result),
     t.running,
     t.isError,
+    t.childRev, // 子代理进度事件不经 result/imgs 通道,单独入指纹
     t.open,
   ),
 );

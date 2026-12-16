@@ -187,6 +187,26 @@ class AssistantMsg extends ChatItem {
   AssistantMsg({this.ts});
 }
 
+/// 子代理一次运行(ToolItem.children 的元素;live 靠 child_* 事件推进,历史靠 toolResult.child 合档)
+class ChildRun {
+  final String runId;
+  final String agent;
+  final String task;
+  String status; // running | completed | failed | aborted
+  int steps; // 已完成的工具调用数
+  int elapsedMs;
+  String curTool; // 正在跑的工具名(live);历史重建为空
+  ChildRun({
+    required this.runId,
+    required this.agent,
+    required this.task,
+    this.status = 'running',
+    this.steps = 0,
+    this.elapsedMs = 0,
+    this.curTool = '',
+  });
+}
+
 class ToolItem {
   final String id; // toolCallId
   String title; // "ls" from live events
@@ -197,6 +217,8 @@ class ToolItem {
   bool isError = false;
   bool running = true;
   bool open = false;
+  final List<ChildRun> children = []; // subagent 工具的运行记录(并行时 >1)
+  int childRev = 0; // 子代理进度版本号:child_* 事件即 bump,工具行指纹据此重绘
   ToolItem({
     required this.id,
     this.title = '',

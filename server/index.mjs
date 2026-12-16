@@ -17,6 +17,7 @@ import { createExtensions } from "./extensions.mjs";
 import { createWorkspaces } from "./workspaces.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
 import { createSessionCore } from "./sessions.mjs";
+import { createSubagentRuntime } from "./subagents.mjs";
 import { loadConfig } from "./config.mjs";
 
 // systemd 环境下 PATH 只有 /usr/bin:/bin,stdio MCP(如 npx 启动的 zai-mcp-server)会 spawn 失败;把 node 自带 bin(npx 同目录)补进去
@@ -37,7 +38,7 @@ const hooks = {
     }
   },
 };
-const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks });
+const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks, subagents: createSubagentRuntime({ getModelRuntime: () => modelRuntime }) });
 // /api/status 运行态快照(小组件轮询)与 /api/toolimg 工具图片:实现在 status.mjs
 const statusApi = createStatusApi({ live: core.live });
 wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd });

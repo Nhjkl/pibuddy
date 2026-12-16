@@ -122,7 +122,9 @@ web 版(可选):`flutter build web`,把 `app/build/web` 交给任意静态服务
 | GET | `/api/sessions/:id/events` | 会话 SSE:首帧 `hello {id,busy,queued,lastSeq}`;事件 `busy/delta/thinking/tool_begin/toolResult/assistant/user/queue/done/error/ui_request/ui_hold/ui_resolve/session_name/model`;每帧带自增 `seq`(重连按 lastSeq 去重重放)。`?lite=1` 简洁模式订阅:不发思考增量/tool_begin/toolResult,assistant 去掉 toolCalls/thinking(只有工具调用的整条不发),`seq` 与普通订阅一致 |
 | POST | `/api/sessions/:id/message` `{text}` | 发消息(幂等入口):会话未加载时按 id 找回会话文件自动加载,客户端无需预先 `POST /api/sessions {path}`;忙时返回 `queued:true` 并排队(当前轮后接着跑);历史里找不到该 id 返 404 |
 | POST | `/api/sessions/:id/ui_response` | 应答决策卡:`{id,value}`(选项/自定义,trim 后 1–1000 字符;`auto:true` = 倒计时到期按推荐项自动应答)、`{id,cancelled:true}`、`{id,manual:true}`(撤倒计时改手动);reqId 无未决返 410 |
-| POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑 |
+| POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑;在跑的子代理随轮一起中止 |
+| GET | `/api/sessions/:id/children/:runId` | 子代理运行详情 `{runId,agent,task,status,steps,elapsedMs,result,events:[{kind:tool\|reply,...}]}`;在跑的查内存注册表(含增量轨迹),历史查父会话 toolResult 的 details.pibuddy.runs;都不存在返 404 |
+| POST | `/api/sessions/:id/children/:runId/abort` | 中止一个在跑的子代理(clearQueue→abort 子会话);不存在或已结束返 404 |
 | POST | `/api/sessions/:id/rename` `{name}` | 重命名会话;未加载会话带 `?path=` 也可改(文件仍在时) |
 | DELETE | `/api/sessions/:id/queue?index=i` | 撤回第 i 条排队消息;剩余原样重排 |
 | DELETE | `/api/sessions/:id` | 从内存卸载(文件保留);`?file=1` 连会话文件一起删 |

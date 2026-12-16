@@ -2,10 +2,12 @@
 part of 'bubbles.dart';
 
 extension on _TranscriptViewState {
-  /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果
+  /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果。
+  /// subagent 工具走 _childRow:点开是详情页,不展开行内结果
   Widget _tlTool(BuildContext context, ToolItem t) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
+    if (t.children.isNotEmpty) return _childRow(context, t);
     final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
     // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
     final cmd = t.preview.isNotEmpty ? t.preview : t.title;
@@ -120,5 +122,81 @@ extension on _TranscriptViewState {
         ],
       ],
     );
+  }
+
+  /// subagent 工具行:紫罗兰分组图标 + 状态/步数/耗时,点击进详情页(锁定决策:详情不在行内展开)
+  Widget _childRow(BuildContext context, ToolItem t) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final runs = t.children;
+    final running = runs.any((r) => r.status == 'running');
+    final failed = runs.any((r) => r.status == 'failed');
+    final label = runs.length > 1
+        ? '子代理 × ${runs.length}'
+        : '子代理 · ${runs.first.agent}';
+    Widget trailing;
+    if (running) {
+      trailing = const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    } else if (t.isError || failed) {
+      trailing = Icon(Icons.close, size: 15, color: cs.error);
+    } else {
+      trailing = Icon(Icons.check, size: 14, color: p.success);
+    }
+    final steps = runs.fold<int>(0, (acc, r) => acc + r.steps);
+    final elapsed = runs.fold<int>(0, (acc, r) => acc + r.elapsedMs);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => _openChildDetail(t),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Icon(Icons.groups, size: 14, color: p.violet),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: T.fsLabel,
+                  height: 1.3,
+                  fontWeight: FontWeight.w500,
+                  color: t.isError ? cs.error : cs.onSurface,
+                ),
+              ),
+            ),
+            Text(
+              '· $steps 步 · ${fmtDur(elapsed)}',
+              style: TextStyle(
+                fontSize: T.fsMicro,
+                height: 1.2,
+                color: cs.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(width: 6),
+            trailing,
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right,
+              size: 15,
+              color: cs.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openChildDetail(ToolItem t) {
+    if (!LayerGuard.begin('child')) return;
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => ChildDetailPage(c: c, tool: t)))
+        .whenComplete(() => LayerGuard.end('child'));
   }
 }

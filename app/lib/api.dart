@@ -204,6 +204,14 @@ class Api {
     );
   }
 
+  /// 子代理运行详情:snapshot 形状 {runId, agent, task, status, steps, elapsedMs, result, events}
+  Future<Map<String, dynamic>> childDetail(String sid, String runId) =>
+      get('/api/sessions/$sid/children/$runId');
+
+  /// 中止一个在跑的子代理(服务端按父会话注册表定位)
+  Future<Map<String, dynamic>> abortChild(String sid, String runId) =>
+      post('/api/sessions/$sid/children/$runId/abort');
+
   /// SSE stream of session events. Returns a cancel function.
   /// [lite] = 简洁模式订阅(?lite=1):服务端只推答案类事件,不推思考增量/工具事件/工具结果
   SseHandle events(String sessionId, {bool lite = false}) => connectSse(

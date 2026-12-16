@@ -22,7 +22,7 @@ export function modelId(m) {
   return (typeof m.provider === "string" ? m.provider : m.provider?.id ?? "") + "/" + m.id;
 }
 
-export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
+export function createSessionCore({ config, getModelRuntime, hooks = {}, subagents }) {
   const { defaultCwd, tempCwd, idleTtlMs, sweepIntervalMs } = config;
 
   // id -> { s: AgentSession, clients: Set<ServerResponse>, cwd, naming, seq, used, askBridge }
@@ -92,7 +92,15 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
     // MCP:SDK 默认不带 MCP/codemode/tool_search 扩展,这里装配后读 ~/.pi/agent/mcp.json。
     // 每会话独立 loader+实例:MCP 扩展内部状态是会话级的,共享实例会互踩;代价是每个在内存会话各持一套连接
     const { settingsManager, resourceLoader } = makeResourceEnv(workdir, {
-      extensionFactories: [makeAskUserExtension(), createCodemodeExtension({ mode: "on" }), createToolSearchExtension(), createMcpExtension()],
+      extensionFactories: [
+        makeAskUserExtension(),
+        createCodemodeExtension({ mode: "on" }),
+        createToolSearchExtension(),
+        createMcpExtension(),
+        // 子代理工具:subagents 由组装根注入(null = 未启用);sessionId 惰性取(此处 id 未初始化),
+        // 子会话独立建,不进 live 表
+        ...(subagents ? [subagents.makeExtension({ broadcast: (o) => broadcast(id, o), getSessionId: () => id })] : []),
+      ],
     });
     opts.resourceLoader = resourceLoader;
     await resourceLoader.reload();
@@ -214,6 +222,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {} }) {
   // settle → 断流 → dispose → 摘表,四步一处。swallowDispose=false 时 dispose 抛错向上传
   // (DELETE 语义:出错 500 且不摘表);true 吞掉继续(clear-sessions 批量清理不能被单个坏会话打断)
   async function unloadEntry(id, entry, { swallowDispose = true } = {}) {
+    subagents?.abortBySession(id); // 在跑的子代理随父会话一起中止(工具 Promise 随 prompt 解析收尾)
     settleAllPendingUi(entry); // 先解决未决决策卡,别让工具 Promise 吊死
     closeClients(entry); // 先断流再 dispose:其他端立刻走重连阶梯,而非对着僵尸连接假在线
     try {

@@ -3,7 +3,7 @@ description: PiBuddy 手机客户端:通过 Node 服务与本机 Pi 编程助手
 publish_to: 'none'
 
 # release.sh 每次 patch +1;build number 同时是 Android versionCode,老客户端靠它判断有无新版
-version: 1.2.141+170
+version: 1.2.142+171
 
 environment:
   sdk: ^3.14.0

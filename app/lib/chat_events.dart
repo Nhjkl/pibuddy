@@ -118,6 +118,9 @@ extension ChatEvents on ChatController {
     } else if (t == 'tool_end') {
       transcript.onToolEnd(ev['id'] as String);
       _notify();
+    } else if (t == 'child_begin' || t == 'child_update' || t == 'child_end') {
+      transcript.onChildEvent(ev, now: ChatController._nowMs());
+      _notify();
     } else if (t == 'assistant') {
       final m = ev['message'] as Map<String, dynamic>;
       final now = ChatController._nowMs();

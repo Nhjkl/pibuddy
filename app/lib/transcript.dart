@@ -72,6 +72,58 @@ class Transcript {
     findTool(id)?.running = false;
   }
 
+  /// 子代理进度:child_begin 在工具行下挂运行记录;update/end 按 runId 原地改状态。
+  /// 每次变更 bump 工具行 childRev,轮指纹随之变化驱动重绘
+  void onChildEvent(Map<String, dynamic> ev, {required int now}) {
+    final kind = ev['t'] as String;
+    if (kind == 'child_begin') {
+      final callId = ev['callId'] as String;
+      var tool = findTool(callId);
+      if (tool == null) {
+        // tool_begin 事件先于/缺失时补建胶囊(与 _applyToolResult 同思路)
+        tool = ToolItem(
+          id: callId,
+          name: 'subagent',
+          title: (ev['agent'] ?? '') as String,
+        );
+        _addTool(streamMsg(now: now)..thinkOpen = false, tool);
+      }
+      final runId = ev['runId'] as String;
+      if (tool.children.every((r) => r.runId != runId)) {
+        tool.children.add(
+          ChildRun(
+            runId: runId,
+            agent: (ev['agent'] ?? '') as String,
+            task: (ev['task'] ?? '') as String,
+          ),
+        );
+        tool.childRev++;
+      }
+      return;
+    }
+    // update / end:按 runId 找到运行记录原地改(单行遍历;并行时各自独立推进)
+    final runId = ev['runId'] as String;
+    for (final a in items.whereType<AssistantMsg>()) {
+      for (final tool in a.tools) {
+        final idx = tool.children.indexWhere((r) => r.runId == runId);
+        if (idx < 0) continue;
+        final r = tool.children[idx];
+        if (kind == 'child_update') {
+          r
+            ..steps = ((ev['steps'] ?? 0) as num).toInt()
+            ..curTool = (ev['curTool'] ?? '') as String;
+        } else if (kind == 'child_end') {
+          r
+            ..status = (ev['status'] ?? 'completed') as String
+            ..steps = ((ev['steps'] ?? 0) as num).toInt()
+            ..elapsedMs = ((ev['elapsedMs'] ?? 0) as num).toInt()
+            ..curTool = '';
+        }
+        tool.childRev++;
+      }
+    }
+  }
+
   /// 轮收尾(message_end 的完整消息):[endTs] 由调用方按服务端时间轴算好传入;
   /// live 收尾时去重(toolcall_end 可能已建工具胶囊);
   /// 整轮什么都没有(连点都没有)才整条丢弃
@@ -332,5 +384,29 @@ class Transcript {
       ..isError = m['isError'] == true
       ..running = false
       ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
+    // 子代理合档:simplify 过的 toolResult.child.runs 按行合回对应运行记录(历史重建/快照)
+    final child = m['child'];
+    if (child is Map && child['runs'] is List) {
+      for (final r in child['runs'] as List) {
+        if (r is! Map) continue;
+        final runId = (r['runId'] ?? '') as String;
+        if (runId.isEmpty) continue;
+        final idx = tool.children.indexWhere((c) => c.runId == runId);
+        final run =
+            idx >= 0
+                ? tool.children[idx]
+                : ChildRun(
+                  runId: runId,
+                  agent: (r['agent'] ?? '') as String,
+                  task: (r['task'] ?? '') as String,
+                );
+        if (idx < 0) tool.children.add(run);
+        run
+          ..status = (r['status'] ?? 'completed') as String
+          ..steps = ((r['steps'] ?? 0) as num).toInt()
+          ..elapsedMs = ((r['elapsedMs'] ?? 0) as num).toInt();
+        tool.childRev++;
+      }
+    }
   }
 }

@@ -54,6 +54,9 @@ export function simplifyMessage(msg) {
     // 图片只报数量,字节按需走 /api/toolimg(内联 base64 会撑爆 GET messages 响应)
     const imgs = countToolImages(msg);
     if (imgs > 0) out.imgs = imgs;
+    // 子代理只带状态摘要;任务原文/轨迹/终稿走 /api/sessions/:id/children/:runId 按需取
+    const child = childRunsSummary(msg);
+    if (child) out.child = child;
     return out;
   }
   return null; // system / bashExecution / custom — skipped in minimal client
@@ -85,6 +88,22 @@ export function liteMessages(list) {
     if (m?.role === "assistant") return liteAssistant(m) ? [liteAssistant(m)] : [];
     return [m];
   });
+}
+
+// 子代理结果摘要(task 截到 200 字,够顶部引用卡用;全文在 details.pibuddy,走详情路由)
+function childRunsSummary(msg) {
+  const runs = msg.details?.pibuddy?.runs;
+  if (!Array.isArray(runs) || !runs.length) return null;
+  return {
+    runs: runs.map((r) => ({
+      runId: String(r.runId ?? ""),
+      agent: String(r.agent ?? ""),
+      status: String(r.status ?? ""),
+      steps: r.steps | 0,
+      elapsedMs: r.elapsedMs | 0,
+      task: String(r.task ?? "").slice(0, 200),
+    })),
+  };
 }
 
 /// toolResult 消息里 image 块的数量
@@ -143,6 +162,11 @@ export function createSimplifyCache() {
 export function toolTitle(tc) {
   const a = tc?.arguments || {};
   const first = (s) => String(s ?? "").split("\n")[0].slice(0, 80);
+  if (tc.name === "subagent") {
+    // 行内展示只带 agent 名/并行数:label(subagent)由客户端工具名渲染补齐
+    if (Array.isArray(a.tasks) && a.tasks.length) return `${a.tasks.length} 个并行`;
+    return String(a.agent || "");
+  }
   if (a.command) return first(a.command);
   if (a.path || a.file_path) return `${tc.name}: ${a.path || a.file_path}`;
   if (a.pattern) return `${tc.name}: ${a.pattern}`;

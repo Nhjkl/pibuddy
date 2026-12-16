@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
 import { liteMessages } from "./messages.mjs";
+import { findHistoricalRun } from "./subagents.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
 import { sanitizeTitle, readSessionTail, readTail } from "./naming.mjs";
@@ -16,6 +17,7 @@ export function createSessionRoutes(deps) {
     sessionList, // (cwd) => SessionManager.list(cwd),注入以便测试替换
     simplifiedMessages, unloadEntry, // 统一卸载:解决卡→断流→dispose→摘表
     invalidateWorkspaces, // 会话文件增删后工作区派生缓存失效
+    subagents, // 子代理运行注册表(makeExtension/findRun/abortRun),未启用时为 null
   } = deps;
 
   // 摘下的队列原样续跑:在跑→steering/followUp 各回原通道;空闲→逐条 runPrompt(含 steering,
@@ -270,6 +272,25 @@ export function createSessionRoutes(deps) {
             return { status: 200, body: { ok: true, removed } };
           });
           return send(res, out.status, out.body);
+        }
+
+        // 子代理:详情 GET /children/:runId、中止 POST /children/:runId/abort。
+        // live 查注册表(在跑的含增量轨迹);历史查父会话 toolResult 的 details.pibuddy(随 jsonl 落盘)
+        if (sub === "children" && parts[4] && subagents) {
+          const runId = parts[4];
+          if (req.method === "POST" && parts[5] === "abort") {
+            touch(entry);
+            const ok = subagents.abortRun(id, runId);
+            return ok ? send(res, 200, { ok: true }) : send(res, 404, { error: "子代理不存在或已结束" });
+          }
+          if (req.method === "GET") {
+            touch(entry);
+            const run = subagents.findRun(id, runId);
+            if (run) return send(res, 200, subagents.runSnapshot(run));
+            const hist = findHistoricalRun(entry.s.messages, runId);
+            if (hist) return send(res, 200, hist);
+            return send(res, 404, { error: "子代理记录不存在" });
+          }
         }
       }
       return false;
