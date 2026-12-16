@@ -12,7 +12,7 @@ import {
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { toolTitle } from "./messages.mjs";
+import { extractText, toolPreview, toolTitle } from "./messages.mjs";
 import { makeResourceEnv } from "./resource_env.mjs";
 import { isProjectTrusted } from "./trust.mjs";
 import { modelId } from "./sessions.mjs";
@@ -21,10 +21,38 @@ const MAX_PARALLEL = 8; // 一次调用最多并行子代理数
 const MAX_CONCURRENCY = 4; // 实际同时跑的上限
 const RESULT_CAP = 50_000; // 回给父模型的合并文本上限
 const EVENT_TEXT_CAP = 4_000; // 轨迹单行文本上限
+export const EVENT_TOOL_CAP = 2_000; // 轨迹里单个工具的参数/结果文本上限(整条轨迹随父会话 toolResult details 落盘)
 const MAX_EVENTS = 400; // 轨迹行数上限(子会话可能跑很久)
 const UPDATE_MS = 1_000; // child_update 节流
 const KEEP_RUNS = 300; // 注册表里保留的已完成 run 记录数(防长驻进程涨内存)
 export const DEFAULT_TOOLS = ["read", "grep", "find", "ls"]; // frontmatter 未写 tools 时的白名单:只读研究
+
+// ---------- 轨迹行纯函数(runChild 与测试共用) ----------
+const cap = (s, n = EVENT_TEXT_CAP) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+// 一次工具调用 → 轨迹行:title 单行摘要;preview(参数)与 result(文本结果)给详情页展开用,超长截断。
+// args 只在 tool_execution_start 事件里有,end 事件经 argsById 补回
+export function toolEvent({ name, args, result, isError, durationMs }) {
+  const e = {
+    kind: "tool",
+    name: String(name ?? ""),
+    title: toolTitle({ name, arguments: args }),
+    isError: !!isError,
+    ...(durationMs != null ? { durMs: Math.round(durationMs) } : {}),
+  };
+  const preview = toolPreview({ arguments: args });
+  if (preview) e.preview = cap(preview, EVENT_TOOL_CAP);
+  const text = extractText(result?.content ?? result);
+  if (text) e.result = cap(text, EVENT_TOOL_CAP);
+  return e;
+}
+
+// assistant 消息 → { text, thinking }:思考块与正文分开记,轨迹各占一行
+export function assistantParts(message) {
+  const blocks = Array.isArray(message?.content) ? message.content : [];
+  const thinking = blocks.filter((b) => b?.type === "thinking").map((b) => b.thinking ?? "").join("");
+  return { text: extractText(message?.content).trim(), thinking };
+}
 
 // ---------- agent 发现与 frontmatter ----------
 // 简化行式解析(只认 key: value 与 "- item" 列表),兼容 name/description/tools/model/thinking/
@@ -162,12 +190,6 @@ export function createSubagentRuntime({ getModelRuntime }) {
     for (const r of done.slice(0, runs.size - KEEP_RUNS)) runs.delete(r.runId);
   }
 
-  function extractText(content) {
-    if (typeof content === "string") return content;
-    if (!Array.isArray(content)) return "";
-    return content.filter((c) => c?.type === "text").map((c) => c.text).join("");
-  }
-
   function finalText(session) {
     const msgs = session?.messages ?? [];
     for (let i = msgs.length - 1; i >= 0; i--) {
@@ -179,16 +201,15 @@ export function createSubagentRuntime({ getModelRuntime }) {
     return "";
   }
 
-  const cap = (s, n = EVENT_TEXT_CAP) => (s.length > n ? `${s.slice(0, n)}…` : s);
-
   async function runChild({ meta, task, cwd, parentModel, parentThinking, signal, runId, callId, sessionId, broadcast }) {
     const startedAt = Date.now();
     const run = {
       runId, callId: callId ?? null, sessionId, agent: meta.name, task, status: "running",
-      steps: 0, elapsedMs: 0, startedAt, curTool: "", lastText: "",
+      steps: 0, elapsedMs: 0, startedAt, curTool: "", curTitle: "", lastText: "",
       result: "", error: "", events: [], session: null,
     };
     runs.set(runId, run);
+    const argsById = new Map(); // toolCallId -> start 事件的 args(end 事件没有,记 preview 时补回)
     let settledAborted = false;
     let lastSent = 0;
     const sendUpdate = (force = false) => {
@@ -222,21 +243,25 @@ export function createSubagentRuntime({ getModelRuntime }) {
       const child = run.session;
       child.subscribe((event) => {
         if (event.type === "tool_execution_start") {
+          argsById.set(event.toolCallId, event.args);
           run.curTool = event.toolName || "";
+          run.curTitle = toolTitle({ name: event.toolName, arguments: event.args });
           sendUpdate();
         } else if (event.type === "tool_execution_end") {
           run.steps += 1;
+          const args = argsById.get(event.toolCallId); // 先取再删,不让 Map 越攒越大
+          argsById.delete(event.toolCallId);
           if (run.events.length < MAX_EVENTS)
-            run.events.push({
-              kind: "tool",
-              name: event.toolName || "",
-              title: toolTitle({ name: event.toolName, arguments: event.args }),
-              isError: !!event.isError,
-              ...(event.durationMs != null ? { durMs: Math.round(event.durationMs) } : {}),
-            });
+            run.events.push(toolEvent({
+              name: event.toolName, args,
+              result: event.result, isError: event.isError, durationMs: event.durationMs,
+            }));
+          run.curTool = "";
+          run.curTitle = "";
           sendUpdate();
         } else if (event.type === "message_end" && event.message?.role === "assistant") {
-          const text = extractText(event.message.content).trim();
+          const { text, thinking } = assistantParts(event.message);
+          if (thinking && run.events.length < MAX_EVENTS) run.events.push({ kind: "think", text: cap(thinking) });
           if (text) {
             run.lastText = text;
             if (run.events.length < MAX_EVENTS) run.events.push({ kind: "reply", text: cap(text) });
@@ -397,6 +422,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
         runId: r.runId, agent: r.agent, task: r.task, status: r.status,
         steps: r.steps,
         elapsedMs: r.status === "running" ? Date.now() - r.startedAt : r.elapsedMs,
+        curTool: r.curTool, curTitle: r.curTitle,
         result: r.result, events: r.events,
       };
     },

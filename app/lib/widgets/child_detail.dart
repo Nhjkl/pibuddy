@@ -1,5 +1,6 @@
-// 子代理详情页:任务原文卡 / 结果卡 / 过程轨线,只读不追问(锁定决策)。
-// 在跑时 2s 轮询详情接口;并行运行时顶部 chips 切换。长内容折叠成一行,点开看全文
+// 子代理详情页:任务原文卡 / 结果卡 / 过程时间轴,只读不追问(锁定决策)。
+// 在跑时 2s 轮询详情接口;并行运行时顶部 chips 切换。过程时间轴与主聊天共用同一套
+// 骨架(timeline.dart:面板/节点/竖线):工具行点开看命令与结果,思考/回复点开看正文
 part of 'bubbles.dart';
 
 class ChildDetailPage extends StatefulWidget {
@@ -60,7 +61,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
         _poll = null;
       }
     } finally {
-      _fetching = false;
+      // 只让当前 run 的请求清标志:切页签(_pick)后旧请求在途时,新请求仍需
+      // 保持 _fetching=true,旧请求的收尾不得把它盖掉
+      if (want == _run.runId) _fetching = false;
     }
   }
 
@@ -107,7 +110,6 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
         ((_snap?['events'] ?? const []) as List)
             .whereType<Map<String, dynamic>>()
             .toList();
-    final result = (_snap?['result'] ?? '') as String;
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -145,7 +147,92 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
-          // 任务原文卡(引用卡样式;只读)
+          _taskCard(cs),
+          if (_tool.children.length > 1) _chips(cs, p),
+          _resultSection(status, cs),
+          _processSection(events, status, cs, p),
+        ],
+      ),
+    );
+  }
+
+  /// 任务原文卡(引用卡样式;只读)
+  Widget _taskCard(ColorScheme cs) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '任务',
+            style: TextStyle(
+              fontSize: T.fsMicro,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          SelectableText(
+            _run.task,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              height: 1.45,
+              color: cs.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 并行运行的切换 chips(仅并行时由 build 挂上)
+  Widget _chips(ColorScheme cs, Palette p) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (var i = 0; i < _tool.children.length; i++) _runChip(i, cs, p),
+        ],
+      ),
+    );
+  }
+
+  /// 「结果」区:在跑占位(转圈)/ markdown 结果卡 / 没有产出文本
+  Widget _resultSection(String status, ColorScheme cs) {
+    final result = (_snap?['result'] ?? '') as String;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeader('结果'),
+        if (result.isEmpty && status == 'running')
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '运行中…',
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (result.isNotEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(10),
@@ -153,129 +240,81 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
               color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '任务',
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurfaceVariant,
-                  ),
+            child: MarkdownBody(
+              data: result,
+              // 底样走 _mdSheet:链接/列表/引用/代码块与主聊天同源,主题色显式
+              // 落在 span 上,切主题动画期间不烘中间态色;h1/h2 维持本页层级,
+              // h3 用 fromTheme 默认(与本区原有层级一致)
+              styleSheet: _mdSheet(
+                context,
+                cs,
+                fontSize: T.fsRead,
+                codeSize: 12,
+              ).copyWith(
+                h1: TextStyle(
+                  fontSize: T.fsBody,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
                 ),
-                const SizedBox(height: 4),
-                SelectableText(
-                  _run.task,
-                  style: TextStyle(
-                    fontSize: T.fsLabel,
-                    height: 1.45,
-                    color: cs.onSurface,
-                  ),
+                h2: TextStyle(
+                  fontSize: T.fsBody,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
                 ),
-              ],
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              '没有产出文本',
+              style: TextStyle(
+                fontSize: T.fsLabel,
+                color: cs.onSurfaceVariant,
+              ),
             ),
           ),
-          // 并行运行的切换 chips
-          if (_tool.children.length > 1)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (var i = 0; i < _tool.children.length; i++)
-                    _runChip(i, cs, p),
-                ],
+      ],
+    );
+  }
+
+  /// 「过程」区:header 计数 = 实际渲染行数(未知 kind 不占行不计);
+  /// 非 running 且一行都渲染不出时整区(含 header)不显示
+  Widget _processSection(
+    List<Map<String, dynamic>> events,
+    String status,
+    ColorScheme cs,
+    Palette p,
+  ) {
+    // 先收集实际渲染的行:header 计数与整区显隐都以它为准
+    final rows = <(Widget, Widget)>[];
+    for (var i = 0; i < events.length; i++) {
+      final row = _eventRow(events[i], i, cs, p);
+      if (row != null) rows.add(row);
+    }
+    final running = status == 'running';
+    if (!running && rows.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionHeader('过程 · ${rows.length}'),
+        if (running && rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              '等待事件…',
+              style: TextStyle(
+                fontSize: T.fsLabel,
+                color: cs.onSurfaceVariant,
               ),
             ),
-          _sectionHeader('结果'),
-          if (result.isEmpty && status == 'running')
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '运行中…',
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else if (result.isNotEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: MarkdownBody(
-                data: result,
-                styleSheet: MarkdownStyleSheet.fromTheme(
-                  Theme.of(context),
-                ).copyWith(
-                  p: TextStyle(
-                    fontSize: T.fsLabel,
-                    height: 1.45,
-                    color: cs.onSurface,
-                  ),
-                  h1: TextStyle(
-                    fontSize: T.fsBody,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface,
-                  ),
-                  h2: TextStyle(
-                    fontSize: T.fsBody,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface,
-                  ),
-                  code: TextStyle(
-                    fontSize: T.fsMicro,
-                    height: 1.4,
-                    color: cs.onSurface,
-                  ),
-                ),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                '没有产出文本',
-                style: TextStyle(
-                  fontSize: T.fsLabel,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            ),
-          _sectionHeader('过程 · ${events.length}'),
-          if (events.isEmpty && status == 'running')
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                '等待事件…',
-                style: TextStyle(
-                  fontSize: T.fsLabel,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            )
-          else
-            for (var i = 0; i < events.length; i++) _eventRow(events[i], i, cs),
-        ],
-      ),
+          )
+        else
+          _processTimeline(rows, running, cs, p),
+      ],
     );
   }
 
@@ -335,108 +374,221 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     );
   }
 
-  /// 轨线行:tool → 图标+标题+耗时(+失败叉);reply/think → 一行摘要,点开看全文
-  Widget _eventRow(Map<String, dynamic> e, int i, ColorScheme cs) {
-    final kind = (e['kind'] ?? '') as String;
-    if (kind == 'tool') {
-      final title = ((e['title'] ?? e['name'] ?? '') as String).trim();
-      final err = e['isError'] == true;
-      final dur = (e['durMs'] as num?)?.toInt();
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Icon(
-              toolIcon(prettyTool(title)),
-              size: 14,
-              color: err ? cs.error : cs.onSurfaceVariant,
+  /// 过程时间轴面板:行已由 _processSection 按可渲染事件收集,运行中末尾
+  /// 追加"在跑"行。与主聊天同款骨架(_tlPanel/_tlRow,见 timeline.dart)
+  Widget _processTimeline(
+    List<(Widget, Widget)> rows,
+    bool running,
+    ColorScheme cs,
+    Palette p,
+  ) {
+    if (running) rows.add(_runningRow(cs, p));
+    return _tlPanel(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < rows.length; i++)
+            _tlRow(context, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
+        ],
+      ),
+    );
+  }
+
+  /// 事件 → (节点, 内容);未知 kind 返回 null 跳过不占行
+  (Widget, Widget)? _eventRow(
+    Map<String, dynamic> e,
+    int i,
+    ColorScheme cs,
+    Palette p,
+  ) {
+    return switch ((e['kind'] ?? '') as String) {
+      'tool' => _toolRow(e, i, cs, p),
+      'reply' => _replyRow(e, i, cs),
+      'think' => _thinkRow(e, i, cs, p),
+      _ => null,
+    };
+  }
+
+  /// 工具行:头 = label · title(带 ≥1s 耗时/失败叉),点开看命令(preview)与结果;
+  /// 旧历史事件没有 preview/result 时不可展开(无箭头不可点)
+  (Widget, Widget) _toolRow(
+    Map<String, dynamic> e,
+    int i,
+    ColorScheme cs,
+    Palette p,
+  ) {
+    final label = prettyTool((e['name'] ?? '') as String);
+    final title = ((e['title'] ?? '') as String).trim();
+    final cmd = (e['preview'] ?? '') as String;
+    final res = (e['result'] ?? '') as String;
+    final err = e['isError'] == true;
+    final dur = (e['durMs'] as num?)?.toInt();
+    final expandable = cmd.isNotEmpty || res.isNotEmpty;
+    final openNow = expandable && _open.contains(i);
+    return (
+      _tlNode(toolIcon(label), err ? cs.error : p.warn),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _tlToolHead(
+            context,
+            text: title.isNotEmpty && title != label ? '$label · $title' : label,
+            isError: err,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 耗时只显示 ≥1s 的:短工具满屏 0s 是噪音,长命令的秒数有信息量
+                if (dur != null && dur >= 1000) ...[
+                  Text(
+                    fmtDur(dur),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      height: 1.2,
+                      fontWeight: FontWeight.w500,
+                      color: cs.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                err
+                    ? Icon(Icons.close, size: 15, color: cs.error)
+                    : Icon(Icons.check, size: 14, color: p.success),
+              ],
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            open: openNow,
+            onTap: expandable
+                ? () => setState(() => openNow ? _open.remove(i) : _open.add(i))
+                : null,
+            chevron: expandable,
+          ),
+          if (openNow) ...[
+            if (cmd.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _tlCmdBlock(label, cmd),
+              ),
+            if (res.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _tlResultBlock(context, label, res, isError: err),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 回复行:点开“回复 · N字”看 markdown 正文(与主聊天回复行同款)
+  (Widget, Widget) _replyRow(Map<String, dynamic> e, int i, ColorScheme cs) {
+    final text = (e['text'] ?? '') as String;
+    final openNow = _open.contains(i);
+    return (
+      _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _foldBar(
+            context,
+            label: '回复 · ${fmtTok(text.length)}字',
+            open: openNow,
+            color: cs.tertiary,
+            onToggle: () =>
+                setState(() => openNow ? _open.remove(i) : _open.add(i)),
+          ),
+          if (openNow)
+            // 长按正文复制,对齐主聊天 _tlText
+            GestureDetector(
+              onLongPress: () => copyText(context, text),
+              child: _foldBody(
+                color: cs.tertiary.withValues(alpha: 0.10),
+                child: _MemoMarkdown(
+                  data: text,
+                  sheet: _tlSheet(context, cs),
+                  onTapLink: (href) => _openLink(context, href),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 思考行:点开“思考 · N字”看全文(纯文本,同主聊天思考行)
+  (Widget, Widget) _thinkRow(
+    Map<String, dynamic> e,
+    int i,
+    ColorScheme cs,
+    Palette p,
+  ) {
+    final text = (e['text'] ?? '') as String;
+    final openNow = _open.contains(i);
+    return (
+      _tlNode(Icons.psychology_alt, p.thinking),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _foldBar(
+            context,
+            label: '思考 · ${fmtTok(text.length)}字',
+            open: openNow,
+            color: p.thinking,
+            onToggle: () =>
+                setState(() => openNow ? _open.remove(i) : _open.add(i)),
+          ),
+          if (openNow)
+            _foldBody(
+              color: p.thinkingBg,
+              child: SelectableText(
+                text,
                 style: TextStyle(
                   fontSize: T.fsLabel,
-                  height: 1.3,
-                  color: err ? cs.error : cs.onSurface,
+                  height: T.lhRead,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
             ),
-            if (dur != null)
-              Text(
-                fmtDur(dur),
-                style: TextStyle(
-                  fontSize: T.fsMicro,
-                  height: 1.2,
-                  color: cs.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            if (err) ...[
-              const SizedBox(width: 6),
-              Icon(Icons.close, size: 14, color: cs.error),
-            ],
-          ],
+        ],
+      ),
+    );
+  }
+
+  /// 在跑行(仅运行中,末行):curTool 非空 → 正在跑的工具行(转圈,不可展开);
+  /// 空(等接口/思考中)→ “运行中…”占位
+  (Widget, Widget) _runningRow(ColorScheme cs, Palette p) {
+    final curTool = (_snap?['curTool'] ?? '') as String;
+    final curTitle = (_snap?['curTitle'] ?? '') as String;
+    if (curTool.isNotEmpty) {
+      final label = prettyTool(curTool);
+      return (
+        _tlNode(toolIcon(label), p.warn),
+        _tlToolHead(
+          context,
+          text: curTitle.isNotEmpty && curTitle != label
+              ? '$label · $curTitle'
+              : label,
+          isError: false,
+          trailing: const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          open: false,
+          chevron: false,
         ),
       );
     }
-    // 回复/思考:折叠成一行(锁定决策:长内容不撑页面),点开看全文
-    final text = (e['text'] ?? '') as String;
-    final label = kind == 'reply' ? '回复' : '思考';
-    final openNow = _open.contains(i);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () =>
-            setState(() => openNow ? _open.remove(i) : _open.add(i)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    kind == 'reply'
-                        ? Icons.chat_bubble_outline
-                        : Icons.psychology_alt,
-                    size: 14,
-                    color: cs.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '$label · ${text.length}字',
-                      style: TextStyle(
-                        fontSize: T.fsLabel,
-                        height: 1.3,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    openNow ? Icons.expand_less : Icons.expand_more,
-                    size: 15,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ],
-              ),
-              if (openNow)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, left: 22),
-                  child: SelectableText(
-                    text,
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      height: 1.45,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-            ],
+    return (
+      _tlNode(Icons.cloud_outlined, cs.primary),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(
+          '运行中…',
+          style: TextStyle(
+            fontSize: T.fsLabel,
+            height: 1.3,
+            color: cs.onSurfaceVariant,
           ),
         ),
       ),

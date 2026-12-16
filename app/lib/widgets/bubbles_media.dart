@@ -26,53 +26,34 @@ extension on _TranscriptViewState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
+        _tlToolHead(
+          context,
+          // 折叠态就带上目标(bash 的命令/读写的路径),不用展开才知道干了什么
+          text: (t.title.isNotEmpty && t.title != label)
+              ? '$label · ${t.title}'
+              : label,
+          isError: t.isError,
+          trailing: trailing,
+          // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不重复标)
+          badge: (t.imgs > 0 && !t.open)
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.photo_outlined, size: 13, color: p.violet),
+                    const SizedBox(width: 2),
+                    Text(
+                      '${t.imgs}',
+                      style: TextStyle(
+                        fontSize: T.fsLabel,
+                        fontWeight: FontWeight.w600,
+                        color: p.violet,
+                      ),
+                    ),
+                  ],
+                )
+              : null,
+          open: t.open,
           onTap: () => c.toggleTool(t),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    // 折叠态就带上目标(bash 的命令/读写的路径),不用展开才知道干了什么
-                    (t.title.isNotEmpty && t.title != label)
-                        ? '$label · ${t.title}'
-                        : label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      height: 1.3,
-                      fontWeight: FontWeight.w500,
-                      color: t.isError ? cs.error : cs.onSurface,
-                    ),
-                  ),
-                ),
-                trailing,
-                // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不重复标)
-                if (t.imgs > 0 && !t.open) ...[
-                  const SizedBox(width: 6),
-                  Icon(Icons.photo_outlined, size: 13, color: p.violet),
-                  const SizedBox(width: 2),
-                  Text(
-                    '${t.imgs}',
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      fontWeight: FontWeight.w600,
-                      color: p.violet,
-                    ),
-                  ),
-                ],
-                const SizedBox(width: 4),
-                Icon(
-                  t.open ? Icons.expand_less : Icons.expand_more,
-                  size: 15,
-                  color: cs.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
         ),
         if (t.open) ...[
           // 工具结果图:缩略图懒加载(64MiB 缓存),点开全屏;字节走 /api/toolimg 不随 messages 传输
@@ -99,25 +80,12 @@ extension on _TranscriptViewState {
           if (cmd.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: CodeBlockView(
-                cmd,
-                title: '$label · 命令',
-                fontSize: 12,
-                inlineLines: 3, // 普通展示省略(3行/200字),全屏看完整命令
-                inlineChars: 200,
-              ),
+              child: _tlCmdBlock(label, cmd),
             ),
           if (t.result.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: CodeBlockView(
-                t.result,
-                title: '$label · 结果',
-                fontSize: 12,
-                inlineLines: 8, // 普通展示省略(8行/500字),全屏看完整结果
-                inlineChars: 500,
-                color: t.isError ? cs.error : null,
-              ),
+              child: _tlResultBlock(context, label, t.result, isError: t.isError),
             ),
         ],
       ],

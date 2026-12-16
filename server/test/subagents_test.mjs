@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun } from "../subagents.mjs";
+import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, EVENT_TOOL_CAP } from "../subagents.mjs";
 import { simplifyMessage, toolTitle } from "../messages.mjs";
 import { createSessionCore } from "../sessions.mjs";
 import { createSessionRoutes } from "../session_routes.mjs";
@@ -131,6 +131,64 @@ test("simplifyMessage/toolTitle: subagent 摘要与标题", () => {
   assert.ok(out.child.runs[0].task.length <= 200);
   // 无 details 的普通工具结果不带 child
   assert.equal(simplifyMessage({ role: "toolResult", toolCallId: "c2", toolName: "bash", content: [], isError: false }).child, undefined);
+});
+
+test("toolEvent: bash 单参数 → title/preview/result 齐全,无 durationMs 时无 durMs", () => {
+  const e = toolEvent({
+    name: "bash",
+    args: { command: "ls -la" },
+    result: { content: [{ type: "text", text: "a.txt" }] },
+    isError: false,
+  });
+  assert.equal(e.kind, "tool");
+  assert.equal(e.name, "bash");
+  assert.equal(e.title, "ls -la");
+  assert.equal(e.preview, "ls -la");
+  assert.equal(e.result, "a.txt");
+  assert.equal(e.isError, false);
+  assert.equal("durMs" in e, false);
+});
+
+test("toolEvent: durationMs 四舍五入成 durMs", () => {
+  const e = toolEvent({ name: "bash", args: { command: "x" }, durationMs: 1200.4 });
+  assert.equal(e.durMs, 1200);
+});
+
+test("toolEvent: 多参数 args → preview 是 JSON 串", () => {
+  const args = { path: "a.dart", oldText: "x", newText: "y" };
+  assert.equal(toolEvent({ name: "edit", args }).preview, JSON.stringify(args));
+});
+
+test("toolEvent: 超长 preview/result 截到 EVENT_TOOL_CAP+1 并以 … 结尾", () => {
+  const long = "字".repeat(EVENT_TOOL_CAP + 50);
+  const e = toolEvent({ name: "bash", args: { command: long }, result: { content: [{ type: "text", text: long }] } });
+  assert.equal(e.preview.length, EVENT_TOOL_CAP + 1);
+  assert.ok(e.preview.endsWith("…"));
+  assert.equal(e.result.length, EVENT_TOOL_CAP + 1);
+  assert.ok(e.result.endsWith("…"));
+});
+
+test("toolEvent: result 纯字符串可取;仅 image 块无 result;args undefined → preview '{}'", () => {
+  assert.equal(toolEvent({ name: "read", args: { path: "x" }, result: "纯文本" }).result, "纯文本");
+  const img = toolEvent({ name: "read", args: { path: "x" }, result: { content: [{ type: "image", url: "data:image/png;base64,xx" }] } });
+  assert.equal("result" in img, false);
+  assert.equal(toolEvent({ name: "ls", args: undefined }).preview, "{}");
+});
+
+test("assistantParts: thinking/text 分开、toolCall 忽略;空消息两者皆空串", () => {
+  const { text, thinking } = assistantParts({
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "想" },
+      { type: "text", text: "答" },
+      { type: "toolCall", id: "c1", name: "bash", arguments: {} },
+    ],
+  });
+  assert.equal(text, "答");
+  assert.equal(thinking, "想");
+  const empty = assistantParts(undefined);
+  assert.equal(empty.text, "");
+  assert.equal(empty.thinking, "");
 });
 
 // ---- 装配级回归:subagents 必须从 core 透传到 routes,否则 /children 永远落兜底 404 ----

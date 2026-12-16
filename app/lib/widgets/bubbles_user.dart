@@ -336,10 +336,6 @@ extension on _TranscriptViewState {
     );
   }
 
-  // 时间轴/气泡卡片的最大宽度:手机全宽,宽屏限 720 避免超长行
-  double _bubbleMax(BuildContext context) =>
-      math.min(MediaQuery.sizeOf(context).width - 24, 720.0);
-
   Widget _userBubble(BuildContext context, UserMsg m) {
     final cs = Theme.of(context).colorScheme;
     final u = _parseUser(m);
@@ -527,83 +523,21 @@ extension on _TranscriptViewState {
     if (rows.isEmpty) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-        constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainer,
-          borderRadius: BorderRadius.circular(T.rPanel),
-        ),
-        child: AnimatedSize(
-          duration: T.durBase,
-          curve: T.curve,
-          alignment: Alignment.topCenter,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                _tlRow(
-                  context,
-                  rows[i].$1,
-                  rows[i].$2,
-                  last: i == rows.length - 1,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 轨道行:左侧节点圆 + 向下竖线(末行无),右侧内容
-  Widget _tlRow(
-    BuildContext context,
-    Widget node,
-    Widget content, {
-    bool last = false,
-  }) {
-    // 不用 IntrinsicHeight:内部代码块的横向滚动文本在 intrinsic 查询下会按
-    // “换行后”的高度虚报(布局实际是不换行横向滚动),导致行被撑高、底部留白。
-    // 改用 Stack:行高完全由内容自然决定,竖线用 Positioned 拉满剩余高度。
-    return Stack(
-      children: [
-        if (!last)
-          Positioned(
-            left: 10,
-            top: 22,
-            bottom: 0,
-            width: 2,
-            child: ColoredBox(color: context.palette.stroke),
-          ),
-        Row(
+      child: _tlPanel(
+        context,
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            node,
-            const SizedBox(width: 12),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: last ? 8 : 16),
-                child: content,
+            for (var i = 0; i < rows.length; i++)
+              _tlRow(
+                context,
+                rows[i].$1,
+                rows[i].$2,
+                last: i == rows.length - 1,
               ),
-            ),
           ],
         ),
-      ],
-    );
-  }
-
-  /// 节点:彩色淡底圆 + 同色图标(不描边,靠色相区分思考/工具/回复)
-  Widget _tlNode(IconData icon, Color color) {
-    return Container(
-      width: 22,
-      height: 22,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color.withValues(alpha: 0.14),
       ),
-      child: Icon(icon, size: 12, color: color),
     );
   }
 }

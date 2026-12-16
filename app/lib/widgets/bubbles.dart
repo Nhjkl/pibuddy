@@ -28,6 +28,7 @@ part 'bubbles_user.dart';
 part 'child_detail.dart';
 part 'phase_row.dart';
 part 'run_clock.dart';
+part 'timeline.dart';
 part 'transcript_view.dart';
 
 // ---------------- 消息气泡区 ----------------
