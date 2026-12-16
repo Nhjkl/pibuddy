@@ -4,10 +4,10 @@ part of 'bubbles.dart';
 extension on _TranscriptViewState {
   /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果。
   /// subagent 工具走 _childRow:点开是详情页,不展开行内结果
-  Widget _tlTool(BuildContext context, ToolItem t) {
+  Widget _tlTool(BuildContext context, ToolItem t, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
-    if (t.children.isNotEmpty) return _childRow(context, t);
+    if (t.children.isNotEmpty) return _childRow(context, t, tag: tag);
     final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
     // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
     final cmd = t.preview.isNotEmpty ? t.preview : t.title;
@@ -54,6 +54,7 @@ extension on _TranscriptViewState {
               : null,
           open: t.open,
           onTap: () => c.toggleTool(t),
+          tag: tag,
         ),
         if (t.open) ...[
           // 工具结果图:缩略图懒加载(64MiB 缓存),点开全屏;字节走 /api/toolimg 不随 messages 传输
@@ -93,7 +94,7 @@ extension on _TranscriptViewState {
   }
 
   /// subagent 工具行:图标由时间轴节点(_tlNode groups)提供,行内只有标签 + 步数/耗时,点击进详情页(锁定决策:详情不在行内展开)
-  Widget _childRow(BuildContext context, ToolItem t) {
+  Widget _childRow(BuildContext context, ToolItem t, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final runs = t.children;
@@ -145,6 +146,8 @@ extension on _TranscriptViewState {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
+            // 轮次胶囊(筛选模式):在状态图标之前,✓ 与箭头保持在行尾成对
+            if (tag != null) ...[const SizedBox(width: 6), tag],
             const SizedBox(width: 6),
             trailing,
             const SizedBox(width: 4),

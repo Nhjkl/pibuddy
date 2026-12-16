@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
+import 'package:pibuddy_app/widgets/code_block.dart'; // CodeBlockView(独立库,bubbles.dart 未 re-export)
 
 void main() {
   // 3 轮运行,类别全覆盖:思考/普通工具/子代理(children 非空)/失败(isError)/
@@ -21,7 +22,9 @@ void main() {
       ..streaming = false
       ..ts = 2000;
     a1.tools.addAll([
-      ToolItem(id: 'b1', name: 'bash', title: '列目录')..running = false,
+      ToolItem(id: 'b1', name: 'bash', title: '列目录')
+        ..running = false
+        ..preview = 'ls -la',
       ToolItem(id: 'c1', name: 'task', title: '派子代理')
         ..running = false
         ..children.add(
@@ -108,6 +111,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Finder phaseRow() => find.descendant(
+    of: find
+        .ancestor(
+          of: find.byIcon(Icons.cloud_outlined),
+          matching: find.byType(Material),
+        )
+        .first,
+    matching: find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_PhaseRow',
+    ),
+  );
+
   testWidgets('收起点 👥:展开且只显示子代理行,出筛选条与轮次胶囊', (tester) async {
     final c = buildItems();
     final u = c.items.whereType<UserMsg>().first;
@@ -123,7 +138,7 @@ void main() {
     expect(find.textContaining('读文件'), findsNothing);
     expect(find.textContaining('思考'), findsNothing);
     expect(find.textContaining('回复 ·'), findsNothing);
-    // 面板顶部筛选条 + 行尾轮次胶囊(子代理行在第 1 轮)
+    // 面板顶部筛选条 + 行头轮次胶囊(状态图标左侧;子代理行在第 1 轮)
     expect(find.textContaining('仅显示', findRichText: true), findsOneWidget);
     expect(find.text('显示全部'), findsOneWidget);
     expect(find.text('第 1 轮'), findsOneWidget);
@@ -313,5 +328,83 @@ void main() {
     expect(find.textContaining('读文件'), findsOneWidget);
     expect(find.textContaining('仅显示', findRichText: true), findsNothing);
     expect(find.text('第 1 轮'), findsNothing);
+  });
+
+  testWidgets('T10 选中态与运行胶囊同几何:chip 外扩 横1/竖7,清除后无选中底', (
+    tester,
+  ) async {
+    final c = buildItems();
+    final u = c.items.whereType<UserMsg>().first;
+    await pump(tester, c);
+
+    // 选中底改由 _PhaseRow 绘制层画(与运行胶囊同一公式):chip 自身不再包
+    // decoration,真机上不再紧贴图标
+    await tapChip(tester, Icons.groups);
+    expect(u.runFilter, 'child');
+
+    final ro = tester.renderObject(phaseRow()) as dynamic;
+    final pr = tester.getRect(phaseRow());
+    final chip = tester.getRect(
+      find
+          .ancestor(of: find.byIcon(Icons.groups), matching: find.byType(InkWell))
+          .first,
+    );
+    // goal 公式:子项矩形外扩 横1/竖7(_vPad=7,由 chips 行 Padding(vertical:8) 撑住)
+    expect(ro.debugSelected, isNotNull);
+    final sel = (ro.debugSelected as Rect).shift(pr.topLeft);
+    final want = Rect.fromLTWH(
+      chip.left - 1,
+      chip.top - 7,
+      chip.width + 2,
+      chip.height + 14,
+    );
+    expect(sel.left, closeTo(want.left, .01));
+    expect(sel.top, closeTo(want.top, .01));
+    expect(sel.width, closeTo(want.width, .01));
+    expect(sel.height, closeTo(want.height, .01));
+
+    // 再点同一 chip 清除筛选:选中底消失(与运行胶囊不同,无活动 chip 时无底)
+    await tapChip(tester, Icons.groups);
+    expect(u.runFilter, null);
+    expect(ro.debugSelected, isNull);
+  });
+
+  testWidgets('T11 轮次胶囊在状态图标左侧、不占行宽:展开后代码块不被挤窄', (
+    tester,
+  ) async {
+    final c = buildItems();
+    final u = c.items.whereType<UserMsg>().first;
+    await pump(tester, c);
+
+    await tapChip(tester, Icons.build_outlined);
+    expect(u.runFilter, 'tool');
+    // 第一行是第 1 轮的 bash 行:'第 1 轮'有两处(第 1 轮还有子代理行),取首个
+    final tagRect = tester.getRect(find.text('第 1 轮').first);
+    final checkRect = tester.getRect(find.byIcon(Icons.check).first);
+    // 胶囊在行头状态图标(✓)左侧,✓ 与箭头保持在行尾成对
+    expect(tagRect.topRight.dx, lessThan(checkRect.topLeft.dx));
+
+    // 展开首个工具行:代码块右缘 ≥ 行内容右缘 − 4。
+    // tag 在 _tlToolHead 行头内部(Expanded 标题让位),不占行宽 ⇒ 代码块满宽
+    final b1 = c.items.whereType<AssistantMsg>().first.tools.first;
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.textContaining('bash · 列目录'),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(b1.open, true);
+    final cb = tester.getRect(find.byType(CodeBlockView).first);
+    // 行内容右缘:✓ 所在行的 Padding 祖先(头部 Padding(vertical:3) 与内容
+    // Padding(bottom:16) 同宽,右缘一致)
+    final rowPad = tester.getRect(
+      find
+          .ancestor(of: find.byIcon(Icons.check).first, matching: find.byType(Padding))
+          .first,
+    );
+    expect(cb.right, greaterThanOrEqualTo(rowPad.right - 4));
   });
 }

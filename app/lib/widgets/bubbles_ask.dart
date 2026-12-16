@@ -4,7 +4,7 @@ part of 'bubbles.dart';
 extension on _TranscriptViewState {
   /// 决策步骤行:问题 + 选项胶囊(选中高亮)/ 自定义回答 / 取消灰态;挂起中转圈。
   /// 问答对本身就短,全部平铺,不做行内折叠,也不响应 toggleTool。
-  Widget _tlAsk(BuildContext context, ToolItem t, AskStep a) {
+  Widget _tlAsk(BuildContext context, ToolItem t, AskStep a, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final dim = cs.onSurfaceVariant;
@@ -62,6 +62,8 @@ extension on _TranscriptViewState {
                   ),
                 ),
               ),
+              // 轮次胶囊(筛选模式):在状态图标之前,✓ 保持在行尾
+              if (tag != null) ...[const SizedBox(width: 6), tag],
               const SizedBox(width: 6),
               status,
             ],

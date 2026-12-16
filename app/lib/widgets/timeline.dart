@@ -42,13 +42,12 @@ Widget _tlNode(IconData icon, Color color) {
 }
 
 /// 轨道行:左侧节点圆 + 向下竖线(末行无),右侧内容。
-/// tag 非空(筛选模式)时内容右挂轮次胶囊,不占内容宽
+/// 轮次胶囊(筛选模式)由行内容自己带在头部(见 _timeline),不在这里占右列
 Widget _tlRow(
   BuildContext context,
   Widget node,
   Widget content, {
   bool last = false,
-  Widget? tag,
 }) {
   // 不用 IntrinsicHeight:内部代码块的横向滚动文本在 intrinsic 查询下会按
   // "换行后"的高度虚报(布局实际是不换行横向滚动),导致行被撑高、底部留白。
@@ -71,21 +70,7 @@ Widget _tlRow(
           Expanded(
             child: Padding(
               padding: EdgeInsets.only(bottom: last ? 8 : 16),
-              child: tag == null
-                  ? content
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: content),
-                        const SizedBox(width: 8),
-                        // 顶对齐 + 1px 视觉微调:行内容很高(展开的工具行)时,
-                        // 轮次胶囊与首行文字对齐,不悬在行中间
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: tag,
-                        ),
-                      ],
-                    ),
+              child: content,
             ),
           ),
         ],
@@ -94,13 +79,15 @@ Widget _tlRow(
   );
 }
 
-/// 折叠条:标题 + 展开箭头,点击切换(思考行/回复行共用)
+/// 折叠条:标题 + 展开箭头,点击切换(思考行/回复行共用)。
+/// tag 非空(筛选模式)时跟在箭头后:label+箭头是成组的折叠提示,不拆开
 Widget _foldBar(
   BuildContext context, {
   required String label,
   required bool open,
   required Color color,
   required VoidCallback onToggle,
+  Widget? tag,
 }) => InkWell(
   borderRadius: BorderRadius.circular(8),
   onTap: onToggle,
@@ -123,6 +110,7 @@ Widget _foldBar(
           size: 15,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
+        if (tag != null) ...[const SizedBox(width: 8), tag],
       ],
     ),
   ),
@@ -143,6 +131,8 @@ Widget _foldBody({required Color color, required Widget child}) => Container(
 
 /// 工具行头:单行文本(错误红/正文色)+ 状态尾件 + 可选徽标 + 展开箭头。
 /// 主聊天工具行与子代理详情"在跑"行共用;chevron=false 表示不可展开(在跑行)。
+/// tag 非空(筛选模式)时插在标题与状态尾件之间:跟状态图标成组贴在行头,
+/// 不占右列,工具行展开后代码块不被挤窄
 Widget _tlToolHead(
   BuildContext context, {
   required String text,
@@ -152,6 +142,7 @@ Widget _tlToolHead(
   required bool open,
   VoidCallback? onTap,
   bool chevron = true,
+  Widget? tag,
 }) {
   final cs = Theme.of(context).colorScheme;
   return InkWell(
@@ -174,6 +165,7 @@ Widget _tlToolHead(
               ),
             ),
           ),
+          if (tag != null) ...[const SizedBox(width: 6), tag, const SizedBox(width: 6)],
           trailing,
           // 徽标(如收起态图片数):与正文隔开一点,不挤标题
           if (badge != null) ...[const SizedBox(width: 6), badge],

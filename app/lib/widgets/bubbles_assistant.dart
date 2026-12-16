@@ -188,7 +188,7 @@ extension on _TranscriptViewState {
   }
 
   /// 思考行:标题可点开全文
-  Widget _tlThinking(BuildContext context, AssistantMsg m) {
+  Widget _tlThinking(BuildContext context, AssistantMsg m, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     return Column(
@@ -202,6 +202,7 @@ extension on _TranscriptViewState {
           open: m.metaOpen,
           color: p.thinking,
           onToggle: () => c.toggleMeta(m),
+          tag: tag,
         ),
         if (m.metaOpen)
           _foldBody(
@@ -220,7 +221,7 @@ extension on _TranscriptViewState {
   }
 
   /// 文本轮:可点开“回复 · N字”标签(与思考行同样式),展开后 markdown 渲染,长按复制
-  Widget _tlText(BuildContext context, AssistantMsg m) {
+  Widget _tlText(BuildContext context, AssistantMsg m, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onLongPress: () => copyText(context, m.text),
@@ -233,6 +234,7 @@ extension on _TranscriptViewState {
             open: m.textOpen,
             color: cs.tertiary,
             onToggle: () => c.toggleText(m),
+            tag: tag,
           ),
           if (m.textOpen)
             // 与思考行同款气泡:淡色底+圆角包裹,超高内滚

@@ -122,6 +122,9 @@ class _PhaseRow extends StatefulWidget {
   final int active; // 活动 chip 下标,-1 = 无(run 已收敛)
   final Color? color; // 胶囊底色,随阶段
   final bool animate;
+  // 选中 chip 下标(筛选态,-1 = 无)与类别色:选中底同样由绘制层画
+  final int selected;
+  final Color? selectedColor;
 
   /// chips 行外热区(如条高内的纵向余量):布局层把子项整体偏移、size 同步加大,
   /// 让整条高度内点到哪个 chip 区域就命中哪个 chip,不留死区;胶囊矩形按
@@ -132,6 +135,8 @@ class _PhaseRow extends StatefulWidget {
     required this.active,
     required this.color,
     required this.animate,
+    this.selected = -1,
+    this.selectedColor,
     this.padding = EdgeInsets.zero,
     required this.children,
   });
@@ -148,6 +153,8 @@ class _PhaseRowState extends State<_PhaseRow>
     active: widget.active,
     color: widget.color,
     animate: widget.animate,
+    selected: widget.selected,
+    selectedColor: widget.selectedColor,
     padding: widget.padding,
     children: widget.children,
   );
@@ -158,12 +165,16 @@ class _PhaseRowRender extends MultiChildRenderObjectWidget {
   final int active;
   final Color? color;
   final bool animate;
+  final int selected;
+  final Color? selectedColor;
   final EdgeInsets padding;
   const _PhaseRowRender({
     required this.vsync,
     required this.active,
     required this.color,
     required this.animate,
+    this.selected = -1,
+    this.selectedColor,
     this.padding = EdgeInsets.zero,
     required super.children,
   });
@@ -174,6 +185,8 @@ class _PhaseRowRender extends MultiChildRenderObjectWidget {
         ..active = active
         ..color = color
         ..animate = animate
+        ..selected = selected
+        ..selectedColor = selectedColor
         ..padding = padding;
 
   @override
@@ -182,6 +195,8 @@ class _PhaseRowRender extends MultiChildRenderObjectWidget {
       ..active = active
       ..color = color
       ..animate = animate
+      ..selected = selected
+      ..selectedColor = selectedColor
       ..padding = padding;
   }
 }
@@ -212,6 +227,8 @@ class _RenderPhaseRow extends RenderBox
   bool _activeChanged = false;
   Color? _color;
   bool _animate = true;
+  int _selected = -1;
+  Color? _selectedColor;
   EdgeInsets _padding = EdgeInsets.zero;
 
   int get active => _active;
@@ -234,6 +251,21 @@ class _RenderPhaseRow extends RenderBox
     if (v == _animate) return;
     _animate = v;
     markNeedsLayout();
+  }
+
+  // 选中态只画不占布局(矩形按子项 offset 在绘制时量出),markNeedsPaint 够了
+  int get selected => _selected;
+  set selected(int v) {
+    if (v == _selected) return;
+    _selected = v;
+    markNeedsPaint();
+  }
+
+  Color? get selectedColor => _selectedColor;
+  set selectedColor(Color? v) {
+    if (v == _selectedColor) return;
+    _selectedColor = v;
+    markNeedsPaint();
   }
 
   EdgeInsets get padding => _padding;
@@ -267,8 +299,30 @@ class _RenderPhaseRow extends RenderBox
 
   // 测试探针(私有类,测试里按 runtimeType 找到后用 dynamic 读)
   Rect? get debugCap => _cap;
+  Rect? get debugSelected => _selectedRect();
   double get debugAlpha => _alpha;
   bool get debugTickerActive => _ticker.isActive;
+
+  // 选中胶囊矩形(本盒坐标):与运行胶囊 goal 同一公式(子项外扩 横1/竖7),
+  // 无选中(越界/无色)返回 null。选中底与运行胶囊同一几何 ⇒ 条高与 chips
+  // 宽度不变、选中/切换不抖布局
+  Rect? _selectedRect() {
+    if (_selected < 0 || _selected >= childCount || _selectedColor == null) {
+      return null;
+    }
+    // _selected < childCount 已保证 firstChild 与前 _selected 个兄弟都存在
+    RenderBox c = firstChild!;
+    for (var i = 0; i < _selected; i++) {
+      c = childAfter(c)!;
+    }
+    final cd = c.parentData as _PhaseParentData;
+    return Rect.fromLTWH(
+      cd.offset.dx - 1,
+      cd.offset.dy - _vPad,
+      c.size.width + 2,
+      c.size.height + 2 * _vPad,
+    );
+  }
 
   @override
   double computeMinIntrinsicWidth(double height) =>
@@ -447,6 +501,27 @@ class _RenderPhaseRow extends RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    // 选中胶囊(筛选态)先画:同 chip 又跑又选中时运行胶囊在上层盖住它
+    final sel = _selectedRect();
+    final selColor = _selectedColor;
+    if (sel != null && selColor != null) {
+      final sr = RRect.fromRectAndRadius(
+        sel.shift(offset),
+        const Radius.circular(_radius),
+      );
+      context.canvas.drawRRect(
+        sr,
+        Paint()..color = selColor.withValues(alpha: 0.24),
+      );
+      // 1px 描边内收 0.5:整体落在矩形内,不溢出选中区
+      context.canvas.drawRRect(
+        sr.deflate(0.5),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = selColor.withValues(alpha: 0.6),
+      );
+    }
     final cap = _cap;
     final color = _color;
     if (cap != null && color != null && _alpha > 0.001) {

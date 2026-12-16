@@ -183,35 +183,20 @@ extension on _TranscriptViewState {
     // 全归最近 chip(见 _RenderPhaseRow.hitTestChildren),chevron/耗时区才是整条开合
     final filter = user?.runFilter;
     Widget chipTap(String key, int count, Widget inner) {
-      final color = _filterCatColor(context, key);
       final selected = filter == key;
       final name = _filterCatNames[key] ?? key;
       return Semantics(
         button: true,
         label:
             '$name $count 个,${selected ? '只看这类,再点显示全部' : '点按只看这类'}',
+        // 选中底不再包在 chip 内容上(紧贴图标很挤):由 _PhaseRow 的选中胶囊
+        // 画,与运行胶囊同一几何(chip 外扩 横1/竖7),chip 外多出一圈边距
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: () => _tapChip(context, user, key),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Container(
-              // 选中态:类别色淡底 + 不占布局的 1px 内描边(foregroundDecoration,
-              // 避免切换时 chips 宽度抖 2px)
-              decoration: selected
-                  ? BoxDecoration(
-                      color: color.withValues(alpha: 0.24),
-                      borderRadius: BorderRadius.circular(8),
-                    )
-                  : null,
-              foregroundDecoration: selected
-                  ? BoxDecoration(
-                      border: Border.all(color: color.withValues(alpha: 0.6)),
-                      borderRadius: BorderRadius.circular(8),
-                    )
-                  : null,
-              child: inner,
-            ),
+            child: inner,
           ),
         ),
       );
@@ -412,10 +397,16 @@ extension on _TranscriptViewState {
                         const SizedBox(width: 2),
                         // chips 行自带胶囊绘制层:活动 chip 背后的高亮在 chip 间滑动,
                         // 回绕到 ☁ 时原位淡出再淡入;减少动画时直接跳位。
-                        // 纵向 8 撑出条高,整行都是 chip 热区
+                        // 纵向 8 撑出条高,整行都是 chip 热区。
+                        // 选中底(chip 筛选态)也由它画:与运行胶囊同一几何,
+                        // 条高与 chips 宽度不变,选中/切换不抖布局
                         _PhaseRow(
                           active: activeIdx,
                           color: capColor,
+                          selected: chips.indexWhere((ch) => ch.$1 == filter),
+                          selectedColor: filter != null
+                              ? _filterCatColor(context, filter)
+                              : null,
                           animate: !reduceMotion(context),
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           children: [for (final ch in chips) ch.$2],
@@ -651,8 +642,9 @@ extension on _TranscriptViewState {
   /// 整块包在 AnimatedSize 里:行内展开/收起时高度平滑过渡。
   /// skipLastText:末轮文本由答案气泡展示,非筛选视图不再铺该行(筛选视图保留,
   /// 💬 筛选才能对上条上的 💬 计数)。filter 非空时只显示该类别的行(原型
-  /// strip-locate B 拍板):行尾挂「第 N 轮」胶囊、面板顶部出筛选条;user 用于
-  /// 「显示全部」回调
+  /// strip-locate B 拍板):行内容头部(状态图标左侧)挂「第 N 轮」胶囊、
+  /// 面板顶部出筛选条;user 用于「显示全部」回调。胶囊放行头不占右列:
+  /// 工具行展开后代码块不被挤窄
   Widget _timeline(
     BuildContext context,
     List<AssistantMsg> turns, {
@@ -668,10 +660,12 @@ extension on _TranscriptViewState {
         <({Widget node, Widget content, Set<String> cats, int turn, bool skip})>[];
     for (var ti = 0; ti < turns.length; ti++) {
       final m = turns[ti];
+      // 筛选模式每行内容头部挂轮次胶囊:被打散的行还能看出来自哪轮
+      final turnTag = filter == null ? null : _turnTag(context, ti);
       if (m.thinking.isNotEmpty) {
         rows.add((
           node: _tlNode(Icons.psychology_alt, p.thinking),
-          content: _tlThinking(context, m),
+          content: _tlThinking(context, m, tag: turnTag),
           cats: {'think'},
           turn: ti,
           skip: false,
@@ -682,7 +676,7 @@ extension on _TranscriptViewState {
         if (ask != null) {
           rows.add((
             node: _tlNode(Icons.alt_route, t.isError ? cs.error : cs.primary),
-            content: _tlAsk(context, t, ask),
+            content: _tlAsk(context, t, ask, tag: turnTag),
             cats: {'ask'},
             turn: ti,
             skip: false,
@@ -698,7 +692,7 @@ extension on _TranscriptViewState {
             node: t.children.isNotEmpty
                 ? _tlNode(Icons.groups, p.violet)
                 : _tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
-            content: _tlTool(context, t),
+            content: _tlTool(context, t, tag: turnTag),
             cats: cats,
             turn: ti,
             skip: false,
@@ -711,7 +705,7 @@ extension on _TranscriptViewState {
       if (m.text.isNotEmpty) {
         rows.add((
           node: _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
-          content: _tlText(context, m),
+          content: _tlText(context, m, tag: turnTag),
           cats: {'reply'},
           turn: ti,
           skip: isLast && skipLastText,
@@ -765,8 +759,6 @@ extension on _TranscriptViewState {
                   shown[i].node,
                   shown[i].content,
                   last: i == shown.length - 1,
-                  // 筛选模式行尾挂轮次胶囊:被打散的行还能看出来自哪轮
-                  tag: filter == null ? null : _turnTag(context, shown[i].turn),
                 ),
           ],
         ),
@@ -850,7 +842,7 @@ extension on _TranscriptViewState {
     );
   }
 
-  /// 轮次胶囊「第 N 轮」:筛选模式下标在行尾,中性不抢行内容
+  /// 轮次胶囊「第 N 轮」:筛选模式挂在行内容头部(状态图标左侧),中性不抢行内容
   Widget _turnTag(BuildContext context, int turn) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
