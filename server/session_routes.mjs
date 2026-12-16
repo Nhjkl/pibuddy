@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
 import { liteMessages } from "./messages.mjs";
-import { findHistoricalRun } from "./subagents.mjs";
+import { findHistoricalRun, STEER_CAP } from "./subagents.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
 import { sanitizeTitle, readSessionTail, readTail } from "./naming.mjs";
@@ -151,7 +151,7 @@ export function createSessionRoutes(deps) {
           return send(res, 200, { ok: true });
         }
 
-        // 子代理:详情 GET /children/:runId、中止 POST /children/:runId/abort。
+        // 子代理:详情 GET /children/:runId、中止/插话 POST /children/:runId/{abort,steer}。
         // 放在通用 !entry 闸门之前:GET 允许未加载会话按 id 找回后查历史(重启后注册表为空,
         // 轨迹随父会话 toolResult 的 details.pibuddy 落在 jsonl;与 message 幂等入口同思路)
         if (sub === "children" && parts[4] && subagents) {
@@ -160,6 +160,20 @@ export function createSessionRoutes(deps) {
             if (entry) touch(entry);
             const ok = subagents.abortRun(id, runId);
             return ok ? send(res, 200, { ok: true }) : send(res, 404, { error: "子代理不存在或已结束" });
+          }
+          // 插话不进 cmdLock:目标在子会话,与父会话的发送/中止无需串行
+          if (req.method === "POST" && parts[5] === "steer") {
+            if (entry) touch(entry);
+            const body = await readBody(req);
+            const text = typeof body?.text === "string" ? body.text : "";
+            if (!text.trim()) return send(res, 400, { error: "text required" });
+            if (text.length > STEER_CAP) return send(res, 400, { error: `text too long (max ${STEER_CAP})` });
+            const r = await subagents.steerRun(id, runId, text);
+            if (!r.ok) {
+              const msg = r.code === 404 ? "子代理不存在或已结束" : r.code === 409 ? "子代理已结束" : r.error || "steer failed";
+              return send(res, r.code, { error: msg });
+            }
+            return send(res, 200, { ok: true, queued: r.queued });
           }
           if (req.method === "GET") {
             let e = entry;

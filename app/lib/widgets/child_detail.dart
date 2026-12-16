@@ -1,6 +1,7 @@
-// 子代理详情页:任务原文卡 / 结果卡 / 过程时间轴,只读不追问(锁定决策)。
-// 在跑时 2s 轮询详情接口;并行运行时顶部 chips 切换。过程时间轴与主聊天共用同一套
-// 骨架(timeline.dart:面板/节点/竖线):工具行点开看命令与结果,思考/回复点开看正文
+// 子代理详情页:任务原文卡 / 结果卡 / 过程时间轴;运行中可插话(steer,在工具边界
+// 注入子代理上下文),已结束的只读——子会话已 dispose 无落盘。在跑时 2s 轮询详情
+// 接口;并行运行时顶部 chips 切换。过程时间轴与主聊天共用同一套骨架(timeline.dart:
+// 面板/节点/竖线):工具行点开看命令与结果,思考/回复点开看正文
 part of 'bubbles.dart';
 
 class ChildDetailPage extends StatefulWidget {
@@ -19,6 +20,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   int _failStreak = 0; // 连续拉取失败计数,到 5 停轮询(服务重启/会话被删后别空打到 pop)
   Timer? _poll;
   final Set<int> _open = {}; // 轨线里展开的长文本行
+  final TextEditingController _steerCtrl = TextEditingController(); // 插话输入
+  bool _sending = false; // 插话请求在途:输入栏按钮与快捷 chip 禁用(并行 run 切换 chips 不禁)
+  int _steerGen = 0; // 插话发送成功 ++:发送前已发出、尚未回来的轮询快照据此作废(见 _fetch)
 
   ToolItem get _tool => widget.tool;
   ChatController get _c => widget.c;
@@ -34,6 +38,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   @override
   void dispose() {
     _poll?.cancel();
+    _steerCtrl.dispose();
     super.dispose();
   }
 
@@ -42,10 +47,20 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     if (sid == null || _tool.children.isEmpty || _fetching) return;
     _fetching = true;
     final want = _run.runId;
+    final gen = _steerGen;
+    var requeued = false; // gen 过期分支:已把 _fetching 交给重拉请求,finally 里别再清
     try {
       final snap = await _c.api!.childDetail(sid, want);
       // 请求在途时可能已切到别的并行 run(_pick),旧响应不得覆盖新页签
       if (!mounted || _run.runId != want) return;
+      // 在途期间发送过插话(_steerGen 已 ++):这份快照不含乐观 user 行,整体
+      // 覆盖 _snap 会闪掉该行——丢弃并立即重拉(同一 run 的 events 只增不减)
+      if (gen != _steerGen) {
+        requeued = true;
+        _fetching = false;
+        _fetch();
+        return;
+      }
       _failStreak = 0;
       setState(() => _snap = snap);
       if ((snap['status'] ?? '') == 'running') {
@@ -62,8 +77,8 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       }
     } finally {
       // 只让当前 run 的请求清标志:切页签(_pick)后旧请求在途时,新请求仍需
-      // 保持 _fetching=true,旧请求的收尾不得把它盖掉
-      if (want == _run.runId) _fetching = false;
+      // 保持 _fetching=true,旧请求的收尾不得把它盖掉;gen 过期分支同理已交接
+      if (want == _run.runId && !requeued) _fetching = false;
     }
   }
 
@@ -74,6 +89,62 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       await _c.api!.abortChild(sid, _run.runId);
     } catch (_) {}
     _fetch();
+  }
+
+  /// 发送插话(输入框文本或 chip 固定文本):成功即乐观追加 user 行,并按响应
+  /// queued 立即更新 pending(服务端发送瞬间已落轨迹,下轮轮询不会闪掉);
+  /// 409 = 子代理已结束
+  Future<void> _sendSteer(String raw) async {
+    final text = raw.trim();
+    if (text.isEmpty || _sending) return;
+    if (text.length > 2000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('插话太长，最多 2000 字')),
+      );
+      return;
+    }
+    final sid = _c.sessionId;
+    if (sid == null) return;
+    // await 期间可能已切并行 run,回包只作用于发起时的页签
+    final want = _run.runId;
+    setState(() => _sending = true);
+    try {
+      final r = await _c.api!.steerChild(sid, want, text);
+      if (!mounted || _run.runId != want) return;
+      // 作废发送前已发出、尚未回来的轮询快照(见 _fetch 的 gen 校验)
+      _steerGen++;
+      setState(() {
+        final snap = _snap;
+        if (snap != null) {
+          snap['events'] = [
+            ...((snap['events'] ?? const []) as List),
+            {'kind': 'user', 'text': text},
+          ];
+          // 服务端 queued 即当前待送达数;响应缺该字段时按旧值 +1 兜底
+          snap['pending'] =
+              (r['queued'] as num?)?.toInt() ??
+              ((snap['pending'] ?? 0) as num).toInt() + 1;
+        }
+        _steerCtrl.clear();
+      });
+      _fetch();
+    } on ApiException catch (e) {
+      if (!mounted || _run.runId != want) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.status == 409 ? '子代理已结束，无法插话' : '插话发送失败'),
+        ),
+      );
+      // 409 = 子代理刚结束:立刻拉一次详情,让状态翻成已完成、输入栏撤掉
+      if (e.status == 409) _fetch();
+    } catch (_) {
+      if (!mounted || _run.runId != want) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('插话发送失败')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   void _pick(int i) {
@@ -144,6 +215,15 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             ),
         ],
       ),
+      bottomNavigationBar:
+          status == 'running'
+              ? ChildSteerBar(
+                  pending: ((_snap?['pending'] ?? 0) as num).toInt(),
+                  sending: _sending,
+                  controller: _steerCtrl,
+                  onSend: _sendSteer,
+                )
+              : null,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
@@ -289,10 +369,20 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     ColorScheme cs,
     Palette p,
   ) {
-    // 先收集实际渲染的行:header 计数与整区显隐都以它为准
+    // 先收集实际渲染的行:header 计数与整区显隐都以它为准。
+    // 时间轴里最后 pending 条 user 行还没送达(交付按顺序,最早的先送达)
+    final pending = ((_snap?['pending'] ?? 0) as num).toInt();
+    final waitingSteers = <int>{};
+    for (
+      var i = events.length - 1;
+      i >= 0 && waitingSteers.length < pending;
+      i--
+    ) {
+      if ((events[i]['kind'] ?? '') == 'user') waitingSteers.add(i);
+    }
     final rows = <(Widget, Widget)>[];
     for (var i = 0; i < events.length; i++) {
-      final row = _eventRow(events[i], i, cs, p);
+      final row = _eventRow(events[i], i, cs, p, waitingSteers);
       if (row != null) rows.add(row);
     }
     final running = status == 'running';
@@ -401,13 +491,62 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     int i,
     ColorScheme cs,
     Palette p,
+    Set<int> waitingSteers,
   ) {
     return switch ((e['kind'] ?? '') as String) {
       'tool' => _toolRow(e, i, cs, p),
       'reply' => _replyRow(e, i, cs),
       'think' => _thinkRow(e, i, cs, p),
+      'user' => _userSteerRow(e, cs, waiting: waitingSteers.contains(i)),
       _ => null,
     };
+  }
+
+  /// 插话行:淡底圆角容器全文展示(不折叠);最后 pending 条(还没被子代理
+  /// 读到)行尾带「等送达」,交付后由下轮轮询摘掉
+  (Widget, Widget) _userSteerRow(
+    Map<String, dynamic> e,
+    ColorScheme cs, {
+    required bool waiting,
+  }) {
+    final text = (e['text'] ?? '') as String;
+    return (
+      _tlNode(Icons.front_hand_outlined, cs.primary),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: cs.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(T.rInner),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: SelectableText(
+                text,
+                style: TextStyle(
+                  fontSize: T.fsLabel,
+                  height: 1.45,
+                  color: cs.onSurface,
+                ),
+              ),
+            ),
+            if (waiting) ...[
+              const SizedBox(width: 8),
+              Text(
+                '等送达',
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  height: 1.45,
+                  color: cs.primary,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   /// 工具行:头 = label · title(带 ≥1s 耗时/失败叉),点开看命令(preview)与结果;

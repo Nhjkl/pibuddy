@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../api.dart' show ApiException;
 import '../chat_controller.dart';
 import '../models.dart';
 import '../tokens.dart';
@@ -27,6 +28,7 @@ part 'bubbles_assistant.dart';
 part 'bubbles_media.dart';
 part 'bubbles_user.dart';
 part 'child_detail.dart';
+part 'child_detail_input.dart';
 part 'phase_row.dart';
 part 'run_clock.dart';
 part 'timeline.dart';

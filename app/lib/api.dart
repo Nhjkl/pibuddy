@@ -212,6 +212,13 @@ class Api {
   Future<Map<String, dynamic>> abortChild(String sid, String runId) =>
       post('/api/sessions/$sid/children/$runId/abort');
 
+  /// 给运行中的子代理插话(steer):当前工具结束后、下一次模型调用前注入其上下文
+  Future<Map<String, dynamic>> steerChild(
+    String sid,
+    String runId,
+    String text,
+  ) => post('/api/sessions/$sid/children/$runId/steer', {'text': text});
+
   /// SSE stream of session events. Returns a cancel function.
   /// [lite] = 简洁模式订阅(?lite=1):服务端只推答案类事件,不推思考增量/工具事件/工具结果
   SseHandle events(String sessionId, {bool lite = false}) => connectSse(

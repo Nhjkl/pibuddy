@@ -123,8 +123,9 @@ web 版(可选):`flutter build web`,把 `app/build/web` 交给任意静态服务
 | POST | `/api/sessions/:id/message` `{text}` | 发消息(幂等入口):会话未加载时按 id 找回会话文件自动加载,客户端无需预先 `POST /api/sessions {path}`;忙时返回 `queued:true` 并排队(当前轮后接着跑);历史里找不到该 id 返 404 |
 | POST | `/api/sessions/:id/ui_response` | 应答决策卡:`{id,value}`(选项/自定义,trim 后 1–1000 字符;`auto:true` = 倒计时到期按推荐项自动应答)、`{id,cancelled:true}`、`{id,manual:true}`(撤倒计时改手动);reqId 无未决返 410 |
 | POST | `/api/sessions/:id/abort` | 只停当前轮,排队的继续跑;在跑的子代理随轮一起中止 |
-| GET | `/api/sessions/:id/children/:runId` | 子代理运行详情 `{runId,agent,task,status,steps,elapsedMs,result,events:[...]}`,在跑的另带 `curTool/curTitle`;轨迹行 `tool{name,title,isError,durMs?,preview?,result?}`(preview=参数、result=文本结果,各截 2000 字)/ `think{text}` / `reply{text}`(截 4000 字),最多 400 行只追加;在跑的查内存注册表(含增量轨迹),历史查父会话 toolResult 的 details.pibuddy.runs;都不存在返 404 |
+| GET | `/api/sessions/:id/children/:runId` | 子代理运行详情 `{runId,agent,task,status,steps,elapsedMs,result,events:[...],notes,pending}`,在跑的另带 `curTool/curTitle`(`notes` = 用户插话原文数组,`pending` = 子会话待交付插话数);轨迹行 `tool{name,title,isError,durMs?,preview?,result?}`(preview=参数、result=文本结果,各截 2000 字)/ `think{text}` / `reply{text}`(截 4000 字)/ `user{text}`(插话,截 2000 字),最多 400 行只追加;在跑的查内存注册表(含增量轨迹),历史查父会话 toolResult 的 details.pibuddy.runs;都不存在返 404 |
 | POST | `/api/sessions/:id/children/:runId/abort` | 中止一个在跑的子代理(clearQueue→abort 子会话);不存在或已结束返 404 |
+| POST | `/api/sessions/:id/children/:runId/steer` | 给在跑的子代理插话(steer 语义:包进插话框架入子会话队列,在当前工具调用结束、下一次模型调用前交付,不中止不重建;原文立即落一条 `user` 轨迹行并广播 `child_update`,多带 `steers` = 已插话条数)。body `{text}`(trim 后非空,≤2000 字);200 `{ok:true,queued}`(queued = 子会话待交付插话数);400 `text required`/`text too long`/SDK 抛错,404 子代理不存在或已结束,409 子代理已结束。不进 cmdLock(不动父队列);中止子代理会清掉未交付的插话 |
 | POST | `/api/sessions/:id/rename` `{name}` | 重命名会话;未加载会话带 `?path=` 也可改(文件仍在时) |
 | DELETE | `/api/sessions/:id/queue?index=i` | 撤回第 i 条排队消息;剩余原样重排 |
 | DELETE | `/api/sessions/:id` | 从内存卸载(文件保留);`?file=1` 连会话文件一起删 |

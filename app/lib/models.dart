@@ -198,6 +198,7 @@ class ChildRun {
   int steps; // 已完成的工具调用数
   int elapsedMs;
   String curTool; // 正在跑的工具名(live);历史重建为空
+  int steers; // 用户中途插话数
   ChildRun({
     required this.runId,
     required this.agent,
@@ -206,6 +207,7 @@ class ChildRun {
     this.steps = 0,
     this.elapsedMs = 0,
     this.curTool = '',
+    this.steers = 0,
   });
 }
 

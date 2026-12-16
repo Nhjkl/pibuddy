@@ -134,7 +134,8 @@ class Transcript {
     if (kind == 'child_update') {
       r
         ..steps = ((ev['steps'] ?? 0) as num).toInt()
-        ..curTool = (ev['curTool'] ?? '') as String;
+        ..curTool = (ev['curTool'] ?? '') as String
+        ..steers = ((ev['steers'] ?? 0) as num).toInt();
     } else if (kind == 'child_end') {
       r
         ..status = (ev['status'] ?? 'completed') as String

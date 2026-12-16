@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, EVENT_TOOL_CAP } from "../subagents.mjs";
+import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText } from "../subagents.mjs";
 import { simplifyMessage, toolTitle } from "../messages.mjs";
 import { createSessionCore } from "../sessions.mjs";
 import { createSessionRoutes } from "../session_routes.mjs";
@@ -99,6 +99,13 @@ test("makeExtension: 注册 subagent 工具;无参调用回名册;未知 agent �
   else process.env.PI_CODING_AGENT_DIR = savedEnv;
   fs.rmSync(agentDir, { recursive: true, force: true });
   resetAgentCache();
+});
+
+test("runtime.parentText 就是模块导出的 parentText(execute 终稿汇总无闭包遮蔽)", () => {
+  const rt = createSubagentRuntime({ getModelRuntime: () => null });
+  assert.equal(rt.parentText, parentText);
+  // 有 notes 的 run 终稿带插话摘要
+  assert.ok(rt.parentText([{ status: "completed", result: "R", notes: ["n"] }]).includes("（用户中途插话 1 条：n）"));
 });
 
 test("findHistoricalRun: 从父会话消息按 runId 找 details.pibuddy.runs 项", () => {
@@ -197,6 +204,7 @@ const stubRuntime = {
   runSnapshot: (r) => ({ runId: r.runId, agent: r.agent, task: r.task, status: r.status, steps: r.steps, elapsedMs: r.elapsedMs, result: r.result, events: [] }),
   abortRun: () => false,
   abortBySession: () => {},
+  steerRun: () => ({ ok: true, queued: 0 }),
 };
 
 function fakeRes() {
@@ -208,12 +216,20 @@ function fakeRes() {
   };
 }
 
-async function hitRoutes(deps, method, pathname) {
+async function hitRoutes(deps, method, pathname, body) {
   const url = new URL(pathname, "http://x");
   const parts = url.pathname.split("/").filter(Boolean);
   const res = fakeRes();
   const routes = createSessionRoutes(deps);
-  await routes.handle({ method, headers: {}, on: () => {} }, res, url, parts);
+  const req = {
+    method,
+    headers: {},
+    on(ev, fn) {
+      if (ev === "data" && body !== undefined) fn(JSON.stringify(body));
+      else if (ev === "end") fn();
+    },
+  };
+  await routes.handle(req, res, url, parts);
   return res.captured;
 }
 
@@ -307,4 +323,117 @@ test("tool_result 钩子:含失败/中止 run 时返回 { isError: true },正常
     fs.rmSync(agentDir, { recursive: true, force: true });
     resetAgentCache();
   }
+});
+
+// ---- 插话(steer) ----
+test("steerFrame: 含原文、以 [ 开头、原文在末尾", () => {
+  const f = steerFrame("进度如何?");
+  assert.ok(f.startsWith("[用户中途插话 · 不是新任务]"));
+  assert.ok(f.endsWith("进度如何?"));
+  assert.ok(f.includes("若是问题"));
+  assert.ok(f.includes("然后在同一轮继续执行原任务"));
+});
+
+test("parentText: 无 notes 时输出与无插话形态逐字节一致(回归)", () => {
+  assert.equal(parentText([{ status: "completed", result: "R", notes: [] }]), "R");
+  assert.equal(parentText([{ status: "completed", result: "" }]), "子代理已完成，但没有产出文本。");
+  assert.equal(parentText([{ status: "failed", agent: "a", error: "e", result: "p" }]), "子代理 a 失败：e\n\n部分输出：\np");
+  assert.equal(parentText([{ status: "aborted", agent: "b", error: "", result: "" }]), "子代理 b 被中止");
+  const multi = parentText([
+    { status: "completed", agent: "a", result: "A" },
+    { status: "failed", agent: "b", error: "e2", result: "" },
+  ]);
+  assert.equal(multi, "## 1. a — 完成\nA\n\n## 2. b — 失败\ne2");
+});
+
+test("parentText: 单/多 run + notes 追加插话记录;completed 再提示中途汇报;notes 单条截 200 字", () => {
+  const done = parentText([{ status: "completed", result: "产出", notes: ["进度?", "改用 bash"] }]);
+  assert.ok(done.startsWith("产出"));
+  assert.ok(done.includes("（用户中途插话 2 条：进度? / 改用 bash）"));
+  assert.ok(done.includes("子代理在回答插话后结束，结果可能只是中途汇报。"));
+
+  const failed = parentText([{ status: "failed", agent: "a", error: "x", result: "", notes: ["n"] }]);
+  assert.ok(failed.includes("（用户中途插话 1 条：n）"));
+  assert.ok(!failed.includes("中途汇报"));
+
+  const multi = parentText([
+    { status: "completed", agent: "a", result: "A", notes: ["n1"] },
+    { status: "failed", agent: "b", error: "e2", result: "", notes: [] },
+    { status: "completed", agent: "c", result: "C", notes: [] },
+  ]);
+  assert.ok(multi.includes("## 1. a — 完成\nA\n\n（用户中途插话 1 条：n1）子代理在回答插话后结束，结果可能只是中途汇报。"));
+  assert.ok(multi.includes("## 2. b — 失败\ne2"));
+  assert.ok(multi.includes("## 3. c — 完成\nC"));
+
+  const long = parentText([{ status: "completed", agent: "a", result: "x", notes: ["字".repeat(300)] }]);
+  assert.ok(long.includes("字".repeat(200) + "…"));
+  assert.ok(!long.includes("字".repeat(201)));
+});
+
+test("parentText: 多 run 满载按段预算截断——整体 ≤ RESULT_CAP,两处插话摘要与中途汇报提示保住", () => {
+  const big = "字".repeat(30_000);
+  const out = parentText([
+    { status: "completed", agent: "a", result: big, notes: ["n1"] },
+    { status: "completed", agent: "b", result: big },
+    { status: "completed", agent: "c", result: big, notes: ["n2"] },
+  ]);
+  assert.ok(out.length <= RESULT_CAP);
+  assert.equal(out.split("用户中途插话").length - 1, 2);
+  assert.equal(out.split("中途汇报").length - 1, 2);
+});
+
+test("装配: POST /children/:runId/steer 透传 steerRun 并按 code 映射 404/409/200", async () => {
+  const entry = { s: { messages: [] }, clients: new Set(), cwd: os.tmpdir(), seq: 0 };
+  const deps = (steerRun) => ({
+    live: new Map([["s1", entry]]), cmdLock: { run: (fn) => fn() },
+    openSession: async () => { throw new Error("不应被调"); },
+    runPrompt: async () => {}, chatModels: [],
+    getModelRuntime: async () => null, broadcast: () => {}, gSend: () => {}, touch: () => {},
+    defaultCwd: os.tmpdir(), sessionList: async () => [],
+    simplifiedMessages: async () => [], unloadEntry: () => {}, invalidateWorkspaces: () => {},
+    subagents: { ...stubRuntime, steerRun },
+  });
+
+  const miss = await hitRoutes(deps(() => ({ ok: false, code: 404 })), "POST", "/api/sessions/s1/children/rr/steer", { text: "进度?" });
+  assert.equal(miss.code, 404);
+  assert.equal(JSON.parse(miss.body).error, "子代理不存在或已结束");
+
+  const ended = await hitRoutes(deps(() => ({ ok: false, code: 409 })), "POST", "/api/sessions/s1/children/rr/steer", { text: "进度?" });
+  assert.equal(ended.code, 409);
+  assert.equal(JSON.parse(ended.body).error, "子代理已结束");
+
+  let got;
+  const ok = await hitRoutes(
+    deps((sid, runId, text) => { got = { sid, runId, text }; return { ok: true, queued: 1 }; }),
+    "POST", "/api/sessions/s1/children/rr/steer", { text: "进度?" },
+  );
+  assert.equal(ok.code, 200);
+  assert.deepEqual(JSON.parse(ok.body), { ok: true, queued: 1 });
+  assert.deepEqual(got, { sid: "s1", runId: "rr", text: "进度?" });
+});
+
+test("装配: steer 参数校验——空文本 400、非字符串 400、超长 400,均不触达 steerRun", async () => {
+  const entry = { s: { messages: [] }, clients: new Set(), cwd: os.tmpdir(), seq: 0 };
+  let calls = 0;
+  const deps = () => ({
+    live: new Map([["s1", entry]]), cmdLock: { run: (fn) => fn() },
+    openSession: async () => { throw new Error("不应被调"); },
+    runPrompt: async () => {}, chatModels: [],
+    getModelRuntime: async () => null, broadcast: () => {}, gSend: () => {}, touch: () => {},
+    defaultCwd: os.tmpdir(), sessionList: async () => [],
+    simplifiedMessages: async () => [], unloadEntry: () => {}, invalidateWorkspaces: () => {},
+    subagents: { ...stubRuntime, steerRun: () => { calls++; return { ok: true, queued: 0 }; } },
+  });
+
+  const blank = await hitRoutes(deps(), "POST", "/api/sessions/s1/children/rr/steer", { text: "   " });
+  assert.equal(blank.code, 400);
+  assert.equal(JSON.parse(blank.body).error, "text required");
+
+  const nonStr = await hitRoutes(deps(), "POST", "/api/sessions/s1/children/rr/steer", { text: 42 });
+  assert.equal(nonStr.code, 400);
+
+  const long = await hitRoutes(deps(), "POST", "/api/sessions/s1/children/rr/steer", { text: "x".repeat(STEER_CAP + 1) });
+  assert.equal(long.code, 400);
+  assert.equal(JSON.parse(long.body).error, `text too long (max ${STEER_CAP})`);
+  assert.equal(calls, 0);
 });

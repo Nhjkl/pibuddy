@@ -117,6 +117,7 @@ extension on _TranscriptViewState {
     }
     final steps = runs.fold<int>(0, (acc, r) => acc + r.steps);
     final elapsed = runs.fold<int>(0, (acc, r) => acc + r.elapsedMs);
+    final steers = runs.fold<int>(0, (acc, r) => acc + r.steers);
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: () => _openChildDetail(t),
@@ -146,6 +147,16 @@ extension on _TranscriptViewState {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
+            if (steers > 0)
+              Text(
+                ' · 插话 $steers',
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  height: 1.2,
+                  color: cs.primary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             // 轮次胶囊(筛选模式):在状态图标之前,✓ 与箭头保持在行尾成对
             if (tag != null) ...[const SizedBox(width: 6), tag],
             const SizedBox(width: 6),

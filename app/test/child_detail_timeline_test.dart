@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
@@ -8,7 +10,8 @@ import 'package:pibuddy_app/widgets/code_block.dart';
 import 'support/fake_server.dart';
 
 // 子代理详情页「过程」时间轴:与主聊天同款骨架(面板/节点/竖线/可展开行)。
-// 走 FakeApi(widget 测试不开真 socket)。注意 running 页面会起 2s 轮询 Timer,
+// 渲染用例走 FakeApi;插话发送用例走 FakeServer 真 socket(记录请求体/模拟 409)。
+// 注意 running 页面会起 2s 轮询 Timer,
 // 用例结束前必须卸载页面让 dispose 取消,否则 flutter_test 报 Timer still pending;
 // running 用例也不能 pumpAndSettle(periodic timer 永不 settle)。
 
@@ -45,6 +48,51 @@ Future<void> mount(WidgetTester t, ChatController c, ToolItem tool) async {
 Future<void> unmount(WidgetTester t) async {
   await t.pumpWidget(const SizedBox.shrink());
   await t.pump();
+}
+
+// FakeServer 版挂载:GET children/:runId 回 [snap],POST steer 回 [steerStatus]
+//     (成功时把插话写进 snap.events、pending 置为 queued,模拟服务端立即落轨迹,
+// 发送后轮询不闪行)。
+// 真 socket 的启动/请求/回包都要在 runAsync 窗口里完成,首轮快照也一并落地
+Future<({FakeServer server, ChatController c})> bootSrv(
+  WidgetTester t,
+  Map<String, dynamic> snap, {
+  int steerStatus = 200,
+}) async {
+  late FakeServer server;
+  late ChatController c;
+  // snapOf 的 events 是 const 不可变列表,换成可变副本:POST 成功时要往里追加落盘行
+  snap['events'] = [...((snap['events'] ?? const []) as List)];
+  await t.runAsync(() async {
+    server = await FakeServer.start();
+    server.routes['GET /api/sessions/s1/children/r1'] =
+        (req, _) => FakeServer.json(req, snap);
+    server.routes['POST /api/sessions/s1/children/r1/steer'] = (
+      req,
+      body,
+    ) async {
+      if (steerStatus < 400) {
+        (snap['events'] as List).add({'kind': 'user', 'text': body['text']});
+        snap['pending'] = 1; // 服务端 truth:插话已入队,细节快照带回同值
+      }
+      await FakeServer.json(
+        req,
+        {'ok': true, 'queued': 1},
+        status: steerStatus,
+      );
+    };
+    c = ctrlFor(server)..sessionId = 's1';
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = (snap['status'] == 'running');
+    tool.children.add(runOf((snap['status'] ?? 'running') as String));
+    await t.pumpWidget(MaterialApp(home: ChildDetailPage(c: c, tool: tool)));
+    await t.pump();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await t.pump();
+  });
+  addTearDown(() => t.runAsync(() => server.close()));
+  addTearDown(c.dispose);
+  return (server: server, c: c);
 }
 
 void main() {
@@ -244,7 +292,7 @@ void main() {
     tool.children.add(runOf('completed'));
     await mount(t, c, tool);
 
-    // 不再出现「过程 · 0」+ 空白;结果区仍在
+    // 「过程」区整区(含 header)不显示;结果区仍在
     expect(find.textContaining('过程'), findsNothing);
     expect(find.text('结果'), findsOneWidget);
     await unmount(t);
@@ -284,6 +332,245 @@ void main() {
     await t.longPressAt(Offset(r.left + 12, y));
     await t.pumpAndSettle();
     expect(find.text('已复制'), findsOneWidget);
+    await unmount(t);
+  });
+
+  testWidgets('user 插话行:全文展示 + 计入行数 + 完成页无「等送达」', (t) async {
+    final snap = snapOf(
+      result: 'ok',
+      events: [
+        {'kind': 'tool', 'name': 'bash', 'title': 'ls', 'isError': false},
+        {'kind': 'user', 'text': '重点看 tokens.dart'},
+        {'kind': 'reply', 'text': '好的'},
+      ],
+    );
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snap;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool.children.add(runOf('completed'));
+    await mount(t, c, tool);
+
+    expect(find.text('过程 · 3'), findsOneWidget); // user 行计入可渲染行
+    expect(find.text('重点看 tokens.dart'), findsOneWidget);
+    expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
+    expect(find.text('等送达'), findsNothing);
+    await unmount(t);
+  });
+
+  testWidgets('插话输入栏:running 页挂上,completed 页没有', (t) async {
+    final snapRun = snapOf(status: 'running', result: '进行中');
+    final c1 = ChatController()..sessionId = 's1';
+    addTearDown(c1.dispose);
+    c1.api = FakeApi()..onGet = (_) => snapRun;
+    final tool1 = ToolItem(id: 't1', title: '侦察', name: 'subagent');
+    tool1.children.add(runOf('running'));
+    await mount(t, c1, tool1);
+
+    expect(find.byType(ChildSteerBar), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    await unmount(t);
+
+    final snapDone = snapOf(result: 'ok');
+    final c2 = ChatController()..sessionId = 's1';
+    addTearDown(c2.dispose);
+    c2.api = FakeApi()..onGet = (_) => snapDone;
+    final tool2 = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool2.children.add(runOf('completed'));
+    await mount(t, c2, tool2);
+
+    expect(find.byType(ChildSteerBar), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await unmount(t);
+  });
+
+  testWidgets('插话发送:POST body {text} + 乐观 user 行', (t) async {
+    final srv = await bootSrv(t, snapOf(status: 'running', result: '进行中'));
+    await t.enterText(find.byType(TextField), '先看一下 config.dart');
+    await t.runAsync(() async {
+      await t.tap(find.byIcon(Icons.send_outlined));
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await t.pump();
+    });
+
+    expect(
+      srv.server.bodiesFor('/api/sessions/s1/children/r1/steer').single,
+      {'text': '先看一下 config.dart'},
+    );
+    expect(find.text('先看一下 config.dart'), findsOneWidget);
+    expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
+    await unmount(t);
+  });
+
+  testWidgets('插话 409:SnackBar 提示且输入保留', (t) async {
+    final srv = await bootSrv(
+      t,
+      snapOf(status: 'running', result: '进行中'),
+      steerStatus: 409,
+    );
+    await t.enterText(find.byType(TextField), '还在吗');
+    await t.runAsync(() async {
+      await t.tap(find.byIcon(Icons.send_outlined));
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await t.pump();
+    });
+
+    expect(find.text('子代理已结束，无法插话'), findsOneWidget);
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      '还在吗',
+    );
+    expect(srv.server.bodiesFor('/api/sessions/s1/children/r1/steer'), hasLength(1));
+    await unmount(t);
+  });
+
+  testWidgets('快捷 chip「进度?」:直发固定文本', (t) async {
+    final srv = await bootSrv(t, snapOf(status: 'running', result: '进行中'));
+    await t.runAsync(() async {
+      await t.tap(find.text('进度?'));
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await t.pump();
+    });
+
+    expect(
+      srv.server.bodiesFor('/api/sessions/s1/children/r1/steer').single,
+      {'text': '进度?'},
+    );
+    expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
+    await unmount(t);
+  });
+
+  testWidgets('pending 2:最后 2 条 user 行带「等送达」,提示行显示条数', (t) async {
+    final snap = snapOf(
+      status: 'running',
+      result: '进行中',
+      events: [
+        {'kind': 'user', 'text': '第一条插话'},
+        {'kind': 'reply', 'text': '收到'},
+        {'kind': 'user', 'text': '第二条插话'},
+        {'kind': 'user', 'text': '第三条插话'},
+      ],
+    )..['pending'] = 2;
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snap;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent');
+    tool.children.add(runOf('running'));
+    await mount(t, c, tool);
+
+    expect(find.text('等送达'), findsNWidgets(2));
+    expect(find.textContaining('2 条插话'), findsOneWidget);
+    await unmount(t);
+  });
+
+  testWidgets('POST 在途时切并行 chip:晚到的成功回包不把 user 行串到新页签', (t) async {
+    late FakeServer server;
+    late ChatController c;
+    final snap2 = snapOf(status: 'running', result: '另一路进行中');
+    final steerGate = Completer<void>(); // 挂住 steer 响应,制造「在途时切页签」
+    var steerReplied = false;
+    await t.runAsync(() async {
+      server = await FakeServer.start();
+      server.routes['GET /api/sessions/s1/children/r1'] =
+          (req, _) => FakeServer.json(req, snapOf(status: 'running', result: '进行中'));
+      server.routes['GET /api/sessions/s1/children/r2'] =
+          (req, _) => FakeServer.json(req, snap2);
+      server.routes['POST /api/sessions/s1/children/r1/steer'] = (
+        req,
+        body,
+      ) async {
+        await steerGate.future;
+        await FakeServer.json(req, {'ok': true, 'queued': 1});
+        steerReplied = true;
+      };
+      c = ctrlFor(server)..sessionId = 's1';
+      final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')..running = true;
+      tool.children
+        ..add(ChildRun(runId: 'r1', agent: 'scout', task: '侦察目标目录'))
+        ..add(ChildRun(runId: 'r2', agent: 'coder', task: '修一个 bug'));
+      await t.pumpWidget(MaterialApp(home: ChildDetailPage(c: c, tool: tool)));
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await t.pump();
+    });
+    addTearDown(() => t.runAsync(() => server.close()));
+    addTearDown(c.dispose);
+
+    // r1 页发送:请求已到服务端、回包被挂住(run 切换 chips 不受 _sending 影响)
+    await t.enterText(find.byType(TextField), '给 r1 的插话');
+    await t.runAsync(() async {
+      await t.tap(find.byIcon(Icons.send_outlined));
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await t.pump();
+    });
+    expect(server.hitsOf('POST', '/api/sessions/s1/children/r1/steer'), 1);
+    expect(server.hitsOf('GET', '/api/sessions/s1/children/r2'), 0);
+    // 在途窗口内切到 r2;新页签只有 r2 自己的快照
+    await t.runAsync(() async {
+      await t.ensureVisible(find.text('coder · 运行中'));
+      await t.tap(find.text('coder · 运行中'));
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await t.pump();
+    });
+    expect(find.text('coder · 运行中'), findsOneWidget); // 已在新页签
+    expect(find.text('另一路进行中'), findsOneWidget); // r2 快照已落并应用
+    expect(server.hitsOf('GET', '/api/sessions/s1/children/r2'), 1);
+    expect(find.byIcon(Icons.front_hand_outlined), findsNothing);
+    // 放行回包:成功分支若不校验 runId,会把乐观行追加到 r2 快照上
+    await t.runAsync(() async {
+      steerGate.complete();
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await t.pump();
+    });
+    expect(steerReplied, isTrue); // 回包确实送达过客户端
+    // 早退铁证:修好时回包被丢弃、不补发轮询,草稿也留在输入框;
+    // 若丢了 runId 校验,成功分支会再 _fetch()(GET r2 变 2)并 clear 输入
+    expect(server.hitsOf('GET', '/api/sessions/s1/children/r2'), 1);
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      '给 r1 的插话',
+    );
+    expect(find.byIcon(Icons.front_hand_outlined), findsNothing);
+    await unmount(t);
+  });
+
+  testWidgets('发送成功:pending 立即取响应 queued(提示行/等送达立即出现)', (t) async {
+    final snap = snapOf(status: 'running', result: '进行中');
+    final srv = await bootSrv(t, snap);
+    // 发送后触发的那次 GET 挂住:断言落在「POST 已回、GET 未回」窗口,
+    // pending 只能来自 POST 响应的 queued,而非下一轮快照
+    final getGate = Completer<void>();
+    srv.server.routes['GET /api/sessions/s1/children/r1'] = (req, _) async {
+      await getGate.future;
+      await FakeServer.json(req, snap);
+    };
+
+    expect(find.textContaining('条插话'), findsNothing); // 初始无提示行
+    await t.enterText(find.byType(TextField), '先看一下 config.dart');
+    await t.runAsync(() async {
+      await t.tap(find.byIcon(Icons.send_outlined));
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await t.pump();
+    });
+    expect(find.textContaining('1 条插话'), findsOneWidget);
+    expect(find.text('等送达'), findsOneWidget);
+    // 放行 GET:服务端 truth(pending 同为 1),提示行不闪
+    await t.runAsync(() async {
+      getGate.complete();
+      await t.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await t.pump();
+    });
+    expect(find.textContaining('1 条插话'), findsOneWidget);
     await unmount(t);
   });
 }

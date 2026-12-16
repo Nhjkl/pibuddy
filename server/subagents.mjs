@@ -19,16 +19,28 @@ import { modelId } from "./sessions.mjs";
 
 const MAX_PARALLEL = 8; // 一次调用最多并行子代理数
 const MAX_CONCURRENCY = 4; // 实际同时跑的上限
-const RESULT_CAP = 50_000; // 回给父模型的合并文本上限
+export const RESULT_CAP = 50_000; // 回给父模型的合并文本上限
 const EVENT_TEXT_CAP = 4_000; // 轨迹单行文本上限
 export const EVENT_TOOL_CAP = 2_000; // 轨迹里单个工具的参数/结果文本上限(整条轨迹随父会话 toolResult details 落盘)
 const MAX_EVENTS = 400; // 轨迹行数上限(子会话可能跑很久)
 const UPDATE_MS = 1_000; // child_update 节流
 const KEEP_RUNS = 300; // 注册表里保留的已完成 run 记录数(防长驻进程涨内存)
 export const DEFAULT_TOOLS = ["read", "grep", "find", "ls"]; // frontmatter 未写 tools 时的白名单:只读研究
+export const STEER_CAP = 2_000; // 单条插话文本上限(路由校验与轨迹行截断同源)
 
 // ---------- 轨迹行纯函数(runChild 与测试共用) ----------
 const cap = (s, n = EVENT_TEXT_CAP) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+// 插话框架:防止「问进度」被当成收尾信号;前置 [ 保证整段不以 / 开头(不被当扩展命令/skill 展开)。
+// 用户原文原样放最后,不加引号
+export function steerFrame(text) {
+  return (
+    "[用户中途插话 · 不是新任务] 下面是用户在你执行任务途中发来的消息。\n" +
+    "若是问题:先用 2–3 句直接回答;若是指示:按指示调整做法。\n" +
+    "然后在同一轮继续执行原任务——不要收尾、不要总结、不要因为这条消息结束,除非用户明确要求停止。\n" +
+    text
+  );
+}
 
 // 一次工具调用 → 轨迹行:title 单行摘要;preview(参数)与 result(文本结果)给详情页展开用,超长截断。
 // args 只在 tool_execution_start 事件里有,end 事件经 argsById 补回
@@ -52,6 +64,41 @@ export function assistantParts(message) {
   const blocks = Array.isArray(message?.content) ? message.content : [];
   const thinking = blocks.filter((b) => b?.type === "thinking").map((b) => b.thinking ?? "").join("");
   return { text: extractText(message?.content).trim(), thinking };
+}
+
+// ---------- 终稿汇总(runChild 与测试共用) ----------
+const statusZh = { completed: "完成", failed: "失败", aborted: "被中止" };
+
+// 有插话记录的 run 在文本尾部带插话摘要;completed 的再提示「可能只是中途汇报」,由父模型决定是否重派。
+// notes 为空时返回空串,输出与无插话形态逐字节一致
+function noteSuffix(r) {
+  if (!r.notes?.length) return "";
+  let s = `\n\n（用户中途插话 ${r.notes.length} 条：${r.notes.map((x) => cap(x, 200)).join(" / ")}）`;
+  if (r.status === "completed") s += "子代理在回答插话后结束，结果可能只是中途汇报。";
+  return s;
+}
+
+// 合并文本回给父模型;单 run 直接给结果,多 run 用 ## 分节
+export function parentText(rs) {
+  if (rs.length === 1) {
+    const r = rs[0];
+    if (r.status === "completed") return (r.result || "子代理已完成，但没有产出文本。") + noteSuffix(r);
+    const head = `子代理 ${r.agent} ${statusZh[r.status] || r.status}${r.error ? `：${r.error}` : ""}`;
+    const body = r.result ? `${head}\n\n部分输出：\n${r.result}` : head;
+    return body + noteSuffix(r);
+  }
+  // 多 run 按段预算切 RESULT_CAP:各段 header 与插话后缀先预留,剩余预算均分给各段 result(截断标记算在段内);
+  // 后缀永远保住——满载时中间段被截可接受,末尾 run 的插话摘要/中途汇报提示不能被整体截断吃掉
+  const headers = rs.map((r, i) => `## ${i + 1}. ${r.agent} — ${statusZh[r.status] || r.status}\n`);
+  const suffixes = rs.map((r) => noteSuffix(r));
+  const overhead =
+    headers.reduce((n, h) => n + h.length, 0) +
+    suffixes.reduce((n, s) => n + s.length, 0) +
+    "\n\n".repeat(rs.length - 1).length;
+  const budget = Math.max(0, Math.floor((RESULT_CAP - overhead) / rs.length) - 1);
+  return rs
+    .map((r, i) => headers[i] + cap(r.result || r.error || "（无输出）", budget) + suffixes[i])
+    .join("\n\n");
 }
 
 // ---------- agent 发现与 frontmatter ----------
@@ -206,7 +253,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
     const run = {
       runId, callId: callId ?? null, sessionId, agent: meta.name, task, status: "running",
       steps: 0, elapsedMs: 0, startedAt, curTool: "", curTitle: "", lastText: "",
-      result: "", error: "", events: [], session: null,
+      result: "", error: "", events: [], notes: [], session: null,
     };
     runs.set(runId, run);
     const argsById = new Map(); // toolCallId -> start 事件的 args(end 事件没有,记 preview 时补回)
@@ -218,9 +265,11 @@ export function createSubagentRuntime({ getModelRuntime }) {
       lastSent = now;
       broadcast({
         t: "child_update", runId, callId: run.callId, steps: run.steps, curTool: run.curTool,
+        steers: run.notes.length,
         ...(run.lastText ? { lastText: run.lastText.slice(-120) } : {}),
       });
     };
+    run.ping = () => sendUpdate(true); // 插话后绕过节流立即推;steerRun 经 run.ping 调用
     try {
       const opts = {
         cwd,
@@ -296,21 +345,6 @@ export function createSubagentRuntime({ getModelRuntime }) {
     run.session = null; // 释放子会话;轨迹/终稿已在 events/result
     sweep();
     return run;
-  }
-
-  const statusZh = { completed: "完成", failed: "失败", aborted: "被中止" };
-
-  function parentText(rs) {
-    if (rs.length === 1) {
-      const r = rs[0];
-      if (r.status === "completed") return r.result || "子代理已完成，但没有产出文本。";
-      const head = `子代理 ${r.agent} ${statusZh[r.status] || r.status}${r.error ? `：${r.error}` : ""}`;
-      return r.result ? `${head}\n\n部分输出：\n${r.result}` : head;
-    }
-    const body = rs
-      .map((r, i) => `## ${i + 1}. ${r.agent} — ${statusZh[r.status] || r.status}\n${r.result || r.error || "（无输出）"}`)
-      .join("\n\n");
-    return body.length > RESULT_CAP ? `${body.slice(0, RESULT_CAP)}…` : body;
   }
 
   function makeExtension({ broadcast, getSessionId }) {
@@ -406,17 +440,41 @@ export function createSubagentRuntime({ getModelRuntime }) {
   function liteRun(r) {
     return {
       runId: r.runId, agent: r.agent, task: r.task, status: r.status,
-      steps: r.steps, elapsedMs: r.elapsedMs, result: r.result, events: r.events,
+      steps: r.steps, elapsedMs: r.elapsedMs, result: r.result, events: r.events, notes: r.notes,
     };
+  }
+
+  function findRun(sessionId, runId) {
+    const r = runs.get(String(runId));
+    return r && r.sessionId === sessionId ? r : null;
+  }
+
+  // 运行中插话(steer 语义):框架包裹后入子会话队列(当前工具结束、下一次模型调用前交付),
+  // 立即落轨迹行并广播;不动父会话队列。返回 {ok,code?,error?,queued?}
+  async function steerRun(sessionId, runId, text) {
+    const r = findRun(sessionId, runId);
+    if (!r) return { ok: false, code: 404 };
+    if (r.status !== "running" || !r.session) return { ok: false, code: 409 };
+    try {
+      await r.session.steer(steerFrame(text));
+    } catch (err) {
+      return { ok: false, code: 400, error: String(err?.message || err) };
+    }
+    // steer 的 await 期间 run 可能收尾(session 置 null、status 离开 running),回来再守一次:收尾的不记插话
+    if (!r.session || r.status !== "running") return { ok: false, code: 409 };
+    r.notes.push(text); // 原文(不带框架),父摘要按它裁剪
+    // 轨迹行立即落,不等 SDK 的 user message_end(那条是带框架的文本,不适合直接展示)
+    if (r.events.length < MAX_EVENTS) r.events.push({ kind: "user", text: cap(text, STEER_CAP) });
+    r.ping?.();
+    return { ok: true, queued: r.session.pendingMessageCount };
   }
 
   return {
     makeExtension,
-    // 路由/卸载用:live 查找与中止
-    findRun(sessionId, runId) {
-      const r = runs.get(String(runId));
-      return r && r.sessionId === sessionId ? r : null;
-    },
+    // 路由/卸载用:live 查找、插话与中止
+    findRun,
+    // 终稿汇总统一走模块作用域 parentText(带 notes 插话摘要);导出供测试断言 runtime 内无同名遮蔽
+    parentText,
     runSnapshot(r) {
       return {
         runId: r.runId, agent: r.agent, task: r.task, status: r.status,
@@ -424,8 +482,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
         elapsedMs: r.status === "running" ? Date.now() - r.startedAt : r.elapsedMs,
         curTool: r.curTool, curTitle: r.curTitle,
         result: r.result, events: r.events,
+        notes: r.notes, pending: r.session?.pendingMessageCount ?? 0,
       };
     },
+    steerRun,
     abortRun(sessionId, runId) {
       const r = findRun(sessionId, runId);
       if (!r || r.status !== "running" || !r.session) return false;
