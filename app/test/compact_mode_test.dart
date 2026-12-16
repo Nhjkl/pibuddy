@@ -32,14 +32,15 @@ void main() {
 
   bool isCompactDots(Widget w) => w.runtimeType.toString() == '_CompactDots';
 
-  testWidgets('简洁模式:折叠条/思考/工具/中间轮文本全部隐藏,末轮出动画', (tester) async {
+  testWidgets('简洁模式:折叠条/思考/工具隐藏,中间轮文本留用,末轮出动画', (tester) async {
     final c = buildItems()..settings.compact = true;
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
     await tester.pump();
 
-    expect(find.text('中间轮文本'), findsNothing); // 中间轮文本不出现
+    // 留用:末轮出字前答案气泡继续显示中间回复,文末附呼吸点表示还在跑
+    expect(find.text('中间轮文本'), findsOneWidget);
     expect(find.text('最终回答标记'), findsNothing);
     expect(find.byIcon(Icons.psychology_alt), findsNothing); // 思考节点
     expect(find.byIcon(Icons.expand_more), findsNothing); // 元信息胶囊
@@ -73,10 +74,11 @@ void main() {
     ); // 思考节点(含 act chips)
     expect(find.byIcon(Icons.terminal), findsWidgets); // bash 工具节点
     expect(find.text('回复 · 5字'), findsOneWidget); // 中间轮文本行只出标签(与思考行同样式)
-    expect(find.text('中间轮文本'), findsNothing); // 默认折叠:正文不出现
+    // 留用:默认就有答案气泡显示中间轮(live 中时间轴也铺该行但默认折叠,只见一处)
+    expect(find.text('中间轮文本'), findsOneWidget);
     await tester.tap(find.text('回复 · 5字'));
     await tester.pump();
-    expect(find.text('中间轮文本'), findsOneWidget); // 点开后正文出现
+    expect(find.text('中间轮文本'), findsNWidgets(2)); // 点开后:时间轴正文 + 气泡
     expect(u.runOpen, true);
   });
 }

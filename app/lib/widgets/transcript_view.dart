@@ -155,11 +155,14 @@ class _TranscriptViewState extends State<TranscriptView> {
         // OR 会相互掩盖
         sig = (sig ^ (it.runFilter?.hashCode ?? 0)) * 0x9E3779B1 & 0x7FFFFFFF;
       } else if (it is AssistantMsg) {
+        // text 是否为空必须入签:答案气泡留用时,末轮首个 delta 到达
+        // (无字→有字)就得重分块换展示轮,否则缓存块继续显示旧轮
         sig =
             (sig ^
-                    ((it.streaming ? 16 : 0) |
-                        (it.stopNote.length << 5) |
-                        (it.tools.length << 10))) *
+                    ((it.streaming ? 1 : 0) |
+                        (it.text.isEmpty ? 2 : 0) |
+                        (it.stopNote.length << 2) |
+                        (it.tools.length << 16))) *
                 0x9E3779B1 &
             0x7FFFFFFF;
       }
@@ -204,8 +207,16 @@ class _TranscriptViewState extends State<TranscriptView> {
       }
       // 规则只有一条:全部轮次(含正在跑的末轮)都归折叠条,谁在工作谁的图标呼吸——
       // 末轮不单独出 meta 胶囊(生灭会带着整页跳);气泡只负责答案。
-      // 想看过程点折叠条开时间轴,收起即消失
+      // 想看过程点折叠条开时间轴,收起即消失。答案气泡展示轮 = _answerTurn(run):
+      // 末轮无字时留用上一条有字的轮,末轮出字才换
       final live = run.last.streaming;
+      final shown = _answerTurn(run);
+      final held = !identical(shown, run.last);
+      final turn = _TurnBlock(
+        shown,
+        held: held && live,
+        note: held ? run.last.stopNote : '',
+      );
       final hasMeta = run.any(
         (a) => a.thinking.isNotEmpty || a.tools.isNotEmpty || a.thinkOpen,
       );
@@ -220,19 +231,19 @@ class _TranscriptViewState extends State<TranscriptView> {
           ),
         );
         if (curUser?.runOpen == true) {
-          // 已收敛时末轮文本由答案气泡展示,时间轴里跳过;live 中则不跳
+          // 答案气泡展示的那轮文本不在时间轴里铺一遍;live 中(bubble=null)不跳
           out.add(
             _TimelineBlock(
               curUser,
               run,
-              skipText: !live,
+              bubble: live ? null : shown,
               filter: curUser?.runFilter,
             ),
           );
         }
-        out.add(_TurnBlock(run.last));
+        out.add(turn);
       } else {
-        out.add(_TurnBlock(run.last));
+        out.add(turn);
         // 简洁模式轮间空档(等接口/等下一轮):末轮答案下继续呼吸点,
         // "在工作中"的信号不中断
         if (compact && waiting) out.add(const _DotsBlock());
@@ -280,12 +291,14 @@ class _TranscriptViewState extends State<TranscriptView> {
       return _timeline(
         context,
         b.turns,
-        skipLastText: b.skipText,
+        bubble: b.bubble,
         user: b.user,
         filter: b.filter,
       );
     }
-    if (b is _TurnBlock) return _assistantTurn(context, b.m);
+    if (b is _TurnBlock) {
+      return _assistantTurn(context, b.m, held: b.held, note: b.note);
+    }
     if (b is _DotsBlock) return _compactDotsBubble(context);
     if (b is _DateBlock) return _dateDivider(context, b.label);
     throw StateError('unknown block: $b');

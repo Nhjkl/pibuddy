@@ -18,7 +18,7 @@ flutter test                                            # 测试须全绿
 flutter build web && flutter build apk --release --target-platform android-arm64   # 只打 arm64,约 9.5MB;release.sh 同样参数
 ```
 
-改完代码:analyze → test → build web → build apk。
+改完代码:analyze → test → build web → build apk;小改(几行、单文件、不碰构建/依赖)只 analyze + 相关测试,全链留给非平凡改动与发版(release.sh 会再跑一遍)。
 
 E2E 浏览器测试默认不做,只在用户明确要求时才做。
 
@@ -26,7 +26,7 @@ E2E 浏览器测试默认不做,只在用户明确要求时才做。
 
 - **所有委派一律走 PiBuddy 自己的 `subagent` 工具**(`{agent, task}` 单发;`tasks: [{agent,task},…]` 并行 ≤8 个、同时跑 4 个),**不用 pi-task 的 `task`**:那是独立进程,客户端只画普通工具行、无过程无轨迹;`subagent` 是进程内子会话,客户端有「子代理」行/折叠条 👥 chip/详情页,轨迹随会话 jsonl 落盘。名册 = `~/.pi/agent/agents/*.md`(coder/reviewer/explore/general/advisor/scout;项目级 `.pi/agents/` 需 trust;管理页 设置 → Pi 扩展 → 子代理),工具白名单取 frontmatter `tools`,只读型 agent 别加写工具
 - **写代码一律委派给 `coder`**:新增/修改 `app/`、`server/`、测试、脚本等一切代码都由它动手,主 agent 不自己 edit/write 业务代码。主 agent 的职责是读代码、定位问题、定方案 → 派发 → 核对结果;彼此无依赖的任务用 `tasks` 并行
-- task 必须自包含(子会话不共享本会话上下文,也不自动读 CLAUDE.md 等上下文文件、没有扩展/MCP 工具;skill 照常可用):目标、涉及文件 `路径:行号`、验收标准、非目标、写权限范围、要跑的验证命令(analyze → test → build web → build apk);给 coder 的 task 加一句「先读 CLAUDE.md 与 dart-*/flutter-* skill 再动手」。有歧义先自己定好假设写进 task,不要留给它猜
+- task 必须自包含(子会话不共享本会话上下文,也不自动读 CLAUDE.md 等上下文文件、没有扩展/MCP 工具;skill 照常可用):目标、涉及文件 `路径:行号`、验收标准、非目标、写权限范围、要跑的验证命令(按规模给:小改 analyze + 相关测试,其余 analyze → test → build web → build apk)。**流程轻重跟任务规模走,小任务不做大工程**:小改(几行、单文件、意图明确)在 task 开头标「小改」,coder 走轻量路径(只读 CLAUDE.md、只跑相关检查、汇报 2–3 行);给 coder 的 task 只加一句「先读 CLAUDE.md 再动手」,不要求它主动通读 dart-*/flutter-* skill(子会话能看到 skill 清单,按描述被动匹配、用到才查;主动通读太耗时),确有需要再在 task 里点名某个 skill。有歧义先自己定好假设写进 task,不要留给它猜
 - `subagent` 同步占住当前轮,没有后台/续跑/跨会话恢复;只拿回最终文本,过程看客户端详情页。长任务拆小;期间用户发消息按 followUp 排队,不会中断子代理
 - coder 汇报后主 agent 必须核对:`git diff --stat` + 抽查关键文件,必要时自己复跑 analyze/test;以实际输出为准,汇报不可全信。非平凡改动再派 `reviewer`(只读 read/grep/find/ls,跑不了命令——验证命令由主 agent 先跑好,把结果写进 task)审一遍
 - 主 agent 可直接写的只有非代码:CLAUDE.md / README / PROJECT_MEMORY.md / docs/ 与 /tmp 下的原型页

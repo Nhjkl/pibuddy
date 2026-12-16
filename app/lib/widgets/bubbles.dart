@@ -232,6 +232,18 @@ int _stripTurnFp(AssistantMsg a) => Object.hash(
   _toolsFp(a.tools),
 );
 
+/// 答案气泡展示哪一轮:末轮有字就是末轮;末轮还没出字(思考/跑工具中)或整轮无字
+/// (中止在工具后)时留用最近一条有字的轮,等下一段回复出字才换——每轮一起步就把
+/// 上一段冲掉,用户来不及看。都没有字则退回末轮。
+AssistantMsg _answerTurn(List<AssistantMsg> run) {
+  final last = run.last;
+  if (last.text.isNotEmpty) return last;
+  for (var i = run.length - 2; i >= 0; i--) {
+    if (run[i].text.isNotEmpty) return run[i];
+  }
+  return last;
+}
+
 class _UserBlock extends _Block {
   final UserMsg m;
   const _UserBlock(this.m);
@@ -310,21 +322,19 @@ class _StripBlock extends _Block {
 class _TimelineBlock extends _Block {
   final UserMsg? user;
   final List<AssistantMsg> turns;
-  final bool skipText; // 末轮文本行是否跳过(答案气泡已展示时 true)
+
+  /// 答案气泡正在展示的那轮;非 live 时它的文本行不在时间轴里再铺一遍,
+  /// 筛选视图保留以对上 💬 计数
+  final AssistantMsg? bubble;
   final String? filter; // chip 筛选:非 null 时只渲染该类行并附轮次胶囊
-  const _TimelineBlock(
-    this.user,
-    this.turns, {
-    this.skipText = false,
-    this.filter,
-  });
+  const _TimelineBlock(this.user, this.turns, {this.bubble, this.filter});
   @override
   Key get key => ValueKey('tl#${user?.hashCode}');
   @override
   int get fingerprint => Object.hash(
     identityHashCode(user),
     user?.runOpen,
-    skipText,
+    bubble?.hashCode,
     filter,
     turns.fold(turns.length, (acc, a) => Object.hash(acc, _assistantFp(a))),
   );
@@ -333,9 +343,11 @@ class _TimelineBlock extends _Block {
 /// 一轮 assistant:答案气泡(过程在折叠条里)
 class _TurnBlock extends _Block {
   final AssistantMsg m;
-  const _TurnBlock(this.m);
+  final bool held; // 留用:末轮还没出字,气泡先继续显示这条早先的轮
+  final String note; // 留用时末轮的停止说明:中止/出错落在末轮,正文却是上一段的
+  const _TurnBlock(this.m, {this.held = false, this.note = ''});
   @override
   Key get key => ObjectKey(m);
   @override
-  int get fingerprint => _assistantFp(m);
+  int get fingerprint => Object.hash(_assistantFp(m), held, note);
 }

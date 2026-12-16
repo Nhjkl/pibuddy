@@ -640,22 +640,22 @@ extension on _TranscriptViewState {
 
   /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿。
   /// 整块包在 AnimatedSize 里:行内展开/收起时高度平滑过渡。
-  /// skipLastText:末轮文本由答案气泡展示,非筛选视图不再铺该行(筛选视图保留,
-  /// 💬 筛选才能对上条上的 💬 计数)。filter 非空时只显示该类别的行(原型
+  /// bubble:答案气泡正在展示的那轮,非筛选视图不再铺该行(筛选视图保留,
+  /// 对上 💬 计数)。filter 非空时只显示该类别的行(原型
   /// strip-locate B 拍板):行内容头部(状态图标左侧)挂「第 N 轮」胶囊、
   /// 面板顶部出筛选条;user 用于「显示全部」回调。胶囊放行头不占右列:
   /// 工具行展开后代码块不被挤窄
   Widget _timeline(
     BuildContext context,
     List<AssistantMsg> turns, {
-    bool skipLastText = false,
+    AssistantMsg? bubble,
     UserMsg? user,
     String? filter,
   }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     // 行记录带类别集合:一行可属多类(tool/child/fail/img 重叠),按集合包含判断;
-    // skip = 非筛选视图不铺的行(收起时的末轮文本,答案气泡已展示),筛选视图保留
+    // skip = 非筛选视图不铺的行(答案气泡正在展示的那轮),筛选视图保留
     final rows =
         <({Widget node, Widget content, Set<String> cats, int turn, bool skip})>[];
     for (var ti = 0; ti < turns.length; ti++) {
@@ -699,16 +699,15 @@ extension on _TranscriptViewState {
           ));
         }
       }
-      // 末轮文本行始终生成记录、按需标 skip:不生成的话筛选模式里 💬 计数
-      // 会比可见的回复行多 1(单轮已收敛点 💬 只见空态)
-      final isLast = ti == turns.length - 1;
+      // 答案气泡展示轮的文本行始终生成记录、按需标 skip:不生成的话筛选模式里
+      // 💬 计数会比可见的回复行多 1(单轮已收敛点 💬 只见空态)
       if (m.text.isNotEmpty) {
         rows.add((
           node: _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
           content: _tlText(context, m, tag: turnTag),
           cats: {'reply'},
           turn: ti,
-          skip: isLast && skipLastText,
+          skip: identical(m, bubble),
         ));
       }
     }

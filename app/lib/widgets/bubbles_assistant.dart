@@ -88,10 +88,20 @@ extension on _TranscriptViewState {
     ),
   );
 
-  /// One assistant turn:只有答案气泡——过程(思考/工具)全部归折叠条,这里不出胶囊
-  Widget _assistantTurn(BuildContext context, AssistantMsg m) {
+  /// One assistant turn:只有答案气泡——过程(思考/工具)全部归折叠条,这里不出胶囊。
+  /// held=留用(末轮还没出字,气泡先显示这条早先的轮),简洁模式没有折叠条,卡内文末
+  /// 补呼吸点表示还在跑,详细模式由折叠条的活动 chip 负责;note=留用时末轮的停止
+  /// 说明,接在正文后。
+  Widget _assistantTurn(
+    BuildContext context,
+    AssistantMsg m, {
+    bool held = false,
+    String note = '',
+  }) {
     final cs = Theme.of(context).colorScheme;
     final compact = c.settings.compact;
+    // 留用时中止/出错说明落在末轮,正文却是这条早先的轮:把说明接在正文后
+    final stopNote = m.stopNote.isNotEmpty ? m.stopNote : note;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -140,7 +150,14 @@ extension on _TranscriptViewState {
                           padding: EdgeInsets.only(top: 6),
                           child: _Caret(),
                         ),
-                      if (m.stopNote.isNotEmpty)
+                      // 留用中的"还在跑"信号:简洁模式没有折叠条,文末补呼吸点
+                      // (held 为真时末轮 streaming 且无字,note 必空,互斥)
+                      if (held && compact)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: _CompactDots(),
+                        ),
+                      if (stopNote.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Row(
@@ -157,7 +174,7 @@ extension on _TranscriptViewState {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  m.stopNote,
+                                  stopNote,
                                   style: TextStyle(
                                     fontSize: T.fsLabel,
                                     height: 1.4,
