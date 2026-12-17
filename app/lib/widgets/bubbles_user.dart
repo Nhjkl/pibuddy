@@ -10,6 +10,7 @@ const _filterCatNames = {
   'child': '子代理',
   'fail': '失败',
   'img': '图片',
+  'steer': '插话',
   'reply': '回复',
 };
 
@@ -18,7 +19,7 @@ Color _filterCatColor(BuildContext context, String cat) {
   final cs = Theme.of(context).colorScheme;
   final p = context.palette;
   return switch (cat) {
-    'req' || 'ask' => cs.primary,
+    'req' || 'ask' || 'steer' => cs.primary,
     'think' => p.thinking,
     'tool' => p.warn,
     'child' || 'img' => p.violet,
@@ -91,6 +92,7 @@ extension on _TranscriptViewState {
     int? lastTs, {
     bool waiting = false,
     bool live = false, // 当前任务在跑(busy 且是末条用户消息):耗时走活表
+    List<(int, UserMsg)> steers = const [], // 轮内插话:条上出 ✋ chip
   }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
@@ -315,6 +317,23 @@ extension on _TranscriptViewState {
             ),
           ),
         ),
+      // 轮内插话独立 chip:点了只看插话行与「插话的回答」行。永不呼吸:
+      // 插话不是 agent 的工作阶段,胶囊轮不到它
+      if (steers.isNotEmpty)
+        (
+          'steer',
+          chipTap(
+            'steer',
+            steers.length,
+            _actChip(
+              cs,
+              Icons.front_hand_outlined,
+              cs.primary,
+              steers.length,
+              active: filter == 'steer',
+            ),
+          ),
+        ),
       if (replies > 0)
         (
           'reply',
@@ -352,6 +371,7 @@ extension on _TranscriptViewState {
       if (childs.isNotEmpty) '子代理×${childs.length}',
       if (fails > 0) '失败×$fails',
       if (imgs > 0) '图片×$imgs',
+      if (steers.isNotEmpty) '插话×${steers.length}',
       if (replies > 0) '回复×$replies',
       if (dur != null) '用时$dur',
       // 有筛选时读屏能听见当前只看哪类
@@ -675,6 +695,19 @@ extension on _TranscriptViewState {
       final m = turns[ti];
       // 筛选模式每行内容头部挂轮次胶囊:被打散的行还能看出来自哪轮
       final turnTag = filter == null ? null : _turnTag(context, ti);
+      // 插话行进 rows(类别 'steer'):铺在它之后第一条轮(at == ti)的过程行
+      // 之前,✋ 筛选才筛得出;非筛选视图顺序不变
+      for (final (at, sm) in steers) {
+        if (at != ti) continue;
+        final (sn, sc) = _steerRow(context, sm);
+        rows.add((
+          node: sn,
+          content: sc,
+          cats: const {'steer'},
+          turn: ti,
+          skip: false,
+        ));
+      }
       if (m.thinking.isNotEmpty) {
         rows.add((
           node: _tlNode(Icons.psychology_alt, p.thinking),
@@ -724,11 +757,24 @@ extension on _TranscriptViewState {
           content: steerAnswer
               ? _tlSteerAnswer(context, m, tag: turnTag)
               : _tlText(context, m, tag: turnTag),
-          cats: const {'reply'},
+          // 被插话认领的回复行兼属 steer:✋ 筛选时回答行跟插话行一起留下
+          cats: steerAnswer ? const {'reply', 'steer'} : const {'reply'},
           turn: ti,
           skip: identical(m, bubble) && !steerAnswer,
         ));
       }
+    }
+    // 尚无后续轮的插话(at == turns.length):铺在时间轴末尾
+    for (final (at, sm) in steers) {
+      if (at < turns.length) continue;
+      final (sn, sc) = _steerRow(context, sm);
+      rows.add((
+        node: sn,
+        content: sc,
+        cats: const {'steer'},
+        turn: turns.length,
+        skip: false,
+      ));
     }
     // skip 记录只在筛选模式保留:非筛选视图先跳过,视图与不生成该记录时一致
     final kept = filter == null ? rows.where((r) => !r.skip).toList() : rows;
@@ -736,6 +782,8 @@ extension on _TranscriptViewState {
     // 非筛选视图与旧行为一致,筛选模式按全部保留记录算
     final firstIdxOfTurn = <int, int>{};
     for (var i = 0; i < kept.length; i++) {
+      // 插话行不算轮首:req 筛选锚的是该轮第一条过程行,不是插话
+      if (kept[i].cats.contains('steer')) continue;
       firstIdxOfTurn.putIfAbsent(kept[i].turn, () => i);
     }
     // 筛选:只留含该类的行('req' 取每轮第 1 行);没命中也不整个隐藏,
@@ -748,23 +796,10 @@ extension on _TranscriptViewState {
                   (filter == 'req' && firstIdxOfTurn[kept[i].turn] == i))
                 kept[i],
           ];
-    // 插话行不进 rows(不参与筛选计数),按插入位置穿插:第 i 条轮的行之前出
-    // at == i 的插话行,at == turns.length(尚无后续轮)的在末尾
-    final steerAt = <int, List<UserMsg>>{};
-    for (final (at, m) in steers) {
-      (steerAt[at] ??= []).add(m);
-    }
-    final rendered = <(Widget, Widget)>[];
-    var si = 0;
-    for (var ti = 0; ti <= turns.length; ti++) {
-      for (final m in steerAt[ti] ?? const <UserMsg>[]) {
-        rendered.add(_steerRow(context, m));
-      }
-      while (si < shown.length && shown[si].turn == ti) {
-        final r = shown[si++];
-        rendered.add((r.node, r.content));
-      }
-    }
+    // rows 已按「轮内插话铺在其轮的过程行之前」排好,直接按 shown 输出
+    final rendered = <(Widget, Widget)>[
+      for (final r in shown) (r.node, r.content),
+    ];
     // 非筛选视图没内容:整块隐藏;筛选模式仍渲染(筛选条 + 空态),点 chip
     // 展开不能是一块空白、没有「显示全部」的出口
     if (rendered.isEmpty && filter == null) return const SizedBox.shrink();

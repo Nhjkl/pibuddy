@@ -297,12 +297,16 @@ class _StripBlock extends _Block {
   final int? lastTs;
   final bool waiting; // 正在等接口(☁ 呼吸,请求数 +1)
   final bool live; // 当前任务在跑:尾注耗时走活表
+
+  /// 轮内插话(插入位置, 消息):条上出 ✋×N chip,点了筛选时间轴
+  final List<(int, UserMsg)> steers;
   const _StripBlock(
     this.user,
     this.turns,
     this.lastTs, {
     this.waiting = false,
     this.live = false,
+    this.steers = const [],
   });
   // key 只锚 user:带 lastTs 会在流式期间每个新 turn 换 key,
   // 整条连动画状态一起重建,_Breath 弹跳从头重置看起来像闪烁
@@ -318,6 +322,8 @@ class _StripBlock extends _Block {
     user?.ts,
     lastTs,
     turns.fold(turns.length, (acc, a) => Object.hash(acc, _stripTurnFp(a))),
+    // 条只画插话个数:计数入指纹驱动 ✋ chip 重烘,文本实例不入(回显不换个数)
+    steers.length,
   );
 }
 

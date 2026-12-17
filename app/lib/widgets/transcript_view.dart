@@ -241,6 +241,7 @@ class _TranscriptViewState extends State<TranscriptView> {
             run.last.ts,
             waiting: waiting,
             live: c.busy && identical(curUser, lastUser),
+            steers: curSteers,
           ),
         );
         if (curUser?.runOpen == true) {
@@ -305,6 +306,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         b.lastTs,
         waiting: b.waiting,
         live: b.live,
+        steers: b.steers,
       );
     }
     if (b is _TimelineBlock) {

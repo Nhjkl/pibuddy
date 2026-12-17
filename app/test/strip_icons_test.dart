@@ -463,10 +463,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // 插话行 + 文本卡全文;没有把它当普通用户消息出的右侧气泡。
-    // ✋ 节点×2:插话行与「插话的回答」行同款节点
+    // ✋×3:折叠条 chip + 插话行与「插话的回答」行同款节点
     expect(find.text('插话'), findsOneWidget);
     expect(find.text('进度?'), findsOneWidget);
-    expect(find.byIcon(Icons.front_hand_outlined), findsNWidgets(2));
+    expect(find.byIcon(Icons.front_hand_outlined), findsNWidgets(3));
     expect(find.text('待送达'), findsNothing); // 已回显,不带待送达 tag
     // 第一轮回复还是普通「回复」行头,插话后的首轮是「插话的回答」
     expect(find.text('回复 · 5字'), findsOneWidget);

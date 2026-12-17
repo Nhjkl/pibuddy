@@ -407,4 +407,124 @@ void main() {
     );
     expect(cb.right, greaterThanOrEqualTo(rowPad.right - 4));
   });
+
+  // ---- ✋ 插话 chip:折叠条出 chip + 时间轴筛选(插话行/回答行) ----
+
+  // 带轮内插话的 run:思考+工具+文本的第 1 轮,插话挂在其后(at=1),
+  // 第 2 轮被认领为「插话的回答」
+  ChatController buildSteerRun({int steerCount = 1}) {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.items.add(UserMsg('run')..ts = 1000);
+    final a1 = AssistantMsg()
+      ..thinking = 'x' * 25
+      ..thinkSegs = 1
+      ..streaming = false
+      ..ts = 2000;
+    a1.tools.add(
+      ToolItem(id: 'b1', name: 'bash', title: '列目录')..running = false,
+    );
+    a1.text = '第一段回复';
+    c.items.add(a1);
+    for (var i = 0; i < steerCount; i++) {
+      c.items.add(
+        UserMsg('进度?')..ts = 3000 + i..steered = true..echoed = true,
+      );
+    }
+    c.items.add(
+      AssistantMsg()
+        ..streaming = false
+        ..ts = 5000
+        ..text = '插话的答复内容',
+    );
+    return c;
+  }
+
+  testWidgets('折叠条 ✋ chip:有轮内插话才出现,计数 1 走语义标签、2 条显 ×2', (
+    tester,
+  ) async {
+    // 框架在测试体结束时校验句柄已释放,必须在体内显式 dispose
+    final h = tester.ensureSemantics();
+    // 1 条插话:时间轴收着,✋ 图标只可能是 chip;计数 1 不显 ×N 文本
+    await pump(tester, buildSteerRun());
+    expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
+    expect(find.text('×1'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('插话 1 个')), findsOneWidget);
+
+    // 无插话:不出 ✋(图标与 chip 语义标签都没有;正则锚定 chip 标签格式,
+    // 免得撞上末轮回复预览文本里恰好含「插话」字样)
+    await pump(tester, buildSteerRun(steerCount: 0));
+    expect(find.byIcon(Icons.front_hand_outlined), findsNothing);
+    expect(find.bySemanticsLabel(RegExp(r'^插话 \d+ 个')), findsNothing);
+
+    // 2 条插话:✋ chip 内显 ×2(☁×2/💬×2 也在,必须圈定到 ✋ chip 内断言)
+    await pump(tester, buildSteerRun(steerCount: 2));
+    expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
+    final steerChip = find.ancestor(
+      of: find.byIcon(Icons.front_hand_outlined),
+      matching: find.byType(InkWell),
+    ).first;
+    expect(
+      find.descendant(of: steerChip, matching: find.text('×2')),
+      findsOneWidget,
+    );
+    h.dispose();
+  });
+
+  testWidgets('点 ✋ chip:只剩插话行与「插话的回答」行,思考/工具/普通回复不可见', (
+    tester,
+  ) async {
+    final c = buildSteerRun();
+    final u = c.items.whereType<UserMsg>().first;
+    await pump(tester, c);
+
+    await tapChip(tester, Icons.front_hand_outlined);
+    expect(u.runOpen, true);
+    expect(u.runFilter, 'steer');
+    // 插话行(行头+全文)与被认领的回答行;回答行带轮次胶囊,插话行不带(旧规一致)
+    expect(find.text('插话'), findsOneWidget);
+    expect(find.text('进度?'), findsOneWidget);
+    expect(find.text('插话的回答'), findsOneWidget);
+    expect(find.text('第 2 轮'), findsOneWidget);
+    // 思考/工具/普通回复行都不在
+    expect(find.textContaining('思考'), findsNothing);
+    expect(find.textContaining('列目录'), findsNothing);
+    expect(find.textContaining('回复 ·'), findsNothing);
+    // 筛选条与出口
+    expect(find.textContaining('仅显示', findRichText: true), findsOneWidget);
+    expect(find.text('显示全部'), findsOneWidget);
+  });
+
+  testWidgets('✋ 筛选中点「显示全部」:恢复全部行,插话行保留', (tester) async {
+    final c = buildSteerRun();
+    final u = c.items.whereType<UserMsg>().first;
+    await pump(tester, c);
+
+    await tapChip(tester, Icons.front_hand_outlined);
+    expect(u.runFilter, 'steer');
+    await tester.tap(find.text('显示全部'));
+    await tester.pumpAndSettle();
+    expect(u.runFilter, null);
+    // 全部行回来:思考/工具/普通回复/插话/回答;无筛选条与轮次胶囊
+    expect(find.textContaining('思考 ·'), findsOneWidget);
+    expect(find.textContaining('列目录'), findsOneWidget);
+    expect(find.textContaining('回复 ·'), findsOneWidget);
+    expect(find.text('插话'), findsOneWidget);
+    expect(find.text('插话的回答'), findsOneWidget);
+    expect(find.textContaining('仅显示', findRichText: true), findsNothing);
+    expect(find.text('显示全部'), findsNothing);
+    expect(find.text('第 1 轮'), findsNothing);
+  });
+
+  testWidgets('简洁模式:轮内插话保持右侧气泡,不出 ✋ chip 与时间轴', (tester) async {
+    final c = buildSteerRun()..settings.compact = true;
+    await pump(tester, c);
+
+    // 插话仍是用户气泡(带「已插入当前轮」tag),不出插话行/✋ chip/折叠条
+    expect(find.text('进度?'), findsOneWidget);
+    expect(find.textContaining('已插入当前轮'), findsOneWidget);
+    expect(find.text('插话'), findsNothing);
+    expect(find.byIcon(Icons.front_hand_outlined), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsNothing);
+  });
 }
