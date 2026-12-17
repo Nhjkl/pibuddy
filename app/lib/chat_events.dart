@@ -34,6 +34,7 @@ extension ChatEvents on ChatController {
   /// 快照对齐的内容部分(连接部分在 SessionLink.sync):历史入列、决策卡恢复、半截消息标回 streaming。
   /// 排队中的消息未落盘,快照里看不到:先留着,等首个 queue 事件对齐裁剪
   void _applySnapshot(Map<String, dynamic> r) {
+    steerPending = ((r['steering'] ?? 0) as num).toInt();
     transcript.applySnapshot(
       r['messages'] as List,
       running: r['running'] == true,
@@ -72,6 +73,8 @@ extension ChatEvents on ChatController {
     if (t == 'hello') {
       // 重连时以服务端为准双向对齐:任务已结束(如断线期间完成)则解锁,仍在跑则切终止态
       final b = ev['busy'] == true;
+      // 先记待送达插话数再 _syncQueue:借它的 _notify 一并刷出
+      steerPending = ((ev['steering'] ?? 0) as num).toInt();
       _syncQueue(((ev['queued'] ?? 0) as num).toInt());
       // 本订阅起点即序号基线:keepLocal(无快照)路径靠它挡旧事件
       final ls = (ev['lastSeq'] ?? 0) as num;
@@ -146,7 +149,9 @@ extension ChatEvents on ChatController {
       transcript.onToolResult(ev['message'] as Map<String, dynamic>);
       _notify();
     } else if (t == 'queue') {
-      // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡
+      // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡;
+      // s = 待送达插话数(SDK 真正交付时才减回 0)
+      steerPending = ((ev['s'] ?? 0) as num).toInt();
       _syncQueue(((ev['n'] ?? 0) as num).toInt());
     } else if (t == 'user') {
       _onUserEcho(ev['message']);
@@ -295,6 +300,7 @@ extension ChatEvents on ChatController {
       return;
     }
     _syncQueue(0); // 防御:漏掉最后一次 queue 事件也不留挂起尾巴
+    steerPending = 0; // 轮次收尾:待送达插话数不再有意义,归零
     transcript.settleTurn();
     busy = false;
     _notify();

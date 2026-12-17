@@ -123,7 +123,14 @@ export function createSessionRoutes(deps) {
           // ?lite=1:简洁模式订阅,broadcastSeq 只给它发答案类事件(客户端 compact 开着时用)
           if (url.searchParams.get("lite") === "1") res.lite = true;
           openSse(req, res, {
-            hello: { t: "hello", id, busy: entry.s.isStreaming, queued: entry.s.pendingMessageCount, lastSeq: entry.seq },
+            // queued 只算 followUp 队列:客户端按它裁"排队中"气泡,steering 未交付不计入;
+            // steering=待送达插话数,交付后归 0
+            hello: {
+              t: "hello", id, busy: entry.s.isStreaming,
+              queued: entry.s.getFollowUpMessages().length,
+              steering: entry.s.getSteeringMessages().length,
+              lastSeq: entry.seq,
+            },
             onAttach: () => entry.clients.add(res),
             // 心跳即活跃:还连着收心跳的客户端算"在用",TTL sweeper 不回收它(断开后恢复 30 min 计时);
             // 否则挂机查看的会话每 30 min 被强制断流 → 客户端 revive → 整段 transcript 重建
@@ -204,7 +211,7 @@ export function createSessionRoutes(deps) {
           // 取序:先锁 seq 快照,再取消息,最后收 pendingUi——seq>lastSeq 的事件都可安全重放;当前流式半截消息由 message_end 全量覆盖自愈
           const messages = simplifiedMessages(entry);
           const pendingUi = [...(entry.askBridge?.pending.values() ?? [])].map((h) => h.req); // 断线重连恢复未决决策卡
-          return send(res, 200, { messages: url.searchParams.get("lite") === "1" ? liteMessages(messages) : messages, lastSeq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount, pendingUi });
+          return send(res, 200, { messages: url.searchParams.get("lite") === "1" ? liteMessages(messages) : messages, lastSeq, running: entry.s.isStreaming, queued: entry.s.pendingMessageCount, steering: entry.s.getSteeringMessages().length, pendingUi });
         }
 
         // 决策卡应答:选项/自定义 {id,value} 或取消 {id,cancelled:true} 或转手动 {id,manual:true};不存在的 reqId 返 410(已超时/已应答/会话已重开)

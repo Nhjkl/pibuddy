@@ -157,8 +157,10 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
       } else if (event.type === "thinking_level_changed") {
         broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
       } else if (event.type === "queue_update") {
-        // 排队变化:followUp 里每弹一条,客户端就把最早"排队中"的气泡转为运行
-        broadcast(id, { t: "queue", n: event.followUp?.length ?? 0 });
+        // n=followUp 队列长度:客户端按它把最早"排队中"的气泡转为运行(旧客户端兼容,语义不变);
+        // s=steering 队列长度(待送达插话数),插话在 SDK 真正交付(message_start role user)后
+        // SDK 会再发一次 queue_update,这里随之归 0
+        broadcast(id, { t: "queue", n: event.followUp?.length ?? 0, s: event.steering?.length ?? 0 });
       } else if (event.type === "agent_settled") {
         // 收尾凭据:落盘到 jsonl 尾部(custom 行),客户端冷启动拿列表里的 settledAt 对比本地 seen
         // 账本,补出「App 关着时完成的任务」;aborted 随行记录中止状态

@@ -507,7 +507,11 @@ extension on _TranscriptViewState {
     final files = u.files;
     final rest = u.text;
     final ts = fmtTs(m.ts);
-    final tag = m.failed ? '发送失败' : (m.steered ? '已插入当前轮' : null);
+    final tag = m.failed
+        ? '发送失败'
+        : m.steered
+        ? (m.echoed ? '已插入当前轮' : '插话·待送达') // 回显到达即已交付
+        : null;
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
     return Align(
       alignment: Alignment.centerRight,

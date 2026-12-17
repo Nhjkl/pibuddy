@@ -10,6 +10,7 @@ import '../util.dart';
 import 'image_viewer.dart';
 import 'quotes.dart';
 import 'radial_send_button.dart';
+import 'bubbles.dart' show ChildSteerBar;
 import 'skill_panel.dart';
 import 'workspace_tree_sheet.dart';
 
@@ -20,6 +21,7 @@ part 'input_field.dart';
 part 'input_pending_images.dart';
 part 'input_queue_strip.dart';
 part 'input_skill_tag.dart';
+part 'input_steer_strip.dart';
 
 // ---------------- 输入栏 + 模型面板 + 上下文表 ----------------
 

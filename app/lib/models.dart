@@ -10,7 +10,7 @@ class UserMsg extends ChatItem {
   // 展开时间轴只显示该类行(null=全部),key 同折叠条 chip(req/think/ask/tool/child/fail/img/reply)
   String? runFilter;
   int? ts; // unix ms,来自服务端消息
-  bool steered = false; // ⚡插话:已注入当前运行轮
+  bool steered = false; // ⚡插话:回显前待送达,回显即已注入当前运行轮
   bool failed = false; // 发送失败:气泡打标,草稿已还原输入框,可重发
   bool echoed = false; // 文本已与服务端落盘文本对齐(回显过,或来自历史快照)
   UserMsg(this.text, {this.ts, this.echoed = false});

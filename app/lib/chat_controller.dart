@@ -3,10 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
-    show
-        TextSelection,
-        TextEditingController,
-        GlobalKey;
+    show TextSelection, TextEditingController, GlobalKey;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api.dart';
@@ -168,8 +165,10 @@ class ChatController extends ChangeNotifier {
   List<String> recentCwds = [];
 
   /// recentCwds 清洗:剔除临时目录(不算工作区;持久化档案里可能残留)
-  static List<String> sanitizeRecentCwds(Iterable<String> raw) =>
-      [for (final p in raw) if (p != tempCwd) p];
+  static List<String> sanitizeRecentCwds(Iterable<String> raw) => [
+    for (final p in raw)
+      if (p != tempCwd) p,
+  ];
 
   /// 服务端的 home 目录(/api/workspaces 返回),路径条把 /home/<u> 折成 ~ 用;
   /// 空表示未知,显示层会按路径形态推断
@@ -380,7 +379,8 @@ class ChatController extends ChangeNotifier {
     // (agent-session.js _expandSkillCommand),args 内可含换行,客户端不发结构化数据
     final cmd = sk == null ? '' : '/skill:${sk.name}';
     // 面板选 tag 或手打 /skill:name 都算用过,驱动 / 面板「最近使用」排序与详情「上次用」
-    final usedSkill = sk?.name ?? Transcript.skillCmdRe.firstMatch(text)?.group(1);
+    final usedSkill =
+        sk?.name ?? Transcript.skillCmdRe.firstMatch(text)?.group(1);
     if (usedSkill != null && usedSkill.isNotEmpty) {
       unawaited(SkillPrefs.instance.markUsed(usedSkill));
     }
@@ -543,6 +543,35 @@ class ChatController extends ChangeNotifier {
         _notify();
       }
     });
+    return true;
+  }
+
+  /// 待送达插话数:服务端 queue.s / hello.steering 为准,交付后归 0
+  int steerPending = 0;
+
+  /// 快捷 chip 直发插话:固定文本原样发出,不碰输入框草稿/附件/skill/引用。
+  /// 空文本视为无事发生;缺服务器配置返回 false(UI 回设置页);缺会话不发
+  Future<bool> quickSteer(String text) async {
+    final t = text.trim();
+    if (t.isEmpty) return true;
+    if (api == null) return false;
+    final sid = sessionId;
+    if (sid == null) return false;
+    final b = UserMsg(t, ts: DateTime.now().millisecondsSinceEpoch)
+      ..steered = true;
+    items.add(b);
+    _notify();
+    try {
+      await _chain(
+        () =>
+            api!.post('/api/sessions/$sid/message', {'text': t, 'steer': true}),
+      );
+    } catch (e) {
+      // 单条失败:只标记这条+报错,不动会话运行态(与 send 的单条失败同款)
+      b.failed = true;
+      commandError('插话失败: $e');
+      _notify();
+    }
     return true;
   }
 
