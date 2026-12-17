@@ -204,16 +204,16 @@ void main() {
       await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
       await settleAsync(tester);
 
-      // 滚到「外观与交互」组，两套配色均可见，点「石墨信号」即时落盘
+      // 滚到「外观与交互」组，两套配色均可见，点「苔原松绿」即时落盘
       await tester.drag(find.byType(ListView), const Offset(0, -350));
       await tester.pumpAndSettle();
       expect(find.text('静谧深空'), findsOneWidget);
-      expect(find.text('石墨信号'), findsOneWidget);
+      expect(find.text('苔原松绿'), findsOneWidget);
 
-      await tester.tap(find.text('石墨信号'));
+      await tester.tap(find.text('苔原松绿'));
       await tester.pumpAndSettle();
-      expect(appColorTheme.value, AppColorTheme.graphite);
-      expect((Store.instance as MemStore)[K.colorTheme], 'graphite');
+      expect(appColorTheme.value, AppColorTheme.tundra);
+      expect((Store.instance as MemStore)[K.colorTheme], 'tundra');
 
       // 切换明暗模式为浅色
       await tester.ensureVisible(find.byKey(const ValueKey('theme-toggle-浅色模式')));

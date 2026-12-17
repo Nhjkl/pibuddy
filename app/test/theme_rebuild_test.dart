@@ -83,7 +83,7 @@ void main() {
 
     for (final ct in [
       AppColorTheme.deepSpace,
-      AppColorTheme.graphite,
+      AppColorTheme.tundra,
       AppColorTheme.deepSpace,
     ]) {
       await tester.pumpWidget(host(ct));

@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
 /// PiBuddy design tokens — single source of truth for everything the M3
-/// ColorScheme (ThemeData in main.dart) doesn't model: brand gradients,
+/// ColorScheme (ThemeData in main.dart) doesn't model: brand colors,
 /// status colors, lines, type & spacing scale, corner radii and motion.
 /// Surfaces and text colors come from Theme.of(context).colorScheme;
-/// theme-dependent colors (lines, fills, semantic accents, gradients,
-/// shadows) come from `context.palette`; don't hardcode Color(0x…) in widgets.
+/// theme-dependent colors (lines, fills, semantic accents, shadows)
+/// come from `context.palette`; don't hardcode Color(0x…) in widgets.
 ///
-/// 两套配色主题(静谧深空 / 石墨信号),每套自带深/浅配对,
+/// 两套配色主题(静谧深空 / 苔原松绿),每套自带深/浅配对,
 /// 与 ThemeMode(跟随系统 / 浅色 / 深色)正交组合。
 
 // ---------------------------------------------------------------------------
@@ -16,7 +16,7 @@ import 'package:flutter/material.dart';
 
 enum AppColorTheme {
   deepSpace('deep_space', '静谧深空', '冷灰蓝 · 冰川青', '经典蓝灰'),
-  graphite('graphite', '石墨信号', '中性灰 · 信号橙', '极简硬件');
+  tundra('tundra', '苔原松绿', '鼠尾草灰 · 松绿', '森林夜 · 晨雾');
 
   final String key;
   final String label;
@@ -31,7 +31,8 @@ final ValueNotifier<AppColorTheme> appColorTheme = ValueNotifier<AppColorTheme>(
 );
 
 AppColorTheme parseColorTheme(String? s) => switch (s) {
-  'graphite' => AppColorTheme.graphite,
+  'tundra' => AppColorTheme.tundra,
+  'graphite' => AppColorTheme.tundra, // 旧键 graphite 已由苔原替换
   'deep_space' => AppColorTheme.deepSpace,
   _ => AppColorTheme.deepSpace,
 };
@@ -68,7 +69,7 @@ class Palette extends ThemeExtension<Palette> {
   final Color fillSubtle; // 无边框 chip / 卡片的底色
   final Color fillHover; // 排队 chip 底
   final List<BoxShadow> shadowLift; // 输入卡、悬浮胶囊
-  final List<BoxShadow> shadowBrand; // 用户气泡、发送键的品牌光晕
+  final List<BoxShadow> shadowBrand; // 用户气泡、发送键的品牌光晕;两套主题均为全平面,当前都为空列表(bubbles_user/radial_menu 直接展开,空即无光晕)
 
   const Palette({
     required this.bgGradient,
@@ -99,31 +100,31 @@ class Palette extends ThemeExtension<Palette> {
     required this.shadowBrand,
   });
 
-  // ---- 1. 静谧深空 (Deep Space Refined · 默认经典款) ----
+  // ---- 1. 静谧深空 (Deep Space · 默认经典款,全平面无渐变) ----
   static const _deepSpaceDark = Palette(
     bgGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF121726), Color(0xFF0D111C), Color(0xFF090C14)],
+      colors: [Color(0xFF0D111C), Color(0xFF0D111C), Color(0xFF0D111C)],
     ),
     brandGradient: LinearGradient(
-      colors: [Color(0xFF52B8E8), Color(0xFFA599F5)],
+      colors: [Color(0xFF52B8E8), Color(0xFF52B8E8)],
     ),
     logoGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF3858BD), Color(0xFF167099)],
+      colors: [Color(0xFF2764AB), Color(0xFF2764AB)],
     ),
     onLogo: Colors.white,
     bubbleGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF26437A), Color(0xFF1C3463)],
+      colors: [Color(0xFF213C6F), Color(0xFF213C6F)],
     ),
     actionGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF355BB8), Color(0xFF156E96)],
+      colors: [Color(0xFF2564A7), Color(0xFF2564A7)],
     ),
     onAction: Colors.white,
     accent: Color(0xFF52B8E8),
@@ -146,35 +147,33 @@ class Palette extends ThemeExtension<Palette> {
     shadowLift: [
       BoxShadow(color: Color(0x42000000), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x33355BB8), blurRadius: 14, offset: Offset(0, 4)),
-    ],
+    shadowBrand: [],
   );
 
   static const _deepSpaceLight = Palette(
     bgGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFFF4F6FB), Color(0xFFEEF1F8), Color(0xFFE7ECF5)],
+      colors: [Color(0xFFF4F6FB), Color(0xFFF4F6FB), Color(0xFFF4F6FB)],
     ),
     brandGradient: LinearGradient(
-      colors: [Color(0xFF146696), Color(0xFF5747BE)],
+      colors: [Color(0xFF146696), Color(0xFF146696)],
     ),
     logoGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF146696), Color(0xFF4C3CB0)],
+      colors: [Color(0xFF3051A3), Color(0xFF3051A3)],
     ),
     onLogo: Colors.white,
     bubbleGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF224075), Color(0xFF1A335E)],
+      colors: [Color(0xFF1E3A69), Color(0xFF1E3A69)],
     ),
     actionGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF1B5E8E), Color(0xFF146696)],
+      colors: [Color(0xFF186292), Color(0xFF186292)],
     ),
     onAction: Colors.white,
     accent: Color(0xFF146696),
@@ -197,112 +196,106 @@ class Palette extends ThemeExtension<Palette> {
     shadowLift: [
       BoxShadow(color: Color(0x1A000000), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x2E146696), blurRadius: 14, offset: Offset(0, 4)),
-    ],
+    shadowBrand: [],
   );
 
-  // ---- 2. 石墨信号 (Signal Graphite · 零色偏中性灰 + 国际信号橙) ----
-  static const _graphiteDark = Palette(
+  // ---- 2. 苔原松绿 (Tundra · 鼠尾草灰 + 松绿,全平面无渐变) ----
+  static const _tundraDark = Palette(
     bgGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF141416), Color(0xFF101012), Color(0xFF0C0C0E)],
+      colors: [Color(0xFF0C130F), Color(0xFF0C130F), Color(0xFF0C130F)],
     ),
     brandGradient: LinearGradient(
-      colors: [Color(0xFFF56A38), Color(0xFFFFA478)],
+      colors: [Color(0xFF6FD5A0), Color(0xFF6FD5A0)],
     ),
     logoGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFFF56A38), Color(0xFFD94E1F)],
+      colors: [Color(0xFF6FD5A0), Color(0xFF6FD5A0)],
     ),
-    onLogo: Color(0xFF140904),
+    onLogo: Color(0xFF06130C),
     bubbleGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF2C2C32), Color(0xFF25252B)],
+      colors: [Color(0xFF19523A), Color(0xFF19523A)],
     ),
     actionGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFFF56A38), Color(0xFFDF5322)],
+      colors: [Color(0xFF3FC088), Color(0xFF3FC088)],
     ),
-    onAction: Color(0xFF140904),
-    accent: Color(0xFFF56A38),
-    violet: Color(0xFF7DA4F8),
-    accentPurpleLight: Color(0xFFA9C4FC),
-    success: Color(0xFF34D399),
-    warn: Color(0xFFFACC15),
-    danger: Color(0xFFFB7185),
-    dangerText: Color(0xFFFB7185),
-    microInk: Color(0xBFECECEF),
-    offline: Color(0xFF71717A),
-    thinking: Color(0xFF7DA4F8),
-    tool: Color(0xFF4FB89E),
-    thinkingBg: Color(0x1F7DA4F8),
-    codeBg: Color(0xF50E0E10),
-    hairline: Color(0x14FFFFFF),
-    stroke: Color(0x21FFFFFF),
-    fillSubtle: Color(0x0FFFFFFF),
-    fillHover: Color(0x1AFFFFFF),
+    onAction: Color(0xFF06130C),
+    accent: Color(0xFF6FD5A0),
+    violet: Color(0xFFB3A3F3),
+    accentPurpleLight: Color(0xFFCCC0F8),
+    success: Color(0xFF6FD5A0),
+    warn: Color(0xFFEBC44A),
+    danger: Color(0xFFF57878),
+    dangerText: Color(0xFFF57878),
+    microInk: Color(0xB8E5EEE7),
+    offline: Color(0xFF6F8477),
+    thinking: Color(0xFFB3A3F3),
+    tool: Color(0xFF82BFF2),
+    thinkingBg: Color(0x1FB3A3F3),
+    codeBg: Color(0xF2070B09),
+    hairline: Color(0x14E5EEE7),
+    stroke: Color(0x21E5EEE7),
+    fillSubtle: Color(0x0FE5EEE7),
+    fillHover: Color(0x1AE5EEE7),
     shadowLift: [
-      BoxShadow(color: Color(0x45000000), blurRadius: 24, offset: Offset(0, 8)),
+      BoxShadow(color: Color(0x6B000000), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x38F56A38), blurRadius: 14, offset: Offset(0, 4)),
-    ],
+    shadowBrand: [],
   );
 
-  static const _graphiteLight = Palette(
+  static const _tundraLight = Palette(
     bgGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFFF5F5F3), Color(0xFFF0F0ED), Color(0xFFEAEAE6)],
+      colors: [Color(0xFFF3F7F1), Color(0xFFF3F7F1), Color(0xFFF3F7F1)],
     ),
     brandGradient: LinearGradient(
-      colors: [Color(0xFFB83B10), Color(0xFF3F3F46)],
+      colors: [Color(0xFF1A7A4B), Color(0xFF1A7A4B)],
     ),
     logoGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFFC44214), Color(0xFF9E2F0A)],
+      colors: [Color(0xFF1A7A4B), Color(0xFF1A7A4B)],
     ),
     onLogo: Colors.white,
     bubbleGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFF26262B), Color(0xFF18181B)],
+      colors: [Color(0xFF1A5F40), Color(0xFF1A5F40)],
     ),
     actionGradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [Color(0xFFC44214), Color(0xFFA8340C)],
+      colors: [Color(0xFF1A7A4B), Color(0xFF1A7A4B)],
     ),
     onAction: Colors.white,
-    accent: Color(0xFFB83B10),
-    violet: Color(0xFF2F58B8),
-    accentPurpleLight: Color(0xFF24479E),
-    success: Color(0xFF147537),
-    warn: Color(0xFF945404),
-    danger: Color(0xFFBE123C),
-    dangerText: Color(0xFF9F1239),
-    microInk: Color(0xFF52525B),
-    offline: Color(0xFF63636D),
-    thinking: Color(0xFF2F58B8),
-    tool: Color(0xFF156F58),
-    thinkingBg: Color(0x172F58B8),
-    codeBg: Color(0xFFF4F4F2),
-    hairline: Color(0x14000000),
-    stroke: Color(0x1F000000),
-    fillSubtle: Color(0x0D000000),
-    fillHover: Color(0x17000000),
+    accent: Color(0xFF1A7A4B),
+    violet: Color(0xFF5B3FB8),
+    accentPurpleLight: Color(0xFF4C33A0),
+    success: Color(0xFF1A7A4B),
+    warn: Color(0xFF8A5605),
+    danger: Color(0xFFB82A30),
+    dangerText: Color(0xFFA02026),
+    microInk: Color(0xFF4F5F54),
+    offline: Color(0xFF6F7F72),
+    thinking: Color(0xFF5B3FB8),
+    tool: Color(0xFF1F6FA8),
+    thinkingBg: Color(0x1A5B3FB8),
+    codeBg: Color(0xFFECEFE9),
+    hairline: Color(0x1715201A),
+    stroke: Color(0x2415201A),
+    fillSubtle: Color(0x0D15201A),
+    fillHover: Color(0x1715201A),
     shadowLift: [
-      BoxShadow(color: Color(0x18000000), blurRadius: 24, offset: Offset(0, 8)),
+      BoxShadow(color: Color(0x1A1E3223), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [
-      BoxShadow(color: Color(0x2BB83B10), blurRadius: 14, offset: Offset(0, 4)),
-    ],
+    shadowBrand: [],
   );
 
   /// 默认经典款快捷常量(供测试及缺省回退使用)
@@ -316,7 +309,7 @@ class Palette extends ThemeExtension<Palette> {
     final isDark = b == Brightness.dark;
     return switch (theme) {
       AppColorTheme.deepSpace => isDark ? _deepSpaceDark : _deepSpaceLight,
-      AppColorTheme.graphite => isDark ? _graphiteDark : _graphiteLight,
+      AppColorTheme.tundra => isDark ? _tundraDark : _tundraLight,
     };
   }
 
@@ -545,66 +538,66 @@ class SchemeTones {
     onBrand: Colors.white,
   );
 
-  // ---- 2. 石墨信号 ----
-  static const _graphiteDark = SchemeTones(
-    ink: Color(0xFFECECEF),
-    inkMuted: Color(0xFFA1A1AA),
-    inkFaint: Color(0xFF878791),
-    onPrimary: Color(0xFF140904),
-    primaryContainer: Color(0x29F56A38),
-    onPrimaryContainer: Color(0xFFFF9770),
-    secondaryContainer: Color(0x247DA4F8),
-    onSecondaryContainer: Color(0xFFA9C4FC),
-    tertiary: Color(0xFF4FB89E),
-    surface: Color(0xFF18181B),
-    surfaceContainerLowest: Color(0xFF0C0C0E),
-    surfaceContainerLow: Color(0xFF131316),
-    surfaceContainer: Color(0xFF18181B),
-    surfaceContainerHigh: Color(0xFF1F1F23),
-    surfaceContainerHighest: Color(0xFF28282E),
-    outline: Color(0x33FFFFFF),
-    onError: Color(0xFF2A0710),
-    errorContainer: Color(0x26FB7185),
-    onErrorContainer: Color(0xFFFB7185),
+  // ---- 2. 苔原松绿 ----
+  static const _tundraDark = SchemeTones(
+    ink: Color(0xFFE5EEE7),
+    inkMuted: Color(0xFFA0B5A7),
+    inkFaint: Color(0xFF7F9686),
+    onPrimary: Color(0xFF06130C),
+    primaryContainer: Color(0x296FD5A0),
+    onPrimaryContainer: Color(0xFFA8F0CC),
+    secondaryContainer: Color(0x29B3A3F3),
+    onSecondaryContainer: Color(0xFFCCC0F8),
+    tertiary: Color(0xFF82BFF2),
+    surface: Color(0xFF121C16),
+    surfaceContainerLowest: Color(0xFF070B09),
+    surfaceContainerLow: Color(0xFF0D150F),
+    surfaceContainer: Color(0xFF121C16),
+    surfaceContainerHigh: Color(0xFF19261E),
+    surfaceContainerHighest: Color(0xFF22332A),
+    outline: Color(0x33E5EEE7),
+    onError: Color(0xFF2A0708),
+    errorContainer: Color(0x26F57878),
+    onErrorContainer: Color(0xFFF57878),
     shadow: Color(0x66000000),
     scrim: Color(0x99000000),
-    highlight: Color(0x0FFFFFFF),
-    splash: Color(0x14FFFFFF),
-    sheetBg: Color(0xFF222228),
-    dragHandle: Color(0x47FFFFFF),
-    snackbarBg: Color(0xE61F1F23),
-    snackbarAction: Color(0xFFFF9770),
-    onBrand: Color(0xFFECECEF),
+    highlight: Color(0x0FE5EEE7),
+    splash: Color(0x14E5EEE7),
+    sheetBg: Color(0xFF1A2820),
+    dragHandle: Color(0x47E5EEE7),
+    snackbarBg: Color(0xEB19261E),
+    snackbarAction: Color(0xFFA8F0CC),
+    onBrand: Color(0xFFE5EEE7),
   );
 
-  static const _graphiteLight = SchemeTones(
-    ink: Color(0xFF18181B),
-    inkMuted: Color(0xFF52525B),
-    inkFaint: Color(0xFF63636D),
+  static const _tundraLight = SchemeTones(
+    ink: Color(0xFF15201A),
+    inkMuted: Color(0xFF4F5F54),
+    inkFaint: Color(0xFF61716A),
     onPrimary: Colors.white,
-    primaryContainer: Color(0xFFFDECE5),
-    onPrimaryContainer: Color(0xFF8E2B09),
-    secondaryContainer: Color(0xFFE5EDFC),
-    onSecondaryContainer: Color(0xFF1E3F8F),
-    tertiary: Color(0xFF156F58),
-    surface: Colors.white,
-    surfaceContainerLowest: Colors.white,
-    surfaceContainerLow: Color(0xFFF5F5F3),
-    surfaceContainer: Color(0xFFEFEFED),
-    surfaceContainerHigh: Color(0xFFE8E8E4),
-    surfaceContainerHighest: Color(0xFFDDDCD7),
-    outline: Color(0x33000000),
+    primaryContainer: Color(0x1F1A7A4B),
+    onPrimaryContainer: Color(0xFF0F5A36),
+    secondaryContainer: Color(0x1F5B3FB8),
+    onSecondaryContainer: Color(0xFF4A2E96),
+    tertiary: Color(0xFF1F6FA8),
+    surface: Color(0xFFFCFDFB),
+    surfaceContainerLowest: Color(0xFFFCFDFB),
+    surfaceContainerLow: Color(0xFFF2F6F1),
+    surfaceContainer: Color(0xFFECEFE9),
+    surfaceContainerHigh: Color(0xFFE8EEE5),
+    surfaceContainerHighest: Color(0xFFDCE4D8),
+    outline: Color(0x3315201A),
     onError: Colors.white,
-    errorContainer: Color(0xFFFFE4E6),
-    onErrorContainer: Color(0xFF881337),
+    errorContainer: Color(0xFFFBE6E7),
+    onErrorContainer: Color(0xFF8F1E24),
     shadow: Color(0x33000000),
     scrim: Color(0x99000000),
-    highlight: Color(0x0F000000),
-    splash: Color(0x14000000),
-    sheetBg: Color(0xFF202024),
-    dragHandle: Color(0x33000000),
-    snackbarBg: Color(0xE6202024),
-    snackbarAction: Color(0xFFFF9770),
+    highlight: Color(0x0F15201A),
+    splash: Color(0x1415201A),
+    sheetBg: Color(0xFF1A2820),
+    dragHandle: Color(0x3315201A),
+    snackbarBg: Color(0xEB1A2820),
+    snackbarAction: Color(0xFFA8F0CC),
     onBrand: Colors.white,
   );
 
@@ -618,7 +611,7 @@ class SchemeTones {
     final isDark = b == Brightness.dark;
     return switch (theme) {
       AppColorTheme.deepSpace => isDark ? _deepSpaceDark : _deepSpaceLight,
-      AppColorTheme.graphite => isDark ? _graphiteDark : _graphiteLight,
+      AppColorTheme.tundra => isDark ? _tundraDark : _tundraLight,
     };
   }
 }
