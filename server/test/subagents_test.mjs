@@ -410,9 +410,10 @@ test("steerDelivered: 队首同文本命中 → shift + 置位(reply 标一次);
   assert.deepEqual(run.events[1], { kind: "reply", text: "继续原任务" });
 });
 
-test("steerFrame: 含原文、以 [ 开头、原文在末尾", () => {
+test("steerFrame: 含原文、指令在前、marker 紧贴原文收尾", () => {
   const f = steerFrame("进度如何?");
-  assert.ok(f.startsWith("[用户中途插话 · 不是新任务]"));
+  assert.ok(f.startsWith("下面是用户在你执行任务途中发来的消息。"));
+  assert.ok(f.includes("[用户中途插话 · 不是新任务]\n进度如何?"));
   assert.ok(f.endsWith("进度如何?"));
   assert.ok(f.includes("若是问题"));
   assert.ok(f.includes("然后在同一轮继续执行原任务"));

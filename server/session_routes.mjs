@@ -4,11 +4,30 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
-import { liteMessages } from "./messages.mjs";
+import { liteMessages, stripSteerFrame } from "./messages.mjs";
 import { findHistoricalRun, STEER_CAP } from "./subagents.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
 import { sanitizeTitle, readSessionTail, readTail } from "./naming.mjs";
+
+// 摘下的队列原样续跑:在跑→steering/followUp 各回原通道;空闲→逐条 runPrompt(含 steering,
+// 否则插话时中止会丢掉插话内容——abort 只重排 followUp 是旧写法的坑)。纯函数(runPrompt 注入),导出给测试。
+// 三处调用必须 .catch 吞错:并发 DELETE 卸载(unloadEntry 不走 cmdLock)可在重排执行中途 dispose 会话,
+// steer/followUp/runPrompt 对已 dispose 的会话会 reject——卸载竞态下重排失败已无意义,
+// 但 unhandled rejection 会崩整个 Node 进程,故不能裸调
+export function requeue(entry, id, q, runPrompt) {
+  if (entry.s.isStreaming) {
+    // SDK 队列里存的是 framed 全文(runPrompt 入队即包框架),交付比对/剥壳都按它走,插话账本须同步重建:
+    // abort 路径上 agent_settled 已清空账本;撤回路径账本里还是同一批未交付文本,覆盖式重建避免副本死挡比对
+    entry.steeringQueue = [...q.steering];
+    for (const t of q.steering) entry.s.steer(t).catch(() => {});
+    for (const t of q.followUp) entry.s.followUp(t).catch(() => {});
+  } else {
+    // 竞态:已空闲则逐条重跑。空闲续跑没有插话语境:steering 项剥壳降级为普通发送,落原文;followUp 原样
+    for (const t of q.steering) runPrompt(id, stripSteerFrame(t)).catch(() => {});
+    for (const t of q.followUp) runPrompt(id, t).catch(() => {});
+  }
+}
 
 export function createSessionRoutes(deps) {
   const {
@@ -19,17 +38,6 @@ export function createSessionRoutes(deps) {
     invalidateWorkspaces, // 会话文件增删后工作区派生缓存失效
     subagents, // 子代理运行注册表(makeExtension/findRun/abortRun),未启用时为 null
   } = deps;
-
-  // 摘下的队列原样续跑:在跑→steering/followUp 各回原通道;空闲→逐条 runPrompt(含 steering,
-  // 否则插话时中止会丢掉插话内容——abort 只重排 followUp 是旧写法的坑)
-  function requeue(entry, id, q) {
-    if (entry.s.isStreaming) {
-      for (const t of q.steering) entry.s.steer(t);
-      for (const t of q.followUp) entry.s.followUp(t);
-    } else {
-      for (const t of [...q.steering, ...q.followUp]) runPrompt(id, t); // 竞态:已空闲则逐条重跑
-    }
-  }
 
   return {
     async handle(req, res, url, parts) {
@@ -300,7 +308,7 @@ export function createSessionRoutes(deps) {
             settleAllPendingUi(entry); // 同步解决挂着的提问(按取消):必须在 abort 前完成,否则模型可能在取消后、中止前继续跑
             await entry.s.abort();
             if (q.followUp.length === 0 && q.steering.length === 0) entry.prompting = false;
-            requeue(entry, id, q);
+            requeue(entry, id, q, runPrompt);
             return { requeued: q.followUp.length + q.steering.length };
           });
           return send(res, 200, { ok: true, requeued });
@@ -313,12 +321,12 @@ export function createSessionRoutes(deps) {
           const out = await cmdLock.run(id, async () => {
             const q = entry.s.clearQueue();
             if (idx < 0 || idx >= q.followUp.length) {
-              requeue(entry, id, q); // 越界:不丢消息,原样放回
+              requeue(entry, id, q, runPrompt); // 越界:不丢消息,原样放回
               return { status: 400, body: { error: "index out of range" } };
             }
             const removed = q.followUp[idx];
             q.followUp = q.followUp.filter((_, i) => i !== idx);
-            requeue(entry, id, q);
+            requeue(entry, id, q, runPrompt);
             return { status: 200, body: { ok: true, removed } };
           });
           return send(res, out.status, out.body);

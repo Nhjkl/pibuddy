@@ -11,25 +11,28 @@ import {
   createMcpExtension,
 } from "@earendil-works/pi-coding-agent";
 import { createCmdLock, createInflight, createTtlCache } from "./concurrency.mjs";
-import { createSimplifyCache, simplifyMessage, extractText, toolPreview, toolTitle, compactSummary, lastAssistantAnswer } from "./messages.mjs";
+import { createSimplifyCache, simplifyMessage, extractText, toolPreview, toolTitle, compactSummary, lastAssistantAnswer, steerFrame, stripSteerFrame } from "./messages.mjs";
 import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_user.mjs";
 import { closeClients, broadcastSeq } from "./http.mjs";
 import { makeAutoName } from "./naming.mjs";
 import { makeResourceEnv } from "./resource_env.mjs";
 
 // 插话交付判定:message_end(role user) 对首轮 prompt 等非插话 user 消息也会发,只认文本与
-// 待插话队首一致的。命中:移出队列 + m.steer(随 user 广播下发)+ steers 账本 + jsonl 落
-// pibuddy:steer custom 条目(此刻 SDK 刚写完 user 消息条目,恰好紧随其后,重载历史据此回标);
-// 不命中一律不动队列不落盘
+// 待插话队首一致的。入队即 steerFrame 包裹(runPrompt),框架以 [ 开头,SDK 不会再做 /skill
+// 展开,交付文本必与队首逐字一致,严格相等判定即稳。命中:shift + stripSteerFrame 剥回原文
+// + m.steer/m.text=raw(随 user 广播下发,回显给客户端的是发出时原文)+ steers 账本 + jsonl 落
+// pibuddy:steer custom 条目存原文(此刻 SDK 刚写完 user 消息条目——那条存的是 framed 全文,
+// 重载历史时 simplifiedMessages 剥壳比对回标);不命中一律不动队列不落盘
 export function deliverSteer(entry, message, m) {
   const q = entry.steeringQueue;
   if (!q?.length) return false;
   if (extractText(message?.content) !== q[0]) return false;
-  const text = q.shift();
+  const raw = stripSteerFrame(q.shift());
   m.steer = true;
-  (entry.steers ??= []).push(text);
+  m.text = raw;
+  (entry.steers ??= []).push(raw);
   try {
-    entry.sm?.appendCustomEntry?.("pibuddy:steer", { text });
+    entry.sm?.appendCustomEntry?.("pibuddy:steer", { text: raw });
   } catch {}
   return true;
 }
@@ -74,9 +77,18 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
     const texts = (entry.steers ??= loadSteerTexts(entry));
     let k = 0;
     for (const m of out) {
-      if (m?.role === "user" && texts[k] === m.text) {
-        m.steer = true; // 简化缓存复用同一对象:同一条消息恒标同一值,幂等
+      if (m?.role !== "user") continue;
+      if (texts[k] === m.text) {
+        m.steer = true; // 旧会话:账本与消息都是原文,直接对得上;简化缓存复用同一对象,恒标同一值,幂等
         k++;
+      } else {
+        // 新机制:SDK user 条目存的是 framed 全文,剥壳后与账本原文比对;两分支都不命中不动 k
+        const raw = stripSteerFrame(m.text);
+        if (raw !== m.text && texts[k] === raw) {
+          m.text = raw; // 剥壳写回缓存对象:下次调用 texts[k]===m.text 走上一分支,标记幂等
+          m.steer = true;
+          k++;
+        }
       }
     }
     return out;
@@ -253,12 +265,16 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
     }
     broadcast(id, { t: "busy", v: true }); // 轮次真开始:不依赖 hello 时序,客户端终止键靠它
     const mode = steer && entry.s.isStreaming ? "steer" : "followUp"; // 空闲时插话降级为普通发送
-    // 待交付插话账本:只在真以 steer 模式入队时记,交付时按队首文本比对落标记
-    if (mode === "steer") (entry.steeringQueue ||= []).push(text);
+    // 待交付插话账本:入队即 steerFrame 包裹——SDK 收到、落盘的都是 framed 全文,交付时按队首
+    // 逐字比对;回显与落盘的原文由 deliverSteer 剥壳得到。只在真以 steer 模式入队时记
+    const framed = mode === "steer" ? steerFrame(text) : text;
+    if (mode === "steer") (entry.steeringQueue ||= []).push(framed);
     try {
-      await entry.s.prompt(text, { streamingBehavior: mode }); // 忙时排队/插话,当前轮结束后接着跑
+      await entry.s.prompt(framed, { streamingBehavior: mode }); // 忙时排队/插话,当前轮结束后接着跑
     } catch (err) {
       entry.prompting = false;
+      // prompt 抛错(如 compaction 进行中)时 framed 永不交付,留在队首会死挡后续插话的比对:仍居末位则摘除
+      if (mode === "steer" && entry.steeringQueue[entry.steeringQueue.length - 1] === framed) entry.steeringQueue.pop();
       broadcast(id, { t: "error", message: String(err?.message || err) });
     }
     // "done" is emitted by agent_settled

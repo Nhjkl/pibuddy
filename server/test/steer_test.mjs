@@ -1,6 +1,8 @@
-// 主聊天插话标记:runPrompt(steer) 入队 → 交付时 message_end 按队首文本命中 →
-// m.steer 随 user 广播下发 + pibuddy:steer custom 条目落 jsonl → 重载历史 simplifiedMessages 按
-// steers 账本(getBranch custom 条目)顺序回标;agent_settled 清空未送达队列
+// 主聊天插话标记:runPrompt(steer) 入队即 steerFrame 包框架 → 交付时 message_end 按 framed
+// 队首逐字比对命中 → stripSteerFrame 剥回原文,m.steer/m.text=原文随 user 广播下发(回显仍见原文)
+// + pibuddy:steer custom 条目存原文落 jsonl(SDK user 条目存 framed 全文)→ 重载历史
+// simplifiedMessages 按 steers 账本(getBranch custom 条目)回标:旧会话原文对原文,新会话剥壳后比对;
+// agent_settled 清空未送达队列
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { createSessionCore, deliverSteer } from "../sessions.mjs";
-import { liteMessages, simplifyMessage } from "../messages.mjs";
+import { liteMessages, simplifyMessage, steerFrame, extractText } from "../messages.mjs";
+import { requeue } from "../session_routes.mjs";
 
 function makeCore() {
   return createSessionCore({
@@ -19,32 +22,39 @@ function makeCore() {
 
 const mkUser = (text, ts) => ({ role: "user", content: text, timestamp: ts });
 
-// ---------- deliverSteer:交付判定纯函数 ----------
+// ---------- deliverSteer:交付判定纯函数(入队即 framed,比对/剥壳都按 framed 走) ----------
 
-test("deliverSteer: 队首同文本命中 → 标 steer + steers 账本 + pibuddy:steer 条目 + 队首移出", () => {
+test("deliverSteer: framed 队首同文本命中 → 剥壳标 steer、m.text=原文、账本/条目存原文、队首移出", () => {
   const calls = [];
-  const entry = { steeringQueue: ["看下 index.ts"], sm: { appendCustomEntry: (t, d) => calls.push([t, d]) } };
-  const message = { role: "user", content: [{ type: "text", text: "看下 index.ts" }] };
+  const raw = "看下 index.ts";
+  const framed = steerFrame(raw);
+  const entry = { steeringQueue: [framed], sm: { appendCustomEntry: (t, d) => calls.push([t, d]) } };
+  const message = { role: "user", content: [{ type: "text", text: framed }] };
   const m = simplifyMessage(message);
   assert.equal(deliverSteer(entry, message, m), true);
   assert.equal(m.steer, true);
-  assert.deepEqual(entry.steers, ["看下 index.ts"]);
-  assert.deepEqual(calls, [["pibuddy:steer", { text: "看下 index.ts" }]]);
+  assert.equal(m.text, raw); // 回显/落盘都是剥壳后的原文
+  assert.deepEqual(entry.steers, [raw]);
+  assert.deepEqual(calls, [["pibuddy:steer", { text: raw }]]);
   assert.deepEqual(entry.steeringQueue, []);
 });
 
-test("deliverSteer: 首轮 prompt 等非队首文本不标,队列不动;空队列不标;无 sm 不炸", () => {
+test("deliverSteer: 裸原文 ≠ framed 队首不标不动;首轮 prompt 等非队首文本不动;空队列不标;无 sm 不炸", () => {
   const calls = [];
-  const entry = { steeringQueue: ["真插话"], sm: { appendCustomEntry: (t, d) => calls.push([t, d]) } };
-  const m = simplifyMessage({ role: "user", content: "帮我修这个 bug" });
-  assert.equal(deliverSteer(entry, { role: "user", content: "帮我修这个 bug" }, m), false);
+  const framed = steerFrame("真插话");
+  const entry = { steeringQueue: [framed], sm: { appendCustomEntry: (t, d) => calls.push([t, d]) } };
+  // 裸原文与 framed 队首逐字不等:不标、不落盘、队列原样(严格相等是比对唯一口径)
+  const m = simplifyMessage({ role: "user", content: "真插话" });
+  assert.equal(deliverSteer(entry, { role: "user", content: "真插话" }, m), false);
   assert.equal("steer" in m, false);
-  assert.deepEqual(entry.steeringQueue, ["真插话"]);
+  assert.deepEqual(entry.steeringQueue, [framed]);
   assert.deepEqual(calls, []);
-  const m2 = simplifyMessage({ role: "user", content: "真插话" });
-  assert.equal(deliverSteer({ steeringQueue: [] }, { role: "user", content: "真插话" }, m2), false);
+  const m2 = simplifyMessage({ role: "user", content: "帮我修这个 bug" });
+  assert.equal(deliverSteer(entry, { role: "user", content: "帮我修这个 bug" }, m2), false);
   assert.equal("steer" in m2, false);
-  assert.equal(deliverSteer({ steeringQueue: ["x"] }, { role: "user", content: "x" }, simplifyMessage({ role: "user", content: "x" })), true);
+  const m3 = simplifyMessage({ role: "user", content: "真插话" });
+  assert.equal(deliverSteer({ steeringQueue: [] }, { role: "user", content: "真插话" }, m3), false);
+  assert.equal("steer" in m3, false);
 });
 
 // ---------- simplifiedMessages:历史回标 ----------
@@ -71,6 +81,28 @@ test("simplifiedMessages: getBranch 的两条 pibuddy:steer 按序回标,lite �
   );
   assert.deepEqual(entry.steers, ["中途插话一", "中途插话二"]);
   assert.equal(core.simplifiedMessages(entry)[1].steer, true); // 简化缓存复用:标记保持
+});
+
+test("simplifiedMessages: 会话内 framed 文本 + 账本原文 → 剥壳回标、文本还原文,二次调用幂等", () => {
+  const core = makeCore();
+  const raw = "中途插话";
+  const entry = {
+    s: { messages: [mkUser("开场提问", 1), mkUser(steerFrame(raw), 2)] },
+    sm: {
+      getBranch: () => [{ type: "custom", customType: "pibuddy:steer", data: { text: raw } }],
+    },
+  };
+  const out = core.simplifiedMessages(entry);
+  assert.deepEqual(
+    out.map((m) => [m.text, m.steer === true]),
+    [["开场提问", false], [raw, true]], // framed 剥回原文
+  );
+  assert.deepEqual(entry.steers, [raw]);
+  // 简化缓存复用同一对象:剥壳后的第二次调用走「原文对原文」分支,标记不重不乱
+  assert.deepEqual(
+    core.simplifiedMessages(entry).map((m) => [m.text, m.steer === true]),
+    [["开场提问", false], [raw, true]],
+  );
 });
 
 test("simplifiedMessages: 无 sm / getBranch 抛异常 → 按无插话处理;已有 steers 账本时不读 sm", () => {
@@ -143,10 +175,10 @@ test("真实会话:插话交付时广播带 steer、落 pibuddy:steer 条目、s
     const p1 = core.runPrompt(id, "第一个问题");
     await waitFor(() => calls === 1);
     assert.equal(entry.s.isStreaming, true);
-    const p2 = core.runPrompt(id, "插话内容", true); // isStreaming → steer 模式:入队 + SDK steer
+    const p2 = core.runPrompt(id, "插话内容", true); // isStreaming → steer 模式:入队(即包框架)+ SDK steer
 
-    // 仍在第 1 轮:开场提问的 user 回显已立即下发(无 steer),插话尚未交付
-    assert.deepEqual(entry.steeringQueue, ["插话内容"]);
+    // 仍在第 1 轮:开场提问的 user 回显已立即下发(无 steer),插话尚未交付;队首是 framed 全文
+    assert.deepEqual(entry.steeringQueue, [steerFrame("插话内容")]);
     assert.deepEqual(
       frames.filter((l) => l.includes('"t":"user"')).map((l) => { const m = JSON.parse(l.slice(6)).message; return [m.text, m.steer === true]; }),
       [["第一个问题", false]],
@@ -162,6 +194,11 @@ test("真实会话:插话交付时广播带 steer、落 pibuddy:steer 条目、s
     assert.equal(users.length, 2);
     assert.deepEqual(users.map((m) => [m.text, m.steer === true]), [["第一个问题", false], ["插话内容", true]]);
 
+    // (a2) SDK 侧:插话 user 消息落的是 framed 全文(模型看到框架,历史剥壳比对的前提)
+    assert.ok(
+      entry.s.messages.filter((m) => m?.role === "user").map((m) => extractText(m.content)).includes(steerFrame("插话内容")),
+    );
+
     // (b) 落盘:pibuddy:steer custom 条目在 branch 上,历史回标正确
     assert.deepEqual(entry.steers, ["插话内容"]);
     assert.deepEqual(
@@ -175,5 +212,113 @@ test("真实会话:插话交付时广播带 steer、落 pibuddy:steer 条目、s
     process.env.PI_CODING_AGENT_DIR = saved;
     try { core?.settleAndDisposeAll(); } catch {}
     fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// ---------- requeue:abort/撤回后摘下队列的原样续跑(session_routes 纯函数,runPrompt 注入) ----------
+
+test("requeue: 空闲分支 steering 剥壳降级为普通 runPrompt(落原文、不带 steer 旗标),followUp 原样", () => {
+  const calls = [];
+  async function runPrompt(id, text, steer) { calls.push([id, text, steer]); } // 真 runPrompt 是 async,返回 Promise
+  const raw = "看下 index.ts";
+  const entry = { s: { isStreaming: false } };
+  requeue(entry, "s1", { steering: [steerFrame(raw)], followUp: ["排队消息"] }, runPrompt);
+  // 空闲续跑没有插话语境:steering 项剥壳落原文;steer 旗标不传(undefined)→ 真 runPrompt
+  // 判定 mode = followUp → streamingBehavior followUp,按普通发送跑
+  assert.deepEqual(calls, [["s1", raw, undefined], ["s1", "排队消息", undefined]]);
+  assert.equal(entry.steeringQueue, undefined); // 空闲分支不碰插话账本
+});
+
+test("requeue: 流式分支账本覆盖式重建(新数组不共享引用)+ steer/followUp 逐条原样回填", () => {
+  const steered = [], followed = [];
+  const q = { steering: [steerFrame("插话一"), steerFrame("插话二")], followUp: ["排队一", "排队二"] };
+  const entry = {
+    s: { isStreaming: true, steer: async (t) => { steered.push(t); }, followUp: async (t) => { followed.push(t); } }, // 真 steer/followUp 返回 Promise
+    steeringQueue: ["上一轮残留"],
+  };
+  requeue(entry, "s1", q, () => { throw new Error("流式分支不应走空闲续跑"); });
+  // 覆盖式重建:agent_settled 已清空账本(abort 路径)/撤回路径账本还是旧批次,须整体替换而非追加;
+  // 新数组,不与被摘的 q.steering 共享引用,两表此后独立演化
+  assert.deepEqual(entry.steeringQueue, [q.steering[0], q.steering[1]]);
+  assert.ok(entry.steeringQueue !== q.steering);
+  assert.deepEqual(steered, q.steering); // SDK 队列存 framed 全文,原样回填(不剥壳)
+  assert.deepEqual(followed, q.followUp);
+});
+
+test("requeue: 卸载竞态下 steer/followUp/runPrompt 的 rejection 被吞,不产生 unhandled rejection", async () => {
+  const boom = () => Promise.reject(new Error("disposed"));
+  requeue({ s: { isStreaming: true, steer: boom, followUp: boom } }, "s1", { steering: ["a"], followUp: ["b"] }, boom);
+  requeue({ s: { isStreaming: false } }, "s1", { steering: ["a"], followUp: ["b"] }, boom);
+  await new Promise((r) => setTimeout(r, 20)); // 留 rejection 传播窗口:未吞会崩整个测试进程
+});
+
+// ---------- runPrompt: steer 入队后 prompt 抛错的账本兜底 ----------
+
+test("runPrompt: steer 模式 prompt 抛错 → 账本末位 framed 摘除;非末位/非 steer 模式不动", async () => {
+  const core = makeCore();
+  const errs = [];
+  const entry = {
+    s: { isStreaming: true, prompt: async () => { throw new Error("compaction in progress"); } },
+    clients: new Set([{ write: (l) => { if (l.includes('"t":"error"')) errs.push(JSON.parse(l.slice(6)).message); } }]),
+    seq: 0, prompting: false, used: 0,
+  };
+  core.live.set("t1", entry); // 假 entry 直入 live 表,不建真 SDK 会话
+
+  // (1) steer 抛错:framed 永不交付,居末位则摘除,不占队首死挡后续插话比对
+  await core.runPrompt("t1", "插话", true);
+  assert.deepEqual(entry.steeringQueue, []);
+  assert.deepEqual(errs, ["compaction in progress"]); // 错误随 error 帧下发,不裸抛
+  assert.equal(entry.prompting, false);
+
+  // (2) 队首已有未交付插话:只摘本次的末位,早先的保留
+  entry.steeringQueue = [steerFrame("早先的插话")];
+  await core.runPrompt("t1", "再来一条", true);
+  assert.deepEqual(entry.steeringQueue, [steerFrame("早先的插话")]);
+
+  // (3) 抛错时 framed 已非末位(身后又压入新插话):不摘,防误删别人的队尾
+  entry.steeringQueue = []; // 清掉 (2) 的残留,单看本场景
+  entry.s.prompt = async () => {
+    entry.steeringQueue.push(steerFrame("后压入的插话"));
+    throw new Error("boom");
+  };
+  await core.runPrompt("t1", "会抛错的插话", true);
+  assert.deepEqual(entry.steeringQueue, [steerFrame("会抛错的插话"), steerFrame("后压入的插话")]);
+
+  // (4) 非 steer 模式(followUp):不入账本,抛错完全不动
+  entry.steeringQueue = [steerFrame("已有插话")];
+  entry.s.prompt = async () => { throw new Error("boom"); };
+  await core.runPrompt("t1", "普通排队消息");
+  assert.deepEqual(entry.steeringQueue, [steerFrame("已有插话")]);
+});
+
+// ---------- deliverSteer: 同文本连续插话与 / 前缀插话 ----------
+
+test("deliverSteer: 同文本连续两条逐条命中;/ 开头与 /skill: 前缀 framed 逐字命中并剥回原文", () => {
+  // 同文本两条 framed 入账本:交付第一条后队首滑到第二条,同文本仍逐字命中
+  const raw = "同一条插话";
+  const framed = steerFrame(raw);
+  const entry = { steeringQueue: [framed, framed] };
+  const deliver = () => {
+    const m = simplifyMessage({ role: "user", content: [{ type: "text", text: framed }] });
+    return deliverSteer(entry, { role: "user", content: [{ type: "text", text: framed }] }, m) && m;
+  };
+  const m1 = deliver();
+  assert.deepEqual(entry.steeringQueue, [framed]);
+  const m2 = deliver();
+  assert.deepEqual(entry.steeringQueue, []);
+  assert.deepEqual(entry.steers, [raw, raw]); // 账本两条同文原文都在
+  assert.equal(m1.text, raw);
+  assert.equal(m2.text, raw);
+
+  // / 开头与 /skill: 前缀:框架指令在前保证整段不以 / 开头(SDK 不会当扩展命令/skill 展开改写文本),
+  // 入队与交付逐字一致 → 照常命中;剥壳后原文原样保留前导 /
+  for (const cmd of ["/compact 一下", "/skill:commit 提交一下"]) {
+    const f = steerFrame(cmd);
+    assert.ok(!f.startsWith("/")); // 框架不变式:整段不以 / 开头
+    const e = { steeringQueue: [f] };
+    const m = simplifyMessage({ role: "user", content: f });
+    assert.equal(deliverSteer(e, { role: "user", content: f }, m), true);
+    assert.equal(m.text, cmd);
+    assert.deepEqual(e.steeringQueue, []);
   }
 });

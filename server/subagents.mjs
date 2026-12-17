@@ -12,7 +12,7 @@ import {
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { extractText, toolPreview, toolTitle } from "./messages.mjs";
+import { extractText, steerFrame, toolPreview, toolTitle } from "./messages.mjs";
 import { makeResourceEnv } from "./resource_env.mjs";
 import { isProjectTrusted } from "./trust.mjs";
 import { modelId } from "./sessions.mjs";
@@ -31,16 +31,8 @@ export const STEER_CAP = 2_000; // 单条插话文本上限(路由校验与轨�
 // ---------- 轨迹行纯函数(runChild 与测试共用) ----------
 const cap = (s, n = EVENT_TEXT_CAP) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-// 插话框架:防止「问进度」被当成收尾信号;前置 [ 保证整段不以 / 开头(不被当扩展命令/skill 展开)。
-// 用户原文原样放最后,不加引号
-export function steerFrame(text) {
-  return (
-    "[用户中途插话 · 不是新任务] 下面是用户在你执行任务途中发来的消息。\n" +
-    "若是问题:先用 2–3 句直接回答;若是指示:按指示调整做法。\n" +
-    "然后在同一轮继续执行原任务——不要收尾、不要总结、不要因为这条消息结束,除非用户明确要求停止。\n" +
-    text
-  );
-}
+// 插话框架定义在 messages.mjs:主聊天与子代理共用同一框架/剥壳,这里再导出保持既有 import 面
+export { steerFrame };
 
 // 一次工具调用 → 轨迹行:title 单行摘要;preview(参数)与 result(文本结果)给详情页展开用,超长截断。
 // args 只在 tool_execution_start 事件里有,end 事件经 argsById 补回

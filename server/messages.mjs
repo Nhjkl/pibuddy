@@ -1,5 +1,7 @@
 // messages.mjs — SDK 消息 → 客户端精简结构:extractText/toolPreview/toolTitle/simplifyMessage/
-// createSimplifyCache/pickToolImage;简洁模式过滤 liteAssistant/liteEvent/liteMessages。
+// createSimplifyCache/pickToolImage;简洁模式过滤 liteAssistant/liteEvent/liteMessages;
+// 插话框架 steerFrame/STEER_MARK/stripSteerFrame(主聊天与子代理共用,主聊天交付时按 framed 比对、
+// 回显/落盘剥回原文)。
 // 纯逻辑,零依赖;不懂 SSE、不懂会话生命周期。
 
 export function extractText(content) {
@@ -10,6 +12,35 @@ export function extractText(content) {
     .map((c) => c.text)
     .join("");
 }
+
+// ---------- 插话框架 ----------
+
+export const STEER_MARK = "[用户中途插话 · 不是新任务]";
+
+// 插话框架:指令 3 行在前,STEER_MARK 紧贴原文收尾。
+// 指令在前:整段不以 / 开头,SDK 不会把它当扩展命令/skill 展开,交付文本与入队文本逐字一致(交付比对的前提);
+// marker 紧贴原文:stripSteerFrame 取 marker 之后去掉一个前导 \n 即得原文,原文内再出现 marker 也不影响(indexOf 认首个)
+// 先定义再导出:subagents.mjs 转发导出同名,裸 function 声明才能被模块依赖扫描认作本地定义
+function steerFrame(text) {
+  return (
+    "下面是用户在你执行任务途中发来的消息。\n" +
+    "若是问题:先用 2–3 句直接回答;若是指示:按指示调整做法。\n" +
+    "然后在同一轮继续执行原任务——不要收尾、不要总结、不要因为这条消息结束,除非用户明确要求停止。\n" +
+    STEER_MARK + "\n" + text
+  );
+}
+
+// 剥插话框架还原文:非 string / 无 marker 原样返回(旧会话原文、普通首轮 prompt 从这里原样通过)
+export function stripSteerFrame(text) {
+  if (typeof text !== "string") return text;
+  const i = text.indexOf(STEER_MARK);
+  if (i < 0) return text;
+  let raw = text.slice(i + STEER_MARK.length);
+  if (raw.startsWith("\n")) raw = raw.slice(1);
+  return raw;
+}
+
+export { steerFrame };
 
 export function toolPreview(tc) {
   let preview = "";

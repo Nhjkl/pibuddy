@@ -256,7 +256,9 @@ extension on _TranscriptViewState {
     final tag = m.failed
         ? '发送失败'
         : m.steered
-        ? (m.echoed ? '已插入当前轮' : '插话·待送达') // 回显到达即已交付
+        ? (m.echoed
+              ? '已插入当前轮'
+              : '插话·待送达(等工具跑完)') // 回显到达即已交付
         : null;
     final meta = tag == null ? ts : '$tag${ts.isEmpty ? '' : ' · $ts'}';
     return Align(
