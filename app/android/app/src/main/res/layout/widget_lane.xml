@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 单条运行泳道:标题 + 工具芯片/排队数 + 正计时;下方 6dp 时间轨道,
-     色条起点由 setViewPadding(lane_track, leftPx, …) 控制,思考中换 lane_bar_think -->
+     色条起点由 setViewPadding(lane_track, leftPx, …) 控制,思考中换 lane_bar_think。
+     RemoteViews 只能膨胀 @RemoteView 注解的类(FrameLayout/LinearLayout/TextView/ImageView/Chronometer 等),
+     普通 View/Space/自定义 View 会让桌面端整体 apply 失败 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/lane_root"
     android:layout_width="match_parent"
@@ -65,10 +67,11 @@
         android:layout_marginTop="4dp"
         android:background="@drawable/widget_lane_track">
 
-        <View
+        <ImageView
             android:id="@+id/lane_bar"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:contentDescription="@null"
             android:background="@drawable/widget_lane_bar" />
     </FrameLayout>
 </LinearLayout>

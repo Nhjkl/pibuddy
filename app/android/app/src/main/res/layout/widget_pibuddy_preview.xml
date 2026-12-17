@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 小组件选择器静态预览:4×3 泳道面板示例(决策高亮行 + 时间刻度 + 3 条泳道 + 底栏) -->
+<!-- 小组件选择器静态预览:4×3 泳道面板示例(决策高亮行 + 时间刻度 + 3 条泳道 + 底栏)。
+     RemoteViews 只能膨胀 @RemoteView 注解的类(FrameLayout/LinearLayout/TextView/ImageView/Chronometer 等),
+     普通 View/Space/自定义 View 会让桌面端整体 apply 失败,previewLayout 也会渲染空白 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
@@ -184,9 +186,10 @@
             android:background="@drawable/widget_lane_track"
             android:paddingLeft="75dp">
 
-            <View
+            <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:contentDescription="@null"
                 android:background="@drawable/widget_lane_bar" />
         </FrameLayout>
     </LinearLayout>
@@ -232,9 +235,10 @@
             android:background="@drawable/widget_lane_track"
             android:paddingLeft="190dp">
 
-            <View
+            <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:contentDescription="@null"
                 android:background="@drawable/widget_lane_bar_think" />
         </FrameLayout>
     </LinearLayout>
@@ -290,9 +294,10 @@
             android:background="@drawable/widget_lane_track"
             android:paddingLeft="258dp">
 
-            <View
+            <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:contentDescription="@null"
                 android:background="@drawable/widget_lane_bar" />
         </FrameLayout>
     </LinearLayout>
