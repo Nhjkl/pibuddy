@@ -156,12 +156,21 @@ class FakeServer {
   Future<void> dropSession(String id) => _drop(sessionStreams.remove(id) ?? []);
 
   Future<void> close() async {
+    // 必须先 force 关服、再逐条 close 响应(顺序不能反):
+    // 当客户端在 SSE 握手中途毁连(请求已到、服务端已注册并 flush hello,
+    // 但响应字节未被客户端读取就收到 RST)时,dart:io 对该 HttpResponse 的
+    // close() 会挂在 socket flush 上永不完成(单独复现见
+    // test/fake_server_teardown_test.dart)。并行全量跑时,SSE 客户端的
+    // cancel 与响应解析交错恰好踩中该状态,tearDown 曾因此卡死到 90s 超时。
+    // server.close(force:true) 会立刻毁掉所有连接 socket,此后每条
+    // response.close() 都因连接已关而立刻完成(正常返回或写错误,均被
+    // _drop 捕获),扫尾不再可能挂起。
+    await server.close(force: true);
     await _drop(globalStreams);
     for (final l in sessionStreams.values) {
       await _drop(l);
     }
     sessionStreams.clear();
-    await server.close(force: true);
   }
 
   static void _add(HttpResponse r, Map<String, dynamic> obj) {
