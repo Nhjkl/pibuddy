@@ -56,7 +56,7 @@ extension on _TranscriptViewState {
 
   /// 无边框的可点胶囊底:折叠条 / 单轮 meta 共用,ink 波纹裁在圆角内
   /// 默认内距横 6 竖 8(间距原型 strip-spacing 2026-12-06 拍板;共用底一起收紧,用户已确认);
-  /// 折叠条传竖向 0:条高让给 chips 行热区,整条高度内都是 chip 的命中区
+  /// 折叠条传竖向 8(2026-12-17 拍板):带背景的胶囊带自身上下留白,热区随带高变大;
   Widget _chipSurface(
     BuildContext context,
     Widget child, {
@@ -136,8 +136,8 @@ extension on _TranscriptViewState {
                     alignment: Alignment.centerLeft,
                     child: Row(
                       children: [
-                        // chevron 垫足条高热区(与 chips 行热区一致,不留死区):
-                        // 点 chevron 上下的空白也是整条开合,不是 chip
+                        // chevron 自身 vertical:8 只为视觉居中(2026-12-17 拍板);
+                        // 整条 InkWell 带都是热区,点 chevron 上下的空白也是开合整条
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Icon(
@@ -212,8 +212,8 @@ extension on _TranscriptViewState {
                 ],
               ],
             ),
-            // 条本身仍可点(chevron/空白处):整条展开/收起;竖向 0:
-            // 条高让给 chips 行热区,整条高度内点到哪个 chip 区域就触发哪个 chip
+            // 条本身仍可点(chevron/空白处):整条展开/收起;竖向 8:胶囊带
+            // 自身上下留白,点到哪个 chip 区域就触发哪个 chip,带内其余区域开合整条
             onTap: () {
               if (user == null) return;
               if (user.runOpen) {
@@ -223,7 +223,7 @@ extension on _TranscriptViewState {
                 RunAnchor.reveal(context, c, user);
               }
             },
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           ),
         ),
       ),
