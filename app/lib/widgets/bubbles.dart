@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show precisionErrorTolerance; // hitTest 夹紧用
+import 'package:flutter/foundation.dart'
+    show precisionErrorTolerance; // hitTest 夹紧用
 import 'package:flutter/rendering.dart'; // 折叠条胶囊绘制层(RenderBox 容器 mixin)
 import 'package:flutter/scheduler.dart' show Ticker; // 胶囊过渡自驱
 import 'package:flutter/services.dart';
@@ -17,10 +18,12 @@ import '../tokens.dart';
 import '../util.dart';
 import 'attach_button.dart';
 import 'code_block.dart';
+import 'dialogs.dart'; // showSheet:全屏查看本轮过程的底部抽屉
 import 'image_viewer.dart';
 import 'quotes.dart';
 import 'radial_menu.dart';
 import 'remote_image.dart';
+import 'run_anchor.dart';
 import 'typing.dart';
 
 part 'answer_block.dart';
@@ -32,6 +35,7 @@ part 'child_detail.dart';
 part 'child_detail_input.dart';
 part 'phase_row.dart';
 part 'run_clock.dart';
+part 'run_sheet.dart';
 part 'timeline.dart';
 part 'transcript_view.dart';
 

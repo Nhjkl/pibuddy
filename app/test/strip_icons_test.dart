@@ -418,17 +418,23 @@ void main() {
       find.descendant(of: strip(), matching: find.byType(FittedBox)),
       findsOneWidget,
     );
-    // 单行:所有 chip 图标同一顶线(缩放也按比例,顶线仍对齐)
+    // 单行:所有 chip 图标同一顶线(缩放也按比例,顶线仍对齐);
+    // ⤢ 在 FittedBox 外、不随 chips 缩放(窄屏故意不缩),不参与顶线断言
     final tops = tester
         .widgetList<Icon>(
           find.descendant(of: strip(), matching: find.byType(Icon)),
         )
+        .where((i) => i.icon != Icons.open_in_full)
         .map((i) => tester.getRect(find.byWidget(i)).top)
         .toList();
     expect(tops.length, greaterThan(4)); // ☁🧠曦✕💬+chevron 都在
     for (final t in tops) {
       expect((t - tops.first).abs(), lessThanOrEqualTo(1.0));
     }
+    expect(
+      tester.getRect(find.byIcon(Icons.open_in_full)).height,
+      15.0,
+    ); // ⤢ 不缩
   });
 
   // 轮内插话:时间轴内展示(✋ 节点+文本卡),不再是右侧用户气泡;
@@ -436,7 +442,9 @@ void main() {
   testWidgets('轮内插话进时间轴:插话行+文本卡,后续回复变「插话的回答」', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
-    final u = UserMsg('run')..ts = 1000..runOpen = true;
+    final u = UserMsg('run')
+      ..ts = 1000
+      ..runOpen = true;
     c.items.add(u);
     final a0 = AssistantMsg()
       ..thinking = 'x' * 25
@@ -477,7 +485,11 @@ void main() {
   testWidgets('未回显的插话:行头跟「待送达」tag', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
-    c.items.add(UserMsg('run')..ts = 1000..runOpen = true);
+    c.items.add(
+      UserMsg('run')
+        ..ts = 1000
+        ..runOpen = true,
+    );
     c.items.add(
       AssistantMsg()
         ..thinking = 'x' * 25
@@ -487,7 +499,10 @@ void main() {
         ..text = '第一段回复',
     );
     c.items.add(
-      UserMsg('进度?')..ts = 5000..steered = true..echoed = false,
+      UserMsg('进度?')
+        ..ts = 5000
+        ..steered = true
+        ..echoed = false,
     );
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
@@ -501,7 +516,11 @@ void main() {
   testWidgets('空闲时插话(前面没有轮):降级成普通用户气泡,不进时间轴', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
-    c.items.add(UserMsg('进度?')..ts = 1000..steered = true);
+    c.items.add(
+      UserMsg('进度?')
+        ..ts = 1000
+        ..steered = true,
+    );
     await tester.pumpWidget(
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
@@ -529,7 +548,11 @@ void main() {
         ..text = '第一段回复',
     );
     c.items.add(UserMsg('再跑')..ts = 5000);
-    c.items.add(UserMsg('进度?')..ts = 6000..steered = true);
+    c.items.add(
+      UserMsg('进度?')
+        ..ts = 6000
+        ..steered = true,
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

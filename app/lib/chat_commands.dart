@@ -645,16 +645,37 @@ TextFormField(
 
   void toggleRun(UserMsg m) {
     m.runOpen = !m.runOpen;
-    // 收起即清筛选:再展开是全部行,不残留上次类别
-    if (!m.runOpen) m.runFilter = null;
+    // 收起即清筛选并释放高度锁与量高残留:再展开是全部行,面板回自然高度
+    if (!m.runOpen) {
+      m.runFilter = null;
+      strips[m]?.lockH = null;
+      strips[m]?.panelH = null;
+      // 收起后不再有展开条:hold 随之释放,否则收起是 no-op 滚动、
+      // 没有滚动事件重估贴底,置底按钮会一直挂着
+      if (!strips.keys.any((u) => u.runOpen)) stickHold = false;
+    } else {
+      // 流式中打开过程面板:暂停贴底,手动回底才恢复
+      stickHold = true;
+    }
     _notify();
   }
 
   /// chip 筛选:cat 为 null 或与当前相同 → 清除;否则设为 cat 并保证展开
   /// (点 chip 时若该轮收着 → 展开;点「显示全部」走 setRunFilter(m, null))
   void setRunFilter(UserMsg m, String? cat) {
+    final wasOpen = m.runOpen;
     m.runFilter = (cat != null && m.runFilter != cat) ? cat : null;
     m.runOpen = true;
+    // 筛选期间暂停贴底;仅当面板本来就开着才锁当前高度,行数骤减不塌陷:
+    // 折叠态点 chip 不能锁收起前残留的 panelH(只赋不清),否则预留几百 px 空白
+    // (清筛选不释放锁,收起才释放;panelH 还没量到就不锁,等下次)
+    stickHold = true;
+    // 展开态切筛选:锁重设为切换时实测高(panelH 已由 _tapChip 现量);
+    // 用赋值而非 ??=——首个锁之后每次切换高度都在变,首锁优先会让行数
+    // 骤减时面板塌回旧锁高。panelH 还没量到就不锁,等下次
+    if (wasOpen && strips[m]?.panelH != null) {
+      strips[m]?.lockH = strips[m]?.panelH;
+    }
     _notify();
   }
 

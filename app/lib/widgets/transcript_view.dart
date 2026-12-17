@@ -98,7 +98,13 @@ class _TranscriptViewState extends State<TranscriptView> {
   /// 把当时的插值色烘进去,之后亮度不再变 → 指纹稳定 → 后续帧全被短路,
   /// 气泡永久停在半深半浅的中间色(真机 60/120fps 必现;主题动画归零则无中间帧)。
   Widget _buildBlockCached(BuildContext context, _Block b, int themeHash) {
-    final fp = Object.hash(b.fingerprint, themeHash);
+    // 时间轴块混入高度锁实时值:锁挂/摘(首次筛选、收起)要重建块,
+    // ConstrainedBox 才能跟上;其余块无此量,hash 同值短路不受影响
+    var lockFp = 0;
+    if (b is _TimelineBlock && b.user != null) {
+      lockFp = (c.strips[b.user!]?.lockH).hashCode;
+    }
+    final fp = Object.hash(b.fingerprint, themeHash, lockFp);
     final hit = _wCache[b.key];
     if (hit != null && hit.key == fp) return hit.value;
     final w = _buildBlock(context, b);
@@ -310,7 +316,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       );
     }
     if (b is _TimelineBlock) {
-      return _timeline(
+      Widget tl = _timeline(
         context,
         b.turns,
         bubble: b.bubble,
@@ -318,6 +324,20 @@ class _TranscriptViewState extends State<TranscriptView> {
         filter: b.filter,
         steers: b.steers,
       );
+      final a = b.user == null ? null : c.strips[b.user!];
+      if (a != null) {
+        // 筛选期间锁高:行数骤减面板不塌陷(下方留白不裁切、不内滚),
+        // 行数更多时自然长高;panelKey 量出的高度驱动收起原位换算与锁高
+        final lock = a.lockH;
+        if (lock != null) {
+          tl = ConstrainedBox(
+            constraints: BoxConstraints(minHeight: lock),
+            child: Align(alignment: Alignment.topCenter, child: tl),
+          );
+        }
+        tl = KeyedSubtree(key: a.panelKey, child: tl);
+      }
+      return tl;
     }
     if (b is _TurnBlock) {
       return _assistantTurn(context, b.m, held: b.held, note: b.note);

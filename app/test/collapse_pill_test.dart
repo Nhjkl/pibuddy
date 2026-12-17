@@ -5,7 +5,7 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 
 void main() {
-  testWidgets('有展开的折叠条即浮出收起胶囊(与滚动无关),点击折叠并滚回', (tester) async {
+  testWidgets('有展开的折叠条即浮出收起胶囊(与滚动无关),点击折叠且条原位不动', (tester) async {
     final c = ChatController();
     final scroll = ScrollController();
     addTearDown(c.dispose);
@@ -54,12 +54,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(pillOpacity(), 1);
 
-    // 点击:收起展开态并滚回折叠条,胶囊消失
+    // 点击:收起展开态,折叠条停在原视口位置不动,胶囊消失
+    final stripRect = tester.getRect(find.byKey(key));
     await tester.tap(find.text('收起中间过程'));
     await tester.pumpAndSettle();
     expect(u.runOpen, false);
     expect(pillOpacity(), 0);
-    expect(scroll.offset, lessThan(60));
+    expect(scroll.offset, 0); // 无滚动:视口停在原地
+    expect(tester.getRect(find.byKey(key)), stripRect);
   });
 
   testWidgets('新会话清空后列表切空态(scroll 已卸载),胶囊照常消失', (tester) async {

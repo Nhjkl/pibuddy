@@ -38,8 +38,11 @@ part 'chat_events.dart';
 /// 折叠条锚点:列表坐标系里的位置(列表懒加载,滑远后元素卸载,靠缓存值判断)
 class RunStripAnchor {
   final GlobalKey key = GlobalKey();
+  final GlobalKey panelKey = GlobalKey(); // 时间轴面板盒:量面板高度用
   double? top; // 折叠条顶部在列表内容中的位置(scroll.pixels 同系)
   double height = 40;
+  double? panelH; // 时间轴面板当前高度(帧后量测):收起原位换算与筛选锁高用
+  double? lockH; // 筛选期间锁定的面板高度(null=不锁):行数骤减面板不塌陷
 }
 
 class ChatController extends ChangeNotifier {
@@ -90,6 +93,7 @@ class ChatController extends ChangeNotifier {
   /// 同一个 List,UI 与测试可直接改)
   List<String> get pendingQ => transcript.pendingQ;
   final Map<UserMsg, RunStripAnchor> strips = {}; // 折叠条定位:缓存列表坐标,滑远卸载后仍可判断
+  bool stickHold = false; // 流式中打开过程面板/筛选 = 暂停贴底,手动回底才恢复
   List<Map<String, String>> models = []; // {id, name, provider}
   final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
   String? curModel; // active session's model
@@ -274,6 +278,7 @@ class ChatController extends ChangeNotifier {
   void _clearTranscript() {
     transcript.clear();
     strips.clear();
+    stickHold = false; // 不变量:无 strips 即无 hold,新会话从贴底状态起步
     pendingReq = null; // 决策卡属于会话,切走即清(重进由快照 pendingUi 恢复)
     pendingReqLive = false;
     pendingReqHeld = false;

@@ -1,0 +1,221 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/widgets/bubbles.dart';
+
+void main() {
+  // 两轮收敛运行:轮0 思考+2 普通工具+中间文本,轮1 思考+子代理工具+最终答案
+  // (答案气泡展示轮)→ 抽屉时间轴行数 = 4+2 = 6;耗时 = 17000-1000 = 16s
+  (ChatController, UserMsg) buildItems() {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    final u = UserMsg('run')..ts = 1000;
+    c.items.add(u);
+    final a0 = AssistantMsg(ts: 9000)
+      ..thinking = 'x' * 25
+      ..thinkSegs = 2
+      ..streaming = false
+      ..text = '中间轮文本';
+    a0.tools.addAll([
+      ToolItem(id: 'b0', name: 'bash', title: 'ls')..running = false,
+      ToolItem(id: 'r0', name: 'read')..running = false,
+    ]);
+    final a1 = AssistantMsg(ts: 17000)
+      ..thinking = 'y' * 20
+      ..thinkSegs = 1
+      ..streaming = false
+      ..text = '最终答案';
+    final child = ToolItem(id: 's0', name: 'task');
+    child.children.add(ChildRun(runId: 'cr0', agent: 'scout', task: '查一查'));
+    a1.tools.add(child);
+    c.items.addAll([a0, a1]);
+    return (c, u);
+  }
+
+  testWidgets('S1:⤢ 开抽屉;抽屉内筛选只作用抽屉,列表 runFilter/滚动不动', (tester) async {
+    final (c, u) = buildItems();
+    // 答案气泡有常驻动画(repeat),全程不能用 pumpAndSettle
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    double offset() => tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .pixels;
+    expect(offset(), 0.0);
+    expect(u.runFilter, isNull);
+    expect(u.runOpen, isFalse);
+
+    // ⤢ 常驻出现;点击开抽屉
+    expect(find.byTooltip('全屏查看本轮过程'), findsOneWidget);
+    await tester.tap(find.byTooltip('全屏查看本轮过程'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // 弹层入场动画
+    Finder sheet() =>
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_RunSheet');
+    expect(sheet(), findsOneWidget);
+    expect(find.text('本轮过程'), findsOneWidget);
+    expect(find.text('6 行'), findsOneWidget);
+    // 抽屉标题复用条的耗时逻辑:条尾注 + 抽屉标题各一份 16s
+    expect(find.text('16s'), findsNWidgets(2));
+    expect(
+      find.byIcon(Icons.groups),
+      findsNWidgets(3),
+    ); // 条 chip + 抽屉 chip + 抽屉时间轴子代理行
+
+    // 抽屉内点 👥:只筛抽屉;列表 runFilter/runOpen/滚动一概不动
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.descendant(
+              of: sheet(),
+              matching: find.byIcon(Icons.groups),
+            ),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    await tester.pump(const Duration(milliseconds: 300)); // chip 选中色过渡
+    expect(u.runFilter, isNull);
+    expect(u.runOpen, isFalse);
+    expect(find.textContaining('仅显示'), findsOneWidget);
+    expect(find.text('1 行'), findsOneWidget);
+    expect(offset(), 0.0);
+
+    // 「显示全部」清抽屉自己的筛选(不走 setRunFilter)
+    await tester.tap(find.text('显示全部'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(u.runFilter, isNull);
+    expect(find.text('6 行'), findsOneWidget);
+    expect(find.textContaining('仅显示'), findsNothing);
+
+    // ✕ 关闭:抽屉消失,列表位置原样
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // 弹层退场动画
+    expect(sheet(), findsNothing);
+    expect(find.text('本轮过程'), findsNothing);
+    expect(u.runFilter, isNull);
+    expect(offset(), 0.0);
+  });
+
+  testWidgets('S2:流式中打开抽屉,新工具行实时出现,行数徽标跟着涨', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.busy = true;
+    final u = UserMsg('q')..ts = 1000;
+    c.items.add(u);
+    final a = AssistantMsg(ts: 2000)
+      ..thinking = 'abc'
+      ..thinkSegs = 1;
+    a.tools.add(ToolItem(id: 'x1', name: 'write')..running = true);
+    c.items.add(a);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('全屏查看本轮过程'), findsOneWidget);
+    await tester.tap(find.byTooltip('全屏查看本轮过程'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('2 行'), findsOneWidget); // 思考行 + 工具行
+    // 流式追加一个工具:ListenableBuilder 实时重绘,行数 2→3,新行标题出现
+    a.tools.add(ToolItem(id: 'x2', name: 'bash', title: '工具2')..running = true);
+    c.refresh();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('3 行'), findsOneWidget);
+    expect(find.textContaining('工具2'), findsOneWidget);
+  });
+
+  testWidgets('S3:等待接口的空条(无 turns)不出 ⤢', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.busy = true;
+    c.items.add(UserMsg('q'));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('全屏查看本轮过程'), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsOneWidget); // 条本体在
+  });
+
+  testWidgets('S4:⤢ 在 FittedBox 外:窄屏 chips 先缩、⤢ 不缩,条高不变', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(500, 844); // chips 需 ~317px,500 宽时不缩
+    addTearDown(tester.view.reset);
+    final (c, _) = buildItems();
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    double iconH(IconData i) => tester.getRect(find.byIcon(i)).height;
+    double stripH() => tester
+        .getRect(
+          find
+              .ancestor(
+                of: find.byIcon(Icons.expand_more),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .height;
+    expect(iconH(Icons.cloud_outlined), 13.0); // 宽屏不缩(_Breath 静态 13px)
+    expect(iconH(Icons.open_in_full), 15.0);
+    final hWide = stripH();
+
+    tester.view.physicalSize = const Size(320, 844);
+    await tester.pump();
+    expect(iconH(Icons.cloud_outlined), lessThan(13.0)); // chips 等比缩小
+    expect(iconH(Icons.open_in_full), 15.0); // ⤢ 不缩
+    expect(stripH(), hWide); // 条高不变
+  });
+
+  testWidgets('S5:抽屉开着时落新轮次行数实时涨;busy 翻 false 后活表停走', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.busy = true;
+    final u = UserMsg('q')..ts = 1000;
+    c.items.add(u);
+    final a = AssistantMsg(ts: 2000)
+      ..thinking = 'abc'
+      ..thinkSegs = 1;
+    c.items.add(a);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('全屏查看本轮过程'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('1 行'), findsOneWidget); // 只有思考行
+
+    // 抽屉开着时跑完一轮并落新轮:时间轴不得冻结在点击时刻的 turns
+    final a2 = AssistantMsg(ts: 3000)
+      ..thinking = 'def'
+      ..thinkSegs = 1
+      ..text = '新轮答案。';
+    c.items.add(a2);
+    c.refresh();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('3 行'), findsOneWidget); // 新轮的思考行+文本行进时间轴
+    // busy 中:条尾注 + 抽屉标题各一份活表(_RunClock)
+    expect(
+      find.byWidgetPredicate((w) => w.runtimeType.toString() == '_RunClock'),
+      findsNWidgets(2),
+    );
+
+    // busy 翻 false:活表换成静态耗时,末轮文本行归答案气泡
+    c.busy = false;
+    c.refresh();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byWidgetPredicate((w) => w.runtimeType.toString() == '_RunClock'),
+      findsNothing,
+    );
+    expect(find.text('2s'), findsNWidgets(2)); // 3000-1000=2s,条+抽屉各一份
+    expect(find.text('2 行'), findsOneWidget); // 末轮文本行归气泡后剩 2 行
+  });
+}

@@ -13,6 +13,7 @@ import '../widget_sync.dart';
 import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
+import 'run_anchor.dart';
 import 'workspace_tree_sheet.dart';
 import 'settings_screen.dart';
 
@@ -47,6 +48,8 @@ class _ChatScreenState extends State<ChatScreen>
     scroll.addListener(() {
       if (!scroll.hasClients || _chaseJumping) return; // 程序化跳跃期间不重算贴底
       final pinned = _pinned();
+      // 手动回底(或任何落到底部的滚动)都恢复贴底:开面板/筛选的 hold 解除
+      if (pinned) c.stickHold = false;
       if (pinned != stick) setState(() => stick = pinned);
     });
     if (!ChatController.demo) ErrorLog.init();
@@ -74,11 +77,18 @@ class _ChatScreenState extends State<ChatScreen>
     if (c.items.length != _lastItemCount) {
       _lastItemCount = c.items.length;
       if (c.items.isNotEmpty && c.items.last is UserMsg) {
+        c.stickHold = false;
         if (!stick) {
           setState(() {}); // FAB/TranscriptView 参数跟随,平时 stick 已是 true 不用重建
         }
         stick = true;
       }
+    }
+    // 流式中打开过程面板/筛选 = 暂停贴底:关掉 stick 门(置底按钮出现、
+    // 打字机增长不拉底)并跳过帧后追逐;上面两个强制落底分支或手动回底才恢复
+    if (c.stickHold) {
+      if (stick) setState(() => stick = false);
+      return;
     }
     // 结构签名门控:每条 SSE 通知不全页 setState(否则 AppBar/输入栏/整个 body 逐帧重建);
     // 流式增量由 TranscriptView(自订阅)与 InputBar(ListenableBuilder)各自重建,
@@ -166,9 +176,21 @@ class _ChatScreenState extends State<ChatScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           !scroll.hasClients ||
-          !stick ||
           _dragging ||
           _chase != null) {
+        return;
+      }
+      if (!stick) {
+        // hold 期间(流式中开面板/筛选)不得经帧后重估恢复贴底:矮面板把距底
+        // 抖进 60px 内时 _pinned() 为真,这里若清 hold,下一条流式增量就把刚
+        // 展开的面板拽出视口;hold 只能由滚动监听里的真实回底事件解除。程序化
+        // 收起不置 hold,不受此拦
+        if (c.stickHold) return;
+        // 布局后重估:程序化开合(如收起折叠条)把位置抖回贴底时恢复贴底门;
+        // 监听器里的 pinned 是跳跃时用旧 max 算的,不作数
+        if (!_pinned()) return;
+        c.stickHold = false;
+        setState(() => stick = true);
         return;
       }
       final max = scroll.position.maxScrollExtent;
@@ -232,6 +254,7 @@ class _ChatScreenState extends State<ChatScreen>
   void _toBottom() {
     if (!scroll.hasClients) return;
     _cancelChase();
+    c.stickHold = false;
     setState(() => stick = true);
     _startChase();
   }
@@ -500,13 +523,15 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
                 ?.localToGlobal(Offset.zero)
                 .dy ??
             0.0;
-        for (final a in widget.c.strips.values) {
+        for (final u in widget.c.strips.keys) {
+          final a = widget.c.strips[u]!;
           final b = a.key.currentContext?.findRenderObject() as RenderBox?;
           if (b == null || !b.attached || !b.hasSize) continue;
-          a.top =
-              widget.scroll.position.pixels -
+          a.top = widget.scroll.position.pixels +
               (b.localToGlobal(Offset.zero).dy - vpTop);
           a.height = b.size.height;
+          // 时间轴面板盒高度:收起原位换算与筛选高度锁定都吃这个值
+          RunAnchor.measurePanel(widget.c, u);
         }
       }
       final v = _shouldShow;
@@ -515,32 +540,12 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
   }
 
   void _collapse() {
-    // 离视口最近的那条(列表坐标 bottom 最大),收起后滚回它;top 缺省按 0 兜底
-    MapEntry<UserMsg, RunStripAnchor>? target;
-    var best = -double.infinity;
-    for (final e in widget.c.strips.entries) {
-      if (!e.key.runOpen) continue;
-      final bottom = (e.value.top ?? 0.0) + e.value.height;
-      if (bottom > best) {
-        best = bottom;
-        target = e;
-      }
-    }
-    if (target == null) return;
-    for (final u in widget.c.strips.keys.where((u) => u.runOpen).toList()) {
-      widget.c.toggleRun(u);
-    }
-    final t = target.value.top ?? 0.0; // 折叠不改变其列表坐标
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.scroll.hasClients) return;
-      final off = t.clamp(0.0, widget.scroll.position.maxScrollExtent);
-      // 无障碍:减少动画时直接定位
-      if (reduceMotion(context)) {
-        widget.scroll.jumpTo(off);
-        return;
-      }
-      widget.scroll.animateTo(off, duration: T.durBase, curve: T.curve);
-    });
+    // 收起全部展开条,离视口最近的那条钉在原视口位置(同步换算,一次 jumpTo)
+    RunAnchor.close(
+      context,
+      widget.c,
+      pos: widget.scroll.hasClients ? widget.scroll.position : null,
+    );
   }
 
   @override
