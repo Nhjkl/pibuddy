@@ -20,7 +20,7 @@ import { modelId } from "./sessions.mjs";
 const MAX_PARALLEL = 8; // 一次调用最多并行子代理数
 const MAX_CONCURRENCY = 4; // 实际同时跑的上限
 export const RESULT_CAP = 50_000; // 回给父模型的合并文本上限
-const EVENT_TEXT_CAP = 4_000; // 轨迹单行文本上限
+export const EVENT_TEXT_CAP = 4_000; // 轨迹单行文本上限
 export const EVENT_TOOL_CAP = 2_000; // 轨迹里单个工具的参数/结果文本上限(整条轨迹随父会话 toolResult details 落盘)
 const MAX_EVENTS = 400; // 轨迹行数上限(子会话可能跑很久)
 const UPDATE_MS = 1_000; // child_update 节流
@@ -64,6 +64,16 @@ export function assistantParts(message) {
   const blocks = Array.isArray(message?.content) ? message.content : [];
   const thinking = blocks.filter((b) => b?.type === "thinking").map((b) => b.thinking ?? "").join("");
   return { text: extractText(message?.content).trim(), thinking };
+}
+
+// assistant 正文落轨迹行;插话已送达(run.steerAnswerDue)时这条 reply 带 steer:true,客户端据此把
+// 该行渲染成「插话的回答」而不是普通回复。一条插话最多标一条回复,标记即清——
+// 两条插话被同一轮回答合并只标一次,可接受;轨迹满时行照丢、标记照清。lastText 照旧更新。
+export function applyReply(run, text) {
+  run.lastText = text;
+  const line = { kind: "reply", text: cap(text), ...(run.steerAnswerDue ? { steer: true } : {}) };
+  run.steerAnswerDue = false;
+  if (run.events.length < MAX_EVENTS) run.events.push(line);
 }
 
 // ---------- 终稿汇总(runChild 与测试共用) ----------
@@ -253,7 +263,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
     const run = {
       runId, callId: callId ?? null, sessionId, agent: meta.name, task, status: "running",
       steps: 0, elapsedMs: 0, startedAt, curTool: "", curTitle: "", lastText: "",
-      result: "", error: "", events: [], notes: [], session: null,
+      result: "", error: "", events: [], notes: [], steerAnswerDue: false, session: null,
     };
     runs.set(runId, run);
     const argsById = new Map(); // toolCallId -> start 事件的 args(end 事件没有,记 preview 时补回)
@@ -312,10 +322,14 @@ export function createSubagentRuntime({ getModelRuntime }) {
           const { text, thinking } = assistantParts(event.message);
           if (thinking && run.events.length < MAX_EVENTS) run.events.push({ kind: "think", text: cap(thinking) });
           if (text) {
-            run.lastText = text;
-            if (run.events.length < MAX_EVENTS) run.events.push({ kind: "reply", text: cap(text) });
+            applyReply(run, text);
             sendUpdate();
           }
+        } else if (event.type === "message_end" && event.message?.role === "user") {
+          // steering 消息真正交付时 SDK 才发这条 user message_end(入队时不发),所以标记点是
+          // 「已送达」而不是「已发送」——在途模型调用产出的那条回复不会被误标;
+          // 置位由 applyReply 消费:下一条 assistant 正文带 steer:true,再往后不带
+          run.steerAnswerDue = true;
         } else if (event.type === "agent_settled") {
           settledAborted = event.aborted === true;
         }

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText } from "../subagents.mjs";
+import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, applyReply, EVENT_TEXT_CAP, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText } from "../subagents.mjs";
 import { simplifyMessage, toolTitle } from "../messages.mjs";
 import { createSessionCore } from "../sessions.mjs";
 import { createSessionRoutes } from "../session_routes.mjs";
@@ -326,6 +326,31 @@ test("tool_result 钩子:含失败/中止 run 时返回 { isError: true },正常
 });
 
 // ---- 插话(steer) ----
+// ---- 插话标记(applyReply):runChild 需真 SDK session,无 fake 基建 → 抽纯函数单测标记变换 ----
+test("applyReply: 插话已送达后下一条 reply 带 steer:true,标记即清,再下一条不带", () => {
+  const run = { lastText: "", events: [], steerAnswerDue: false };
+  applyReply(run, "第一步产出"); // 无插话:不带标记
+  assert.deepEqual(run.events, [{ kind: "reply", text: "第一步产出" }]);
+  run.steerAnswerDue = true; // 模拟 message_end(role=user) 分支的置位(SDK 送达 steering 消息时才发)
+  applyReply(run, "回答插话");
+  assert.deepEqual(run.events[1], { kind: "reply", text: "回答插话", steer: true });
+  assert.equal(run.steerAnswerDue, false, "标记一次性:落行即清");
+  applyReply(run, "继续原任务");
+  assert.deepEqual(run.events[2], { kind: "reply", text: "继续原任务" });
+  assert.equal(run.lastText, "继续原任务");
+});
+
+test("applyReply: 两条插话被同一轮回答只标一次;超长文本照常截断", () => {
+  const long = "字".repeat(EVENT_TEXT_CAP + 10);
+  const run = { lastText: "", events: [], steerAnswerDue: true };
+  applyReply(run, "唯一一轮回答"); // 消费标记
+  applyReply(run, long); // steerAnswerDue 已清 → 不标
+  assert.deepEqual(run.events, [
+    { kind: "reply", text: "唯一一轮回答", steer: true },
+    { kind: "reply", text: "字".repeat(EVENT_TEXT_CAP) + "…" },
+  ]);
+});
+
 test("steerFrame: 含原文、以 [ 开头、原文在末尾", () => {
   const f = steerFrame("进度如何?");
   assert.ok(f.startsWith("[用户中途插话 · 不是新任务]"));

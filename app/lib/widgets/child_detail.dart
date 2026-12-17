@@ -20,6 +20,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   int _failStreak = 0; // 连续拉取失败计数,到 5 停轮询(服务重启/会话被删后别空打到 pop)
   Timer? _poll;
   final Set<int> _open = {}; // 轨线里展开的长文本行
+  // 已默认展开过的插话回答行,键 "runId:索引":手动收起后轮询快照不再强开;
+  // 带 runId 避免并行页签同索引行互相吞(切换页签只清 _open,不清这里)
+  final Set<String> _steerSeen = {};
   final TextEditingController _steerCtrl = TextEditingController(); // 插话输入
   bool _sending = false; // 插话请求在途:输入栏按钮与快捷 chip 禁用(并行 run 切换 chips 不禁)
   int _steerGen = 0; // 插话发送成功 ++:发送前已发出、尚未回来的轮询快照据此作废(见 _fetch)
@@ -62,7 +65,21 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
         return;
       }
       _failStreak = 0;
-      setState(() => _snap = snap);
+      // 插话的回答行默认展开一次:首见索引记入 _steerSeen 并展开(在
+      // setState 前收集,用户手动收起后靠 _steerSeen 挡回轮询快照)
+      final runId = (snap['runId'] ?? '') as String;
+      final evts = (snap['events'] ?? const []) as List;
+      final steerFirstSeen = <int>{};
+      for (var i = 0; i < evts.length; i++) {
+        final ev = evts[i];
+        if (ev is Map && ev['steer'] == true && _steerSeen.add('$runId:$i')) {
+          steerFirstSeen.add(i);
+        }
+      }
+      setState(() {
+        _snap = snap;
+        _open.addAll(steerFirstSeen);
+      });
       if ((snap['status'] ?? '') == 'running') {
         _poll ??= Timer.periodic(const Duration(seconds: 2), (_) => _fetch());
       } else {
@@ -495,7 +512,8 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   ) {
     return switch ((e['kind'] ?? '') as String) {
       'tool' => _toolRow(e, i, cs, p),
-      'reply' => _replyRow(e, i, cs),
+      'reply' =>
+          e['steer'] == true ? _steerAnswerRow(e, i, cs) : _replyRow(e, i, cs),
       'think' => _thinkRow(e, i, cs, p),
       'user' => _userSteerRow(e, cs, waiting: waitingSteers.contains(i)),
       _ => null,
@@ -636,19 +654,85 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             onToggle: () =>
                 setState(() => openNow ? _open.remove(i) : _open.add(i)),
           ),
-          if (openNow)
-            // 长按正文复制,对齐主聊天 _tlText
-            GestureDetector(
-              onLongPress: () => copyText(context, text),
-              child: _foldBody(
-                color: cs.tertiary.withValues(alpha: 0.10),
-                child: _MemoMarkdown(
-                  data: text,
-                  sheet: _tlSheet(context, cs),
-                  onTapLink: (href) => _openLink(context, href),
-                ),
+          if (openNow) _replyBody(text, cs),
+        ],
+      ),
+    );
+  }
+
+  /// 回复正文(展开态):淡底 markdown 内滚,长按复制(对齐主聊天 _tlText);
+  /// 插话的回答行同款共用
+  Widget _replyBody(String text, ColorScheme cs) => GestureDetector(
+    onLongPress: () => copyText(context, text),
+    child: _foldBody(
+      color: cs.tertiary.withValues(alpha: 0.10),
+      child: _MemoMarkdown(
+        data: text,
+        sheet: _tlSheet(context, cs),
+        onTapLink: (href) => _openLink(context, href),
+      ),
+    ),
+  );
+
+  /// 插话的回答行:节点图标与插话行同款(front_hand);轮询快照首见时默认
+  /// 展开一次(见 _fetch),手动收起不再强开。行头 = 「插话的回答」+ 首句
+  /// 预览(首个换行前的文字,超 40 字截断),正文与普通回复行同款
+  (Widget, Widget) _steerAnswerRow(
+    Map<String, dynamic> e,
+    int i,
+    ColorScheme cs,
+  ) {
+    final text = (e['text'] ?? '') as String;
+    final firstLine = text.split('\n').first;
+    final preview = firstLine.length > 40
+        ? '${firstLine.substring(0, 40)}…'
+        : firstLine;
+    final openNow = _open.contains(i);
+    return (
+      _tlNode(Icons.front_hand_outlined, cs.primary),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () =>
+                setState(() => openNow ? _open.remove(i) : _open.add(i)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Text(
+                    '插话的回答',
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      height: 1.3,
+                      color: cs.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      preview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: T.fsLabel,
+                        height: 1.3,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    openNow ? Icons.expand_less : Icons.expand_more,
+                    size: 15,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ],
               ),
             ),
+          ),
+          if (openNow) _replyBody(text, cs),
         ],
       ),
     );

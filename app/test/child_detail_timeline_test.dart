@@ -573,4 +573,91 @@ void main() {
     expect(find.textContaining('1 条插话'), findsOneWidget);
     await unmount(t);
   });
+
+  testWidgets('插话的回答行:默认展开,头带 label + 首句预览(超 40 字截断)', (
+    t,
+  ) async {
+    final snap = snapOf(
+      result: 'ok',
+      events: [
+        {'kind': 'user', 'text': '重点看 tokens.dart'},
+        {
+          'kind': 'reply', 'steer': true,
+          'text': '这是首句预览\n\n第二段只有展开才可见',
+        },
+        {'kind': 'reply', 'steer': true, 'text': '好' * 60},
+      ],
+    );
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snap;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool.children.add(runOf('completed'));
+    await mount(t, c, tool);
+
+    // 行计数当普通 reply 计;节点图标:插话行 + 2 条回答行同款 front_hand
+    expect(find.text('过程 · 3'), findsOneWidget);
+    expect(find.byIcon(Icons.front_hand_outlined), findsNWidgets(3));
+    // 默认展开:正文可见(第二段只在展开态渲染);首句预览在行头
+    expect(find.textContaining('第二段只有展开才可见'), findsOneWidget);
+    expect(find.text('这是首句预览'), findsWidgets);
+    // 长首句截断为 40 字 + …
+    expect(find.text('${'好' * 40}…'), findsOneWidget);
+    await unmount(t);
+  });
+
+  testWidgets('普通 reply 行:无「插话的回答」label,仍默认折叠', (t) async {
+    final snap = snapOf(
+      result: 'ok',
+      events: [
+        {'kind': 'reply', 'text': '普通回复'},
+        {'kind': 'reply', 'steer': false, 'text': '显式 false 也不算'},
+      ],
+    );
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snap;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool.children.add(runOf('completed'));
+    await mount(t, c, tool);
+
+    expect(find.text('插话的回答'), findsNothing);
+    expect(find.text('回复 · 4字'), findsOneWidget);
+    expect(find.text('回复 · 12字'), findsOneWidget);
+    // 折叠态正文不可见
+    expect(find.textContaining('普通回复'), findsNothing);
+    expect(find.textContaining('显式 false'), findsNothing);
+    await unmount(t);
+  });
+
+  testWidgets('手动收起后,下一轮轮询快照不再强开插话的回答行', (t) async {
+    final snap = snapOf(
+      status: 'running', // 起 2s 轮询,收起后等下一轮快照
+      result: '进行中',
+      events: [
+        {'kind': 'user', 'text': '插话'},
+        {'kind': 'reply', 'steer': true, 'text': '回答首句\n\n回答第二段'},
+      ],
+    );
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snap;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent');
+    tool.children.add(runOf('running'));
+    await mount(t, c, tool);
+
+    expect(find.textContaining('回答第二段'), findsOneWidget); // 默认展开
+    await t.tap(find.text('插话的回答'));
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('回答第二段'), findsNothing); // 已收起
+    // events 不变的下一轮轮询快照:不得重新展开
+    await t.pump(const Duration(seconds: 2)); // 触发周期轮询
+    await t.pump(); // 快照落地
+    expect(find.text('插话的回答'), findsOneWidget);
+    expect(find.textContaining('回答第二段'), findsNothing);
+    await unmount(t);
+  });
 }

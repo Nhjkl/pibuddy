@@ -56,7 +56,7 @@ E2E 浏览器测试默认不做,只在用户明确要求时才做。
 - 滚动/布局几何判断必须在 `addPostFrameCallback` 里做(回调时 localToGlobal 是旧几何)
 - ListView 懒加载:滑出视口的元素会卸载,GlobalKey.currentContext 为 null;跨滚动位置定位用缓存的列表坐标(chat_controller.dart 的 `RunStripAnchor`)
 - 服务器 token/端口等敏感值不要写进客户端仓库新文件;token 的来源是 systemd 单元环境
-- **不要重启 pibuddy 服务**:AI session 本身就跑在这个进程里,`systemctl restart pibuddy` 会杀掉当前会话;服务端改动用 `PIBUDDY_PORT=8799 PIBUDDY_TOKEN=x node index.mjs` 另起实例验证,下次用户自己重启时生效
+- **不要重启 pibuddy 服务**:AI session 本身就跑在这个进程里,`systemctl restart pibuddy` 会杀掉当前会话;服务端改动用 `PIBUDDY_PORT=8799 PIBUDDY_TOKEN=x node index.mjs` 另起实例验证,下次用户自己重启时生效。另起实例用完**按 PID kill**;禁止 `pkill -f 'node index.mjs'` 这类模式杀——它同样匹配 8788 的服务进程,会触发 systemd 重启并打断当前会话(也杀掉跑脚本的 bash 自己)
 
 ## 测试技巧
 
