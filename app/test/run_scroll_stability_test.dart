@@ -487,7 +487,11 @@ void main() {
     } // 贴底(stick 初始即 true);多轮迭代收敛懒列表估算,保证条已构建
     final u = c.strips.keys.first;
     final y0 = _stripVpY(st, u);
-    expect(y0, greaterThan(223)); // 前提:条在视口下部 40%(372×0.6≈223,reveal 才会滚)
+    // 前提:reveal 会触发(run_anchor 只跳过视口上部 40%);边距调整后条变高,
+    // 阈值跟生产门走不写死
+    final vp = st.scroll.position.context.storageContext.findRenderObject()
+        as RenderBox;
+    expect(y0, greaterThan(vp.size.height * 0.4));
     expect(st.stick, true);
 
     await _tapStripOf(tester, c, u); // 展开:滚动换算发生在布局后的帧
