@@ -419,12 +419,12 @@ void main() {
       findsOneWidget,
     );
     // 单行:所有 chip 图标同一顶线(缩放也按比例,顶线仍对齐);
-    // ⤢ 在 FittedBox 外、不随 chips 缩放(窄屏故意不缩),不参与顶线断言
+    // 入口在 FittedBox 外、不随 chips 缩放(窄屏故意不缩),不参与顶线断言
     final tops = tester
         .widgetList<Icon>(
           find.descendant(of: strip(), matching: find.byType(Icon)),
         )
-        .where((i) => i.icon != Icons.open_in_full)
+        .where((i) => i.icon != Icons.chevron_right)
         .map((i) => tester.getRect(find.byWidget(i)).top)
         .toList();
     expect(tops.length, greaterThan(4)); // ☁🧠曦✕💬+chevron 都在
@@ -432,9 +432,9 @@ void main() {
       expect((t - tops.first).abs(), lessThanOrEqualTo(1.0));
     }
     expect(
-      tester.getRect(find.byIcon(Icons.open_in_full)).height,
-      15.0,
-    ); // ⤢ 不缩
+      tester.getRect(find.byIcon(Icons.chevron_right)).height,
+      16.0,
+    ); // 入口不缩
   });
 
   // 轮内插话:时间轴内展示(✋ 节点+文本卡),不再是右侧用户气泡;

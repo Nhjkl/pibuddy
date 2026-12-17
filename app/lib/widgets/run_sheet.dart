@@ -1,10 +1,10 @@
-// 「本轮过程」全屏抽屉(C 形态):折叠条 ⤢ 的落点,与原地展开形态并存。
+// 「本轮过程」全屏抽屉(C 形态):折叠条披露符「耗时 ›」的落点,与原地展开形态并存。
 // 条与抽屉共用 chips/耗时构造(_runChips/_runTailInfo),计数不漂移;
 // 抽屉自持筛选(_filter),列表的 runFilter/runOpen/滚动位置一概不碰
 part of 'bubbles.dart';
 
 /// 原地时间轴的绑定入口:_timeline 是 _TranscriptViewState 的扩展方法,抽屉
-/// 不依赖扩展接收者,由 ⤢ 点击处捕获后传入。turns/steers/live 由抽屉 build 时
+/// 不依赖扩展接收者,由入口点击处捕获后传入。turns/steers/live 由抽屉 build 时
 /// 从控制器现算好再传:抽屉持有的是活数据,不吃打开时刻的旧列表
 typedef RunTimelineBuilder = Widget Function(
   BuildContext context, {
@@ -534,6 +534,58 @@ _runChips(
       ? Text(dur, style: style)
       : null;
   return (dur: dur, tail: tail);
+}
+
+/// 折叠条右端的「全屏查看本轮过程」披露符:耗时(文本/活时钟)+ chevron 组成
+/// 一个可点区域,点开底部抽屉(条左端/抽屉 chip 同款 onSurfaceVariant,与文字
+/// 上下居中对齐)。条自身的 InkWell 是原地开合,内层 InkWell 在手势竞技场更内
+/// 层自然胜出。热区撑到 chips 行高(32)与 44 宽:文字/箭头都小于热区,内容居
+/// 中、视觉尺寸不变,只扩大命中范围;波纹裁在 8 圆角内,贴右的文本组不是圆形
+/// 按钮
+///
+/// 仅在条上组装(tail/dur 由调用方从 _runTailInfo 取),不反向改共用尾注
+class _DurEntry extends StatelessWidget {
+  const _DurEntry({required this.onTap, this.tail, this.dur});
+
+  final VoidCallback onTap;
+
+  /// 耗时文本/活时钟;空(耗时算不出)时只画箭头,热区不变
+  final Widget? tail;
+
+  /// 语义标签里的耗时,与 tail 文本同源
+  final String? dur;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final r = BorderRadius.circular(8);
+    return Tooltip(
+      message: '全屏查看本轮过程',
+      child: Semantics(
+        button: true,
+        label: dur == null ? '本轮过程' : '本轮过程 $dur',
+        child: InkWell(
+          borderRadius: r,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 32),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 2, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ?tail,
+                  const SizedBox(width: 1),
+                  Icon(Icons.chevron_right, size: 16, color: cs.onSurfaceVariant),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 单个动作 chip:图标 + 计数(次数>1 才显示 ×N,失败恒显),图标↔计数贴死(隙 0);

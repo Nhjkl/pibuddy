@@ -169,12 +169,12 @@ extension on _TranscriptViewState {
                     ),
                   ),
                 ),
-                // ⤢ 全屏查看:常驻入口,点开底部抽屉看本轮过程(与原地展开
-                // 并存)。在 FittedBox 外:窄屏时 chips 先缩、按钮不缩;等待接口
-                // 的空条(无 turns)不出。按钮 30 高 = chips 行高,条高不变
+                // 全屏查看入口(披露符「耗时 ›」):点开底部抽屉看本轮过程(与
+                // 原地展开并存)。在 FittedBox 外:窄屏时 chips 先缩、入口不缩;
+                // 等待接口的空条(无 turns)不出
                 if (user != null && turns.isNotEmpty)
-                  IconButton(
-                    onPressed: () => showRunSheet(
+                  _DurEntry(
+                    onTap: () => showRunSheet(
                       context,
                       c,
                       user: user,
@@ -201,20 +201,15 @@ extension on _TranscriptViewState {
                             onShown: onShown,
                           ),
                     ),
-                    icon: Icon(
-                      Icons.open_in_full,
-                      size: 15,
-                      color: cs.onSurfaceVariant,
-                    ),
-                    tooltip: '全屏查看本轮过程',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 30,
-                    ),
-                  ),
-                // 尾注(耗时)独立于 FittedBox:贴右,窄屏时 chips 缩、时间不缩
-                if (rt.tail != null) ...[const SizedBox(width: 6), rt.tail!],
+                    tail: rt.tail,
+                    dur: rt.dur,
+                  )
+                // 无入口态(等接口/无 user)尾注独立于 FittedBox:贴右,窄屏时
+                // chips 缩、时间不缩
+                else if (rt.tail != null) ...[
+                  const SizedBox(width: 6),
+                  rt.tail!,
+                ],
               ],
             ),
             // 条本身仍可点(chevron/空白处):整条展开/收起;竖向 0:

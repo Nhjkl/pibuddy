@@ -33,7 +33,7 @@ void main() {
     return (c, u);
   }
 
-  testWidgets('S1:⤢ 开抽屉;抽屉内筛选只作用抽屉,列表 runFilter/滚动不动', (tester) async {
+  testWidgets('S1:入口开抽屉;抽屉内筛选只作用抽屉,列表 runFilter/滚动不动', (tester) async {
     final (c, u) = buildItems();
     // 答案气泡有常驻动画(repeat),全程不能用 pumpAndSettle
     await tester.pumpWidget(
@@ -49,7 +49,7 @@ void main() {
     expect(u.runFilter, isNull);
     expect(u.runOpen, isFalse);
 
-    // ⤢ 常驻出现;点击开抽屉
+    // 入口(耗时披露符)常驻出现;点击开抽屉
     expect(find.byTooltip('全屏查看本轮过程'), findsOneWidget);
     await tester.tap(find.byTooltip('全屏查看本轮过程'));
     await tester.pump();
@@ -129,7 +129,7 @@ void main() {
     expect(find.textContaining('工具2'), findsOneWidget);
   });
 
-  testWidgets('S3:等待接口的空条(无 turns)不出 ⤢', (tester) async {
+  testWidgets('S3:等待接口的空条(无 turns)不出入口', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
     c.busy = true;
@@ -142,9 +142,9 @@ void main() {
     expect(find.byIcon(Icons.expand_more), findsOneWidget); // 条本体在
   });
 
-  testWidgets('S4:⤢ 在 FittedBox 外:窄屏 chips 先缩、⤢ 不缩,条高不变', (tester) async {
+  testWidgets('S4:入口在 FittedBox 外:窄屏 chips 先缩、入口不缩,条高不变', (tester) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(500, 844); // chips 需 ~317px,500 宽时不缩
+    tester.view.physicalSize = const Size(500, 844); // chips(测试字宽约 207px)在 500 宽时不缩
     addTearDown(tester.view.reset);
     final (c, _) = buildItems();
     await tester.pumpWidget(
@@ -164,13 +164,13 @@ void main() {
         )
         .height;
     expect(iconH(Icons.cloud_outlined), 13.0); // 宽屏不缩(_Breath 静态 13px)
-    expect(iconH(Icons.open_in_full), 15.0);
+    expect(iconH(Icons.chevron_right), 16.0);
     final hWide = stripH();
 
-    tester.view.physicalSize = const Size(320, 844);
+    tester.view.physicalSize = const Size(240, 844); // 减去入口后剩余宽 < chips 自然宽,挤出缩放
     await tester.pump();
     expect(iconH(Icons.cloud_outlined), lessThan(13.0)); // chips 等比缩小
-    expect(iconH(Icons.open_in_full), 15.0); // ⤢ 不缩
+    expect(iconH(Icons.chevron_right), 16.0); // 入口不缩
     expect(stripH(), hWide); // 条高不变
   });
 
@@ -217,5 +217,31 @@ void main() {
     );
     expect(find.text('2s'), findsNWidgets(2)); // 3000-1000=2s,条+抽屉各一份
     expect(find.text('2 行'), findsOneWidget); // 末轮文本行归气泡后剩 2 行
+  });
+
+  testWidgets('S6:入口热区高32/宽44;点入口开抽屉,条不原地展开', (tester) async {
+    final (c, u) = buildItems();
+    // 答案气泡有常驻动画(repeat),全程不能用 pumpAndSettle
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 热区 = chips 行高(32)与 44 宽:文字/箭头小于热区,内容居中不撑视觉尺寸
+    final entry = find.byTooltip('全屏查看本轮过程');
+    final rect = tester.getRect(entry);
+    expect(rect.height, greaterThanOrEqualTo(32));
+    expect(rect.width, greaterThanOrEqualTo(44));
+
+    // 点入口:开抽屉;条自己的开合态不动(runOpen 仍 false,chevron 不翻面)
+    await tester.tap(entry);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // 弹层入场动画
+    expect(find.text('本轮过程'), findsOneWidget);
+    expect(u.runOpen, isFalse);
+    // 时间轴/子代理详情默认全收起,全屏只有条 chevron 一处 expand_less ——
+    // 它不出现即条未被原地展开
+    expect(find.byIcon(Icons.expand_less), findsNothing);
   });
 }
