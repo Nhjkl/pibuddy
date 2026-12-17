@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 思考中(无工具)色条:紫色渐变,与工具运行态区分 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:endColor="@color/widget_status_thinking"
+        android:startColor="@color/widget_status_thinking_dim"
+        android:type="linear" />
+    <corners android:radius="3dp" />
+</shape>

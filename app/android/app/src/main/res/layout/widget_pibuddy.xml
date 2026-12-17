@@ -118,6 +118,75 @@
             android:text="随时查看运行态与挂起决策卡"
             android:textColor="@color/widget_ink_muted"
             android:textSize="12sp" />
+
+        <!-- 泳道面板(4×2 起 running 态):决策高亮行 + 时间刻度 + 动态泳道行,默认全部隐藏 -->
+        <include
+            layout="@layout/widget_ask_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/widget_ruler"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/ruler_0"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="start"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_faint"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/ruler_1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center_horizontal"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_faint"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/ruler_2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center_horizontal"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_faint"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/ruler_3"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_ink_faint"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/widget_rows"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- 运行态微光指示条(仅 4x2 running 态显示) -->

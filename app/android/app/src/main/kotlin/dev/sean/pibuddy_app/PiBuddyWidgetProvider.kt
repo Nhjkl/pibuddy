@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,9 +22,11 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * PiBuddy 极简桌面状态条(4×1 紧凑条 / 4×2 详情条,自动跟随系统深浅色):
- * - 展示四种核心运行态:待决策(最高优先) / 运行中 / 在线就绪 / 离线(未配置);
- * - 点击整卡直达对应会话(或打开 App),右上角刷新钮手动对齐服务端;
+ * PiBuddy 桌面状态面板(4×1 紧凑单行 / 4×2 起泳道面板,4×3 默认三条;自动跟随系统深浅色):
+ * - 泳道:每条运行会话一行(标题 + 工具芯片/排队数 + 正计时),下方 6dp 时间轨道,
+ *   色条从「开始时刻」画到右端「现在」,条越长 = 跑得越久;实色 = 工具运行,紫色 = 思考中;
+ * - 状态优先级:待决策(泳道上方琥珀高亮行) > 运行中 > 在线就绪 / 离线(未配置);
+ * - 行级点击直达对应会话,底栏溢出链接与整卡点击打开 App,右上角刷新钮手动对齐服务端;
  * - 后台通过 AlarmManager 轻量轮询(亮屏 30s / 息屏 150s / 空闲 15m / 离线退避重连 4s→5m),
  *   并在 App 不在前台时由边沿检测触发 AskNotifier(决策卡高优交互通知 + 完成通知含追问)。
  */
@@ -72,7 +75,7 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        /** 4×1 紧凑态高度上限(dp):小于该值时只显示顶栏 + 单行标题,4×2 起展开副标题与底栏 */
+        /** 4×1 紧凑单行的高度上限(dp):低于该值只保留顶栏 + 单行标题,4×2 起展示泳道 / 决策行 / 底栏 */
         private const val COMPACT_MAX_HEIGHT_DP = 95
         private const val POLL_SCREEN_ON_MS = 30_000L
         private const val POLL_SCREEN_OFF_MS = 150_000L
@@ -81,6 +84,21 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
         private const val ALARM_REQ_CODE = 5001
         private const val REFRESH_REQ_CODE = 5002
         private const val OPEN_REQ_CODE = 5003
+
+        // 行级点击请求码:与整卡 OPEN_REQ_CODE 错开,保证各行 PendingIntent 互相独立
+        private const val REQ_ASK_ROW = 100
+        private const val REQ_ROW_BASE = 200
+        private const val REQ_OVERFLOW = 300
+
+        // 泳道面板几何:44dp 一条泳道;刻度行 14dp(≥2 条时)、决策行 34dp;
+        // 可用高度 H = 小组件最小高 − 20(根 padding 上下) − 32(header) − 22(footer)
+        private const val MAX_LANES = 3
+        private const val RECENT_MAX_ROWS = 2
+        private const val LANE_ROW_DP = 44
+        private const val LANE_RULER_DP = 14
+        private const val ASK_ROW_DP = 34
+        private const val BODY_FIXED_DP = 74
+        private const val TOOL_MAX_WIDTH_RATIO = 0.4f
 
         private val executor = Executors.newSingleThreadExecutor()
 
@@ -368,16 +386,16 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             return if (unread != next.unreadCount) next.copy(unreadCount = unread) else next
         }
 
-        private fun isCompact(context: Context, appWidgetId: Int): Boolean {
-            val h = try {
-                AppWidgetManager.getInstance(context)
-                    .getAppWidgetOptions(appWidgetId)
-                    .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            } catch (_: Throwable) {
-                0
-            }
-            return h in 1 until COMPACT_MAX_HEIGHT_DP
+        private fun optionMinDp(context: Context, appWidgetId: Int): Int = try {
+            AppWidgetManager.getInstance(context)
+                .getAppWidgetOptions(appWidgetId)
+                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        } catch (_: Throwable) {
+            0
         }
+
+        private fun isCompact(context: Context, appWidgetId: Int): Boolean =
+            optionMinDp(context, appWidgetId) in 1 until COMPACT_MAX_HEIGHT_DP
 
         private fun color(context: Context, resId: Int): Int =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -393,7 +411,91 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
             val now = System.currentTimeMillis()
             val ask = if (state.status == "ask") state.ask else null
 
-            // 背景、状态点、状态徽章与文字色
+            applyHeader(context, rv, state, ask, now)
+
+            // 中区与底栏:泳道面板 / 经典三态 / 最近完成,状态优先级保持 ask > running > offline > unconfigured > idle
+            val laneMode = !compact && state.runningSessions.isNotEmpty() && state.status != "offline" && state.status != "unconfigured"
+            val copy = bodyCopy(state, ask, compact)
+            when {
+                laneMode -> renderLanes(context, rv, state, appWidgetId, now)
+                compact || state.status == "offline" || state.status == "unconfigured" ||
+                    state.recentSessions.isEmpty() -> applyLegacyBody(context, rv, state, copy, compact, now)
+                else -> renderRecent(context, rv, state, copy, now)
+            }
+
+            // 整卡点击进入 App(有目标会话时直达该会话);泳道态不带会话参数,避免与行级点击冲突
+            if (laneMode) {
+                rv.setOnClickPendingIntent(
+                    android.R.id.background,
+                    buildOpenAppIntent(context, "", "", "", OPEN_REQ_CODE),
+                )
+            } else {
+                val targetSid = ask?.sid?.ifBlank { null } ?: state.sessionId
+                val targetCwd = ask?.cwd?.ifBlank { null } ?: state.cwd
+                val targetPath = ask?.path?.ifBlank { null } ?: state.sessionPath
+                rv.setOnClickPendingIntent(
+                    android.R.id.background,
+                    buildOpenAppIntent(context, targetSid, targetCwd, targetPath, OPEN_REQ_CODE),
+                )
+            }
+
+            // 右上角刷新钮
+            val refreshIntent = Intent(context, WidgetActionReceiver::class.java).apply {
+                action = WidgetActionReceiver.ACTION_REFRESH
+            }
+            val refreshPi = PendingIntent.getBroadcast(
+                context,
+                REFRESH_REQ_CODE,
+                refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            rv.setOnClickPendingIntent(R.id.widget_refresh, refreshPi)
+
+            return rv
+        }
+
+        private fun buildOpenAppIntent(
+            context: Context,
+            sid: String,
+            cwd: String,
+            path: String,
+            requestCode: Int,
+        ): PendingIntent {
+            val intent = if (cwd.isNotBlank() && (sid.isNotBlank() || path.isNotBlank())) {
+                val uri = Uri.Builder()
+                    .scheme("pibuddy")
+                    .authority("open")
+                    .appendQueryParameter("sid", sid)
+                    .appendQueryParameter("cwd", cwd)
+                    .appendQueryParameter("path", path)
+                    .build()
+                Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(MainActivity.EXTRA_WIDGET_LINK, uri.toString())
+                }
+            } else {
+                Intent(context, MainActivity::class.java).apply {
+                    action = Intent.ACTION_MAIN
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+            }
+            return PendingIntent.getActivity(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        /** 顶栏:背景 / 状态点 / 徽章 / 决策倒计时 / 作用域文字(泳道态的作用域由 renderLanes 覆写) */
+        private fun applyHeader(
+            context: Context,
+            rv: RemoteViews,
+            state: WidgetState,
+            ask: WidgetAskState?,
+            now: Long,
+        ) {
             val (bgRes, badgeRes, dotRes, statusColorRes, badgeText) = when {
                 ask != null -> Tuple5(
                     R.drawable.widget_bg_ask,
@@ -460,8 +562,18 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 else -> ws
             }
             rv.setTextViewText(R.id.widget_scope, scope)
+        }
 
-            // 主标题、副标题、底栏元信息与动作文字
+        private data class BodyCopy(
+            val title: String,
+            val subtitle: String,
+            val meta: String,
+            val cta: String,
+            val ctaColorRes: Int,
+        )
+
+        /** 经典三态 / 紧凑态的标题与底栏文字;运行态标题在紧凑态压缩为「运行中 N · 名称…」 */
+        private fun bodyCopy(state: WidgetState, ask: WidgetAskState?, compact: Boolean): BodyCopy {
             val title: String
             val subtitle: String
             val meta: String
@@ -484,7 +596,11 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                     val primary = state.runningSessions.firstOrNull()
                     val name = (primary?.primaryTitle ?: state.sessionName.ifBlank { state.lastUser })
                         .ifBlank { "AI 正在处理任务" }
-                    title = if (state.runningCount > 1) "$name 等 ${state.runningCount} 个任务" else name
+                    title = when {
+                        compact -> compactRunningTitle(state, name)
+                        state.runningCount > 1 -> "$name 等 ${state.runningCount} 个任务"
+                        else -> name
+                    }
                     subtitle = buildString {
                         val tool = state.tool.ifBlank { primary?.tool.orEmpty() }
                         val snippet = state.snippet.ifBlank { primary?.snippet.orEmpty() }
@@ -533,8 +649,30 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                     ctaColorRes = R.color.widget_ink_muted
                 }
             }
+            return BodyCopy(title, subtitle, meta, cta, ctaColorRes)
+        }
 
-            rv.setTextViewText(R.id.widget_title, title)
+        /** 紧凑态运行标题:运行中 N · 名称1 · 名称2(N=1 只显示名称) */
+        private fun compactRunningTitle(state: WidgetState, firstName: String): String {
+            if (state.runningCount <= 1) return firstName
+            val names = state.runningSessions.asSequence()
+                .map { it.primaryTitle.ifBlank { "未命名" } }
+                .take(MAX_LANES)
+                .toList()
+            return "运行中 ${state.runningCount} · " + names.joinToString(" · ")
+        }
+
+        /** 经典三态中区:标题 + 副标题 + 运行条 / 底栏,紧凑态只留单行标题 */
+        private fun applyLegacyBody(
+            context: Context,
+            rv: RemoteViews,
+            state: WidgetState,
+            copy: BodyCopy,
+            compact: Boolean,
+            now: Long,
+        ) {
+            hideLanePanel(rv)
+            rv.setTextViewText(R.id.widget_title, copy.title)
             rv.setInt(R.id.widget_title, "setMaxLines", if (compact) 1 else 2)
 
             if (compact) {
@@ -544,16 +682,16 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                 rv.setChronometer(R.id.widget_chrono, SystemClock.elapsedRealtime(), null, false)
                 rv.setViewVisibility(R.id.widget_chrono, View.GONE)
             } else {
-                rv.setTextViewText(R.id.widget_subtitle, subtitle)
-                rv.setViewVisibility(R.id.widget_subtitle, if (subtitle.isNotBlank()) View.VISIBLE else View.GONE)
+                rv.setTextViewText(R.id.widget_subtitle, copy.subtitle)
+                rv.setViewVisibility(R.id.widget_subtitle, if (copy.subtitle.isNotBlank()) View.VISIBLE else View.GONE)
                 rv.setViewVisibility(
                     R.id.widget_running_bar,
                     if (state.status == "running") View.VISIBLE else View.GONE,
                 )
                 rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
-                rv.setTextViewText(R.id.widget_meta, meta)
-                rv.setTextViewText(R.id.widget_hint_cta, cta)
-                rv.setTextColor(R.id.widget_hint_cta, color(context, ctaColorRes))
+                rv.setTextViewText(R.id.widget_meta, copy.meta)
+                rv.setTextViewText(R.id.widget_hint_cta, copy.cta)
+                rv.setTextColor(R.id.widget_hint_cta, color(context, copy.ctaColorRes))
 
                 // 运行态底栏正计时
                 if (state.status == "running" && state.runStartedAt in 1 until now) {
@@ -568,57 +706,236 @@ class PiBuddyWidgetProvider : AppWidgetProvider() {
                     rv.setViewVisibility(R.id.widget_chrono, View.GONE)
                 }
             }
-
-            // 整卡点击进入 App(有目标会话时直达该会话)
-            val targetSid = ask?.sid?.ifBlank { null } ?: state.sessionId
-            val targetCwd = ask?.cwd?.ifBlank { null } ?: state.cwd
-            val targetPath = ask?.path?.ifBlank { null } ?: state.sessionPath
-            rv.setOnClickPendingIntent(
-                android.R.id.background,
-                buildOpenAppIntent(context, targetSid, targetCwd, targetPath),
-            )
-
-            // 右上角刷新钮
-            val refreshIntent = Intent(context, WidgetActionReceiver::class.java).apply {
-                action = WidgetActionReceiver.ACTION_REFRESH
-            }
-            val refreshPi = PendingIntent.getBroadcast(
-                context,
-                REFRESH_REQ_CODE,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            rv.setOnClickPendingIntent(R.id.widget_refresh, refreshPi)
-
-            return rv
         }
 
-        private fun buildOpenAppIntent(context: Context, sid: String, cwd: String, path: String): PendingIntent {
-            val intent = if (cwd.isNotBlank() && (sid.isNotBlank() || path.isNotBlank())) {
-                val uri = Uri.Builder()
-                    .scheme("pibuddy")
-                    .authority("open")
-                    .appendQueryParameter("sid", sid)
-                    .appendQueryParameter("cwd", cwd)
-                    .appendQueryParameter("path", path)
-                    .build()
-                Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra(MainActivity.EXTRA_WIDGET_LINK, uri.toString())
-                }
+        private fun hideLanePanel(rv: RemoteViews) {
+            rv.setViewVisibility(R.id.widget_ask_row, View.GONE)
+            rv.setViewVisibility(R.id.widget_ruler, View.GONE)
+            rv.removeAllViews(R.id.widget_rows)
+            rv.setViewVisibility(R.id.widget_rows, View.GONE)
+        }
+
+        /** 泳道面板:决策高亮行(可选)+ 时间刻度(≥2 条时)+ 每条运行一行,放不下的折进底栏链接 */
+        private fun renderLanes(
+            context: Context,
+            rv: RemoteViews,
+            state: WidgetState,
+            appWidgetId: Int,
+            now: Long,
+        ) {
+            rv.setViewVisibility(R.id.widget_title, View.GONE)
+            rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+            rv.setViewVisibility(R.id.widget_running_bar, View.GONE)
+            rv.setChronometer(R.id.widget_chrono, SystemClock.elapsedRealtime(), null, false)
+            rv.setViewVisibility(R.id.widget_chrono, View.GONE)
+            rv.setTextViewText(R.id.widget_hint_cta, "")
+            rv.setViewVisibility(R.id.widget_hint_cta, View.GONE)
+
+            val ask = if (state.status == "ask") (state.ask ?: state.asks.firstOrNull()) else state.asks.firstOrNull()
+            val lanes = laneCapacity(context, appWidgetId, ask != null)
+            val shown = state.runningSessions.take(lanes)
+            val hidden = (state.runningCount - shown.size).coerceAtLeast(0)
+            val maxStartSec = shown.asSequence()
+                .filter { it.startedAt > 0 }
+                .map { (now - it.startedAt) / 1000 }
+                .maxOrNull() ?: 0L
+            val hasRuler = shown.size >= 2 && maxStartSec > 0
+            val trackPx = laneTrackPx(context, appWidgetId)
+
+            if (ask != null) {
+                rv.setViewVisibility(R.id.widget_ask_row, View.VISIBLE)
+                rv.setTextViewText(R.id.ask_title, ask.title.ifBlank { "有决策卡等待处理" })
+                rv.setOnClickPendingIntent(
+                    R.id.widget_ask_row,
+                    buildOpenAppIntent(context, ask.sid, ask.cwd, ask.path, OPEN_REQ_CODE + REQ_ASK_ROW),
+                )
             } else {
-                Intent(context, MainActivity::class.java).apply {
-                    action = Intent.ACTION_MAIN
-                    addCategory(Intent.CATEGORY_LAUNCHER)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                }
+                rv.setViewVisibility(R.id.widget_ask_row, View.GONE)
             }
-            return PendingIntent.getActivity(
-                context,
-                OPEN_REQ_CODE,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+
+            if (hasRuler) {
+                rv.setViewVisibility(R.id.widget_ruler, View.VISIBLE)
+                rv.setTextViewText(R.id.ruler_0, "← ${rulerText(maxStartSec)}前开始")
+                rv.setTextViewText(R.id.ruler_1, rulerText(maxStartSec * 2 / 3))
+                rv.setTextViewText(R.id.ruler_2, rulerText(maxStartSec / 3))
+                rv.setTextViewText(R.id.ruler_3, "现在")
+            } else {
+                rv.setViewVisibility(R.id.widget_ruler, View.GONE)
+            }
+
+            rv.removeAllViews(R.id.widget_rows)
+            shown.forEachIndexed { i, s ->
+                rv.addView(R.id.widget_rows, laneViews(context, s, now, hasRuler, maxStartSec, trackPx, i))
+            }
+            rv.setViewVisibility(R.id.widget_rows, if (shown.isEmpty()) View.GONE else View.VISIBLE)
+
+            // 顶栏作用域:运行会话涉及的工作区去重
+            val wsList = state.runningSessions.map { WidgetStore.workspaceLabel(it.cwd) }
+                .filter { it.isNotBlank() }
+                .distinct()
+            rv.setTextViewText(
+                R.id.widget_scope,
+                when {
+                    wsList.isEmpty() -> state.workspaceName.ifBlank { "PiBuddy" }
+                    wsList.size <= 2 -> wsList.joinToString(" · ")
+                    else -> "${wsList.size} 个工作区"
+                },
             )
+
+            rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
+            if (hidden > 0) {
+                rv.setTextViewText(R.id.widget_meta, "还有 $hidden 个运行中 · 打开列表 →")
+                rv.setTextColor(R.id.widget_meta, color(context, R.color.widget_status_running))
+                rv.setInt(R.id.widget_meta, "setPaintFlags", Paint.ANTI_ALIAS_FLAG or Paint.FAKE_BOLD_TEXT_FLAG)
+                rv.setOnClickPendingIntent(
+                    R.id.widget_footer,
+                    buildOpenAppIntent(context, "", "", "", OPEN_REQ_CODE + REQ_OVERFLOW),
+                )
+            } else {
+                rv.setTextViewText(R.id.widget_meta, formatUpdated(state.updatedAt, "运行中"))
+                rv.setTextColor(R.id.widget_meta, color(context, R.color.widget_ink_faint))
+                rv.setInt(R.id.widget_meta, "setPaintFlags", Paint.ANTI_ALIAS_FLAG)
+            }
+        }
+
+        /** 单条泳道:标题 + 工具芯片 / 排队数 + 正计时,下方轨道色条按开始时刻偏移 */
+        private fun laneViews(
+            context: Context,
+            s: WidgetSessionState,
+            now: Long,
+            hasRuler: Boolean,
+            maxStartSec: Long,
+            trackPx: Int,
+            index: Int,
+        ): RemoteViews {
+            val lane = RemoteViews(context.packageName, R.layout.widget_lane)
+            val thinking = s.tool.isBlank()
+            lane.setTextViewText(R.id.lane_title, s.primaryTitle.ifBlank { "AI 正在处理任务" })
+
+            if (s.tool.isNotBlank()) {
+                lane.setViewVisibility(R.id.lane_tool, View.VISIBLE)
+                lane.setTextViewText(R.id.lane_tool, s.tool)
+                lane.setInt(R.id.lane_tool, "setMaxWidth", (trackPx * TOOL_MAX_WIDTH_RATIO).toInt())
+            } else {
+                lane.setViewVisibility(R.id.lane_tool, View.GONE)
+            }
+
+            if (s.queued > 0) {
+                lane.setViewVisibility(R.id.lane_queue, View.VISIBLE)
+                lane.setTextViewText(R.id.lane_queue, "排队 ${s.queued}")
+            } else {
+                lane.setViewVisibility(R.id.lane_queue, View.GONE)
+            }
+
+            if (s.startedAt in 1 until now) {
+                val base = SystemClock.elapsedRealtime() - (now - s.startedAt)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    lane.setChronometerCountDown(R.id.lane_chrono, false)
+                }
+                lane.setChronometer(R.id.lane_chrono, base, "%s", true)
+                lane.setViewVisibility(R.id.lane_chrono, View.VISIBLE)
+            } else {
+                lane.setChronometer(R.id.lane_chrono, SystemClock.elapsedRealtime(), null, false)
+                lane.setViewVisibility(R.id.lane_chrono, View.GONE)
+            }
+            lane.setTextColor(
+                R.id.lane_chrono,
+                color(context, if (thinking) R.color.widget_status_thinking else R.color.widget_status_running),
+            )
+            lane.setInt(
+                R.id.lane_bar,
+                "setBackgroundResource",
+                if (thinking) R.drawable.widget_lane_bar_think else R.drawable.widget_lane_bar,
+            )
+
+            // 色条起点 = 1 − 已跑时长 / 总时长(总时长留 8% 余量);无刻度或未知开始时刻则从最左画起
+            val elapsedSec = if (s.startedAt in 1 until now) (now - s.startedAt) / 1000 else 0L
+            val leftPx = if (hasRuler && maxStartSec > 0 && elapsedSec > 0) {
+                ((1.0 - elapsedSec / (maxStartSec * 1.08)) * trackPx).toInt().coerceIn(0, trackPx)
+            } else {
+                0
+            }
+            lane.setViewPadding(R.id.lane_track, leftPx, 0, 0, 0)
+
+            lane.setOnClickPendingIntent(
+                R.id.lane_root,
+                buildOpenAppIntent(context, s.id, s.cwd, s.path, OPEN_REQ_CODE + REQ_ROW_BASE + index),
+            )
+            return lane
+        }
+
+        /** 最近完成态:最多两条已完成行,无 recent 时回退经典文案 */
+        private fun renderRecent(context: Context, rv: RemoteViews, state: WidgetState, copy: BodyCopy, now: Long) {
+            rv.setViewVisibility(R.id.widget_title, View.GONE)
+            rv.setViewVisibility(R.id.widget_subtitle, View.GONE)
+            rv.setViewVisibility(R.id.widget_running_bar, View.GONE)
+            rv.setViewVisibility(R.id.widget_ask_row, View.GONE)
+            rv.setViewVisibility(R.id.widget_ruler, View.GONE)
+            rv.setChronometer(R.id.widget_chrono, SystemClock.elapsedRealtime(), null, false)
+            rv.setViewVisibility(R.id.widget_chrono, View.GONE)
+
+            rv.removeAllViews(R.id.widget_rows)
+            state.recentSessions.take(RECENT_MAX_ROWS).forEachIndexed { i, s ->
+                rv.addView(R.id.widget_rows, recentViews(context, s, now, i))
+            }
+            rv.setViewVisibility(R.id.widget_rows, View.VISIBLE)
+
+            rv.setViewVisibility(R.id.widget_footer, View.VISIBLE)
+            rv.setTextViewText(R.id.widget_meta, copy.meta)
+            rv.setTextViewText(R.id.widget_hint_cta, copy.cta)
+            rv.setTextColor(R.id.widget_hint_cta, color(context, copy.ctaColorRes))
+        }
+
+        private fun recentViews(context: Context, s: WidgetSessionState, now: Long, index: Int): RemoteViews {
+            val row = RemoteViews(context.packageName, R.layout.widget_recent_row)
+            row.setTextViewText(R.id.recent_check, if (s.aborted) "已中止" else "✓")
+            row.setTextViewText(R.id.recent_title, s.primaryTitle.ifBlank { "已完成任务" })
+            row.setTextViewText(R.id.recent_time, relativeTime(s.updatedAt, now))
+            row.setTextViewText(R.id.recent_summary, s.answer.ifBlank { s.lastUser })
+            row.setOnClickPendingIntent(
+                R.id.recent_root,
+                buildOpenAppIntent(context, s.id, s.cwd, s.path, OPEN_REQ_CODE + REQ_ROW_BASE + index),
+            )
+            return row
+        }
+
+        /** 泳道容量:可用高 = 最小高 − 根 padding/header/footer(74dp);先扣决策行,≥2 条泳道再扣刻度行 */
+        private fun laneCapacity(context: Context, appWidgetId: Int, hasAsk: Boolean): Int {
+            val bodyDp = optionMinDp(context, appWidgetId) - BODY_FIXED_DP
+            val askDp = if (hasAsk) ASK_ROW_DP else 0
+            val withoutRuler = (bodyDp - askDp) / LANE_ROW_DP
+            val lanes = if (withoutRuler >= 2) (bodyDp - askDp - LANE_RULER_DP) / LANE_ROW_DP else withoutRuler
+            return lanes.coerceIn(1, MAX_LANES)
+        }
+
+        /** 时间轨道宽度估算:取宽约束端点均值,扣左右 padding 与余量 */
+        private fun laneTrackPx(context: Context, appWidgetId: Int): Int {
+            val opts = try {
+                AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+            } catch (_: Throwable) {
+                null
+            }
+            val minW = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+            val maxW = opts?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW) ?: minW
+            val trackDp = ((minW + maxW) / 2f - 26f).coerceAtLeast(80f)
+            return (trackDp * context.resources.displayMetrics.density).toInt()
+        }
+
+        private fun rulerText(sec: Long): String = when {
+            sec < 60 -> "$sec 秒"
+            sec < 3600 -> "${sec / 60} 分"
+            else -> "${sec / 3600} 时 ${(sec % 3600) / 60} 分"
+        }
+
+        private fun relativeTime(at: Long, now: Long): String {
+            if (at <= 0L) return ""
+            val min = (now - at) / 60000
+            return when {
+                min < 1 -> "刚刚"
+                min < 60 -> "$min 分前"
+                min < 1440 -> "${min / 60} 小时前"
+                else -> "${min / 1440} 天前"
+            }
         }
 
         private fun formatUpdated(updatedAt: Long, fallback: String): String {

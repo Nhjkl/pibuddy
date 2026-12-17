@@ -55,12 +55,12 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
               ? '已向桌面发送添加请求。如果桌面没有自动出现（iQOO / OriginOS 会拦截未上架应用的一键加桌），请手动添加：\n\n'
                     '1. 在桌面空白处长按（或双指捏合）→ 点「组件 / 原子组件」\n'
                     '2. 滑到页面最底部 → 点「应用挂件 / 更多组件 / 经典插件」\n'
-                    '3. 向下找到「PiBuddy」→ 拖动 4×1 / 4×2 状态条到桌面\n\n'
+                    '3. 向下找到「PiBuddy」→ 拖动状态面板到桌面（4×3 显示多条运行，可缩到 4×1）\n\n'
                     '提示：长按桌面上的 PiBuddy 图标，部分系统也会直接出现「微件」入口。'
               : '请从桌面手动添加 PiBuddy 小组件：\n\n'
                     '1. 在桌面空白处长按（或双指捏合）→ 点「组件 / 原子组件」\n'
                     '2. 滑到页面最底部 → 点「应用挂件 / 更多组件 / 经典插件」\n'
-                    '3. 找到「PiBuddy」并拖动 4×1 / 4×2 状态条到桌面',
+                    '3. 找到「PiBuddy」并拖动状态面板到桌面（4×3 显示多条运行，可缩到 4×1）',
         ),
         actions: [
           TextButton(
@@ -167,7 +167,7 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
                   color: cs.primary,
                   title: _count > 0 ? '再添加一个桌面小组件' : '添加桌面小组件',
                   subtitle: _count > 0
-                      ? '支持 4×1 / 4×2 极简状态条，跟随系统深浅色'
+                      ? '支持 4×1–4×3 状态面板：多条运行各占一行，跟随系统深浅色'
                       : '在桌面查看运行态与待决策，点击直达对应会话',
                   trailing: _count > 0
                       ? _statusPill(

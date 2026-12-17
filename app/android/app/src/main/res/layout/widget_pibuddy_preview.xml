@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 小组件选择器静态预览:4×3 泳道面板示例(决策高亮行 + 时间刻度 + 3 条泳道 + 底栏) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg_ask"
+    android:background="@drawable/widget_bg_running"
     android:orientation="vertical"
     android:paddingLeft="14dp"
     android:paddingTop="10dp"
     android:paddingRight="12dp"
     android:paddingBottom="10dp">
 
+    <!-- 顶栏: 运行徽章 + 工作区作用域 + 刷新钮 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -19,7 +21,7 @@
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/widget_badge_ask"
+            android:background="@drawable/widget_badge_running"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingLeft="8dp"
@@ -31,14 +33,15 @@
                 android:layout_width="7dp"
                 android:layout_height="7dp"
                 android:contentDescription="@null"
-                android:src="@drawable/widget_dot_ask" />
+                android:src="@drawable/widget_dot_running" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginLeft="5dp"
-                android:text="待决策"
-                android:textColor="@color/widget_status_ask"
+                android:maxLines="1"
+                android:text="运行中 3"
+                android:textColor="@color/widget_status_running"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -51,7 +54,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="pibuddy · 发版确认"
+            android:text="3 个工作区"
             android:textColor="@color/widget_ink_muted"
             android:textSize="11.5sp" />
 
@@ -59,67 +62,265 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:background="@drawable/widget_icon_btn_bg"
-            android:contentDescription="@null"
+            android:contentDescription="@string/widget_refresh_desc"
             android:padding="7dp"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <LinearLayout
+    <!-- 决策高亮行 -->
+    <include
+        layout="@layout/widget_ask_row"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="center_vertical"
-        android:orientation="vertical"
-        android:paddingTop="4dp"
-        android:paddingBottom="2dp">
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:lineSpacingExtra="1.5dp"
-            android:maxLines="2"
-            android:text="测试全部通过，是否现在发布新版本？"
-            android:textColor="@color/widget_ink"
-            android:textSize="14.5sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="构建 arm64 APK 并自动校验接口"
-            android:textColor="@color/widget_ink_muted"
-            android:textSize="12sp" />
-    </LinearLayout>
-
+    <!-- 时间刻度 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingTop="2dp">
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginRight="8dp"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:gravity="start"
             android:maxLines="1"
-            android:text="点击进 App 处理"
+            android:text="← 12 分前开始"
             android:textColor="@color/widget_ink_faint"
-            android:textSize="11.5sp" />
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:maxLines="1"
+            android:text="8 分"
+            android:textColor="@color/widget_ink_faint"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:maxLines="1"
+            android:text="4 分"
+            android:textColor="@color/widget_ink_faint"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="1"
+            android:text="现在"
+            android:textColor="@color/widget_ink_faint"
+            android:textSize="10.5sp" />
+    </LinearLayout>
+
+    <!-- 泳道 1:工具运行中,色条从 1/4 处画起 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="pibuddy · 小组件泳道改版"
+                android:textColor="@color/widget_ink"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Write widget_lane.xml"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="10sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:maxLines="1"
+                android:text="排队 1"
+                android:textColor="@color/widget_ink_faint"
+                android:textSize="10sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="12:40"
+                android:textColor="@color/widget_status_running"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/widget_lane_track"
+            android:paddingLeft="75dp">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_lane_bar" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 泳道 2:思考中(紫色条),色条从 2/3 处画起 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="geo-sleuth · 照片定位"
+                android:textColor="@color/widget_ink"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="4:05"
+                android:textColor="@color/widget_status_thinking"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/widget_lane_track"
+            android:paddingLeft="190dp">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_lane_bar_think" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 泳道 3:刚起步的短条 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="pi-agent · 插件加载顺序"
+                android:textColor="@color/widget_ink"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="flutter test"
+                android:textColor="@color/widget_ink_muted"
+                android:textSize="10sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="0:48"
+                android:textColor="@color/widget_status_running"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/widget_lane_track"
+            android:paddingLeft="258dp">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_lane_bar" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 底栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:text="更新于 19:48"
+            android:textColor="@color/widget_ink_faint"
+            android:textSize="11sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:text="去决策 →"
-            android:textColor="@color/widget_status_ask"
-            android:textSize="11.5sp"
+            android:text="查看 →"
+            android:textColor="@color/widget_status_running"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

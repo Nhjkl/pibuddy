@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_name">PiBuddy 状态条</string>
-    <string name="widget_description">在桌面查看 AI 运行态与挂起决策卡，点击直达会话</string>
+    <string name="widget_description">在桌面查看多条 AI 运行态与挂起决策卡，条越长跑得越久，点击直达会话</string>
     <string name="widget_refresh_desc">刷新状态</string>
 </resources>
