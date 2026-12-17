@@ -501,7 +501,7 @@ void main() {
     await unmount(t);
   });
 
-  testWidgets('并行 2 个 run:切换 chips 挂在底栏输入栏下方,不在 body 列表', (t) async {
+  testWidgets('并行 2 个 run:切换 chips 挂在底栏输入栏上方,不在 body 列表', (t) async {
     final c = ChatController()..sessionId = 's1';
     addTearDown(c.dispose);
     c.api = FakeApi()..onGet = (_) => snapOf(status: 'running', result: '进行中');
@@ -519,10 +519,10 @@ void main() {
       ),
       findsNothing,
     );
-    // 在输入栏下方:chip 顶边 y 大于输入框底边 y
+    // 在输入栏上方:chip 顶边 y 小于输入框顶边 y
     final chipsTop = t.getTopLeft(find.text('coder · 运行中')).dy;
-    final fieldBottom = t.getBottomLeft(find.byType(TextField)).dy;
-    expect(chipsTop, greaterThan(fieldBottom));
+    final fieldTop = t.getTopLeft(find.byType(TextField)).dy;
+    expect(chipsTop, lessThan(fieldTop));
     await unmount(t);
   });
 

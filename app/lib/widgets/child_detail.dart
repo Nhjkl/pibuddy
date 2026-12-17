@@ -242,21 +242,25 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             Semantics(
               label: '中止子代理',
               button: true,
-              child: BrandDotButton(
-                icon: Icons.stop_rounded,
-                tooltip: '中止子代理',
-                color: cs.error,
-                iconColor: cs.onError,
-                onTap: () {
-                  Haptics.alert();
-                  _abort();
-                },
+              // Transform.scale 只缩视觉、不缩 44×44 热区;按钮缩进 toolbar 高度内,上下留白
+              child: Transform.scale(
+                scale: 0.8,
+                child: BrandDotButton(
+                  icon: Icons.stop_rounded,
+                  tooltip: '中止子代理',
+                  color: cs.error,
+                  iconColor: cs.onError,
+                  onTap: () {
+                    Haptics.alert();
+                    _abort();
+                  },
+                ),
               ),
             ),
         ],
       ),
-      // 底栏常驻:输入栏(结束后只读)+ 并行切换 chips;SafeArea 包整列,
-      // 底部安全区落在 chips 下而不是输入栏与 chips 之间
+      // 底栏常驻:并行切换 chips 在上 + 输入栏(结束后只读)在下;SafeArea 包整列,
+      // 底部安全区落在输入栏下而不是输入栏与 chips 之间
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
@@ -264,6 +268,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (_tool.children.length > 1) _chips(cs, p),
               ChildSteerBar(
                 running: status == 'running',
                 pending: ((_snap?['pending'] ?? 0) as num).toInt(),
@@ -271,7 +276,6 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
                 controller: _steerCtrl,
                 onSend: _sendSteer,
               ),
-              if (_tool.children.length > 1) _chips(cs, p),
             ],
           ),
         ),
