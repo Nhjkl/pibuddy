@@ -6,6 +6,7 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/code_block.dart';
+import 'package:pibuddy_app/widgets/radial_menu.dart';
 
 import 'support/fake_server.dart';
 
@@ -359,7 +360,7 @@ void main() {
     await unmount(t);
   });
 
-  testWidgets('插话输入栏:running 页挂上,completed 页没有', (t) async {
+  testWidgets('底栏常驻:running 可编辑,完成后只读、发送禁用、hint 提示已结束', (t) async {
     final snapRun = snapOf(status: 'running', result: '进行中');
     final c1 = ChatController()..sessionId = 's1';
     addTearDown(c1.dispose);
@@ -369,7 +370,18 @@ void main() {
     await mount(t, c1, tool1);
 
     expect(find.byType(ChildSteerBar), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
+    var tf = t.widget<TextField>(find.byType(TextField));
+    expect(tf.readOnly, isFalse);
+    expect(tf.controller!.text, '进度?'); // 输入框默认「进度?」
+    expect(
+      t.widget<IconButton>(
+        find.ancestor(
+          of: find.byIcon(Icons.send_outlined),
+          matching: find.byType(IconButton),
+        ),
+      ).onPressed,
+      isNotNull,
+    );
     await unmount(t);
 
     final snapDone = snapOf(result: 'ok');
@@ -381,8 +393,20 @@ void main() {
     tool2.children.add(runOf('completed'));
     await mount(t, c2, tool2);
 
-    expect(find.byType(ChildSteerBar), findsNothing);
-    expect(find.byType(TextField), findsNothing);
+    // 底栏仍在:TextField 只读(hint 指明已结束),发送键禁用
+    expect(find.byType(ChildSteerBar), findsOneWidget);
+    tf = t.widget<TextField>(find.byType(TextField));
+    expect(tf.readOnly, isTrue);
+    expect(tf.decoration!.hintText, '子代理已结束，无法插话');
+    expect(
+      t.widget<IconButton>(
+        find.ancestor(
+          of: find.byIcon(Icons.send_outlined),
+          matching: find.byType(IconButton),
+        ),
+      ).onPressed,
+      isNull,
+    );
     await unmount(t);
   });
 
@@ -402,10 +426,14 @@ void main() {
     );
     expect(find.text('先看一下 config.dart'), findsOneWidget);
     expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
+    // 请求结束:输入框重置为「进度?」并全选(点发送 = 再问一次进度)
+    final ctrl = t.widget<TextField>(find.byType(TextField)).controller!;
+    expect(ctrl.text, '进度?');
+    expect(ctrl.selection, const TextSelection(baseOffset: 0, extentOffset: 3));
     await unmount(t);
   });
 
-  testWidgets('插话 409:SnackBar 提示且输入保留', (t) async {
+  testWidgets('插话 409:SnackBar 提示,输入重置为「进度?」', (t) async {
     final srv = await bootSrv(
       t,
       snapOf(status: 'running', result: '进行中'),
@@ -422,16 +450,16 @@ void main() {
     expect(find.text('子代理已结束，无法插话'), findsOneWidget);
     expect(
       t.widget<TextField>(find.byType(TextField)).controller!.text,
-      '还在吗',
+      '进度?',
     );
     expect(srv.server.bodiesFor('/api/sessions/s1/children/r1/steer'), hasLength(1));
     await unmount(t);
   });
 
-  testWidgets('快捷 chip「进度?」:直发固定文本', (t) async {
+  testWidgets('输入框默认「进度?」:点发送直发', (t) async {
     final srv = await bootSrv(t, snapOf(status: 'running', result: '进行中'));
     await t.runAsync(() async {
-      await t.tap(find.text('进度?'));
+      await t.tap(find.byIcon(Icons.send_outlined));
       await t.pump();
       await Future<void>.delayed(const Duration(milliseconds: 150));
       await t.pump();
@@ -442,6 +470,73 @@ void main() {
       {'text': '进度?'},
     );
     expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
+    await unmount(t);
+  });
+
+  testWidgets('中止键:running 页为红色实心 BrandDotButton,点按发 abort;完成后不显示', (t) async {
+    final srv = await bootSrv(t, snapOf(status: 'running', result: '进行中'));
+    expect(find.byType(BrandDotButton), findsOneWidget);
+    final btn = t.widget<BrandDotButton>(find.byType(BrandDotButton));
+    expect(btn.icon, Icons.stop_rounded);
+    expect(
+      btn.color,
+      Theme.of(t.element(find.byType(BrandDotButton))).colorScheme.error,
+    );
+    await t.runAsync(() async {
+      await t.tap(find.byType(BrandDotButton));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await t.pump();
+    });
+    expect(srv.server.hitsOf('POST', '/api/sessions/s1/children/r1/abort'), 1);
+    await unmount(t);
+
+    final c2 = ChatController()..sessionId = 's1';
+    addTearDown(c2.dispose);
+    c2.api = FakeApi()..onGet = (_) => snapOf(result: 'ok');
+    final tool2 = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool2.children.add(runOf('completed'));
+    await mount(t, c2, tool2);
+    expect(find.byType(BrandDotButton), findsNothing);
+    await unmount(t);
+  });
+
+  testWidgets('并行 2 个 run:切换 chips 挂在底栏输入栏下方,不在 body 列表', (t) async {
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snapOf(status: 'running', result: '进行中');
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')..running = true;
+    tool.children
+      ..add(runOf('running'))
+      ..add(ChildRun(runId: 'r2', agent: 'coder', task: '修一个 bug'));
+    await mount(t, c, tool);
+
+    // 不在 body ListView 里(旧位置)
+    expect(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.text('coder · 运行中'),
+      ),
+      findsNothing,
+    );
+    // 在输入栏下方:chip 顶边 y 大于输入框底边 y
+    final chipsTop = t.getTopLeft(find.text('coder · 运行中')).dy;
+    final fieldBottom = t.getBottomLeft(find.byType(TextField)).dy;
+    expect(chipsTop, greaterThan(fieldBottom));
+    await unmount(t);
+  });
+
+  testWidgets('已结束:待送达提示行不显示(即便 pending > 0)', (t) async {
+    final snap = snapOf(result: 'ok')..['pending'] = 2;
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snap;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool.children.add(runOf('completed'));
+    await mount(t, c, tool);
+
+    expect(find.textContaining('条插话'), findsNothing);
     await unmount(t);
   });
 

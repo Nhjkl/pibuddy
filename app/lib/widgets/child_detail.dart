@@ -1,7 +1,8 @@
-// 子代理详情页:任务原文卡 / 结果卡 / 过程时间轴;运行中可插话(steer,在工具边界
-// 注入子代理上下文),已结束的只读——子会话已 dispose 无落盘。在跑时 2s 轮询详情
-// 接口;并行运行时顶部 chips 切换。过程时间轴与主聊天共用同一套骨架(timeline.dart:
-// 面板/节点/竖线):工具行点开看命令与结果,思考/回复点开看正文
+// 子代理详情页:任务原文卡 / 结果卡 / 过程时间轴;底栏插话输入栏(steer,在
+// 工具边界注入子代理上下文)常驻,结束后转只读——子会话已 dispose 无落盘。
+// 在跑时 2s 轮询详情接口;并行运行时切换 chips 挂在底栏输入栏下方。过程时间轴
+// 与主聊天共用同一套骨架(timeline.dart:面板/节点/竖线):工具行点开看命令与
+// 结果,思考/回复点开看正文
 part of 'bubbles.dart';
 
 class ChildDetailPage extends StatefulWidget {
@@ -23,8 +24,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   // 已默认展开过的插话回答行,键 "runId:索引":手动收起后轮询快照不再强开;
   // 带 runId 避免并行页签同索引行互相吞(切换页签只清 _open,不清这里)
   final Set<String> _steerSeen = {};
-  final TextEditingController _steerCtrl = TextEditingController(); // 插话输入
-  bool _sending = false; // 插话请求在途:输入栏按钮与快捷 chip 禁用(并行 run 切换 chips 不禁)
+  // 插话输入:初始与请求结束后都回到「进度?」(点发送=再问进度,打字=替换)
+  final TextEditingController _steerCtrl = TextEditingController(text: '进度?');
+  bool _sending = false; // 插话请求在途:发送键禁用(并行 run 切换 chips 不禁)
   int _steerGen = 0; // 插话发送成功 ++:发送前已发出、尚未回来的轮询快照据此作废(见 _fetch)
 
   ToolItem get _tool => widget.tool;
@@ -142,7 +144,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
               (r['queued'] as num?)?.toInt() ??
               ((snap['pending'] ?? 0) as num).toInt() + 1;
         }
-        _steerCtrl.clear();
+        _resetSteerText();
       });
       _fetch();
     } on ApiException catch (e) {
@@ -152,16 +154,28 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
           content: Text(e.status == 409 ? '子代理已结束，无法插话' : '插话发送失败'),
         ),
       );
-      // 409 = 子代理刚结束:立刻拉一次详情,让状态翻成已完成、输入栏撤掉
+      _resetSteerText();
+      // 409 = 子代理刚结束:立刻拉一次详情,让状态翻成已完成、输入栏转只读
       if (e.status == 409) _fetch();
     } catch (_) {
       if (!mounted || _run.runId != want) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('插话发送失败')),
       );
+      _resetSteerText();
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// 插话请求结束(成功/失败都算;切页签后晚到的回包不算)把输入框重置为
+  /// 「进度?」并全选:点发送 = 再问一次进度,直接打字 = 替换全选文本
+  void _resetSteerText() {
+    _steerCtrl.text = '进度?';
+    _steerCtrl.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _steerCtrl.text.length,
+    );
   }
 
   void _pick(int i) {
@@ -225,27 +239,47 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
         ),
         actions: [
           if (status == 'running')
-            IconButton(
-              icon: const Icon(Icons.stop_circle_outlined),
-              tooltip: '中止子代理',
-              onPressed: _abort,
+            Semantics(
+              label: '中止子代理',
+              button: true,
+              child: BrandDotButton(
+                icon: Icons.stop_rounded,
+                tooltip: '中止子代理',
+                color: cs.error,
+                iconColor: cs.onError,
+                onTap: () {
+                  Haptics.alert();
+                  _abort();
+                },
+              ),
             ),
         ],
       ),
-      bottomNavigationBar:
-          status == 'running'
-              ? ChildSteerBar(
-                  pending: ((_snap?['pending'] ?? 0) as num).toInt(),
-                  sending: _sending,
-                  controller: _steerCtrl,
-                  onSend: _sendSteer,
-                )
-              : null,
+      // 底栏常驻:输入栏(结束后只读)+ 并行切换 chips;SafeArea 包整列,
+      // 底部安全区落在 chips 下而不是输入栏与 chips 之间
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          color: cs.surfaceContainerLow,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChildSteerBar(
+                running: status == 'running',
+                pending: ((_snap?['pending'] ?? 0) as num).toInt(),
+                sending: _sending,
+                controller: _steerCtrl,
+                onSend: _sendSteer,
+              ),
+              if (_tool.children.length > 1) _chips(cs, p),
+            ],
+          ),
+        ),
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
         children: [
           _taskCard(cs),
-          if (_tool.children.length > 1) _chips(cs, p),
           _resultSection(status, cs),
           _processSection(events, status, cs, p),
         ],
@@ -287,10 +321,10 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     );
   }
 
-  /// 并行运行的切换 chips(仅并行时由 build 挂上)
+  /// 并行运行的切换 chips(仅并行时挂在底栏输入栏下方,同输入栏背景)
   Widget _chips(ColorScheme cs, Palette p) {
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Wrap(
         spacing: 6,
         runSpacing: 6,

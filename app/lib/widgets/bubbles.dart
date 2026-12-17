@@ -19,8 +19,9 @@ import 'attach_button.dart';
 import 'code_block.dart';
 import 'image_viewer.dart';
 import 'quotes.dart';
-import 'typing.dart';
+import 'radial_menu.dart';
 import 'remote_image.dart';
+import 'typing.dart';
 
 part 'answer_block.dart';
 part 'bubbles_ask.dart';

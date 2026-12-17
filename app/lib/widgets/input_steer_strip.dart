@@ -9,6 +9,9 @@ class _SteerStrip extends StatelessWidget {
   final ChatController c;
   const _SteerStrip(this.c);
 
+  /// 快捷 chip:点按即发固定文本(「进度?」问进度;「继续」是问停后的手动兜底)
+  static const quickChips = <String>['进度?', '继续'];
+
   /// 输入区是否攒了待发内容(文本/图片/文件/skill tag 任一;引用块跟随文本等出现,不单算)
   bool _hasDraft() =>
       c.input.text.trim().isNotEmpty ||
@@ -29,7 +32,7 @@ class _SteerStrip extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final label in ChildSteerBar.quickChips)
+              for (final label in quickChips)
                 ActionChip(
                   label: Text(
                     label,

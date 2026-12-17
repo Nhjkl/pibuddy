@@ -76,6 +76,22 @@ export function applyReply(run, text) {
   if (run.events.length < MAX_EVENTS) run.events.push(line);
 }
 
+// user 消息纯文本:content 数组各 text part 拼接(字符串 content 原样)
+export function userText(message) {
+  return extractText(message?.content);
+}
+
+// 插话送达判定:SDK 对首轮 prompt / ask_user 应答等非插话 user 消息也发 message_end(role user),
+// 只认与队首入队插话文本(steerFrame 包裹后的原文)一致的——一致才 shift + 置位 steerAnswerDue
+// (由 applyReply 消费),不匹配一律不动标记
+export function steerDelivered(run, message) {
+  if (!run.steeringQueue?.length) return false;
+  if (userText(message) !== run.steeringQueue[0]) return false;
+  run.steeringQueue.shift();
+  run.steerAnswerDue = true;
+  return true;
+}
+
 // ---------- 终稿汇总(runChild 与测试共用) ----------
 const statusZh = { completed: "完成", failed: "失败", aborted: "被中止" };
 
@@ -263,7 +279,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
     const run = {
       runId, callId: callId ?? null, sessionId, agent: meta.name, task, status: "running",
       steps: 0, elapsedMs: 0, startedAt, curTool: "", curTitle: "", lastText: "",
-      result: "", error: "", events: [], notes: [], steerAnswerDue: false, session: null,
+      result: "", error: "", events: [], notes: [], steerAnswerDue: false, steeringQueue: [], session: null,
     };
     runs.set(runId, run);
     const argsById = new Map(); // toolCallId -> start 事件的 args(end 事件没有,记 preview 时补回)
@@ -326,10 +342,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
             sendUpdate();
           }
         } else if (event.type === "message_end" && event.message?.role === "user") {
-          // steering 消息真正交付时 SDK 才发这条 user message_end(入队时不发),所以标记点是
-          // 「已送达」而不是「已发送」——在途模型调用产出的那条回复不会被误标;
-          // 置位由 applyReply 消费:下一条 assistant 正文带 steer:true,再往后不带
-          run.steerAnswerDue = true;
+          // 首轮 prompt / ask_user 应答等非插话 user 消息也会走到这里:只认与队首入队插话文本
+          // 一致的(steer 真正交付时 SDK 才回发这条 message_end),置位由 applyReply 消费——
+          // 下一条 assistant 正文带 steer:true,再往后不带;不匹配一律不置位
+          steerDelivered(run, event.message);
         } else if (event.type === "agent_settled") {
           settledAborted = event.aborted === true;
         }
@@ -357,6 +373,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
       await run.session?.dispose();
     } catch {}
     run.session = null; // 释放子会话;轨迹/终稿已在 events/result
+    run.steeringQueue.length = 0; // 收尾/中止后队列作废,残留文本不再被后续 user 消息误匹配
     sweep();
     return run;
   }
@@ -477,6 +494,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
     // steer 的 await 期间 run 可能收尾(session 置 null、status 离开 running),回来再守一次:收尾的不记插话
     if (!r.session || r.status !== "running") return { ok: false, code: 409 };
     r.notes.push(text); // 原文(不带框架),父摘要按它裁剪
+    r.steeringQueue.push(steerFrame(text)); // 入队时不动 steerAnswerDue:送达与否由 message_end(role user)按文本比对判定
     // 轨迹行立即落,不等 SDK 的 user message_end(那条是带框架的文本,不适合直接展示)
     if (r.events.length < MAX_EVENTS) r.events.push({ kind: "user", text: cap(text, STEER_CAP) });
     r.ping?.();

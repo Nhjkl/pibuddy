@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, applyReply, EVENT_TEXT_CAP, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText } from "../subagents.mjs";
+import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, applyReply, steerDelivered, EVENT_TEXT_CAP, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText } from "../subagents.mjs";
 import { simplifyMessage, toolTitle } from "../messages.mjs";
 import { createSessionCore } from "../sessions.mjs";
 import { createSessionRoutes } from "../session_routes.mjs";
@@ -349,6 +349,32 @@ test("applyReply: 两条插话被同一轮回答只标一次;超长文本照常�
     { kind: "reply", text: "唯一一轮回答", steer: true },
     { kind: "reply", text: "字".repeat(EVENT_TEXT_CAP) + "…" },
   ]);
+});
+
+test("steerDelivered: 首轮 prompt 的 user message_end 不在队列 → 不置位,reply 无 steer 字段", () => {
+  const run = { events: [], steerAnswerDue: false, steeringQueue: [] };
+  assert.equal(steerDelivered(run, { role: "user", content: "帮我修这个 bug" }), false);
+  assert.equal(run.steerAnswerDue, false, "非插话 user 消息一律不置位");
+  applyReply(run, "开头第一段正文"); // 回归点:首轮正文不再被标成「插话的回答」
+  assert.deepEqual(run.events, [{ kind: "reply", text: "开头第一段正文" }]);
+});
+
+test("steerDelivered: 队首同文本命中 → shift + 置位(reply 标一次);不同文本不动", () => {
+  const run = { events: [], steerAnswerDue: false, steeringQueue: ["【用户中途插话】x"] };
+  assert.equal(steerDelivered(run, { role: "user", content: "对不上的消息" }), false);
+  assert.equal(run.steerAnswerDue, false, "未命中不置位也不消费队列");
+  assert.deepEqual(run.steeringQueue, ["【用户中途插话】x"]);
+  // content 数组形式:各 text part 拼接后与队首比对
+  assert.equal(
+    steerDelivered(run, { role: "user", content: [{ type: "text", text: "【用户中途插话】" }, { type: "text", text: "x" }] }),
+    true,
+  );
+  assert.equal(run.steerAnswerDue, true, "送达即置位,由 applyReply 消费");
+  assert.deepEqual(run.steeringQueue, []);
+  applyReply(run, "回答插话");
+  assert.deepEqual(run.events[0], { kind: "reply", text: "回答插话", steer: true });
+  applyReply(run, "继续原任务");
+  assert.deepEqual(run.events[1], { kind: "reply", text: "继续原任务" });
 });
 
 test("steerFrame: 含原文、以 [ 开头、原文在末尾", () => {
