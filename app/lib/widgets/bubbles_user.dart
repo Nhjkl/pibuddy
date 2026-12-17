@@ -116,7 +116,7 @@ extension on _TranscriptViewState {
       key: k,
       alignment: Alignment.centerLeft,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Semantics(
           label: '${rc.srLabel},点按${open ? '收起' : '展开'}',
           button: true,
