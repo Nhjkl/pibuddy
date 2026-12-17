@@ -305,7 +305,7 @@ class Transcript {
             (m['text'] ?? '') as String,
             ts: m['ts'] as int?,
             echoed: true,
-          ),
+          )..steered = m['steer'] == true,
         );
       } else if (role == 'assistant') {
         final a = AssistantMsg(ts: m['ts'] as int?)

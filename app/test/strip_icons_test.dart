@@ -430,4 +430,134 @@ void main() {
       expect((t - tops.first).abs(), lessThanOrEqualTo(1.0));
     }
   });
+
+  // 轮内插话:时间轴内展示(✋ 节点+文本卡),不再是右侧用户气泡;
+  // 其后第一条有字回复改用「插话的回答」行头
+  testWidgets('轮内插话进时间轴:插话行+文本卡,后续回复变「插话的回答」', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    final u = UserMsg('run')..ts = 1000..runOpen = true;
+    c.items.add(u);
+    final a0 = AssistantMsg()
+      ..thinking = 'x' * 25
+      ..thinkSegs = 1
+      ..streaming = false
+      ..ts = 3000
+      ..text = '第一段回复';
+    c.items.add(a0);
+    final steer = UserMsg('进度?')
+      ..ts = 5000
+      ..steered = true
+      ..echoed = true;
+    c.items.add(steer);
+    final a1 = AssistantMsg()
+      ..thinking = 'y' * 25
+      ..thinkSegs = 1
+      ..streaming = false
+      ..ts = 7000
+      ..text = '插话的答复内容';
+    c.items.add(a1);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pumpAndSettle();
+
+    // 插话行 + 文本卡全文;没有把它当普通用户消息出的右侧气泡。
+    // ✋ 节点×2:插话行与「插话的回答」行同款节点
+    expect(find.text('插话'), findsOneWidget);
+    expect(find.text('进度?'), findsOneWidget);
+    expect(find.byIcon(Icons.front_hand_outlined), findsNWidgets(2));
+    expect(find.text('待送达'), findsNothing); // 已回显,不带待送达 tag
+    // 第一轮回复还是普通「回复」行头,插话后的首轮是「插话的回答」
+    expect(find.text('回复 · 5字'), findsOneWidget);
+    expect(find.text('插话的回答'), findsOneWidget);
+    expect(u.runOpen, true);
+  });
+
+  testWidgets('未回显的插话:行头跟「待送达」tag', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.items.add(UserMsg('run')..ts = 1000..runOpen = true);
+    c.items.add(
+      AssistantMsg()
+        ..thinking = 'x' * 25
+        ..thinkSegs = 1
+        ..streaming = false
+        ..ts = 3000
+        ..text = '第一段回复',
+    );
+    c.items.add(
+      UserMsg('进度?')..ts = 5000..steered = true..echoed = false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('插话'), findsOneWidget);
+    expect(find.text('待送达'), findsOneWidget);
+  });
+
+  testWidgets('空闲时插话(前面没有轮):降级成普通用户气泡,不进时间轴', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.items.add(UserMsg('进度?')..ts = 1000..steered = true);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pumpAndSettle();
+
+    // 气泡保留(tag 三态仍用「插话·待送达」,与时间戳拼在同一个 Text 里),不出时间轴插话行
+    expect(find.text('进度?'), findsOneWidget);
+    expect(find.textContaining('插话·待送达'), findsOneWidget);
+    expect(find.text('插话'), findsNothing);
+  });
+
+  // 预扫 seenTurns 须与主循环 run 严格镜像:普通消息后(run 已清空)的空闲
+  // 降级插话是普通发送,仍算末尾用户消息;否则 busy 时等接口折叠条归属错位
+  // (条挂在上一条消息的 flush 点,waiting 要求 identical(curUser, lastUser))
+  testWidgets('普通轮之后空闲降级的插话:仍算末尾用户消息,busy 时出等接口条', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.items.add(UserMsg('run')..ts = 1000);
+    c.items.add(
+      AssistantMsg()
+        ..thinking = 'x' * 25
+        ..thinkSegs = 1
+        ..streaming = false
+        ..ts = 3000
+        ..text = '第一段回复',
+    );
+    c.items.add(UserMsg('再跑')..ts = 5000);
+    c.items.add(UserMsg('进度?')..ts = 6000..steered = true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TranscriptView(c),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 空闲:降级成普通用户气泡(带插话 tag),不出时间轴插话行;
+    // 只有前一轮的折叠条(1 个 chevron),没有等接口条
+    expect(find.text('进度?'), findsOneWidget);
+    expect(find.textContaining('插话·待送达'), findsOneWidget);
+    expect(find.text('插话'), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+
+    // busy:它是「当前任务」,run 为空且末尾消息归属正确 → 等接口折叠条出现
+    // (第 2 个 chevron);waiting 条挂它这一轮,必须在「进度?」气泡之后——
+    // 归属错位时条会提前到上一条消息的 flush 点(气泡之前)
+    c.busy = true;
+    c.refresh();
+    await tester.pump();
+    expect(find.byIcon(Icons.expand_more), findsNWidgets(2));
+    final lastChevY = tester.getTopLeft(find.byIcon(Icons.expand_more).last).dy;
+    final bubbleTop = tester.getTopLeft(find.text('进度?')).dy;
+    expect(lastChevY, greaterThan(bubbleTop));
+  });
 }

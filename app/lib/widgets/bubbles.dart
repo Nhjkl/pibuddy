@@ -330,7 +330,17 @@ class _TimelineBlock extends _Block {
   /// 筛选视图保留以对上 💬 计数
   final AssistantMsg? bubble;
   final String? filter; // chip 筛选:非 null 时只渲染该类行并附轮次胶囊
-  const _TimelineBlock(this.user, this.turns, {this.bubble, this.filter});
+
+  /// 轮内插话 (插入位置, 消息):渲染在第 at 条轮的行之前;at == turns.length
+  /// 表示尚无后续轮,渲染在时间轴末尾
+  final List<(int, UserMsg)> steers;
+  const _TimelineBlock(
+    this.user,
+    this.turns, {
+    this.bubble,
+    this.filter,
+    this.steers = const [],
+  });
   @override
   Key get key => ValueKey('tl#${user?.hashCode}');
   @override
@@ -339,6 +349,12 @@ class _TimelineBlock extends _Block {
     user?.runOpen,
     bubble?.hashCode,
     filter,
+    // 插话回显会换 text 实例并翻转 echoed:都入指纹驱动插话行重烘
+    steers.fold(
+      steers.length,
+      (acc, s) =>
+          Object.hash(acc, s.$1, identityHashCode(s.$2.text), s.$2.echoed),
+    ),
     turns.fold(turns.length, (acc, a) => Object.hash(acc, _assistantFp(a))),
   );
 }

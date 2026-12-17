@@ -81,4 +81,36 @@ void main() {
     expect(find.text('中间轮文本'), findsNWidgets(2)); // 点开后:时间轴正文 + 气泡
     expect(u.runOpen, true);
   });
+
+  testWidgets('简洁模式:轮内插话仍出右侧气泡,不出时间轴插话行', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.settings.compact = true;
+    c.items.add(UserMsg('run')..ts = 1000);
+    c.items.add(
+      AssistantMsg()
+        ..thinking = 'x' * 25
+        ..thinkSegs = 1
+        ..streaming = false
+        ..ts = 3000
+        ..text = '第一段回复',
+    );
+    c.items.add(UserMsg('进度?')..ts = 5000..steered = true..echoed = true);
+    c.items.add(
+      AssistantMsg()
+        ..thinking = 'y' * 25
+        ..thinkSegs = 1
+        ..streaming = false
+        ..ts = 7000
+        ..text = '插话的答复内容',
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump();
+
+    expect(find.text('进度?'), findsOneWidget); // 气泡文案仍在
+    expect(find.text('插话'), findsNothing);
+    expect(find.text('插话的回答'), findsNothing);
+  });
 }

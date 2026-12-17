@@ -555,7 +555,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   }
 
   /// 插话行:淡底圆角容器全文展示(不折叠);最后 pending 条(还没被子代理
-  /// 读到)行尾带「等送达」,交付后由下轮轮询摘掉
+  /// 读到)行尾带「等送达」,交付后由下轮轮询摘掉。文本卡与主聊天时间轴共用(_steerCard)
   (Widget, Widget) _userSteerRow(
     Map<String, dynamic> e,
     ColorScheme cs, {
@@ -564,40 +564,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final text = (e['text'] ?? '') as String;
     return (
       _tlNode(Icons.front_hand_outlined, cs.primary),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: cs.primary.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(T.rInner),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: SelectableText(
-                text,
-                style: TextStyle(
-                  fontSize: T.fsLabel,
-                  height: 1.45,
-                  color: cs.onSurface,
-                ),
-              ),
-            ),
-            if (waiting) ...[
-              const SizedBox(width: 8),
-              Text(
-                '等送达',
-                style: TextStyle(
-                  fontSize: T.fsMicro,
-                  height: 1.45,
-                  color: cs.primary,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+      _steerCard(context, text, waiting: waiting),
     );
   }
 

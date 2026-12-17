@@ -644,8 +644,8 @@ extension on _TranscriptViewState {
 
   /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿。
   /// 整块包在 AnimatedSize 里:行内展开/收起时高度平滑过渡。
-  /// bubble:答案气泡正在展示的那轮,非筛选视图不再铺该行(筛选视图保留,
-  /// 对上 💬 计数)。filter 非空时只显示该类别的行(原型
+  /// bubble:答案气泡正在展示的那轮,非筛选视图不再铺该行(插话的回答行除外:
+  /// 标记必须可见,筛选视图保留,对上 💬 计数)。filter 非空时只显示该类别的行(原型
   /// strip-locate B 拍板):行内容头部(状态图标左侧)挂「第 N 轮」胶囊、
   /// 面板顶部出筛选条;user 用于「显示全部」回调。胶囊放行头不占右列:
   /// 工具行展开后代码块不被挤窄
@@ -655,6 +655,7 @@ extension on _TranscriptViewState {
     AssistantMsg? bubble,
     UserMsg? user,
     String? filter,
+    List<(int, UserMsg)> steers = const [],
   }) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
@@ -662,6 +663,14 @@ extension on _TranscriptViewState {
     // skip = 非筛选视图不铺的行(答案气泡正在展示的那轮),筛选视图保留
     final rows =
         <({Widget node, Widget content, Set<String> cats, int turn, bool skip})>[];
+    // 插话的回答归属:每条插话认领 run 中第一条 index >= at 且有字的轮,
+    // 已认领的轮让给下一条插话;被认领轮的文本行改用「插话的回答」样式
+    final steerAnswers = <int>{};
+    for (final (at, _) in steers) {
+      for (var j = at; j < turns.length; j++) {
+        if (turns[j].text.isNotEmpty && steerAnswers.add(j)) break;
+      }
+    }
     for (var ti = 0; ti < turns.length; ti++) {
       final m = turns[ti];
       // 筛选模式每行内容头部挂轮次胶囊:被打散的行还能看出来自哪轮
@@ -704,14 +713,20 @@ extension on _TranscriptViewState {
         }
       }
       // 答案气泡展示轮的文本行始终生成记录、按需标 skip:不生成的话筛选模式里
-      // 💬 计数会比可见的回复行多 1(单轮已收敛点 💬 只见空态)
+      // 💬 计数会比可见的回复行多 1(单轮已收敛点 💬 只见空态);
+      // 插话的回答行不 skip:标记必须可见
       if (m.text.isNotEmpty) {
+        final steerAnswer = steerAnswers.contains(ti);
         rows.add((
-          node: _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
-          content: _tlText(context, m, tag: turnTag),
-          cats: {'reply'},
+          node: steerAnswer
+              ? _tlNode(Icons.front_hand_outlined, cs.primary)
+              : _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
+          content: steerAnswer
+              ? _tlSteerAnswer(context, m, tag: turnTag)
+              : _tlText(context, m, tag: turnTag),
+          cats: const {'reply'},
           turn: ti,
-          skip: identical(m, bubble),
+          skip: identical(m, bubble) && !steerAnswer,
         ));
       }
     }
@@ -733,9 +748,26 @@ extension on _TranscriptViewState {
                   (filter == 'req' && firstIdxOfTurn[kept[i].turn] == i))
                 kept[i],
           ];
+    // 插话行不进 rows(不参与筛选计数),按插入位置穿插:第 i 条轮的行之前出
+    // at == i 的插话行,at == turns.length(尚无后续轮)的在末尾
+    final steerAt = <int, List<UserMsg>>{};
+    for (final (at, m) in steers) {
+      (steerAt[at] ??= []).add(m);
+    }
+    final rendered = <(Widget, Widget)>[];
+    var si = 0;
+    for (var ti = 0; ti <= turns.length; ti++) {
+      for (final m in steerAt[ti] ?? const <UserMsg>[]) {
+        rendered.add(_steerRow(context, m));
+      }
+      while (si < shown.length && shown[si].turn == ti) {
+        final r = shown[si++];
+        rendered.add((r.node, r.content));
+      }
+    }
     // 非筛选视图没内容:整块隐藏;筛选模式仍渲染(筛选条 + 空态),点 chip
     // 展开不能是一块空白、没有「显示全部」的出口
-    if (kept.isEmpty && filter == null) return const SizedBox.shrink();
+    if (rendered.isEmpty && filter == null) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
       child: _tlPanel(
@@ -754,15 +786,14 @@ extension on _TranscriptViewState {
                     color: cs.onSurfaceVariant,
                   ),
                 ),
-              )
-            else
-              for (var i = 0; i < shown.length; i++)
-                _tlRow(
-                  context,
-                  shown[i].node,
-                  shown[i].content,
-                  last: i == shown.length - 1,
-                ),
+              ),
+            for (var i = 0; i < rendered.length; i++)
+              _tlRow(
+                context,
+                rendered[i].$1,
+                rendered[i].$2,
+                last: i == rendered.length - 1,
+              ),
           ],
         ),
       ),

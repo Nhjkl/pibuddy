@@ -11,11 +11,28 @@ import {
   createMcpExtension,
 } from "@earendil-works/pi-coding-agent";
 import { createCmdLock, createInflight, createTtlCache } from "./concurrency.mjs";
-import { createSimplifyCache, simplifyMessage, toolPreview, toolTitle, compactSummary, lastAssistantAnswer } from "./messages.mjs";
+import { createSimplifyCache, simplifyMessage, extractText, toolPreview, toolTitle, compactSummary, lastAssistantAnswer } from "./messages.mjs";
 import { makeUiContext, settleAllPendingUi, makeAskUserExtension } from "./ask_user.mjs";
 import { closeClients, broadcastSeq } from "./http.mjs";
 import { makeAutoName } from "./naming.mjs";
 import { makeResourceEnv } from "./resource_env.mjs";
+
+// 插话交付判定:message_end(role user) 对首轮 prompt 等非插话 user 消息也会发,只认文本与
+// 待插话队首一致的。命中:移出队列 + m.steer(随 user 广播下发)+ steers 账本 + jsonl 落
+// pibuddy:steer custom 条目(此刻 SDK 刚写完 user 消息条目,恰好紧随其后,重载历史据此回标);
+// 不命中一律不动队列不落盘
+export function deliverSteer(entry, message, m) {
+  const q = entry.steeringQueue;
+  if (!q?.length) return false;
+  if (extractText(message?.content) !== q[0]) return false;
+  const text = q.shift();
+  m.steer = true;
+  (entry.steers ??= []).push(text);
+  try {
+    entry.sm?.appendCustomEntry?.("pibuddy:steer", { text });
+  } catch {}
+  return true;
+}
 
 // provider 可能是字符串或 {id} 对象:统一折成 "provider/id" 全局模型 id(chatModels 与会话 model GET/POST 共用)
 export function modelId(m) {
@@ -37,9 +54,32 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
     for (const res of gClients) res.write(line);
   }
 
+  // 插话历史账本:sm 拿不到/异常时按无插话处理。custom 条目在 branch 上按交付顺序排列,
+  // 与 user 消息条目交错,历史回标按文本顺序对齐(同一文本多次插话按序消费)
+  function loadSteerTexts(entry) {
+    try {
+      const texts = [];
+      for (const e of entry.sm?.getBranch?.() ?? []) {
+        if (e?.type === "custom" && e.customType === "pibuddy:steer" && typeof e.data?.text === "string") texts.push(e.data.text);
+      }
+      return texts;
+    } catch {
+      return [];
+    }
+  }
+
   function simplifiedMessages(entry) {
     entry._simplify ||= createSimplifyCache();
-    return entry._simplify(entry.s.messages);
+    const out = entry._simplify(entry.s.messages);
+    const texts = (entry.steers ??= loadSteerTexts(entry));
+    let k = 0;
+    for (const m of out) {
+      if (m?.role === "user" && texts[k] === m.text) {
+        m.steer = true; // 简化缓存复用同一对象:同一条消息恒标同一值,幂等
+        k++;
+      }
+    }
+    return out;
   }
 
 
@@ -150,10 +190,12 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
           entry.toolActive = Math.max(0, entry.toolActive - 1);
           if (entry.toolActive === 0) entry.tool = null;
         }
-        else if (m?.role === "user")
+        else if (m?.role === "user") {
           // 用户消息回显:SDK 落盘的最终文本(/skill: 已展开成 <skill> 块),客户端据此把
           // 发出时落的原文气泡对齐成与重载后一致(发出即见 skill 折叠)
+          deliverSteer(entry, event.message, m);
           broadcast(id, { t: "user", message: m });
+        }
       } else if (event.type === "thinking_level_changed") {
         broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
       } else if (event.type === "queue_update") {
@@ -168,6 +210,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
         entry.prompting = false;
         entry.settledAt = settled.at;
         entry.lastAborted = settled.aborted;
+        entry.steeringQueue = []; // 轮次结束:未送达的插话不会再交付,账本作废防跨轮误标
         entry.runStartedAt = 0; // 中止时工具可能不返回:计数在这里兜底清零
         entry.toolActive = 0;
         entry.tool = null;
@@ -210,6 +253,8 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
     }
     broadcast(id, { t: "busy", v: true }); // 轮次真开始:不依赖 hello 时序,客户端终止键靠它
     const mode = steer && entry.s.isStreaming ? "steer" : "followUp"; // 空闲时插话降级为普通发送
+    // 待交付插话账本:只在真以 steer 模式入队时记,交付时按队首文本比对落标记
+    if (mode === "steer") (entry.steeringQueue ||= []).push(text);
     try {
       await entry.s.prompt(text, { streamingBehavior: mode }); // 忙时排队/插话,当前轮结束后接着跑
     } catch (err) {

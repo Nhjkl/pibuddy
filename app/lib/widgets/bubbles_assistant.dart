@@ -267,4 +267,35 @@ extension on _TranscriptViewState {
       ),
     );
   }
+
+  /// 插话的回答行:节点/行头区别于普通回复行(✋ 前手节点、「插话的回答」标签);
+  /// 折叠态与正文同 _tlText(tertiary 淡底 markdown)
+  Widget _tlSteerAnswer(BuildContext context, AssistantMsg m, {Widget? tag}) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onLongPress: () => copyText(context, m.text),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _foldBar(
+            context,
+            label: '插话的回答',
+            open: m.textOpen,
+            color: cs.primary,
+            onToggle: () => c.toggleText(m),
+            tag: tag,
+          ),
+          if (m.textOpen)
+            _foldBody(
+              color: cs.tertiary.withValues(alpha: 0.10),
+              child: _MemoMarkdown(
+                data: m.text,
+                sheet: _tlSheet(context, cs),
+                onTapLink: (href) => _openLink(context, href),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

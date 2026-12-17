@@ -129,6 +129,87 @@ Widget _foldBody({required Color color, required Widget child}) => Container(
   child: SingleChildScrollView(child: child),
 );
 
+/// 插话文本卡:淡 primary 底圆角全文展示(不折叠);waiting 为真时行尾
+/// 「等送达」小字。主聊天时间轴与子代理详情页共用
+Widget _steerCard(BuildContext context, String text, {bool waiting = false}) {
+  final cs = Theme.of(context).colorScheme;
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: cs.primary.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(T.rInner),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: SelectableText(
+            text,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              height: 1.45,
+              color: cs.onSurface,
+            ),
+          ),
+        ),
+        if (waiting) ...[
+          const SizedBox(width: 8),
+          Text(
+            '等送达',
+            style: TextStyle(
+              fontSize: T.fsMicro,
+              height: 1.45,
+              color: cs.primary,
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+/// 主聊天时间轴的插话行:行头「插话」,未回显时跟 dim 小字「待送达」,
+/// 正文为详情页同款文本卡
+(Widget, Widget) _steerRow(BuildContext context, UserMsg m) {
+  final cs = Theme.of(context).colorScheme;
+  return (
+    _tlNode(Icons.front_hand_outlined, cs.primary),
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '插话',
+              style: TextStyle(
+                fontSize: T.fsLabel,
+                height: 1.3,
+                color: cs.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (!m.echoed) ...[
+              const SizedBox(width: 8),
+              Text(
+                '待送达',
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  height: 1.3,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        _steerCard(context, m.text),
+      ],
+    ),
+  );
+}
+
 /// 工具行头:单行文本(错误红/正文色)+ 状态尾件 + 可选徽标 + 展开箭头。
 /// 主聊天工具行与子代理详情"在跑"行共用;chevron=false 表示不可展开(在跑行)。
 /// tag 非空(筛选模式)时插在标题与状态尾件之间:跟状态图标成组贴在行头,

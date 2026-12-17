@@ -546,35 +546,6 @@ class ChatController extends ChangeNotifier {
     return true;
   }
 
-  /// 待送达插话数:服务端 queue.s / hello.steering 为准,交付后归 0
-  int steerPending = 0;
-
-  /// 快捷 chip 直发插话:固定文本原样发出,不碰输入框草稿/附件/skill/引用。
-  /// 空文本视为无事发生;缺服务器配置返回 false(UI 回设置页);缺会话不发
-  Future<bool> quickSteer(String text) async {
-    final t = text.trim();
-    if (t.isEmpty) return true;
-    if (api == null) return false;
-    final sid = sessionId;
-    if (sid == null) return false;
-    final b = UserMsg(t, ts: DateTime.now().millisecondsSinceEpoch)
-      ..steered = true;
-    items.add(b);
-    _notify();
-    try {
-      await _chain(
-        () =>
-            api!.post('/api/sessions/$sid/message', {'text': t, 'steer': true}),
-      );
-    } catch (e) {
-      // 单条失败:只标记这条+报错,不动会话运行态(与 send 的单条失败同款)
-      b.failed = true;
-      commandError('插话失败: $e');
-      _notify();
-    }
-    return true;
-  }
-
   /// 撤回第 i 条排队消息:从服务端 followUp 队列摘除,文本放回输入框(可编辑重发)
   /// 先摘本地再调接口:期间到达的 queue 事件按 FIFO 头对齐,不会把后面的消息误弹进气泡;
   /// 接口失败则回填原 index(恢复与服务端队列对齐)并报错

@@ -40,8 +40,6 @@ class _InputCard extends StatelessWidget {
               // 顶部路径条:当前工作区常驻可见,右端带上下文百分比;点按打开工作区/历史树
               _PathBar(c, ctxPct: pct),
               _SkillTag(c),
-              // 插话条在排队条之上:忙时才出现,chip 直发不动草稿
-              if (c.busy) _SteerStrip(c),
               if (c.pendingQ.isNotEmpty) _QueueStrip(c),
               _InputField(c),
               _BottomRow(c, modelLabel: modelLabel, onModelTap: onModelTap),

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -106,5 +107,17 @@ void main() {
     expect(c.findTool('x1')?.preview, 'ls -la');
     c.onEvent({'t': 'tool_end', 'id': 'x1'});
     expect(c.findTool('x1')?.running, false);
+  });
+
+  // 历史里的插话:steer:true → steered(时间轴内展示),普通消息不受影响
+  test('loadHistory:user 消息带 steer 标记 steered', () {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.loadHistory([
+      {'role': 'user', 'text': '进度?', 'ts': 1, 'steer': true},
+      {'role': 'user', 'text': '普通消息', 'ts': 2},
+    ]);
+    expect((c.items[0] as UserMsg).steered, true);
+    expect((c.items[1] as UserMsg).steered, false);
   });
 }

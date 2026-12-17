@@ -171,12 +171,25 @@ class _TranscriptViewState extends State<TranscriptView> {
     final compact = c.settings.compact; // 简洁模式:不渲染折叠条与中间过程时间轴
     var run = <AssistantMsg>[];
     UserMsg? curUser;
+    var steers = <(int, UserMsg)>[]; // 当前轮的轮内插话 (插入位置, 消息),flush 后清空
     UserMsg? lastUser; // 末尾的用户消息:它这一轮就是"当前任务"
+    // 预扫须与主循环严格镜像:seenTurns 对应主循环的 run 非空,非插话的
+    // 用户消息(flush 点)即归零——否则 run 已空的空闲降级插话会被误判成
+    // 轮内插话,等接口条/live 归属错位。插话不算 lastUser,否则会把「当前
+    // 任务」的归属抢走
+    var seenTurns = 0;
     for (final it in items) {
-      if (it is UserMsg) lastUser = it;
+      if (it is AssistantMsg) {
+        seenTurns++;
+      } else if (it is UserMsg && !(it.steered && seenTurns > 0 && !compact)) {
+        lastUser = it;
+        seenTurns = 0;
+      }
     }
     String? lastDay; // 上一条用户消息所在日的标签,用于跨天插入分隔
     void flush() {
+      final curSteers = steers;
+      steers = []; // 插话只属于当前轮:随时间轴下发后即清空
       // 等接口 = 当前任务在跑,但没有进行中的轮次(没有轮/末轮已结束)且没工具在跑:
       // message_end 之后到下一段思考之前,模型在等 API
       final toolRunning = run.any((a) => a.tools.any((t) => t.running));
@@ -238,6 +251,7 @@ class _TranscriptViewState extends State<TranscriptView> {
               run,
               bubble: live ? null : shown,
               filter: curUser?.runFilter,
+              steers: curSteers,
             ),
           );
         }
@@ -253,6 +267,12 @@ class _TranscriptViewState extends State<TranscriptView> {
 
     for (final it in c.items) {
       if (it is UserMsg) {
+        // 详细模式下前面已有轮的插话是轮内插话:不单独成轮,挂进当前轮随时间轴展示;
+        // run 为空(空闲时降级为普通发送)或简洁模式维持右侧气泡
+        if (!compact && it.steered && run.isNotEmpty) {
+          steers.add((run.length, it));
+          continue;
+        }
         flush();
         curUser = it;
         // 时间分隔:与上一条用户消息不在同一天 → 插一条日期胶囊(今天/昨天/x月x日)
@@ -294,6 +314,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         bubble: b.bubble,
         user: b.user,
         filter: b.filter,
+        steers: b.steers,
       );
     }
     if (b is _TurnBlock) {

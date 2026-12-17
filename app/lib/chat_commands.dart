@@ -485,7 +485,6 @@ TextFormField(
     pendingFiles.clear();
     pendingQuotes.clear();
     busy = false;
-    steerPending = 0; // 新会话无插话在途
     _notify();
     await restoreDraft(); // 新会话草稿键为 draft.new;临时会话为 draft.temp
   }
@@ -517,7 +516,6 @@ TextFormField(
     temp = false;
     openCwd = null;
     busy = false;
-    steerPending = 0; // 换工作区:旧会话的插话计数不带入
     _appliedCwd = cwd;
     _touchCwd(cwd);
     _notify();
