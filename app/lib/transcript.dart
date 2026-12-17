@@ -107,6 +107,7 @@ class Transcript {
     final callId = ev['callId'] as String?;
     ToolItem? owner;
     ChildRun? r;
+    int? foundIdx;
     for (final a in items.whereType<AssistantMsg>()) {
       var hit = false;
       for (final tool in a.tools) {
@@ -114,6 +115,7 @@ class Transcript {
         if (idx < 0) continue;
         r = tool.children[idx];
         owner = tool;
+        foundIdx = idx;
         hit = true;
         break;
       }
@@ -131,6 +133,26 @@ class Transcript {
       owner = tool;
     }
     if (r == null || owner == null) return;
+    // 回填:重连快照重建的工具行没有 children(快照不重放 child_begin),靠 update/end 补挂;
+    // 补挂时若帧缺 agent/task 会建出空名字空任务的记录,字段到了就补(ChildRun 字段为 final,整条替换)
+    String? na = ev['agent'] as String?;
+    if (na != null && na.isEmpty) na = null;
+    String? nt = ev['task'] as String?;
+    if (nt != null && nt.isEmpty) nt = null;
+    if (foundIdx != null && ((r.agent.isEmpty && na != null) || (r.task.isEmpty && nt != null))) {
+      final nr = ChildRun(
+        runId: r.runId,
+        agent: r.agent.isEmpty ? (na ?? r.agent) : r.agent,
+        task: r.task.isEmpty ? (nt ?? r.task) : r.task,
+        status: r.status,
+        steps: r.steps,
+        elapsedMs: r.elapsedMs,
+        curTool: r.curTool,
+        steers: r.steers,
+      );
+      owner.children[foundIdx] = nr;
+      r = nr;
+    }
     if (kind == 'child_update') {
       r
         ..steps = ((ev['steps'] ?? 0) as num).toInt()

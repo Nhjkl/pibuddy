@@ -289,9 +289,11 @@ export function createSubagentRuntime({ getModelRuntime }) {
       const now = Date.now();
       if (!force && now - lastSent < UPDATE_MS) return;
       lastSent = now;
+      // update/end 与 begin 一样带 agent/task:重连后快照重建的工具行不重放 child_begin,
+      // 客户端要靠这些帧补挂/回填运行记录(否则出现空名字空任务的记录)
       broadcast({
         t: "child_update", runId, callId: run.callId, steps: run.steps, curTool: run.curTool,
-        steers: run.notes.length,
+        steers: run.notes.length, agent: run.agent, task: cap(run.task, 2_000),
         ...(run.lastText ? { lastText: run.lastText.slice(-120) } : {}),
       });
     };
@@ -368,7 +370,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
     run.result = cap(finalText(run.session) || "", 20_000);
     run.elapsedMs = Date.now() - startedAt;
     sendUpdate(true);
-    broadcast({ t: "child_end", runId, callId: run.callId, status: run.status, steps: run.steps, elapsedMs: run.elapsedMs });
+    broadcast({ t: "child_end", runId, callId: run.callId, status: run.status, steps: run.steps, elapsedMs: run.elapsedMs, agent: run.agent, task: cap(run.task, 2_000) });
     try {
       await run.session?.dispose();
     } catch {}

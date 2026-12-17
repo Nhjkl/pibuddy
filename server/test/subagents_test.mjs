@@ -101,6 +101,39 @@ test("makeExtension: 注册 subagent 工具;无参调用回名册;未知 agent �
   resetAgentCache();
 });
 
+test("runChild 广播:child_update/child_end 帧带非空 agent/task", async () => {
+  // 重连后快照重建的工具行不重放 child_begin,客户端靠 update/end 帧补挂/回填运行记录
+  const agentDir = tmpDir();
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const runtime = createSubagentRuntime({ getModelRuntime: () => null });
+    const frames = [];
+    const ext = runtime.makeExtension({ broadcast: (f) => frames.push(f), getSessionId: () => "s1" });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const ctx = { cwd: os.tmpdir(), model: undefined, thinkingLevel: undefined };
+    // 测试环境无模型:runChild 走快速失败路径,但失败也各发一帧 update/end(字段与线上节流帧一致)
+    await captured.tool.execute("c1", { agent: "scout", task: "找线索" }, undefined, null, ctx);
+    const up = frames.find((f) => f.t === "child_update");
+    const end = frames.find((f) => f.t === "child_end");
+    assert.ok(up, "至少广播一帧 child_update");
+    assert.ok(end, "至少广播一帧 child_end");
+    for (const f of [up, end]) {
+      assert.equal(f.agent, "scout");
+      assert.ok(typeof f.task === "string" && f.task.length > 0, "task 非空");
+    }
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    fs.rmSync(agentDir, { recursive: true, force: true });
+    resetAgentCache();
+  }
+});
+
 test("runtime.parentText 就是模块导出的 parentText(execute 终稿汇总无闭包遮蔽)", () => {
   const rt = createSubagentRuntime({ getModelRuntime: () => null });
   assert.equal(rt.parentText, parentText);

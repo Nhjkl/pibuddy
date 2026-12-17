@@ -135,4 +135,57 @@ void main() {
     expect(tool.children.single.steps, 2);
     expect(tool.childRev, greaterThan(rev1));
   });
+
+  test('断线重连:无 child_begin,直接来带 agent/task 的 child_update → 补建完整记录', () {
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', 'scout', '', now: 4000);
+    t.onChildEvent({
+      't': 'child_update',
+      'runId': 'r1',
+      'callId': 'c1',
+      'agent': 'scout',
+      'task': '查一下',
+      'steps': 2,
+      'curTool': 'grep',
+    }, now: 4001);
+    final tool = t.findTool('c1')!;
+    expect(tool.children, hasLength(1));
+    final run = tool.children.single;
+    expect(run.runId, 'r1');
+    expect(run.agent, 'scout');
+    expect(run.task, '查一下');
+    expect(run.steps, 2);
+    expect(run.status, 'running');
+    expect(tool.childRev, greaterThan(0));
+  });
+
+  test('空记录回填:旧服务端 update 建出空记录,end 带字段补齐 agent/task 并推进状态', () {
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', '', '', now: 4100);
+    // 旧服务端 update/end 不带 agent/task:补挂出空名字空任务的记录
+    t.onChildEvent({'t': 'child_update', 'runId': 'r1', 'callId': 'c1', 'steps': 1}, now: 4101);
+    final tool = t.findTool('c1')!;
+    expect(tool.children.single.agent, '');
+    expect(tool.children.single.task, '');
+    final rev0 = tool.childRev;
+    // 新服务端的 end 带字段 → 回填,不新增记录,状态照常推进
+    t.onChildEvent({
+      't': 'child_end',
+      'runId': 'r1',
+      'callId': 'c1',
+      'agent': 'scout',
+      'task': '查一下',
+      'status': 'completed',
+      'steps': 4,
+      'elapsedMs': 900,
+    }, now: 4102);
+    expect(tool.children, hasLength(1));
+    final run = tool.children.single;
+    expect(run.agent, 'scout');
+    expect(run.task, '查一下');
+    expect(run.status, 'completed');
+    expect(run.steps, 4);
+    expect(run.elapsedMs, 900);
+    expect(tool.childRev, greaterThan(rev0));
+  });
 }
