@@ -84,13 +84,13 @@
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <!-- 中区: 主标题 + 副标题(4x1 隐藏副标题,4x2 展示详情) -->
+    <!-- 中区(4x1 隐藏副标题,4x2 展示详情):顶对齐,标题/泳道/最近完成行都从顶栏下方起排,不在剩余空间里上下居中 -->
     <LinearLayout
         android:id="@+id/widget_body"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:gravity="center_vertical"
+        android:gravity="top"
         android:orientation="vertical"
         android:paddingTop="4dp"
         android:paddingBottom="2dp">
