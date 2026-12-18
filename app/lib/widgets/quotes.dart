@@ -8,6 +8,7 @@ import '../chat_controller.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import 'chip_strip.dart';
 
 /// 「引用」回调:把一段选区文字加入输入框;返回 false = 被拒(超上限)
 typedef QuoteCallback = bool Function(String text, String source);
@@ -96,73 +97,29 @@ class PendingQuoteStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     if (c.pendingQuotes.isEmpty) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 2, 2, 6),
-      child: SizedBox(
-        height: 40,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: c.pendingQuotes.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (bc, i) {
-            final q = c.pendingQuotes[i];
-            return Container(
-              key: ValueKey('quote-$i-${q.hashCode}'),
-              constraints: const BoxConstraints(maxWidth: 240),
-              padding: const EdgeInsets.only(left: 10, right: 2),
-              decoration: chipDeco(context),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 外层也包 Flexible:Row 的非 flex 子项拿到的宽度无上限,
-                  // 里面的 Flexible(Text 省略号)就不会生效,长引用会把 ✕ 顶出 chip
-                  Flexible(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(T.rCard),
-                      onTap: () => showQuotePreview(
-                        bc,
-                        q,
-                        onRemove: () => c.removePendingQuote(i),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.format_quote_rounded,
-                            size: 18,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              quotePreview(q.text),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: T.fsLabel,
-                                fontWeight: FontWeight.w600,
-                                color: cs.onSurface,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '移除',
-                    onPressed: () => c.removePendingQuote(i),
-                    iconSize: 18,
-                    visualDensity: VisualDensity.compact,
-                    color: cs.onSurfaceVariant,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
+    return ChipStrip(
+      itemCount: c.pendingQuotes.length,
+      itemBuilder: (bc, i) {
+        final q = c.pendingQuotes[i];
+        return PendingChip(
+          chipKey: ValueKey('quote-$i-${q.hashCode}'),
+          maxWidth: 240,
+          icon: Icons.format_quote_rounded,
+          onTap: () =>
+              showQuotePreview(bc, q, onRemove: () => c.removePendingQuote(i)),
+          onRemove: () => c.removePendingQuote(i),
+          child: Text(
+            quotePreview(q.text),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
+            ),
+          ),
+        );
+      },
     );
   }
 }

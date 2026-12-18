@@ -8,6 +8,7 @@ import '../chat_controller.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import 'chip_strip.dart';
 import 'circle_icon_button.dart';
 import 'file_chip.dart';
 import 'radial_menu.dart';
@@ -159,31 +160,23 @@ class PendingFileStrip extends StatelessWidget {
       builder: (bc, up, _) {
         final files = c.pendingFiles;
         if (up == null && files.isEmpty) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(2, 2, 2, 6),
-          child: SizedBox(
-            height: 40,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: files.length + (up == null ? 0 : 1),
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (bc, i) {
-                if (up != null && i == 0) {
-                  return _ProgressChip(
-                    name: up.name,
-                    sent: up.sent,
-                    total: up.total,
-                  );
-                }
-                final f = files[i - (up == null ? 0 : 1)];
-                return _PendingFileChip(
-                  name: f.name,
-                  size: f.size,
-                  onRemove: () => c.removePendingFile(i - (up == null ? 0 : 1)),
-                );
-              },
-            ),
-          ),
+        return ChipStrip(
+          itemCount: files.length + (up == null ? 0 : 1),
+          itemBuilder: (bc, i) {
+            if (up != null && i == 0) {
+              return _ProgressChip(
+                name: up.name,
+                sent: up.sent,
+                total: up.total,
+              );
+            }
+            final f = files[i - (up == null ? 0 : 1)];
+            return _PendingFileChip(
+              name: f.name,
+              size: f.size,
+              onRemove: () => c.removePendingFile(i - (up == null ? 0 : 1)),
+            );
+          },
         );
       },
     );
@@ -203,49 +196,31 @@ class _PendingFileChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final ext = fileExt(name);
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 260),
-      padding: const EdgeInsets.only(left: 10, right: 2),
-      decoration: chipDeco(context),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    return PendingChip(
+      maxWidth: 260,
+      icon: fileIcon(fileExt(name)),
+      onRemove: onRemove,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(fileIcon(ext), size: 18, color: cs.onSurfaceVariant),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: T.fsLabel,
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface,
-                  ),
-                ),
-                Text(
-                  fmtBytes(size),
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: T.fsMicro,
-                    color: context.palette.microInk,
-                  ),
-                ),
-              ],
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
             ),
           ),
-          IconButton(
-            tooltip: '移除',
-            onPressed: onRemove,
-            iconSize: 18,
-            visualDensity: VisualDensity.compact,
-            color: cs.onSurfaceVariant,
-            icon: const Icon(Icons.close_rounded),
+          Text(
+            fmtBytes(size),
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: T.fsMicro,
+              color: context.palette.microInk,
+            ),
           ),
         ],
       ),
