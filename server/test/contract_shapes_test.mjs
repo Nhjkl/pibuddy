@@ -1,22 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { execSync } from 'node:child_process';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-// 契约形状测试:对在跑的服务采集各接口响应的「形状」(键集合 + 值类型,剔除具体值),
-// 与 test/contract_snapshot.json 比对。重构期间形状变了 = 破坏协议,立刻红。
-// 用法:
-//   npm test                     # 服务在跑则校验,不在跑则 SKIP(离线也能 npm test)
-//   CONTRACT_UPDATE=1 npm test   # 对当前服务重新生成快照(只应在协议评审后用)
-// 环境变量:PIBUDDY_CONTRACT_BASE(默认 http://127.0.0.1:8788)、
-//          PIBUDDY_CONTRACT_CWD(默认本仓库根)。token 来源:PIBUDDY_CONTRACT_TOKEN / PIBUDDY_TOKEN,\n//          否则读 systemd 用户单元 pibuddy 的环境(与运行中的服务同源,仓库里不留副本)
+// 契约形状测试:对各接口响应采集「形状」(键集合 + 值类型,剔除具体值),与 test/contract_snapshot.json
+// 比对。重构期间形状变了 = 破坏协议,立刻红。两种运行模式:
+//   npm test                  # 默认自起一个临时实例(随机空闲端口 + 随机 token),对它校验;
+//                             # 不要求任何在跑的服务,起不来就是 fail(无 SKIP)
+//   PIBUDDY_CONTRACT_BASE=<url> npm test   # 对指定实例(如线上实例)校验;
+//                             # token 取 PIBUDDY_CONTRACT_TOKEN / PIBUDDY_TOKEN,都没设则 fail
+//   CONTRACT_UPDATE=1 npm test  # 重新生成快照(对临时实例或指定 BASE 均可;只应在协议评审后用)
+// 其它环境变量:PIBUDDY_CONTRACT_CWD(探针 cwd,默认本仓库根)。
+// 注意:按命令行模式杀进程(pkill -f 之类)会误杀生产实例,这里只对自持的子进程句柄按 PID 发信号。
 
-const BASE = process.env.PIBUDDY_CONTRACT_BASE || 'http://127.0.0.1:8788';
-const TOKEN = process.env.PIBUDDY_CONTRACT_TOKEN || process.env.PIBUDDY_TOKEN || systemdToken();
+const SERVER_DIR = fileURLToPath(new URL('../', import.meta.url)); // server/ 目录(spawn cwd)
 const CWD = process.env.PIBUDDY_CONTRACT_CWD || '/home/sean/.local/learn/pibuddy';
 const SNAP = new URL('./contract_snapshot.json', import.meta.url);
 const UPDATE = !!process.env.CONTRACT_UPDATE;
+// 上传目录与 upload.mjs 的 UPLOAD_DIR 同值(只用于清理路径前缀校验,不 import 服务端模块)
+const UPLOAD_DIR = path.join(os.tmpdir(), 'pibuddy');
+
+let BASE = '';
+let TOKEN = '';
 
 function shapeOf(v, depth = 0) {
   if (v === null) return 'null';
@@ -62,13 +72,85 @@ function shapeMatches(got, want) {
 
 const auth = (withToken = true) => (withToken ? { authorization: `Bearer ${TOKEN}` } : {});
 
-function systemdToken() {
+// ---------- 临时实例(默认模式):spawn index.mjs → 等 /api/health 就绪 → 用完按句柄收尾 ----------
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+    srv.on('error', reject);
+  });
+}
+
+// 子进程输出留底(打印时截尾 8KB):就绪超时/提前退出时随错误一起打出来,便于定位
+function tailLogs(logs) {
+  return logs.join('').slice(-8192);
+}
+
+async function stopTemp(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill('SIGTERM');
+  const killer = setTimeout(() => child.kill('SIGKILL'), 3000); // 兜底:SIGTERM 3s 不退则强杀
   try {
-    const env = execSync('systemctl --user show pibuddy -p Environment --value', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return (env.match(/(?:^|\s)PIBUDDY_TOKEN=(\S+)/) || [])[1] || '';
-  } catch {
-    return '';
+    await exited;
+  } finally {
+    clearTimeout(killer);
   }
+}
+
+async function waitReady(base, token, child, logs) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`临时实例提前退出(code=${child.exitCode} signal=${child.signalCode})\n--- 子进程输出(截尾)---\n${tailLogs(logs)}`);
+    }
+    try {
+      const r = await fetch(`${base}/api/health`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(1000),
+      });
+      if (r.ok) return;
+    } catch {
+      // 尚未 listen,继续轮询
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`临时实例 60s 未就绪(${base}/api/health)\n--- 子进程输出(截尾)---\n${tailLogs(logs)}`);
+}
+
+async function resolveTarget() {
+  const baseEnv = process.env.PIBUDDY_CONTRACT_BASE;
+  if (baseEnv) {
+    // 外部实例模式:地址与 token 全部来自环境,这里不 spawn 任何进程
+    const token = process.env.PIBUDDY_CONTRACT_TOKEN || process.env.PIBUDDY_TOKEN || '';
+    if (!token) {
+      throw new Error('PIBUDDY_CONTRACT_BASE 已设:须同时设 PIBUDDY_CONTRACT_TOKEN 或 PIBUDDY_TOKEN 提供该实例的 token');
+    }
+    return { base: baseEnv, token, child: null };
+  }
+  // 自起模式:随机空闲端口 + 随机 token,不触碰任何在跑的服务
+  const token = randomBytes(16).toString('hex');
+  const port = await freePort();
+  const child = spawn(process.execPath, ['index.mjs'], {
+    cwd: SERVER_DIR,
+    env: { ...process.env, PIBUDDY_HOST: '127.0.0.1', PIBUDDY_PORT: String(port), PIBUDDY_TOKEN: token },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const logs = [];
+  child.stdout.on('data', (d) => logs.push(d));
+  child.stderr.on('data', (d) => logs.push(d));
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await waitReady(base, token, child, logs);
+  } catch (e) {
+    await stopTemp(child);
+    throw e;
+  }
+  return { base, token, child };
 }
 
 const PROBES = [
@@ -117,40 +199,47 @@ async function probe(p) {
   } catch {
     json = '(non-json)';
   }
-  return { status: res.status, shape: shapeOf(json) };
+  // json 原值随形状一起返回:/api/upload 的清理要用到响应里的 path(形状比对只用 status+shape)
+  return { status: res.status, shape: shapeOf(json), json };
 }
 
-test('contract: 接口响应形状与快照一致(服务不可达则 SKIP)', async () => {
-  let alive = false;
+test('contract: 接口响应形状与快照一致(默认对自起临时实例校验)', async () => {
+  const { base, token, child } = await resolveTarget();
+  BASE = base;
+  TOKEN = token;
+  let uploadPath = ''; // /api/upload 落在临时目录的探测文件路径(响应里有才清理)
   try {
-    const r = await fetch(`${BASE}/api/health`, { headers: auth() });
-    alive = r.ok;
-  } catch {
-    alive = false;
-  }
-  if (!alive) {
-    console.log(`SKIP contract: ${BASE} 不可达(先启动服务再跑;快照 ${SNAP.pathname.split('/').pop()} 不校验)`);
-    return;
-  }
+    const results = {}; // 全量结果(json 只供清理用,不进快照/比对)
+    for (const p of PROBES) results[p.name] = await probe(p);
+    const got = {};
+    for (const name of Object.keys(results)) got[name] = { status: results[name].status, shape: results[name].shape };
 
-  const got = {};
-  for (const p of PROBES) got[p.name] = await probe(p);
+    // 探测文件清理:/api/upload 响应带 path 时删掉它,/tmp/pibuddy 不留残留;
+    // 拿不到 path(如形状变化导致字段缺失)则跳过清理,该文件由 upload.mjs 的 48h TTL 兜底回收
+    const upJson = results['POST /api/upload']?.json;
+    if (upJson && typeof upJson.path === 'string' && upJson.path.startsWith(UPLOAD_DIR + path.sep)) {
+      uploadPath = upJson.path;
+    }
 
-  if (UPDATE) {
-    fs.writeFileSync(SNAP, JSON.stringify(got, null, 2) + '\n');
-    console.log(`contract snapshot updated: ${PROBES.length} probes -> ${fileURLToPath(SNAP)}`);
-    return;
-  }
+    if (UPDATE) {
+      fs.writeFileSync(SNAP, JSON.stringify(got, null, 2) + '\n');
+      console.log(`contract snapshot updated: ${PROBES.length} probes -> ${fileURLToPath(SNAP)}`);
+      return;
+    }
 
-  const want = JSON.parse(fs.readFileSync(SNAP, 'utf8'));
-  const missing = Object.keys(want).filter((k) => !(k in got));
-  const extra = Object.keys(got).filter((k) => !(k in want));
-  assert.deepEqual({ missing, extra }, { missing: [], extra: [] }, '探测清单与快照不一致(接口增删后请 CONTRACT_UPDATE=1 重新生成并评审)');
+    const want = JSON.parse(fs.readFileSync(SNAP, 'utf8'));
+    const missing = Object.keys(want).filter((k) => !(k in got));
+    const extra = Object.keys(got).filter((k) => !(k in want));
+    assert.deepEqual({ missing, extra }, { missing: [], extra: [] }, '探测清单与快照不一致(接口增删后请 CONTRACT_UPDATE=1 重新生成并评审)');
 
-  for (const name of Object.keys(want)) {
-    assert.ok(
-      shapeMatches(got[name], want[name]),
-      `契约形状变了: ${name}\n  期望 ${JSON.stringify(want[name])}\n  实际 ${JSON.stringify(got[name])}\n  若协议变更已评审,用 CONTRACT_UPDATE=1 npm test 重新生成快照`,
-    );
+    for (const name of Object.keys(want)) {
+      assert.ok(
+        shapeMatches(got[name], want[name]),
+        `契约形状变了: ${name}\n  期望 ${JSON.stringify(want[name])}\n  实际 ${JSON.stringify(got[name])}\n  若协议变更已评审,用 CONTRACT_UPDATE=1 npm test 重新生成快照`,
+      );
+    }
+  } finally {
+    await stopTemp(child);
+    if (uploadPath) await fs.promises.rm(uploadPath, { force: true }).catch(() => {});
   }
 });
