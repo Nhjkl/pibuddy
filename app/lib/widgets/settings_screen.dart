@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../error_log.dart';
+import '../prefs.dart';
 import '../settings.dart';
 import '../store.dart';
 import '../tokens.dart';
@@ -255,8 +256,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<ServerProfile> _servers = [];
   String _activeId = '';
   bool _loaded = false;
-  late ThemeMode _mode = appThemeMode.value;
-  late AppColorTheme _colorTheme = appColorTheme.value;
   int _widgetCount = 0;
   _VersionInfo? _ver;
   bool _verLoading = !kIsWeb;
@@ -438,19 +437,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _setMode(ThemeMode m) async {
-    if (m == _mode) return;
     Haptics.light();
-    setState(() => _mode = m);
-    appThemeMode.value = m;
-    await Store.instance.setString(K.themeMode, themeModeKey(m));
+    await Prefs.instance.setMode(m);
   }
 
   Future<void> _setColorTheme(AppColorTheme t) async {
-    if (t == _colorTheme) return;
     Haptics.light();
-    setState(() => _colorTheme = t);
-    appColorTheme.value = t;
-    await Store.instance.setString(K.colorTheme, colorThemeKey(t));
+    await Prefs.instance.setColorTheme(t);
   }
 
   Future<void> _toggleCompact(bool v) async {
@@ -603,16 +596,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onOpenExtensions: () => _openExtensions(context),
               ),
               _section(context, '外观与交互'),
-              _ExperienceCard(
-                mode: _mode,
-                onModeChanged: _setMode,
-                colorTheme: _colorTheme,
-                onColorThemeChanged: _setColorTheme,
-                compact: widget.settings.compact,
-                onCompactChanged: _toggleCompact,
-                showDesktopWidget: _isAndroid,
-                widgetCount: _widgetCount,
-                onOpenDesktopWidget: _openDesktopWidget,
+              ListenableBuilder(
+                listenable: Prefs.instance,
+                builder: (_, _) => _ExperienceCard(
+                  mode: Prefs.instance.mode,
+                  onModeChanged: _setMode,
+                  colorTheme: Prefs.instance.color,
+                  onColorThemeChanged: _setColorTheme,
+                  compact: widget.settings.compact,
+                  onCompactChanged: _toggleCompact,
+                  showDesktopWidget: _isAndroid,
+                  widgetCount: _widgetCount,
+                  onOpenDesktopWidget: _openDesktopWidget,
+                ),
               ),
               _section(context, '诊断与关于'),
               _AboutCard(

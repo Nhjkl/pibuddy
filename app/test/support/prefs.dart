@@ -1,3 +1,4 @@
+import 'package:pibuddy_app/prefs.dart';
 import 'package:pibuddy_app/skill_prefs.dart';
 import 'package:pibuddy_app/store.dart';
 
@@ -16,6 +17,7 @@ class MemStore implements Store {
   static MemStore install([Map<String, Object> initial = const {}]) {
     final s = MemStore(initial);
     Store.instance = s;
+    Prefs.reset();
     SkillPrefs.reset();
     return s;
   }

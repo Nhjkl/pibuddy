@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:pibuddy_app/error_log.dart';
 import 'package:pibuddy_app/main.dart' show buildTheme;
+import 'package:pibuddy_app/prefs.dart';
 import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/tokens.dart';
@@ -18,8 +19,6 @@ void main() {
     initTestEnv();
     ErrorLog.entries.clear();
     SettingsScreen.clearSummaryCache();
-    appThemeMode.value = ThemeMode.dark;
-    appColorTheme.value = AppColorTheme.deepSpace;
     WidgetSync.resetDedupeForTest();
     PackageInfo.setMockInitialValues(
       appName: 'PiBuddy',
@@ -89,7 +88,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('theme-toggle-浅色模式')));
     await tester.pumpAndSettle();
-    expect(appThemeMode.value, ThemeMode.light);
+    expect(Prefs.instance.mode, ThemeMode.light);
     expect((Store.instance as MemStore)[K.themeMode], 'light');
 
     // 开启简洁模式：即时落盘并同步到 Settings
@@ -212,7 +211,7 @@ void main() {
 
     await tester.tap(find.text('苔原松绿'));
     await tester.pumpAndSettle();
-    expect(appColorTheme.value, AppColorTheme.tundra);
+    expect(Prefs.instance.color, AppColorTheme.tundra);
     expect((Store.instance as MemStore)[K.colorTheme], 'tundra');
 
     // 切换明暗模式为浅色
@@ -220,7 +219,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('theme-toggle-浅色模式')));
     await tester.pumpAndSettle();
-    expect(appThemeMode.value, ThemeMode.light);
+    expect(Prefs.instance.mode, ThemeMode.light);
     expect((Store.instance as MemStore)[K.themeMode], 'light');
 
     // 再切回「静谧深空」
@@ -228,7 +227,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('静谧深空'));
     await tester.pumpAndSettle();
-    expect(appColorTheme.value, AppColorTheme.deepSpace);
+    expect(Prefs.instance.color, AppColorTheme.deepSpace);
     expect((Store.instance as MemStore)[K.colorTheme], 'deep_space');
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 

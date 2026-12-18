@@ -6,10 +6,10 @@ import 'chat_controller.dart' show ChatController;
 import 'deeplink.dart';
 import 'error_log.dart';
 import 'notify.dart';
+import 'prefs.dart';
 import 'skill_prefs.dart';
 import 'tokens.dart';
 import 'widgets/chat_screen.dart';
-import 'store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,9 +34,7 @@ Future<void> main() async {
   }
   // 外观模式与配色先于首帧读出,避免深浅/色系闪一下
   try {
-    final p = Store.instance;
-    appThemeMode.value = parseThemeMode(await p.getString(K.themeMode));
-    appColorTheme.value = parseColorTheme(await p.getString(K.colorTheme));
+    await Prefs.instance.load();
     await SkillPrefs.instance.load();
   } catch (_) {}
   await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload
@@ -337,10 +335,6 @@ class PiBuddyApp extends StatelessWidget {
 
   // 按 (配色主题, 亮度) 懒缓存 ThemeData(最多 8 份),切外观/色系零重复构建
   static final Map<(AppColorTheme, Brightness), ThemeData> _cache = {};
-  static final Listenable _appearance = Listenable.merge([
-    appThemeMode,
-    appColorTheme,
-  ]);
 
   static ThemeData themeFor(AppColorTheme colorTheme, Brightness brightness) =>
       _cache.putIfAbsent((
@@ -356,10 +350,10 @@ class PiBuddyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _appearance,
+      listenable: Prefs.instance,
       builder: (_, _) {
-        final colorTheme = appColorTheme.value;
-        final mode = appThemeMode.value;
+        final colorTheme = Prefs.instance.color;
+        final mode = Prefs.instance.mode;
         return MaterialApp(
           title: 'PiBuddy',
           debugShowCheckedModeBanner: false,

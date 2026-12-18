@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+
 /// PiBuddy design tokens — single source of truth for everything the M3
 /// ColorScheme (ThemeData in main.dart) doesn't model: brand colors,
 /// status colors, lines, type & spacing scale, corner radii and motion.
@@ -11,7 +12,7 @@ import 'package:flutter/material.dart';
 /// 与 ThemeMode(跟随系统 / 浅色 / 深色)正交组合。
 
 // ---------------------------------------------------------------------------
-// 配色主题枚举与全局偏好(与 appThemeMode 并列,MaterialApp 共同监听)
+// 配色主题枚举与解析(当前选择存于 Prefs,这里只放枚举与换算)
 // ---------------------------------------------------------------------------
 
 enum AppColorTheme {
@@ -25,10 +26,6 @@ enum AppColorTheme {
 
   const AppColorTheme(this.key, this.label, this.subtitle, this.tag);
 }
-
-final ValueNotifier<AppColorTheme> appColorTheme = ValueNotifier<AppColorTheme>(
-  AppColorTheme.deepSpace,
-);
 
 AppColorTheme parseColorTheme(String? s) => switch (s) {
   'tundra' => AppColorTheme.tundra,
@@ -558,20 +555,16 @@ class SchemeTones {
 }
 
 extension PaletteContext on BuildContext {
-  /// 当前主题的调色板(ThemeData 未注册时退回当前色系对应亮度,测试里也安全)
+  /// ThemeData 未注册 Palette 扩展时（裸 MaterialApp 的 widget 测试）退回深空色系；
+  /// 生产主题一律经 buildTheme 注册扩展，兜底不参与真实取色
   Palette get palette =>
       Theme.of(this).extension<Palette>() ??
-      Palette.of(Theme.of(this).brightness, appColorTheme.value);
+      Palette.of(Theme.of(this).brightness, AppColorTheme.deepSpace);
 }
 
 // ---------------------------------------------------------------------------
-// 外观模式:浅色 / 深色(全局单例,MaterialApp 监听它重建);老偏好里的 'system' 按深色处理
+// 外观模式解析:老偏好里的 'system' 按深色处理;当前值存于 Prefs
 // ---------------------------------------------------------------------------
-
-// 默认深色;设置 → 外观 里一键切换(会存偏好)
-final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier<ThemeMode>(
-  ThemeMode.dark,
-);
 
 ThemeMode parseThemeMode(String? s) => switch (s) {
   'light' => ThemeMode.light,
