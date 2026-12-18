@@ -187,7 +187,9 @@ export function listAgentDefs(cwd, agentDir = getAgentDir()) {
   const dirs = [[path.join(agentDir, "agents"), "user"]];
   try {
     if (cwd && isProjectTrusted(cwd, agentDir)) dirs.push([path.join(cwd, ".pi", "agents"), "project"]);
-  } catch {}
+  } catch {
+    // trust 判定异常:按未信任处理,项目级目录不进扫描
+  }
   const seen = new Set(); // 已列出(source/name):跨目录同名两条都列,同目录内同名只进一份
   const liveUser = new Set(); // 已启用的用户级名:决定项目级同名是否 shadowed
   const list = [];
@@ -196,7 +198,7 @@ export function listAgentDefs(cwd, agentDir = getAgentDir()) {
     try {
       files = fs.readdirSync(dir).filter((f) => f.endsWith(".md"));
     } catch {
-      continue;
+      continue; // 目录不存在/不可读:该级为空
     }
     for (const f of files) {
       let raw;
@@ -343,7 +345,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
         try {
           child.clearQueue();
           child.abort();
-        } catch {}
+        } catch (err) {
+          // clearQueue/abort 失败=中止没送达,子代理继续跑完而用户以为已停
+          console.warn("子代理中止失败:", err?.message ?? err);
+        }
       };
       if (signal) {
         if (signal.aborted) onAbort();
@@ -360,7 +365,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
     broadcast({ t: "child_end", runId, callId: run.callId, status: run.status, steps: run.steps, elapsedMs: run.elapsedMs, agent: run.agent, task: cap(run.task, 2_000) });
     try {
       await run.session?.dispose();
-    } catch {}
+    } catch (err) {
+      // dispose 失败=子会话资源泄漏;轨迹/终稿已落,只补记日志
+      console.warn("子会话 dispose 失败:", err?.message ?? err);
+    }
     run.session = null; // 释放子会话;轨迹/终稿已在 events/result
     run.steeringQueue.clear(); // 收尾/中止后队列作废,残留文本不再被后续 user 消息误匹配
     sweep();
@@ -452,7 +460,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
             const rs = event?.details?.pibuddy?.runs;
             if (Array.isArray(rs) && rs.some((r) => r.status !== "completed")) return { isError: true };
           });
-        } catch {}
+        } catch (err) {
+          // 注册失败=失败轮不再标红(toolResult.isError),用户看不出异常
+          console.warn("subagent tool_result 钩子注册失败:", err?.message ?? err);
+        }
       },
     };
   }
@@ -518,7 +529,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
       try {
         r.session.clearQueue();
         r.session.abort();
-      } catch {}
+      } catch (err) {
+        // 中止没送达:子代理继续跑,而用户以为已停
+        console.warn("子代理中止失败:", err?.message ?? err);
+      }
       return true;
     },
     // 统一卸载/父会话中止时:该会话所有在跑子代理一并中止(工具 Promise 随 prompt 解析返回)
@@ -528,7 +542,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
           try {
             r.session.clearQueue();
             r.session.abort();
-          } catch {}
+          } catch (err) {
+            // 父会话卸载连带中止失败:子代理脱管继续跑,记日志
+            console.warn("子代理中止失败:", err?.message ?? err);
+          }
         }
       }
     },

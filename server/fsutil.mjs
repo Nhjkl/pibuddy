@@ -44,7 +44,9 @@ export function backup(file) {
       .sort()
       .slice(0, -BACKUP_KEEP);
     for (const n of old) fs.rmSync(path.join(dir, n), { force: true });
-  } catch {}
+  } catch {
+    // 备份/清理旧份是尽力而为:失败不阻断主写流程
+  }
   return bak;
 }
 

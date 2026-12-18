@@ -29,7 +29,9 @@ export function toolPreview(tc) {
     const keys = Object.keys(args);
     // 单字符串参数(command/query/path 等)直接用值,比 JSON 包裹可读;不截断,客户端代码块完整展示
     preview = keys.length === 1 && typeof args[keys[0]] === "string" ? args[keys[0]] : JSON.stringify(args);
-  } catch {}
+  } catch {
+    // arguments 非 JSON(坏形状):preview 留空,不影响工具行
+  }
   return preview;
 }
 

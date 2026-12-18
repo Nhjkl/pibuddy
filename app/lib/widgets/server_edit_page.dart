@@ -127,6 +127,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
         _probeMsg = '';
       });
     } catch (e) {
+      // 探测失败:展示友好原因,不影响保存
       if (!mounted || seq != _probeSeq) return;
       setState(() {
         _probeKind = _ProbeKind.fail;

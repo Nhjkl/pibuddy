@@ -86,6 +86,7 @@ class _AttachButtonState extends State<AttachButton> {
       widget.c.pendingImages.add(PendingImage(up.path, bytes));
       widget.c.refresh();
     } catch (e) {
+      // 附件不挂上:消息照常可发,可重新选图
       widget.c.commandError('上传失败: $e');
     } finally {
       LayerGuard.end('attach');
@@ -109,6 +110,7 @@ class _AttachButtonState extends State<AttachButton> {
       widget.c.pendingFiles.add(PendingFile(up.name, up.size, up.path));
       widget.c.refresh();
     } catch (e) {
+      // 附件不挂上:消息照常可发,可重新选文件
       widget.c.commandError('上传失败: $e');
     } finally {
       LayerGuard.end('attach');

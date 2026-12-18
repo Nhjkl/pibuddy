@@ -131,7 +131,7 @@ function walkFiles(dir, base = dir, out = [], depth = 0) {
   try {
     names = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
-    return out;
+    return out; // 子目录读不了:返回已收集部分,详情文件列表尽力而为
   }
   for (const d of names) {
     if (out.length >= DETAIL_MAX_FILES) break;
@@ -142,7 +142,10 @@ function walkFiles(dir, base = dir, out = [], depth = 0) {
     } else if (d.isFile()) {
       try {
         out.push({ rel: path.relative(base, full), size: fs.statSync(full).size });
-      } catch {}
+      } catch (e) {
+        // 刚列出的文件 stat 失败(被并发删走):跳过并记日志,别无声少文件
+        console.warn("skill 文件 stat 失败:", e?.message ?? e);
+      }
     }
   }
   return out;
@@ -244,7 +247,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
       try {
         return loadSkillsFromDir({ dir, source }).skills;
       } catch {
-        return [];
+        return []; // 目录不存在/不可读:该级为空
       }
     };
     const all = [...scan(path.join(getAgentDir(), "skills"), "user"), ...scan(path.join(cwd, ".pi", "skills"), "project")];
@@ -273,7 +276,9 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     let body = "";
     try {
       body = fs.readFileSync(skillPath, "utf8");
-    } catch {}
+    } catch {
+      // 文件读不到(刚被删/权限):详情页正文留空,列表数据不受影响
+    }
     const stripped = body.replace(/^---\n[\s\S]*?\n---\n?/, "");
     const st = fs.existsSync(skillPath) ? fs.statSync(skillPath) : null;
     return {
@@ -466,7 +471,10 @@ function syncTrust(e) {
     if (e.settingsManager && !e.settingsManager.isProjectTrusted() && isProjectTrusted(e.cwd, getAgentDir())) {
       e.settingsManager.setProjectTrusted(true);
     }
-  } catch {}
+  } catch (e) {
+    // 翻信任态失败:项目级 packages/扩展/MCP 进不来,用户只会在 reload 后发现少了东西
+    console.warn("同步项目信任态失败:", e?.message ?? e);
+  }
 }
 
 // 技能变动同步到活会话:
@@ -503,6 +511,6 @@ export async function flushDirtySkills(entry) {
     await entry.s.reload();
     return true;
   } catch {
-    return false;
+    return false; // 补刷失败:活会话留在旧列表,下次变动或新会话再对齐
   }
 }

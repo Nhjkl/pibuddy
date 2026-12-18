@@ -173,6 +173,7 @@ class WorkspaceTreeStore extends ChangeNotifier {
       wsErr.remove(cwd);
       notify();
     } catch (e) {
+      // 失败写行内错误:节点显示可重试,不清缓存
       wsErr[cwd] = '$e';
       notify();
     } finally {

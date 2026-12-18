@@ -87,7 +87,7 @@ class Deeplinker {
       for (final t in list) {
         try {
           await openCb(t);
-        } catch (_) {}
+        } catch (_) {} // 单个冷启动回调异常不中断其余待派发项,余项继续派
       }
     }
     final cb = onDispatch;
@@ -97,7 +97,7 @@ class Deeplinker {
       for (final d in list) {
         try {
           await cb(d.text, cwd: d.cwd);
-        } catch (_) {}
+        } catch (_) {} // 同上:单项派活失败不拦后续派发
       }
     }
   }

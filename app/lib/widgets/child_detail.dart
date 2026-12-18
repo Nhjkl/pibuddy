@@ -118,7 +118,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     if (sid == null || _tool.children.isEmpty) return;
     try {
       await _c.api!.abortChild(sid, _run.runId);
-    } catch (_) {}
+    } catch (_) {} // 中止尽力而为:失败靠下一轮 _fetch 对齐真实状态
     _fetch();
   }
 
@@ -169,6 +169,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       // 409 = 子代理刚结束:立刻拉一次详情,让状态翻成已完成、输入栏转只读
       if (e.status == 409) _fetch();
     } catch (_) {
+      // 网络层等非 HTTP 异常:与 ApiException 分支同样提示并重置输入
       if (!mounted || _run.runId != want) return;
       toast(context, '插话发送失败', error: true, small: true);
       _resetSteerText();

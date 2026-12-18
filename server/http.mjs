@@ -98,7 +98,9 @@ export function broadcastSeq(holder, obj) {
       } else {
         res.write(line);
       }
-    } catch {}
+    } catch {
+      // 单个死连接 write 报错:跳过它继续投递其余订阅者(摘除由 openSse 的 onDetach 统一做)
+    }
   }
 }
 
@@ -127,7 +129,9 @@ export function closeClients(entry) {
   for (const res of entry.clients) {
     try {
       res.end();
-    } catch {}
+    } catch {
+      // 套接字已坏:end 抛错无碍,登记表照常清空
+    }
   }
   entry.clients.clear();
 }

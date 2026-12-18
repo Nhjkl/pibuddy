@@ -64,7 +64,7 @@ class AskStep {
           final rec = v['recommended'];
           if (rec is int && rec >= 0) recommended = rec;
         }
-      } catch (_) {}
+      } catch (_) {} // 预览非 JSON:退回普通工具行展示
     }
     if (t.running) {
       return AskStep(

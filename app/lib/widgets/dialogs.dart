@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
+import '../error_log.dart';
 import '../tokens.dart';
 
 /// 底部弹层公共参数:可滚动 + 拖把 + 统一遮罩;maxH 为屏高占比限高
@@ -143,7 +144,7 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         },
       );
     } catch (e) {
-      debugPrint('[confirm] 截帧失败,退回普通关闭: $e');
+      ErrorLog.add('confirm 截帧失败: $e'); // 截帧失败:退回普通关闭,记日志便于追查
     }
     if (!mounted) {
       snap?.dispose();

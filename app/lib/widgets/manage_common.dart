@@ -14,7 +14,7 @@ String describeApiError(Object e) {
     try {
       final j = jsonDecode(e.body);
       if (j is Map && j['error'] is String) return j['error'] as String;
-    } catch (_) {}
+    } catch (_) {} // body 非 JSON:退回原样字符串展示
     return e.toString();
   }
   return '$e';

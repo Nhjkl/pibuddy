@@ -33,7 +33,9 @@ export function createWorkspaces({ live, tempCwd }) {
   for (const p of [tempCwd, "/tmp"]) {
     try {
       excluded.add(fs.realpathSync(path.resolve(p)));
-    } catch {} // 目录还不存在:只挡 resolve 形态
+    } catch {
+      // 目录还不存在:只挡 resolve 形态
+    }
   }
 
   // 置顶/移除偏好:读不到或损坏视为空
@@ -43,7 +45,9 @@ export function createWorkspaces({ live, tempCwd }) {
     try {
       const j = JSON.parse(await fs.promises.readFile(WORKSPACE_PREFS, "utf8"));
       return { version: 1, pins: clean(j.pins), hidden: clean(j.hidden) };
-    } catch {}
+    } catch {
+      // 偏好文件读不到/损坏(首次运行、手改坏):视为空,不挡列表
+    }
     return { version: 1, pins: [], hidden: [] };
   }
 
@@ -77,7 +81,9 @@ export function createWorkspaces({ live, tempCwd }) {
       let sessions = [];
       try {
         sessions = await SessionManager.listAll(path.join(rootsDir, d.name));
-      } catch {}
+      } catch {
+        // 单个会话目录读不了(权限/损坏):跳过,它不产出工作区条目
+      }
       for (const s of sessions) {
         const raw = path.resolve(s.cwd || "");
         if (!raw) continue;
@@ -121,7 +127,9 @@ export function createWorkspaces({ live, tempCwd }) {
       let recent = [];
       try {
         recent = JSON.parse(url.searchParams.get("recent") || "[]");
-      } catch {}
+      } catch {
+        // recent 参数非 JSON:客户端坏参,按空列表兜底
+      }
       if (!Array.isArray(recent)) recent = [];
       recent = recent.filter((p) => typeof p === "string" && path.isAbsolute(p)).slice(0, RECENT_MAX);
       const derived = await deriveWorkspaces();
@@ -138,7 +146,9 @@ export function createWorkspaces({ live, tempCwd }) {
         try {
           real = await fs.promises.realpath(r);
           await dirReadable(real);
-        } catch {}
+        } catch {
+          // recent 目录不存在/不可读:跳过该条兜底
+        }
         if (!real || seen.has(real) || hiddenSet.has(real) || excluded.has(real)) continue;
         seen.add(real);
         items.push({

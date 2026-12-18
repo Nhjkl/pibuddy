@@ -117,6 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _verLoading = false;
       });
     } catch (_) {
+      // 版本拉取失败:只显示当前版本,停止转圈
       if (mounted) setState(() => _verLoading = false);
     }
   }

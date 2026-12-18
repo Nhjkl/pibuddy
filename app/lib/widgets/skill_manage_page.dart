@@ -147,6 +147,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
         _adopt(r);
       }
     } catch (e) {
+      // 失败保持原开关状态,toast 报错可重试
       if (!mounted) return;
       setState(() => _busy = null);
       toast(context, '切换失败:${describeApiError(e)}', error: true, small: true);
@@ -291,6 +292,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
         _adopt(r);
       }
     } catch (e) {
+      // 信任失败保持横幅,toast 报错可重试
       if (!mounted) return;
       setState(() => _trusting = false);
       toast(context, '信任失败:${describeApiError(e)}', error: true, small: true);

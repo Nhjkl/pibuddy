@@ -56,6 +56,7 @@ class _CwdPickerState extends State<CwdPicker> {
         parent = r['parent'] as String?;
       });
     } catch (e) {
+      // 读目录失败:错误态展示,可换路径重试
       if (!mounted) return;
       setState(() => err = '$e');
     }

@@ -108,6 +108,7 @@ class _RemoteImageState extends State<RemoteImage> {
       );
       if (mounted) setState(() => _bytes = b);
     } catch (_) {
+      // 拉图失败:占位不气泡,不打断浏览
       _fail();
     }
   }

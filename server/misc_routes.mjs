@@ -41,7 +41,7 @@ export async function handleMiscApi(req, res, url, overviews = null) {
       const size = (await fsMod.stat(path.join(DL_DIR, best.f))).size;
       return send(res, 200, { latest: best.v.join("."), apk: best.f, size });
     } catch {
-      return send(res, 200, { latest: null });
+      return send(res, 200, { latest: null }); // dl 目录读不了/无 APK:不发更新提示
     }
   }
 
@@ -57,7 +57,9 @@ export async function handleMiscApi(req, res, url, overviews = null) {
           detail: cfg.url ?? [cfg.command, ...(cfg.args ?? [])].filter(Boolean).join(" "),
         });
       }
-    } catch {}
+    } catch {
+      // mcp.json 不存在/损坏:视为未配置 MCP,返回空列表
+    }
     return list;
   }
 
@@ -72,7 +74,11 @@ export async function handleMiscApi(req, res, url, overviews = null) {
       ? await Promise.all([overviews.skills?.(cwd), overviews.extensions?.(cwd), overviews.agents?.(cwd)])
       : [null, null, null];
     let mcp = null;
-    try { mcp = { count: (await readMcpServers()).length }; } catch {}
+    try {
+      mcp = { count: (await readMcpServers()).length };
+    } catch {
+      // MCP 探测失败:置 null,客户端按 null 隐藏卡片
+    }
     return send(res, 200, { skills, mcp, extensions, agents });
   }
 

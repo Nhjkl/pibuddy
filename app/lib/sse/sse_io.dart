@@ -30,7 +30,7 @@ SseHandle connectSse(
         var body = '';
         try {
           body = await res.transform(utf8.decoder).join();
-        } catch (_) {}
+        } catch (_) {} // 错误体读不到就带空 body 抛类型化异常,状态码仍准确
         throw SseHttpException(res.statusCode, body);
       }
       if (!cancelled) ctrl.add({'t': '_open'});
@@ -53,7 +53,7 @@ SseHandle connectSse(
             if (line.startsWith('data: ')) {
               try {
                 ctrl.add(jsonDecode(line.substring(6)) as Map<String, dynamic>);
-              } catch (_) {}
+              } catch (_) {} // 非 JSON 行(心跳/注释)跳过;序列缺口由快照对齐补齐
             }
           }
         }

@@ -78,7 +78,9 @@ export async function readTail(fh, bytes, pre = null) {
     if (pre && !(Array.isArray(pre) ? pre.some((s) => line.includes(s)) : line.includes(pre))) continue;
     try {
       entries.push(JSON.parse(line));
-    } catch {}
+    } catch {
+      // 尾窗首行可能是半行:解析失败的自然丢弃
+    }
   }
   return { size, entries };
 }
@@ -109,7 +111,9 @@ export async function readSessionTail(file) {
     } finally {
       await fh.close();
     }
-  } catch {}
+  } catch {
+    // 文件刚被删/打不开:回空摘要,列表行退化为无预览
+  }
   return { preview: "", at: 0, aborted: false };
 }
 
@@ -121,7 +125,9 @@ export function makeAutoName({ getModelRuntime }) {
     if (entry.naming || !entry.sm) return;
     try {
       if (entry.sm.getSessionName()) return; // 已有名字(重开的老会话/已命名)→ 跳过
-    } catch {}
+    } catch {
+      // sm 异常时当未命名,照常走生成
+    }
     entry.naming = true;
     let tmp = null;
     try {

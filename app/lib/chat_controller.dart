@@ -330,14 +330,14 @@ class ChatController extends ChangeNotifier {
         curModel = r['id'] as String;
         _notify();
       }
-    } catch (_) {}
+    } catch (_) {} // 拉取失败保留当前模型显示(默认/原值),不弹错
     try {
       final r = await api!.get('/api/sessions/$id/thinking');
       if (_disposed || gen != _sessGen) return;
       curThink = (r['level'] ?? '') as String;
       thinkLevels = ((r['levels'] ?? []) as List).cast<String>();
       _notify();
-    } catch (_) {}
+    } catch (_) {} // 同上:thinking 拉不到保留默认档位显示
   }
 
   /// 当前会话文件路径:仅当与 lastSession 一致(= 该 cwd 的恢复现场)才可信;
@@ -471,12 +471,16 @@ class ChatController extends ChangeNotifier {
                   curModel = pm;
                   _notify();
                 }
-              } catch (_) {}
+              } catch (e) {
+                ErrorLog.add('新会话沿用模型失败: $e'); // 用户可再在弹窗里选
+              }
             }
             if (pt != null) {
               try {
                 await api!.post('/api/sessions/$newId/thinking', {'level': pt});
-              } catch (_) {}
+              } catch (e) {
+                ErrorLog.add('新会话沿用思考档失败: $e'); // 同上
+              }
             }
           }
         }
@@ -608,7 +612,7 @@ class ChatController extends ChangeNotifier {
         _notify();
       }
     } catch (e) {
-      commandError('切换失败: $e');
+      commandError('切换失败: $e'); // 失败保持原档位,只报错不打断任务
     }
   }
 

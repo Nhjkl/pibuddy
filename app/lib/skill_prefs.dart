@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'error_log.dart';
 import 'skill_info.dart';
 import 'store.dart';
 
@@ -72,7 +73,9 @@ class SkillPrefs extends ChangeNotifier {
         }
       }
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      ErrorLog.add('技能偏好读取失败: $e'); // 内存态保持现状,UI 照常
+    }
   }
 
   /// 已 load 或内存已有写入时跳过,供独立打开的页面/测试惰性触发
@@ -85,7 +88,9 @@ class SkillPrefs extends ChangeNotifier {
     notifyListeners();
     try {
       await Store.instance.setStringList(K.skillPins, _pins);
-    } catch (_) {}
+    } catch (e) {
+      ErrorLog.add('技能置顶写入失败: $e'); // 内存态已切换,重进 app 后对齐
+    }
   }
 
   Future<void> markUsed(String name) async {
@@ -97,7 +102,9 @@ class SkillPrefs extends ChangeNotifier {
     notifyListeners();
     try {
       await Store.instance.setString(K.skillRecent, jsonEncode(_recent));
-    } catch (_) {}
+    } catch (e) {
+      ErrorLog.add('技能最近使用写入失败: $e'); // 同上,排序回退
+    }
   }
 
   void _pruneRecent(int nowMs) {

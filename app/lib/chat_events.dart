@@ -243,6 +243,7 @@ extension ChatEvents on ChatController {
       notice = AppNotice('改为手动失败（HTTP ${e.status}），倒计时可能仍会继续', error: true);
       _notify();
     } catch (e) {
+      // 非 HTTP 异常:同样提示;卡已乐观停表,状态保持
       if (_disposed || sessionId != sid) return;
       notice = AppNotice('改为手动失败，倒计时可能仍会继续', error: true);
       _notify();
@@ -277,6 +278,7 @@ extension ChatEvents on ChatController {
       _notify();
       return false;
     } catch (e) {
+      // 通用失败:恢复决策卡,可重试
       if (_disposed || sessionId != sid) return true;
       ask.req = req;
       notice = AppNotice('决策卡提交失败，请重试', error: true);

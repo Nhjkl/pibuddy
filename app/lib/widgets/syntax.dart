@@ -101,6 +101,7 @@ TextSpan? _highlightCodeSpan(
     result.render(renderer);
     return renderer.span;
   } catch (_) {
+    // 高亮引擎对个别片段抛错:返回 null,调用方按纯文本渲染
     return null;
   }
 }

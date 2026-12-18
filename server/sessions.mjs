@@ -33,7 +33,10 @@ export function deliverSteer(entry, message, m) {
   (entry.steers ??= []).push({ id, text: raw });
   try {
     entry.sm?.appendCustomEntry?.("pibuddy:steer", { id, text: raw });
-  } catch {}
+  } catch (e) {
+    // 写 jsonl 失败=这条插话没进轨迹,重载后少一条,用户不知情
+    console.warn("插话落盘失败:", e?.message ?? e);
+  }
   return true;
 }
 
@@ -247,7 +250,10 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
         broadcast(id, { t: "done", ...settled });
         try {
           entry.sm?.appendCustomEntry?.("pibuddy:settled", settled);
-        } catch {}
+        } catch (e) {
+          // settled 标记落盘失败:轨迹少这条,重载后该轮收尾状态丢失(当下客户端已收到 done 广播)
+          console.warn("settled 标记落盘失败:", e?.message ?? e);
+        }
         // 全局通道:让不在看这个会话的客户端也知道;带 cwd/name 免客户端反查(打开中/已回收的会话拿不到名字),
         // path 供客户端站内通知回跳(服务器重启后旧 id 失效,path 是可靠凭据),
         // aborted 供客户端把被中止的轮次标为「已中止」(旧客户端忽略);at 与标记行同一时钟,推进客户端 seen 账本

@@ -203,6 +203,7 @@ class _GalleryPageState extends State<_GalleryPage>
         r.then(_ok, onError: (Object _) => _fail());
       }
     } catch (_) {
+      // 同步读/解码失败:直接进失败占位
       _failed = true;
     }
   }

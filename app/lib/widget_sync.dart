@@ -436,7 +436,7 @@ class WidgetSync {
     try {
       return await _ch.invokeMethod<int>('widgetCount') ?? 0;
     } catch (_) {
-      return 0;
+      return 0; // 通道调用失败:同未注册,按无小组件处理
     }
   }
 
@@ -446,7 +446,7 @@ class WidgetSync {
     try {
       return await _ch.invokeMethod<String>('diag') ?? '';
     } catch (_) {
-      return '';
+      return ''; // 通道调用失败:同未注册,回空串
     }
   }
 
@@ -460,7 +460,7 @@ class WidgetSync {
         requested: m?['requested'] == true,
       );
     } catch (_) {
-      return (supported: false, requested: false);
+      return (supported: false, requested: false); // 通道调用失败:视为不支持固定
     }
   }
 }

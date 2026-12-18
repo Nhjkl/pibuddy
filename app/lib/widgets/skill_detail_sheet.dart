@@ -70,6 +70,7 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
       });
       if (mounted) setState(() => _detail = r);
     } catch (e) {
+      // 详情拉不到:错误态可重试,列表数据不受影响
       if (mounted) setState(() => _error = e);
     }
   }

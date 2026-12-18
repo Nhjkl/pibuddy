@@ -119,6 +119,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
         _adopt(r);
       }
     } catch (e) {
+      // 失败保持原开关,toast 报错可重试
       if (!mounted) return;
       setState(() => _busy = null);
       toast(context, '切换失败:${describeApiError(e)}', error: true, small: true);
@@ -188,7 +189,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
               ),
         ];
       }
-    } catch (_) {}
+    } catch (_) {} // 拉取失败保持空列表:只剩「继承父会话」,不阻断创建
     return _models;
   }
 
@@ -226,6 +227,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
       );
       _adopt(r);
     } catch (e) {
+      // 列表保持原样,toast 报错
       if (!mounted) return;
       toast(context, '删除失败:${describeApiError(e)}', error: true, small: true);
     }
@@ -242,6 +244,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
         await _reload();
       }
     } catch (e) {
+      // 信任失败保持横幅,toast 报错可重试
       if (!mounted) return;
       setState(() => _trusting = false);
       toast(context, '信任失败:${describeApiError(e)}', error: true, small: true);

@@ -70,7 +70,9 @@ const server = http.createServer((req, res) => {
     try {
       if (err?.code === "EBADJSON") return send(res, 400, { error: "invalid json" }); // readBody 坏 JSON:客户端请求体问题,不是服务端 500
       send(res, 500, { error: String(err?.message || err) });
-    } catch {}
+    } catch {
+      // 连接已断,兜底回包也写不进去:无从补救
+    }
   });
 });
 

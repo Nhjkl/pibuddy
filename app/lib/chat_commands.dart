@@ -136,6 +136,7 @@ extension ChatCommands on ChatController {
         path: hit['path'] as String?,
       );
     } catch (_) {
+      // 打不开保持当前会话,横幅提示可重试
       notice = AppNotice('打开会话失败,请重试', error: true);
       _notify();
     }
@@ -188,7 +189,7 @@ extension ChatCommands on ChatController {
         if (busy && sessionId != null) {
           unawaited(api!.post('/api/sessions/$sessionId/abort'));
         }
-      } catch (_) {}
+      } catch (_) {} // 旧服务器停任务尽力而为:失败就放着,不拦切换
       await newSession();
     }
     api = Api(settings.serverUrl, settings.token);
@@ -237,7 +238,9 @@ extension ChatCommands on ChatController {
       }
       models = list;
       _notify();
-    } catch (_) {}
+    } catch (e) {
+      ErrorLog.add('模型列表刷新失败: $e'); // models 保留旧列表,弹窗仍可用
+    }
   }
 
   void _fillDemo() {
@@ -620,7 +623,7 @@ TextFormField(
         serverHome = home;
         refresh();
       }
-    } catch (_) {}
+    } catch (_) {} // 预热失败:打开弹层时再拉,不影响功能
   }
 
   /// 把 settings.cwd / recentCwds / lastSession 写回启用的 ServerProfile。

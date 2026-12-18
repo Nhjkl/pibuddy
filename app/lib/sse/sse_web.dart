@@ -27,7 +27,7 @@ SseHandle connectSse(
   es.onMessage.listen((m) {
     try {
       ctrl.add(jsonDecode(m.data) as Map<String, dynamic>);
-    } catch (_) {}
+    } catch (_) {} // 非 JSON 行(心跳/注释)跳过;序列缺口由快照对齐补齐
   });
   es.onError.listen((e) {
     if (!errored && !ctrl.isClosed) {

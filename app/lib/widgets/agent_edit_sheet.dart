@@ -131,6 +131,7 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
       await widget.onSave(draft, widget.initial);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
+      // 底单留在原地:已填内容不丢,可改后重存
       if (!mounted) return;
       setState(() => _saving = false);
       toast(context, '保存失败:${describeApiError(e)}', error: true, small: true);

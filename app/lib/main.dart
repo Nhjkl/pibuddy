@@ -36,7 +36,7 @@ Future<void> main() async {
   try {
     await Prefs.instance.load();
     await SkillPrefs.instance.load();
-  } catch (_) {}
+  } catch (_) {} // 偏好读不到:用默认外观/偏好启动,不拦首帧
   await Notifier.init(); // 决策卡后台通知(Android only,失败静默);须先于首帧拿到冷启动 payload
   await Deeplinker.init(); // 外部派活入口(pibuddy:// 链接/分享面板,Android only,失败静默);同上先拿到冷启动 intent
   runApp(const PiBuddyApp());

@@ -66,6 +66,6 @@ class Notifier {
     if (!_androidReady) return;
     try {
       await _widgetCh.invokeMethod<void>('cancelAskNotification', sessionKey);
-    } catch (_) {}
+    } catch (_) {} // Android 通道失败:通知残留无碍,不惊扰聊天
   }
 }

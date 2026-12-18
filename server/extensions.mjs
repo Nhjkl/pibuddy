@@ -45,7 +45,9 @@ function resolveEntryDir(dir) {
       const hits = list.map((p) => path.resolve(dir, p)).filter((p) => fs.existsSync(p));
       if (hits.length) return hits;
     }
-  } catch {}
+  } catch {
+    // 无 manifest 或损坏:退回 index.ts/js 约定入口
+  }
   for (const f of ["index.ts", "index.js"]) {
     const p = path.join(dir, f);
     if (fs.existsSync(p)) return [p];
