@@ -326,18 +326,25 @@ void main() {
     expect(c.recentCwds, isEmpty);
   });
 
-  test('resumeSession:cwd 缺省兕底 settings.cwd,path 随行透传', () async {
+  test('resumeSession:cwd 缺行时由 fromMap 兑回 fallback,path 随行透传', () async {
     final server = await stubServer({});
     server.routes['POST /api/sessions'] = (req, _) async {
       await FakeServer.json(req, {'id': 'opened-1', 'running': false});
     };
     final c = await controller(server);
 
+    // 服务端行缺 cwd:fromMap 解析时兑回 cwdFallback(= settings.cwd)
     await c.resumeSession(
-      SessionInfo('sB', 'B', '/p/sB.jsonl', _isoAgo(60), 1),
+      SessionInfo.fromMap({
+        'id': 'sB',
+        'name': 'B',
+        'path': '/p/sB.jsonl',
+        'modified': _isoAgo(60),
+        'messageCount': 1,
+      }, cwdFallback: '/a'),
     );
     expect(server.bodiesFor('/api/sessions').last, {
-      'cwd': '/a', // s.cwd 为空 → 兜底 settings.cwd
+      'cwd': '/a', // POST body 的 cwd = fallback
       'path': '/p/sB.jsonl',
     });
     expect(c.sessionId, 'opened-1');

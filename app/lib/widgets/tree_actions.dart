@@ -179,9 +179,8 @@ extension _TreeActions on _TreeSheetState {
     if (ok != true || !mounted) return;
     Haptics.alert();
     try {
-      final cwd = s.cwd.isEmpty ? c.settings.cwd : s.cwd;
       await c.api!.delete(
-        '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(cwd)}',
+        '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd)}',
       );
       if (!mounted) return;
       _refresh(() {

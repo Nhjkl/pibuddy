@@ -5,7 +5,7 @@ extension _TreeLoad on _TreeSheetState {
   // ---------------- 数据 ----------------
 
   SessionInfo _mk(Map j, {bool temp = false}) =>
-      SessionInfo.fromMap(j, temp: temp);
+      SessionInfo.fromMap(j, temp: temp, cwdFallback: c.settings.cwd);
 
   void _rerank() => _ordered = orderWorkspaces(_items, _pins, c.recentCwds);
 

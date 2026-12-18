@@ -144,12 +144,14 @@ extension ChatCommands on ChatController {
     }
   }
 
-  /// 工作区树点会话行进入该会话:cwd 缺省兑底 settings.cwd,path 随行透传;
+  /// 工作区树点会话行进入该会话:cwd 缺失已在 fromMap 兑回 cwdFallback,path 随行透传;
   /// 失败走 error(与树内旧行为一致),不弹 notice——弹层已关闭,无人可关
   Future<void> resumeSession(SessionInfo s) async {
     try {
-      final cwd = s.cwd.isEmpty ? settings.cwd : s.cwd;
-      final r = await api!.post('/api/sessions', {'cwd': cwd, 'path': s.path});
+      final r = await api!.post('/api/sessions', {
+        'cwd': s.cwd,
+        'path': s.path,
+      });
       await useSession(
         r['id'] as String,
         s.name,
