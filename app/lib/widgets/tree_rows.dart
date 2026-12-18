@@ -220,7 +220,12 @@ extension _TreeRows on _TreeSheetState {
         borderRadius: BorderRadius.circular(T.rInner),
         onTap: () {
           _refresh(() => _wsErr.remove(w.cwd));
-          _loadSessions(w.cwd);
+          // 临时节点两路合并走 _loadTemp,普通工作区才走 _loadSessions
+          if (_TreeSheetState._isTemp(w.cwd)) {
+            _loadTemp();
+          } else {
+            _loadSessions(w.cwd);
+          }
         },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),

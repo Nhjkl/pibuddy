@@ -25,6 +25,7 @@ class _FakeApi extends Api {
   final openCalls = <Map<String, dynamic>>[];
   final deleteCalls = <String>[];
   final failDelete = <String>{}; // 命中即抛:删失败的用例用
+  final failCwds = <String>{}; // 命中即抛:/api/sessions 拉取失败的用例用
   bool leakTempWs = false; // true: /api/workspaces 额外回显 tempCwd(旧服务端行为)
 
   static Map<String, dynamic> ws(
@@ -105,8 +106,10 @@ class _FakeApi extends Api {
       };
     }
     if (path == '/api/sessions') {
+      final cwd = q?['cwd'];
+      if (failCwds.contains(cwd)) throw Exception('boom');
       return {
-        'sessions': [...?byCwd[q?['cwd']]],
+        'sessions': [...?byCwd[cwd]],
       };
     }
     return {};
@@ -181,7 +184,10 @@ class _Ctl extends ChatController {
 void main() {
   SharedPreferences.setMockInitialValues({});
 
-  Future<(_Ctl, _FakeApi)> pump(WidgetTester tester) async {
+  Future<(_Ctl, _FakeApi)> pump(
+    WidgetTester tester, {
+    String serverUrl = 'http://stub',
+  }) async {
     // 高个手机视口:默认 800px 高会裁掉列表尾部(临时节点/已隐藏段),点按落空
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1.0;
@@ -190,7 +196,7 @@ void main() {
     addTearDown(c.dispose);
     // 用例中途失败时弹层不会关,LayerGuard 会锁住后续用例,统一在 teardown 释放
     addTearDown(() => LayerGuard.end('workspaceTree'));
-    c.settings.serverUrl = 'http://stub';
+    c.settings.serverUrl = serverUrl;
     c.settings.token = 't';
     c.settings.cwd = '/home/u/proj-a';
     final api = _FakeApi(c.settings);
@@ -464,6 +470,28 @@ void main() {
       tester.getRect(tags.first).right,
       closeTo(tester.getRect(tags.last).right, 0.01),
     );
+    await close(tester);
+  });
+
+  testWidgets('临时会话拉取失败:伪节点仍可见,错误行点按重试后列表恢复', (tester) async {
+    final (c, api) = await pump(tester, serverUrl: 'http://stub-fail');
+    // 静态 _TreeCache 会带回前序用例已加载的临时列表,列表非空时错误行不出现;
+    // 换 serverUrl 作废缓存,确保从零走到失败分支(本用例排末尾,不扰他人缓存;
+    // Api 构造时快照连接参数,所以要在 pump 建好 api 之前传)
+    api.failCwds.addAll([ChatController.tempCwd, '/tmp']);
+    await open(tester);
+    await settle(tester);
+    // 失败也要露出伪节点:否则非 temp 会话时错误无处展示、无法重试
+    expect(find.text('临时会话'), findsOneWidget);
+    await tester.tap(find.text('临时会话'));
+    await settle(tester);
+    expect(find.text('会话加载失败,点此重试'), findsOneWidget);
+    expect(find.text('临时实验'), findsNothing); // 失败保留旧列表,不吞成空
+    api.failCwds.clear();
+    await tester.tap(find.text('会话加载失败,点此重试'));
+    await settle(tester);
+    expect(find.text('临时实验'), findsOneWidget);
+    expect(find.text('会话加载失败,点此重试'), findsNothing);
     await close(tester);
   });
 }

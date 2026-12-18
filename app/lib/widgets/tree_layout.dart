@@ -106,9 +106,11 @@ extension _TreeLayout on _TreeSheetState {
 
   Widget _tree(BuildContext context) {
     final temp = _tempWs;
+    // 拉取失败时也必须露出伪节点:错误行挂在它下面,节点不可见就无从重试
     final showTemp =
         _sessions.containsKey(temp.cwd) &&
-        ((_sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp);
+            ((_sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp) ||
+        _wsErr.containsKey(temp.cwd);
     // 组与组之间隔 _kGroupGap;组内父卡与首个子行之间由 _wsNodes 留 _kChildGap
     final groups = <List<Widget>>[
       if (c.temp && showTemp) _wsNodes(temp),

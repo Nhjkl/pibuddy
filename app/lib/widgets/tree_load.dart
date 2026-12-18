@@ -83,24 +83,28 @@ extension _TreeLoad on _TreeSheetState {
     }
   }
 
-  /// 临时会话 = tempCwd 下的 + 早期直接落在 /tmp 的,合并按时间倒序
+  /// 临时会话 = tempCwd 下的 + 早期直接落在 /tmp 的,合并按时间倒序。
+  /// 任一请求失败都算失败:保留旧列表,只写 _wsErr 交错误行重试(吞成空列表
+  /// 会让节点显示「还没有临时会话」,断网时是误导)
   Future<void> _loadTemp() async {
-    Future<Map<String, dynamic>> quiet(String cwd) async {
+    Future<(Map<String, dynamic>?, String?)> one(String cwd) async {
       try {
-        return await c.api!.get('/api/sessions', {'cwd': cwd});
-      } catch (_) {
-        return <String, dynamic>{};
+        return (await c.api!.get('/api/sessions', {'cwd': cwd}), null);
+      } catch (e) {
+        return (null, '$e');
       }
     }
 
-    final rs = await Future.wait([
-      quiet(ChatController.tempCwd),
-      quiet('/tmp'),
-    ]);
+    final rs = await Future.wait([one(ChatController.tempCwd), one('/tmp')]);
     if (!mounted) return;
+    final errs = [for (final (_, e) in rs) ?e];
+    if (errs.isNotEmpty) {
+      _refresh(() => _wsErr[ChatController.tempCwd] = errs.first);
+      return;
+    }
     final list = [
-      for (final r in rs)
-        for (final j in ((r['sessions'] as List?) ?? const []))
+      for (final (r, _) in rs)
+        for (final j in ((r?['sessions'] as List?) ?? const []))
           _mk(j, temp: true),
     ];
     list.sort((a, b) => b.modified.compareTo(a.modified));
