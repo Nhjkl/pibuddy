@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { send, readBody, openSse } from "./http.mjs";
 import { liteMessages, stripSteerFrame } from "./messages.mjs";
+import { createSteerLedger } from "./steer_delivery.mjs";
 import { findHistoricalRun, STEER_CAP } from "./subagents.mjs";
 import { modelId } from "./sessions.mjs";
 import { settleAllPendingUi } from "./ask_user.mjs";
@@ -17,9 +18,9 @@ import { sanitizeTitle, readSessionTail, readTail } from "./naming.mjs";
 // 但 unhandled rejection 会崩整个 Node 进程,故不能裸调
 export function requeue(entry, id, q, runPrompt) {
   if (entry.s.isStreaming) {
-    // SDK 队列里存的是 framed 全文(runPrompt 入队即包框架),交付比对/剥壳都按它走,插话账本须同步重建:
+    // SDK 队列里存的是 framed 全文(runPrompt 入队即包框架),交付按 frame 里的 id 走,插话账本须同步重建:
     // abort 路径上 agent_settled 已清空账本;撤回路径账本里还是同一批未交付文本,覆盖式重建避免副本死挡比对
-    entry.steeringQueue = [...q.steering];
+    entry.steeringQueue = (entry.steeringQueue ?? createSteerLedger()).rebuild(q.steering);
     for (const t of q.steering) entry.s.steer(t).catch(() => {});
     for (const t of q.followUp) entry.s.followUp(t).catch(() => {});
   } else {

@@ -4,6 +4,7 @@
 // 工具白名单取 agent frontmatter 的 tools(默认只读四件套),模型/思考等级可由 frontmatter 指定。
 // 进度协议:child_begin/child_update/child_end 走父会话 SSE(update 节流 1s);
 // 终稿与轨迹随父会话 toolResult 消息的 details.pibuddy 落盘(jsonl),详情路由 live 查注册表、历史查消息。
+// 插话交付按 frame 里的插话 id 判定(steer_delivery.mjs 账本),不按全文比对:正文被改也认得住。
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -12,7 +13,8 @@ import {
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { extractText, steerFrame, toolPreview, toolTitle } from "./messages.mjs";
+import { extractText, toolPreview, toolTitle } from "./messages.mjs";
+import { createSteerLedger } from "./steer_delivery.mjs";
 import { makeResourceEnv } from "./resource_env.mjs";
 import { isProjectTrusted } from "./trust.mjs";
 import { modelId } from "./sessions.mjs";
@@ -31,8 +33,8 @@ export const STEER_CAP = 2_000; // 单条插话文本上限(路由校验与轨�
 // ---------- 轨迹行纯函数(runChild 与测试共用) ----------
 const cap = (s, n = EVENT_TEXT_CAP) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-// 插话框架定义在 messages.mjs:主聊天与子代理共用同一框架/剥壳,这里再导出保持既有 import 面
-export { steerFrame };
+// 插话框架定义在 steer_delivery.mjs(messages.mjs 转发):主聊天与子代理共用同一框架/账本,这里再导出保持既有 import 面
+export { steerFrame } from "./steer_delivery.mjs";
 
 // 一次工具调用 → 轨迹行:title 单行摘要;preview(参数)与 result(文本结果)给详情页展开用,超长截断。
 // args 只在 tool_execution_start 事件里有,end 事件经 argsById 补回
@@ -68,18 +70,11 @@ export function applyReply(run, text) {
   if (run.events.length < MAX_EVENTS) run.events.push(line);
 }
 
-// user 消息纯文本:content 数组各 text part 拼接(字符串 content 原样)
-export function userText(message) {
-  return extractText(message?.content);
-}
-
 // 插话送达判定:SDK 对首轮 prompt / ask_user 应答等非插话 user 消息也发 message_end(role user),
-// 只认与队首入队插话文本(steerFrame 包裹后的原文)一致的——一致才 shift + 置位 steerAnswerDue
-// (由 applyReply 消费),不匹配一律不动标记
+// 只认 message 正文 frame 里的插话 id 与账本队首一致的(steerRun 入队时已生成 id)——一致才由账本
+// shift + 置位 steerAnswerDue(由 applyReply 消费),不匹配一律不动标记
 export function steerDelivered(run, message) {
-  if (!run.steeringQueue?.length) return false;
-  if (userText(message) !== run.steeringQueue[0]) return false;
-  run.steeringQueue.shift();
+  if (run.steeringQueue?.deliver(message) == null) return false;
   run.steerAnswerDue = true;
   return true;
 }
@@ -271,7 +266,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
     const run = {
       runId, callId: callId ?? null, sessionId, agent: meta.name, task, status: "running",
       steps: 0, elapsedMs: 0, startedAt, curTool: "", curTitle: "", lastText: "",
-      result: "", error: "", events: [], notes: [], steerAnswerDue: false, steeringQueue: [], session: null,
+      result: "", error: "", events: [], notes: [], steerAnswerDue: false, steeringQueue: createSteerLedger(), session: null,
     };
     runs.set(runId, run);
     const argsById = new Map(); // toolCallId -> start 事件的 args(end 事件没有,记 preview 时补回)
@@ -367,7 +362,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
       await run.session?.dispose();
     } catch {}
     run.session = null; // 释放子会话;轨迹/终稿已在 events/result
-    run.steeringQueue.length = 0; // 收尾/中止后队列作废,残留文本不再被后续 user 消息误匹配
+    run.steeringQueue.clear(); // 收尾/中止后队列作废,残留文本不再被后续 user 消息误匹配
     sweep();
     return run;
   }
@@ -474,21 +469,26 @@ export function createSubagentRuntime({ getModelRuntime }) {
     return r && r.sessionId === sessionId ? r : null;
   }
 
-  // 运行中插话(steer 语义):框架包裹后入子会话队列(当前工具结束、下一次模型调用前交付),
-  // 立即落轨迹行并广播;不动父会话队列。返回 {ok,code?,error?,queued?}
+  // 运行中插话(steer 语义):先入账本(push 生成 id 并包框架),再送子会话队列(当前工具结束、
+  // 下一次模型调用前交付);成功后立即落轨迹行并广播;不动父会话队列。返回 {ok,code?,error?,queued?}
   async function steerRun(sessionId, runId, text) {
     const r = findRun(sessionId, runId);
     if (!r) return { ok: false, code: 404 };
     if (r.status !== "running" || !r.session) return { ok: false, code: 409 };
+    const framed = r.steeringQueue.push(text); // 先入账本:送达按 frame 里的 id 判定,入队/送达间隙不影响
     try {
-      await r.session.steer(steerFrame(text));
+      await r.session.steer(framed);
     } catch (err) {
+      r.steeringQueue.dropLast(framed); // steer 抛错 framed 永不交付,留在队首会死挡后续插话的比对
       return { ok: false, code: 400, error: String(err?.message || err) };
     }
-    // steer 的 await 期间 run 可能收尾(session 置 null、status 离开 running),回来再守一次:收尾的不记插话
-    if (!r.session || r.status !== "running") return { ok: false, code: 409 };
+    // steer 的 await 期间 run 可能收尾(session 置 null、status 离开 running),回来再守一次:收尾的不记插话;
+    // 若 message_end 已先行把 framed 交付掉,dropLast 发现末位不是它,无副作用
+    if (!r.session || r.status !== "running") {
+      r.steeringQueue.dropLast(framed);
+      return { ok: false, code: 409 };
+    }
     r.notes.push(text); // 原文(不带框架),父摘要按它裁剪
-    r.steeringQueue.push(steerFrame(text)); // 入队时不动 steerAnswerDue:送达与否由 message_end(role user)按文本比对判定
     // 轨迹行立即落,不等 SDK 的 user message_end(那条是带框架的文本,不适合直接展示)
     if (r.events.length < MAX_EVENTS) r.events.push({ kind: "user", text: cap(text, STEER_CAP) });
     r.ping?.();

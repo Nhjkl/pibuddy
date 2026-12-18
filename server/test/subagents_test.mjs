@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, applyReply, steerDelivered, EVENT_TEXT_CAP, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText } from "../subagents.mjs";
 import { simplifyMessage, toolTitle } from "../messages.mjs";
+import { createSteerLedger } from "../steer_delivery.mjs";
 import { createSessionCore } from "../sessions.mjs";
 import { createSessionRoutes } from "../session_routes.mjs";
 
@@ -384,30 +385,43 @@ test("applyReply: 两条插话被同一轮回答只标一次;超长文本照常�
   ]);
 });
 
-test("steerDelivered: 首轮 prompt 的 user message_end 不在队列 → 不置位,reply 无 steer 字段", () => {
-  const run = { events: [], steerAnswerDue: false, steeringQueue: [] };
+test("steerDelivered: 首轮 prompt 的 user message_end 无 id 不在账本 → 不置位,reply 无 steer 字段", () => {
+  const run = { events: [], steerAnswerDue: false, steeringQueue: createSteerLedger() };
   assert.equal(steerDelivered(run, { role: "user", content: "帮我修这个 bug" }), false);
   assert.equal(run.steerAnswerDue, false, "非插话 user 消息一律不置位");
   applyReply(run, "开头第一段正文"); // 回归点:首轮正文不再被标成「插话的回答」
   assert.deepEqual(run.events, [{ kind: "reply", text: "开头第一段正文" }]);
 });
 
-test("steerDelivered: 队首同文本命中 → shift + 置位(reply 标一次);不同文本不动", () => {
-  const run = { events: [], steerAnswerDue: false, steeringQueue: ["【用户中途插话】x"] };
+test("steerDelivered: 账本队首同 id 命中 → shift + 置位(reply 标一次);不同 id/不同文本/清空后不动", () => {
+  const q = createSteerLedger();
+  const framed = q.push("【用户中途插话】x"); // push 生成 id 并包框架
+  const run = { events: [], steerAnswerDue: false, steeringQueue: q };
   assert.equal(steerDelivered(run, { role: "user", content: "对不上的消息" }), false);
-  assert.equal(run.steerAnswerDue, false, "未命中不置位也不消费队列");
-  assert.deepEqual(run.steeringQueue, ["【用户中途插话】x"]);
-  // content 数组形式:各 text part 拼接后与队首比对
+  assert.equal(run.steerAnswerDue, false, "未命中不置位也不消费账本");
+  assert.deepEqual(run.steeringQueue.queue, [framed]);
   assert.equal(
-    steerDelivered(run, { role: "user", content: [{ type: "text", text: "【用户中途插话】" }, { type: "text", text: "x" }] }),
+    steerDelivered(run, { role: "user", content: steerFrame("【用户中途插话】x", "deadbeef") }),
+    false,
+    "同正文不同 id 不命中",
+  );
+  // content 数组形式:各 text part 拼接出 framed 全文,按 id 命中
+  const half = Math.floor(framed.length / 2);
+  assert.equal(
+    steerDelivered(run, { role: "user", content: [{ type: "text", text: framed.slice(0, half) }, { type: "text", text: framed.slice(half) }] }),
     true,
   );
   assert.equal(run.steerAnswerDue, true, "送达即置位,由 applyReply 消费");
-  assert.deepEqual(run.steeringQueue, []);
+  assert.deepEqual(run.steeringQueue.queue, []);
   applyReply(run, "回答插话");
   assert.deepEqual(run.events[0], { kind: "reply", text: "回答插话", steer: true });
   applyReply(run, "继续原任务");
   assert.deepEqual(run.events[1], { kind: "reply", text: "继续原任务" });
+  // 清空(收尾作废)后同一 frame 再来也不命中
+  run.steeringQueue.clear();
+  run.steerAnswerDue = false;
+  assert.equal(steerDelivered(run, { role: "user", content: framed }), false, "清空后不命中");
+  assert.equal(run.steerAnswerDue, false);
 });
 
 test("steerFrame: 含原文、指令在前、marker 紧贴原文收尾", () => {
