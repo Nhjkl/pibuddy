@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
@@ -27,6 +29,11 @@ class _FakeApi extends Api {
   final failDelete = <String>{}; // 命中即抛:删失败的用例用
   final failCwds = <String>{}; // 命中即抛:/api/sessions 拉取失败的用例用
   bool leakTempWs = false; // true: /api/workspaces 额外回显 tempCwd(旧服务端行为)
+
+  // 挂起机制:用例先登记 Completer,请求到达按序摘一个,没登记走默认(立即回)
+  final pendingWorkspaces = <Completer<Map<String, dynamic>>>[];
+  final pendingSessions = <String, List<Completer<Map<String, dynamic>>>>{};
+  final sessionGets = <String>[]; // /api/sessions 到达的 cwd 序列(验 force 是否真发出)
 
   static Map<String, dynamic> ws(
     String cwd,
@@ -92,6 +99,9 @@ class _FakeApi extends Api {
     Duration timeout = const Duration(seconds: 10),
   ]) async {
     if (path == '/api/workspaces') {
+      if (pendingWorkspaces.isNotEmpty) {
+        return pendingWorkspaces.removeAt(0).future;
+      }
       final visible = [
         for (final w in _workspaces)
           if (!hiddenList.contains(w['cwd']))
@@ -107,7 +117,10 @@ class _FakeApi extends Api {
     }
     if (path == '/api/sessions') {
       final cwd = q?['cwd'];
+      sessionGets.add(cwd ?? '');
       if (failCwds.contains(cwd)) throw Exception('boom');
+      final pend = pendingSessions[cwd];
+      if (pend != null && pend.isNotEmpty) return pend.removeAt(0).future;
       return {
         'sessions': [...?byCwd[cwd]],
       };
@@ -492,6 +505,94 @@ void main() {
     await settle(tester);
     expect(find.text('临时实验'), findsOneWidget);
     expect(find.text('会话加载失败,点此重试'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('在途 force 刷新不被吞:第二次请求真发出,最新结果落状态', (tester) async {
+    final (c, api) = await pump(tester, serverUrl: 'http://stub-force');
+    // 先建缓存:展开 proj-b(快回)后关层
+    await open(tester);
+    await settle(tester);
+    await tester.tap(find.text('proj-b'));
+    await settle(tester);
+    await close(tester);
+
+    int bGets() => api.sessionGets.where((x) => x == '/home/u/proj-b').length;
+    expect(bGets(), 1); // 首次展开已发过一次
+
+    // 重开:initState 对已展开的 proj-b 发 force:true,让它挂在 p1 上
+    final p1 = Completer<Map<String, dynamic>>();
+    final p2 = Completer<Map<String, dynamic>>();
+    api.pendingSessions['/home/u/proj-b'] = [p1, p2];
+    await open(tester);
+    await settle(tester);
+    expect(bGets(), 2, reason: 'initState 的 force 应已发出且在途');
+
+    await tester.pump();
+    await tester.tap(find.byTooltip('刷新')); // 手动刷新:对在途的 proj-b 再发 force
+    await tester.pump(); // _refreshing 转圈是无限动画,只能 pump 不能 pumpAndSettle
+    expect(bGets(), 3, reason: '在途时再次 force 不能被吞');
+
+    p2.complete({
+      'sessions': [
+        _FakeApi.sess('b1', '路由重构', '/home/u/proj-b'),
+        _FakeApi.sess('b2', '登录页 UI', '/home/u/proj-b'),
+        _FakeApi.sess('b3', '新会话B3', '/home/u/proj-b'),
+      ],
+    });
+    await tester.pump();
+    await settle(tester); // 刷新收尾(_refreshing 清掉)后可安心 settle
+    expect(find.text('新会话B3'), findsOneWidget);
+
+    p1.complete({
+      'sessions': [
+        _FakeApi.sess('b1', '路由重构', '/home/u/proj-b'),
+        _FakeApi.sess('b2', '登录页 UI', '/home/u/proj-b'),
+      ],
+    });
+    await settle(tester);
+    expect(find.text('新会话B3'), findsOneWidget); // 旧结果晚到被丢弃
+    await close(tester);
+  });
+
+  testWidgets('在途列表交错:静默刷新的新结果先落,先发的旧结果晚到被丢弃', (tester) async {
+    final (c, api) = await pump(tester, serverUrl: 'http://stub-reload2');
+    final w1 = Completer<Map<String, dynamic>>();
+    final w2 = Completer<Map<String, dynamic>>();
+    api.pendingWorkspaces.addAll([w1, w2]);
+    await open(tester); // initState _reload → W1 在途,_loading 骨架
+    await settle(tester);
+
+    await tester.pump();
+    await tester.tap(find.byTooltip('刷新')); // 手动刷新 → _reload(silent:true) → W2
+    await tester.pump(); // _refreshing 转圈,只 pump
+    Map<String, dynamic> ws(List<Map<String, dynamic>> list) => {
+      'home': '/home/u',
+      'pins': api.pinList,
+      'hidden': <String>[],
+      'workspaces': list,
+    };
+    w2.complete(
+      ws([
+        _FakeApi.ws('/home/u/proj-a', '/home/u', 2, running: 1),
+        _FakeApi.ws('/home/u/proj-b', '/home/u', 3),
+        _FakeApi.ws('/home/u/deep/new-cwd', '/home/u/deep', 0, recent: true),
+        _FakeApi.ws('/home/u/extra-ws', '/home/u', 1),
+      ]),
+    );
+    await tester.pump();
+    await settle(tester);
+    expect(find.text('extra-ws'), findsOneWidget);
+
+    w1.complete(
+      ws([
+        _FakeApi.ws('/home/u/proj-a', '/home/u', 2, running: 1),
+        _FakeApi.ws('/home/u/proj-b', '/home/u', 3),
+        _FakeApi.ws('/home/u/deep/new-cwd', '/home/u/deep', 0, recent: true),
+      ]),
+    ); // 旧列表:没有 extra-ws
+    await settle(tester);
+    expect(find.text('extra-ws'), findsOneWidget); // 旧结果没盖回来
     await close(tester);
   });
 }

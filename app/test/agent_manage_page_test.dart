@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/settings.dart';
@@ -104,7 +106,7 @@ void main() {
 
   String? popped; // AI 创建回传给上层的提示词
 
-  Future<void> pump(WidgetTester t) async {
+  Future<void> pump(WidgetTester t, {bool settle = true}) async {
     popped = null;
     await t.pumpWidget(
       MaterialApp(
@@ -127,7 +129,14 @@ void main() {
       ),
     );
     await t.tap(find.text('open'));
-    await t.pumpAndSettle();
+    if (settle) {
+      await t.pumpAndSettle();
+    } else {
+      await t.pump();
+      await t.pump(
+        const Duration(milliseconds: 400),
+      ); // 过渡完成即可,首屏 GET 仍在途不 settle
+    }
   }
 
   Finder rowOf(String name) =>
@@ -199,6 +208,75 @@ void main() {
     expect(api.posts.any((p) => p.startsWith('/api/agent/toggle')), isTrue);
     expect(bodies.last, {'path': '/h/agents/alpha.md'});
     expect(t.widget<Switch>(sw).value, isFalse);
+  });
+
+  testWidgets('交错加载:先发的旧响应晚到,不覆盖信任后的新目录', (t) async {
+    final c1 = Completer<Map<String, dynamic>>();
+    final c2 = Completer<Map<String, dynamic>>();
+    final c3 = Completer<Map<String, dynamic>>();
+    final gets = [c1.future, c2.future, c3.future];
+    var gi = 0;
+    trusted = false;
+    api.onGet = (p) => p == '/api/agents' ? gets[gi++] : <String, dynamic>{};
+    final fresh = pack([ag('beta', desc: '信任后可见', scope: 'project')]);
+    api.onPost = (p, body) {
+      if (p.startsWith('/api/skills/trust')) trusted = true;
+      return fresh;
+    };
+
+    await pump(
+      t,
+      settle: false,
+    ); // initState _reload → GET#1(c1) 在途:_cat 为空时全屏转圈,不能 settle
+    c1.complete(pack(agents, trusted: false));
+    await t.pumpAndSettle();
+    await t.tap(find.text('本项目'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('还没被 Pi 信任'), findsOneWidget);
+
+    await t.tap(find.byTooltip('刷新')); // GET#2(c2)在途
+    await t.pumpAndSettle();
+    await t.tap(find.text('信任本项目')); // POST 即回 → 重拉 → GET#3(c3)在途
+    await t.pumpAndSettle();
+    expect(gi, 3);
+
+    c3.complete(fresh); // 新响应先落:beta 可见、横幅消失
+    await t.pumpAndSettle();
+    expect(find.text('beta'), findsOneWidget);
+    expect(find.textContaining('还没被 Pi 信任'), findsNothing);
+
+    c2.complete(pack(agents, trusted: false)); // 旧响应晚到
+    await t.pumpAndSettle();
+    expect(find.text('beta'), findsOneWidget); // 没被旧目录覆盖
+    expect(find.text('proj'), findsNothing); // 旧目录的项目组没覆盖回来
+    expect(find.textContaining('还没被 Pi 信任'), findsNothing); // 横幅也没回来
+  });
+
+  testWidgets('交错加载:启停结果先落,在途列表请求晚到不覆盖开关状态', (t) async {
+    final c2 = Completer<Map<String, dynamic>>();
+    var n = 0;
+    api.onGet = (p) {
+      if (p != '/api/agents') return <String, dynamic>{};
+      n++;
+      return n == 1
+          ? Future.value(pack(agents, trusted: trusted))
+          : c2.future; // 刷新发起的 GET 挂在 c2 上
+    };
+    await pump(t);
+    await t.pumpAndSettle();
+    Finder sw() =>
+        find.descendant(of: rowOf('alpha'), matching: find.byType(Switch));
+    expect(t.widget<Switch>(sw()).value, isTrue);
+
+    await t.tap(find.byTooltip('刷新')); // GET#2 在途(刷新钮此时已禁用,但行仍在)
+    await t.pumpAndSettle();
+    await t.tap(sw()); // toggle:POST 返回翻面后的包 → adopt + invalidate
+    await t.pumpAndSettle();
+    expect(t.widget<Switch>(sw()).value, isFalse);
+
+    c2.complete(pack([ag('alpha')], trusted: true)); // 旧 GET 晚到:alpha 还是开着
+    await t.pumpAndSettle();
+    expect(t.widget<Switch>(sw()).value, isFalse); // 没被旧响应覆盖回 true
   });
 
   testWidgets('删除:菜单 → 确认弹窗;取消不发请求,确认才 DELETE 并移除行', (t) async {

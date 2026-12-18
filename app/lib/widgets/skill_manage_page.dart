@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Badge;
 
 import '../api.dart';
+import '../load_gate.dart';
 import '../models.dart' show packageShortName;
 import '../settings.dart';
 import '../skill_info.dart';
@@ -74,6 +75,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
   String _query = '';
   String? _busy; // 正在切换的 skill path:该行转圈,期间不接受第二次点击
   bool _trusting = false; // 「信任本项目」请求在途
+  final _gate = LoadGate(); // 列表 GET 的代际:过期响应晚到不落状态
 
   bool get _project => _scope == 'project';
 
@@ -97,29 +99,31 @@ class _SkillManagePageState extends State<SkillManagePage> {
 
   /// [fresh] = true 绕过服务端 60s 缓存:AI 刚建好的 skill 要立刻可见
   Future<void> _reload({bool fresh = true}) async {
+    final g = _gate.begin();
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      _adopt(
-        await _api.get('/api/skills', {
-          'cwd': widget.settings.cwd,
-          if (fresh) 'fresh': '1',
-        }),
-      );
+      final r = await _api.get('/api/skills', {
+        'cwd': widget.settings.cwd,
+        if (fresh) 'fresh': '1',
+      });
+      if (!_gate.isCurrent(g)) return; // 过期响应:丢弃,不写状态也不报错
+      _adopt(r);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e;
-          _loading = false;
-        });
-      }
+      if (!mounted || !_gate.isCurrent(g)) return; // 过期错误同样丢弃(_loading 归最新一轮所有)
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
     }
   }
 
   void _adopt(Map<String, dynamic> r) {
     if (!mounted) return;
+    // POST 结果(toggle/trust)从另一条路进来,比在途 GET 新:先作废之,旧 GET 晚到才不会覆盖回去
+    _gate.invalidate();
     setState(() {
       _cat = SkillCatalog.fromJson(r);
       _loading = false;
@@ -137,10 +141,8 @@ class _SkillManagePageState extends State<SkillManagePage> {
         {'path': s.path, 'scope': _scope, 'enabled': ?enabled, 'state': ?state},
       );
       if (mounted) {
-        setState(() {
-          _busy = null;
-          _cat = SkillCatalog.fromJson(r);
-        });
+        setState(() => _busy = null);
+        _adopt(r);
       }
     } catch (e) {
       if (!mounted) return;
@@ -284,10 +286,8 @@ class _SkillManagePageState extends State<SkillManagePage> {
     try {
       final r = await trustProject(_api, widget.settings.cwd);
       if (mounted) {
-        setState(() {
-          _trusting = false;
-          _cat = SkillCatalog.fromJson(r);
-        });
+        setState(() => _trusting = false);
+        _adopt(r);
       }
     } catch (e) {
       if (!mounted) return;

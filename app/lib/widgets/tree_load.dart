@@ -11,11 +11,12 @@ extension _TreeLoad on _TreeSheetState {
 
   /// [silent] = 有缓存在展示,失败时保留旧数据不弹整屏错误
   Future<void> _reload({bool silent = false}) async {
+    final g = _reloadGate.begin();
     try {
       final r = await c.api!.get('/api/workspaces', {
         'recent': jsonEncode(c.recentCwds),
       });
-      if (!mounted) return;
+      if (!mounted || !_reloadGate.isCurrent(g)) return; // 过期响应:丢弃,不写状态也不报错
       final home = (r['home'] ?? '') as String;
       _pins = _TreeSheetState._strs(r, 'pins');
       _home = home;
@@ -52,7 +53,9 @@ extension _TreeLoad on _TreeSheetState {
       _refresh(() => _loading = false);
       if (!_TreeSheetState._isTemp(cur)) _loadSessions(cur);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_reloadGate.isCurrent(g)) {
+        return; // 过期错误同样丢弃(_loading 归最新一轮所有)
+      }
       if (silent && _items.isNotEmpty) return; // 静默刷新失败:继续用缓存
       _refresh(() {
         _loading = false;
@@ -62,12 +65,12 @@ extension _TreeLoad on _TreeSheetState {
   }
 
   Future<void> _loadSessions(String cwd, {bool force = false}) async {
-    if (_loadingWs.contains(cwd)) return;
     if (!force && _sessions.containsKey(cwd)) return;
+    final g = _sessionsGate.begin(cwd);
     _loadingWs.add(cwd);
     try {
       final r = await c.api!.get('/api/sessions', {'cwd': cwd});
-      if (!mounted) return;
+      if (!mounted || !_sessionsGate.isCurrent(cwd, g)) return; // 过期响应:丢弃
       final list = [
         for (final j in ((r['sessions'] as List?) ?? const [])) _mk(j),
       ];
@@ -76,10 +79,11 @@ extension _TreeLoad on _TreeSheetState {
         _wsErr.remove(cwd);
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_sessionsGate.isCurrent(cwd, g)) return; // 过期错误:丢弃
       _refresh(() => _wsErr[cwd] = '$e');
     } finally {
-      _loadingWs.remove(cwd);
+      // 只在最新一次完成时摘标记:被更新的请求超越时不摘,行内转圈由 _sessions/_wsErr 驱动
+      if (_sessionsGate.isCurrent(cwd, g)) _loadingWs.remove(cwd);
     }
   }
 
@@ -95,8 +99,11 @@ extension _TreeLoad on _TreeSheetState {
       }
     }
 
+    final g = _sessionsGate.begin(ChatController.tempCwd);
     final rs = await Future.wait([one(ChatController.tempCwd), one('/tmp')]);
-    if (!mounted) return;
+    if (!mounted || !_sessionsGate.isCurrent(ChatController.tempCwd, g)) {
+      return; // 过期结果:丢弃
+    }
     final errs = [for (final (_, e) in rs) ?e];
     if (errs.isNotEmpty) {
       _refresh(() => _wsErr[ChatController.tempCwd] = errs.first);

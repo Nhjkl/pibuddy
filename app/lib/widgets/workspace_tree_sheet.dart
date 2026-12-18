@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../chat_controller.dart';
 import '../error_log.dart';
+import '../load_gate.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
@@ -90,7 +91,9 @@ class _TreeSheetState extends State<_TreeSheet> {
   bool _loading = true;
   String? _error;
   List<WorkspaceInfo> _ordered = [];
-  final Set<String> _loadingWs = {};
+  final Set<String> _loadingWs = {}; // 最新一次在途的 cwd;配合 _sessionsGate 只在最新完成时摘除
+  final LoadGate _reloadGate = LoadGate(); // 工作区列表 GET 的代际:过期响应晚到不落状态
+  final LoadGateMap _sessionsGate = LoadGateMap(); // 按 cwd 分流的子列表代际
 
   String get _cur => c.cwdPath;
   static bool _isTemp(String cwd) => cwd == ChatController.tempCwd;

@@ -6,6 +6,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../agent_info.dart';
 import '../api.dart';
+import '../load_gate.dart';
 import '../settings.dart';
 import '../tokens.dart';
 import 'manage_common.dart';
@@ -63,6 +64,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
   String _scope = 'user'; // user | project:只是过滤 + 新建默认作用域,开关写的是文件本身
   String? _busy; // 正在启停的 path:该行转圈,期间不接受第二次点击
   bool _trusting = false; // 「信任本项目」请求在途
+  final _gate = LoadGate(); // 列表 GET 的代际:过期响应晚到不落状态
 
   bool get _project => _scope == 'project';
 
@@ -73,24 +75,28 @@ class _AgentManagePageState extends State<AgentManagePage> {
   }
 
   Future<void> _reload() async {
+    final g = _gate.begin();
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      _adopt(await _api.get('/api/agents', {'cwd': widget.settings.cwd}));
+      final r = await _api.get('/api/agents', {'cwd': widget.settings.cwd});
+      if (!_gate.isCurrent(g)) return; // 过期响应:丢弃,不写状态也不报错
+      _adopt(r);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e;
-          _loading = false;
-        });
-      }
+      if (!mounted || !_gate.isCurrent(g)) return; // 过期错误同样丢弃(_loading 归最新一轮所有)
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
     }
   }
 
   void _adopt(Map<String, dynamic> r) {
     if (!mounted) return;
+    // POST 结果(toggle/trust)从另一条路进来,比在途 GET 新:先作废之,旧 GET 晚到才不会覆盖回去
+    _gate.invalidate();
     setState(() {
       _cat = AgentCatalog.fromJson(r);
       _loading = false;
@@ -107,10 +113,8 @@ class _AgentManagePageState extends State<AgentManagePage> {
         {'path': a.path},
       );
       if (mounted) {
-        setState(() {
-          _busy = null;
-          _cat = AgentCatalog.fromJson(r);
-        });
+        setState(() => _busy = null);
+        _adopt(r);
       }
     } catch (e) {
       if (!mounted) return;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
@@ -294,6 +296,48 @@ void main() {
       expect(find.text('项目 · /w/proj · 1'), findsOneWidget);
     },
   );
+
+  testWidgets('交错加载:信任结果先落,在途列表请求晚到不覆盖横幅与列表', (t) async {
+    final stale = {...pack(skills), 'trusted': false};
+    final fresh = pack([sk('beta', desc: '信任后新增', scope: 'project')]);
+    final c1 = Completer<Map<String, dynamic>>();
+    final c2 = Completer<Map<String, dynamic>>();
+    var gi = 0;
+    api.onGet = (p) {
+      if (p != '/api/skills') return <String, dynamic>{};
+      gi++;
+      return gi == 1 ? c1.future : c2.future;
+    };
+    api.onPost = (p, body) {
+      posts.add(body);
+      return fresh;
+    };
+
+    await t.pumpWidget(
+      MaterialApp(
+        home: SkillManagePage(settings: Settings()..cwd = '/w/proj', api: api),
+      ),
+    ); // initState _reload → GET#1(c1) 在途:_cat 为空时全屏转圈,不能 settle
+    c1.complete(stale);
+    await t.pumpAndSettle();
+    await t.tap(find.text('本项目'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('还没被 Pi 信任'), findsOneWidget);
+
+    await t.tap(find.byTooltip('刷新')); // GET#2(c2)在途
+    await t.pumpAndSettle();
+    await t.tap(find.text('信任本项目')); // POST 即回 → adopt + invalidate
+    await t.pumpAndSettle();
+    expect(gi, 2);
+    expect(find.text('beta'), findsOneWidget);
+    expect(find.textContaining('还没被 Pi 信任'), findsNothing);
+
+    c2.complete(stale); // 旧 GET 晚到
+    await t.pumpAndSettle();
+    expect(find.text('beta'), findsOneWidget); // 新列表保住
+    expect(find.text('proj'), findsNothing); // 旧列表没覆盖回来
+    expect(find.textContaining('还没被 Pi 信任'), findsNothing); // 横幅没被带回来
+  });
 
   testWidgets('口径统一:source=project 而 scope 缺省(旧服务端载荷)也按项目处理', (t) async {
     skills = [

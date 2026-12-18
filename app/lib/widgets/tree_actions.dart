@@ -199,23 +199,6 @@ extension _TreeActions on _TreeSheetState {
 
   void _resume(SessionInfo s) {
     Navigator.pop(context);
-    final cwd = s.cwd.isEmpty ? c.settings.cwd : s.cwd;
-    unawaited(() async {
-      try {
-        final r = await c.api!.post('/api/sessions', {
-          'cwd': cwd,
-          'path': s.path,
-        });
-        await c.useSession(
-          r['id'] as String,
-          s.name,
-          temp: s.isTemp,
-          running: r['running'] == true,
-          cwd: s.cwd,
-        );
-      } catch (e) {
-        c.error('$e');
-      }
-    }());
+    unawaited(c.resumeSession(s));
   }
 }

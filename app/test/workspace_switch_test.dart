@@ -325,4 +325,32 @@ void main() {
     expect(c.recentCwds, isNot(contains(ChatController.tempCwd)));
     expect(c.recentCwds, isEmpty);
   });
+
+  test('resumeSession:cwd 缺省兕底 settings.cwd,path 随行透传', () async {
+    final server = await stubServer({});
+    server.routes['POST /api/sessions'] = (req, _) async {
+      await FakeServer.json(req, {'id': 'opened-1', 'running': false});
+    };
+    final c = await controller(server);
+
+    await c.resumeSession(
+      SessionInfo('sB', 'B', '/p/sB.jsonl', _isoAgo(60), 1),
+    );
+    expect(server.bodiesFor('/api/sessions').last, {
+      'cwd': '/a', // s.cwd 为空 → 兜底 settings.cwd
+      'path': '/p/sB.jsonl',
+    });
+    expect(c.sessionId, 'opened-1');
+    expect(c.sessionName, 'B');
+
+    await c.resumeSession(
+      SessionInfo('sB2', 'B2', '/p/sB2.jsonl', _isoAgo(60), 1, cwd: '/b'),
+    );
+    expect(server.bodiesFor('/api/sessions').last, {
+      'cwd': '/b',
+      'path': '/p/sB2.jsonl',
+    });
+    expect(c.sessionId, 'opened-1');
+    expect(c.sessionName, 'B2');
+  });
 }
