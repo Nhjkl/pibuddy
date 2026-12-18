@@ -78,6 +78,15 @@ String fmtDur(int ms) {
   return '${s ~/ 3600}h${((s % 3600) ~/ 60).toString().padLeft(2, '0')}m';
 }
 
+/// 显示用截断:按字素簇取前 [n] 个,超出才补「…」,恰好 [n] 个不补;[n] <= 0 返回 ''。
+/// 必须按字素簇而不是 UTF-16 码元切:emoji(代理对)/组合字符/ZWJ 序列按码元
+/// 切开会渲染成方块或乱码。
+String clip(String s, int n) {
+  if (n <= 0) return '';
+  final c = s.characters;
+  return c.length > n ? '${c.take(n)}…' : s;
+}
+
 const thinkZh = {
   'off': '关',
   'minimal': '极低',
@@ -183,6 +192,13 @@ String compactPath(String p, {int max = 36}) {
   final last = p.lastIndexOf('/');
   final prev = last <= 0 ? -1 : p.lastIndexOf('/', last - 1);
   return prev <= 0 ? '…$p' : '…${p.substring(prev)}';
+}
+
+/// 服务端上传落地名 `<id14>-<原名>`(id 为 14 位 [0-9a-z],防重名)→ 原名;
+/// 入参是文件名(调用方先取 basename),不匹配或原名为空时原样返回。
+String stripUploadPrefix(String name) {
+  final m = RegExp(r'^[0-9a-z]{14}-(.+)$').firstMatch(name);
+  return m?.group(1) ?? name;
 }
 
 // ---------------- 悬浮层防重入 ----------------

@@ -232,7 +232,8 @@ void main() {
   testWidgets('输入框待发送的缩略图也能左右滑(只含这一组待发送图)', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);
-    c.pendingImages.add(PendingImage('/tmp/pibuddy/a.jpg', png));
+    // serverPath 带 14 位上传前缀:图集小字剥掉前缀只显原名
+    c.pendingImages.add(PendingImage('/tmp/pibuddy/mfn3k2x1a2b3cz-a.jpg', png));
     c.pendingImages.add(PendingImage('/tmp/pibuddy/b.jpg', png));
     await tester.pumpWidget(
       MaterialApp(

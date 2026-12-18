@@ -128,7 +128,8 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       }
       var s = lines.join('\n');
       if (widget.inlineChars != null && s.length > widget.inlineChars!) {
-        s = s.substring(0, widget.inlineChars!);
+        // 按字素簇取前缀:不加「…」,cut 由下方 truncated/omittedLines 呈现
+        s = s.characters.take(widget.inlineChars!).toString();
         cut = true;
       }
       if (cut) shown = s;

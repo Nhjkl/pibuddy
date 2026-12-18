@@ -64,4 +64,46 @@ void main() {
     // 全程未出现过空文本
     expect(seen, isNot(contains('')));
   });
+
+  testWidgets('打字中途:builder 收到的字符串代理对成对,无孤立代理', (tester) async {
+    var text = '';
+    final seen = <String>[];
+    late StateSetter setOuter;
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, setState) {
+          setOuter = setState;
+          return _Probe(text: text, onShown: seen.add);
+        },
+      ),
+    );
+    setOuter(() => text = '👍👍👍');
+    for (var i = 0; i < 15; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    expect(find.text('👍👍👍'), findsOneWidget);
+    bool paired(String s) {
+      final cus = s.codeUnits;
+      for (var i = 0; i < cus.length; i++) {
+        final isHi = cus[i] >= 0xD800 && cus[i] <= 0xDBFF;
+        final isLo = cus[i] >= 0xDC00 && cus[i] <= 0xDFFF;
+        if (isHi &&
+            !(i + 1 < cus.length &&
+                cus[i + 1] >= 0xDC00 &&
+                cus[i + 1] <= 0xDFFF)) {
+          return false;
+        }
+        if (isLo && !(i > 0 && cus[i - 1] >= 0xD800 && cus[i - 1] <= 0xDBFF)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    // 打字过程每一帧(含中间态)都不含孤立代理
+    for (final s in seen) {
+      expect(paired(s), isTrue, reason: '切出孤立代理: ${s.codeUnits}');
+    }
+    expect(seen.contains('👍'), isTrue, reason: '应采到打字中间态');
+  });
 }

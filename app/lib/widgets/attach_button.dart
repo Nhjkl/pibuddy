@@ -316,7 +316,7 @@ class _ProgressChip extends StatelessWidget {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-              '上传中 ${name.length > 16 ? '${name.substring(0, 16)}…' : name}',
+              '上传中 ${clip(name, 16)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -350,11 +350,8 @@ class FileCard extends StatelessWidget {
   const FileCard(this.c, this.path, {super.key});
 
   /// 服务器落地名 `<id14>-<原名>` → 原名;旧格式(无 `-`)原样返回
-  static String displayName(String path) {
-    final base = path.split('/').last;
-    final m = RegExp(r'^[0-9a-z]{14}-(.+)$').firstMatch(base);
-    return m?.group(1) ?? base;
-  }
+  static String displayName(String path) =>
+      stripUploadPrefix(path.split('/').last);
 
   Future<void> _open(BuildContext context) async {
     Haptics.light();

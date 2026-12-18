@@ -77,9 +77,6 @@ final _skillRe = RegExp(
   caseSensitive: false,
 );
 
-/// 服务端上传为防重名给文件加的前缀(`时间戳36进制+6位随机-`),图集小字里去掉
-final _uploadPrefixRe = RegExp(r'^[0-9a-z]{14}-');
-
 /// 会话里的全部图片按时间顺序排列:用户上传的(文件名做小字)+ 工具结果图
 /// (工具名 · 标题做小字)。每项 key 唯一定位「点的是第几张」:用户图按上传路径
 /// (服务端加了防重名前缀,全局唯一)而不是消息下标——消息实例会被服务端回显替换
@@ -106,7 +103,7 @@ GalleryItem _fileImage(ChatController c, String path, int imgIdx) {
   final name = path.split('/').last;
   return GalleryItem(
     key: 'u:$path#$imgIdx',
-    caption: name.replaceFirst(_uploadPrefixRe, ''),
+    caption: stripUploadPrefix(name),
     load: () => loadImageBytes(c.api, path),
   );
 }

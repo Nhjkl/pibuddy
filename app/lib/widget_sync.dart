@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'util.dart';
 
 /// 桌面小组件(Android AppWidget 极简状态条)的数据快照。
 /// 与原生 `WidgetStore.kt` 共享同一份 JSON 字段约定。
@@ -170,7 +171,7 @@ String summarizeUserPrompt(List<ChatItem> items) {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     if (clean.isEmpty) continue;
-    return clean.length > 40 ? '${clean.substring(0, 40)}…' : clean;
+    return clip(clean, 40);
   }
   return '';
 }
@@ -203,7 +204,7 @@ String summarizeAssistantAnswer(List<ChatItem> items, {int maxLen = 120}) {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     if (clean.isEmpty) continue;
-    return clean.length > maxLen ? '${clean.substring(0, maxLen)}…' : clean;
+    return clip(clean, maxLen);
   }
   return '';
 }

@@ -13,7 +13,7 @@ import '../util.dart';
 /// - State 新建时文本就已存在(快照重建/重连/冷启动/滑出视口后回来),
 ///   视为"已经显示过的历史",直接落位,不逐字重打 —— 否则整段重打会让页面
 ///   大幅跳动;只有 mount 之后新到的 delta 才参与打字;
-/// - 不在代理对中间截断(emoji 不会被切成乱码)。
+/// - 不在字素簇中间截断(ZWJ 序列/旗帜/组合字符等多码元字素不会被切成乱码)。
 class Typewriter extends StatefulWidget {
   final String text;
   final bool streaming;
@@ -209,7 +209,17 @@ class _TypewriterState extends State<Typewriter>
 
   @override
   Widget build(BuildContext context) {
-    final n = _len.clamp(0, widget.text.length);
-    return widget.builder(widget.text.substring(0, n));
+    final t = widget.text;
+    if (_len >= t.length) return widget.builder(t);
+    // _len 是码元数(宽度步进,恒落在完整码点上);交付前回退到完整字素簇边界,
+    // 多码元字素(ZWJ 序列/旗帜/组合字符)不会被码元切面切开
+    final buf = StringBuffer();
+    var cu = 0;
+    for (final g in t.characters) {
+      if (cu + g.length > _len) break;
+      buf.write(g);
+      cu += g.length;
+    }
+    return widget.builder(buf.toString());
   }
 }

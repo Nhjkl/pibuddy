@@ -33,7 +33,7 @@ String quotePreview(String text) {
       .split('\n')
       .map((l) => l.trim())
       .firstWhere((l) => l.isNotEmpty, orElse: () => '');
-  return first.length > 40 ? '${first.substring(0, 40)}…' : first;
+  return clip(first, 40);
 }
 
 /// 代码块 SelectableText 的工具条:原生全选/复制 + 「引用」(在 QuoteScope 内才出现)

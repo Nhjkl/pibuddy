@@ -39,7 +39,9 @@ class _PendingImages extends StatelessWidget {
                           for (final p in List.of(c.pendingImages))
                             GalleryItem(
                               key: p.serverPath,
-                              caption: p.serverPath.split('/').last,
+                              caption: stripUploadPrefix(
+                                p.serverPath.split('/').last,
+                              ),
                               load: () => p.thumb,
                             ),
                         ],

@@ -471,9 +471,7 @@ class ChatController extends ChangeNotifier {
                       : '图片'); // 纯附件首发:用文件名当会话名
             await useSession(
               newId,
-              temp
-                  ? '临时会话'
-                  : (label.length > 20 ? '${label.substring(0, 20)}…' : label),
+              temp ? '临时会话' : clip(label, 20),
               running: true,
               keepLocal: true,
               path: r['sessionFile'] as String?,

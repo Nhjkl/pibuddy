@@ -367,7 +367,7 @@ TextFormField(
     }
     var t = q.text.trim();
     if (t.isEmpty) return false;
-    if (t.length > quoteMaxLen) t = '${t.substring(0, quoteMaxLen)}…';
+    if (t.length > quoteMaxLen) t = clip(t, quoteMaxLen);
     pendingQuotes.add(Quote(t, q.source));
     _onDraftChanged();
     _notify();

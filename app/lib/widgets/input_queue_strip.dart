@@ -43,9 +43,7 @@ class _QueueStrip extends StatelessWidget {
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 170),
                           child: Text(
-                            q.length > 24
-                                ? '排队${i + 1}: ${q.substring(0, 24)}…'
-                                : '排队${i + 1}: $q',
+                            '排队${i + 1}: ${clip(q, 24)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

@@ -678,9 +678,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   ) {
     final text = (e['text'] ?? '') as String;
     final firstLine = text.split('\n').first;
-    final preview = firstLine.length > 40
-        ? '${firstLine.substring(0, 40)}…'
-        : firstLine;
+    final preview = clip(firstLine, 40);
     final openNow = _open.contains(i);
     return (
       _tlNode(Icons.front_hand_outlined, cs.primary),
