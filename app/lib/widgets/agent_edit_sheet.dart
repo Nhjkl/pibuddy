@@ -133,29 +133,9 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('保存失败:${describeAgentError(e)}')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存失败:${describeApiError(e)}')));
     }
-  }
-
-  InputDecoration _decoration(
-    BuildContext context,
-    String label, {
-    String? hint,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      filled: true,
-      fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(T.rInner),
-        borderSide: BorderSide.none,
-      ),
-    );
   }
 
   @override
@@ -195,7 +175,7 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                           RegExp('[a-zA-Z0-9_-]'),
                         ),
                       ],
-                      decoration: _decoration(
+                      decoration: manageFieldDeco(
                         context,
                         '名称',
                         hint: '小写字母/数字/连字符,如 doc-review',
@@ -214,7 +194,7 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                       controller: _desc,
                       minLines: 2,
                       maxLines: 4,
-                      decoration: _decoration(
+                      decoration: manageFieldDeco(
                         context,
                         '描述',
                         hint: '它擅长什么、什么时候该调用(必填)',
@@ -307,7 +287,7 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                     const SizedBox(height: 6),
                     TextFormField(
                       controller: _model,
-                      decoration: _decoration(
+                      decoration: manageFieldDeco(
                         context,
                         '模型',
                         hint: '留空 = 继承父会话',
@@ -335,7 +315,7 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                       controller: _body,
                       minLines: 6,
                       maxLines: 12,
-                      decoration: _decoration(
+                      decoration: manageFieldDeco(
                         context,
                         '正文',
                         hint: '写给子代理的系统提示(Markdown)',

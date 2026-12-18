@@ -31,9 +31,12 @@ class SkillInfo {
     this.valid = true,
   });
 
+  /// 项目口径:scope 与 source 任一为 project 即项目级。
+  /// 旧服务端只给 source,新服务端只给 scope,缺省分流相反,不能只看一个字段。
+  bool get isProject => scope == 'project' || source == 'project';
+
   /// 来源标签:项目 / 全局(包内 skill 在管理页另有徽标)
-  String get sourceLabel =>
-      scope == 'project' || source == 'project' ? '项目' : '全局';
+  String get sourceLabel => isProject ? '项目' : '全局';
 
   factory SkillInfo.fromJson(Map<String, dynamic> j) => SkillInfo(
     name: j['name'] as String? ?? '',

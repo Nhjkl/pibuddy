@@ -1,7 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Badge;
 
 import '../api.dart';
 import '../models.dart' show packageShortName;
@@ -10,6 +9,7 @@ import '../skill_info.dart';
 import '../skill_prefs.dart';
 import '../skill_prompts.dart';
 import '../tokens.dart';
+import 'manage_common.dart';
 import 'skill_detail_sheet.dart';
 
 /// GET /api/skills 的整包:全量列表(含禁用项)+ 加载诊断 + 项目是否受信
@@ -146,28 +146,15 @@ class _SkillManagePageState extends State<SkillManagePage> {
       if (!mounted) return;
       setState(() => _busy = null);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('切换失败:${_describe(e)}')));
+          .showSnackBar(SnackBar(content: Text('切换失败:${describeApiError(e)}')));
     }
-  }
-
-  static String _describe(Object e) {
-    if (e is ApiException) {
-      try {
-        final j = jsonDecode(e.body);
-        if (j is Map && j['error'] is String) return j['error'] as String;
-      } catch (_) {}
-      return e.toString();
-    }
-    return '$e';
   }
 
   // ---- 分组与排序 ----
 
   bool _isOn(SkillInfo s) => _project ? s.enabled : s.inheritedEnabled;
-  bool _inherited(SkillInfo s) =>
-      _project && s.scope != 'project'; // 项目视图里来自全局的项:三态
-  bool _readOnly(SkillInfo s) =>
-      !_project && s.scope == 'project'; // 全局视图里项目自己的项:只能看
+  bool _inherited(SkillInfo s) => _project && !s.isProject; // 项目视图里来自全局的项:三态
+  bool _readOnly(SkillInfo s) => !_project && s.isProject; // 全局视图里项目自己的项:只能看
 
   List<SkillInfo> _pick(bool Function(SkillInfo) test) {
     final q = _query.trim().toLowerCase();
@@ -206,9 +193,17 @@ class _SkillManagePageState extends State<SkillManagePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _scopeBar(context),
+            ScopeBar(
+              scope: _scope,
+              onChanged: (s) => setState(() => _scope = s),
+            ),
             _searchBar(context),
-            if (_project && cat != null && !cat.trusted) _trustHint(context),
+            if (_project && cat != null && !cat.trusted)
+              TrustHint(
+                message: '这个工作区还没被 Pi 信任:项目级 skill 与 .pi 下的 packages、扩展、MCP 配置都不会加载。信任会记到 ~/.pi/agent/trust.json,与终端 pi 共用。',
+                busy: _trusting,
+                onTrust: _trustProject,
+              ),
             if (cat != null && cat.diagnostics.isNotEmpty)
               _diagBanner(context, cat.diagnostics),
             Expanded(child: _body(context)),
@@ -221,12 +216,14 @@ class _SkillManagePageState extends State<SkillManagePage> {
   Widget _body(BuildContext context) {
     final cat = _cat;
     if (cat == null) {
-      if (_error != null) return _errorBox(context);
+      if (_error != null) {
+        return CatalogErrorBox(error: _error!, onRetry: _reload);
+      }
       return const Center(child: CircularProgressIndicator());
     }
-    final project = _pick((s) => s.scope == 'project');
-    final global = _pick((s) => s.scope != 'project' && s.origin != 'package');
-    final pkgs = _pick((s) => s.scope != 'project' && s.origin == 'package');
+    final project = _pick((s) => s.isProject);
+    final global = _pick((s) => !s.isProject && s.origin != 'package');
+    final pkgs = _pick((s) => !s.isProject && s.origin == 'package');
     final groups = [
       if (_project) ('项目 · ${cat.cwd}', project),
       ('全局', global),
@@ -239,25 +236,16 @@ class _SkillManagePageState extends State<SkillManagePage> {
       children: [
         for (final (title, items) in groups) _group(context, title, items),
         if (project.isEmpty && global.isEmpty && pkgs.isEmpty)
-          _empty(context, q),
+          ManageEmpty(
+            icon: Icons.auto_awesome_outlined,
+            title: q.isEmpty ? '没有发现 skill' : '没有匹配「$q」的 skill',
+            hint: q.isEmpty
+                ? '放在 ~/.pi/agent/skills、~/.agents/skills 或项目的 .pi/skills、.agents/skills 下的 SKILL.md 目录会被自动发现'
+                : '',
+          ),
         const SizedBox(height: 8),
         _footNote(context, cat),
       ],
-    );
-  }
-
-  Widget _scopeBar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'user', label: Text('全局')),
-          ButtonSegment(value: 'project', label: Text('本项目')),
-        ],
-        selected: {_scope},
-        showSelectedIcon: false,
-        onSelectionChanged: (set) => setState(() => _scope = set.first),
-      ),
     );
   }
 
@@ -290,52 +278,11 @@ class _SkillManagePageState extends State<SkillManagePage> {
     );
   }
 
-  /// 未信任横幅 + 「信任本项目」:服务端写 ~/.pi/agent/trust.json(与终端 pi 同一份决定),
-  /// 之后项目 skill 与 .pi 下的 packages/扩展/MCP 才会加载;活会话由服务端顺手 reload
-  Widget _trustHint(BuildContext context) {
-    final color = context.palette.warn;
-    final line = TextStyle(fontSize: T.fsMicro, height: 1.4, color: color);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-      padding: const EdgeInsets.fromLTRB(10, 8, 6, 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(T.rInner),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(Icons.shield_outlined, size: 16, color: color),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                '这个工作区还没被 Pi 信任:项目级 skill 与 .pi 下的 packages、扩展、MCP 配置都不会加载。信任会记到 ~/.pi/agent/trust.json,与终端 pi 共用。',
-                style: line,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: _trusting ? null : _trustProject,
-            child: Text(_trusting ? '处理中' : '信任本项目'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _trustProject() async {
     if (_trusting) return;
     setState(() => _trusting = true);
     try {
-      final r = await _api.post(
-        '/api/skills/trust?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}',
-        const {},
-      );
+      final r = await trustProject(_api, widget.settings.cwd);
       if (mounted) {
         setState(() {
           _trusting = false;
@@ -346,7 +293,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
       if (!mounted) return;
       setState(() => _trusting = false);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('信任失败:${_describe(e)}')));
+          .showSnackBar(SnackBar(content: Text('信任失败:${describeApiError(e)}')));
     }
   }
 
@@ -465,81 +412,6 @@ class _SkillManagePageState extends State<SkillManagePage> {
     );
   }
 
-  Widget _empty(BuildContext context, String q) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      child: Column(
-        children: [
-          Icon(
-            Icons.auto_awesome_outlined,
-            size: 36,
-            color: cs.onSurfaceVariant,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            q.isEmpty ? '没有发现 skill' : '没有匹配「$q」的 skill',
-            style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
-          ),
-          if (q.isEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              '放在 ~/.pi/agent/skills、~/.agents/skills 或项目的 .pi/skills、.agents/skills 下的 SKILL.md 目录会被自动发现',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: T.fsLabel,
-                height: 1.4,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _errorBox(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_off_outlined,
-              size: 36,
-              color: cs.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '加载失败',
-              style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _describe(_error!),
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: cs.onSurfaceVariant,
-                fontSize: T.fsLabel,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _reload,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('重试'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _footNote(BuildContext context, SkillCatalog cat) {
     final cs = Theme.of(context).colorScheme;
     return Center(
@@ -618,11 +490,11 @@ class _SkillRow extends StatelessWidget {
               ],
               if (!s.valid) ...[
                 const SizedBox(width: 6),
-                _Badge('无效', cs.error),
+                Badge('无效', cs.error),
               ],
               if (s.origin == 'package') ...[
                 const SizedBox(width: 6),
-                _Badge(packageShortName(s.package), cs.primary),
+                Badge(packageShortName(s.package), cs.primary),
               ],
             ],
           ),
@@ -643,25 +515,6 @@ class _SkillRow extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Badge extends StatelessWidget {
-  final String text;
-  final Color color;
-  const _Badge(this.text, this.color);
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(T.rChip),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: color),
-    ),
-  );
 }
 
 /// 项目视图里继承自全局的 skill:三态(继承 / 此项目启用 / 此项目禁用)

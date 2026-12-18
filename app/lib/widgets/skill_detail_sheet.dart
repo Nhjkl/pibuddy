@@ -112,7 +112,7 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                     const SizedBox(height: 2),
                     Text(
                       [
-                        s.scope == 'project' ? '项目' : '全局',
+                        s.isProject ? '项目' : '全局',
                         if (s.origin == 'package') '来自包 ${s.package}',
                         if (pinned) '已置顶',
                         s.disableModelInvocation ? '仅命令触发' : '模型可自动匹配',

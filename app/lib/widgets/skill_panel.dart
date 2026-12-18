@@ -237,7 +237,7 @@ class _SkillSuggestPanelState extends State<SkillSuggestPanel> {
 
   /// 来源徽章:项目级用 folder_open(与工作区 chip 同图标),全局纯文字弱化
   Widget _sourceBadge(SkillInfo s, ColorScheme cs) {
-    final isProject = s.source == 'project';
+    final isProject = s.isProject; // 口径统一:scope 与 source 任一为 project 即项目
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(

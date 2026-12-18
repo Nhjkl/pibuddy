@@ -55,21 +55,6 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
     super.dispose();
   }
 
-  InputDecoration _deco(BuildContext context, String label, {String? hint}) {
-    final cs = Theme.of(context).colorScheme;
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      filled: true,
-      fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(T.rInner),
-        borderSide: BorderSide.none,
-      ),
-    );
-  }
-
   // 目标目录/模型/思考都写死进提示词;会话里的 AI 只负责起名、写正文并落盘
   String _composedPrompt() {
     final desc = _prompt.text.trim();
@@ -135,7 +120,7 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                     maxLength: 2000,
                     autofocus: true,
                     onChanged: (_) => setState(() {}),
-                    decoration: _deco(
+                    decoration: manageFieldDeco(
                       context,
                       '它负责什么',
                       hint: '例:审查我的代码改动,只读分析,输出问题清单',
@@ -144,7 +129,11 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     value: _model,
-                    decoration: _deco(context, '模型', hint: '留空 = 继承父会话'),
+                    decoration: manageFieldDeco(
+                      context,
+                      '模型',
+                      hint: '留空 = 继承父会话',
+                    ),
                     items: [
                       const DropdownMenuItem(value: '', child: Text('继承父会话')),
                       for (final m in widget.models)

@@ -294,4 +294,34 @@ void main() {
       expect(find.text('项目 · /w/proj · 1'), findsOneWidget);
     },
   );
+
+  testWidgets('口径统一:source=project 而 scope 缺省(旧服务端载荷)也按项目处理', (t) async {
+    skills = [
+      {
+        'name': 'legacy',
+        'description': '只有 source 的旧载荷',
+        'path': '/h/legacy/SKILL.md',
+        'source': 'project', // 无 scope 键 → SkillInfo.scope == ''
+      },
+    ];
+    await pump(t);
+    // 全局视图:进「项目 · 只读」组带锁,不进全局组
+    expect(find.text('项目 · 只读 · 1'), findsOneWidget);
+    expect(find.text('全局 · 1'), findsNothing);
+    expect(
+      find.descendant(
+        of: rowOf('legacy'),
+        matching: find.byIcon(Icons.lock_outline),
+      ),
+      findsOneWidget,
+    );
+    // 项目视图:算项目项,可正常开关(Switch)
+    await t.tap(find.text('本项目'));
+    await t.pumpAndSettle();
+    expect(find.text('项目 · /w/proj · 1'), findsOneWidget);
+    expect(
+      find.descendant(of: rowOf('legacy'), matching: find.byType(Switch)),
+      findsOneWidget,
+    );
+  });
 }

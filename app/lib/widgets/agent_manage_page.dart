@@ -1,7 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Badge;
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
@@ -9,6 +8,7 @@ import '../agent_info.dart';
 import '../api.dart';
 import '../settings.dart';
 import '../tokens.dart';
+import 'manage_common.dart';
 
 part 'agent_edit_sheet.dart';
 part 'agent_create_sheet.dart';
@@ -35,18 +35,6 @@ class AgentCatalog {
     cwd: r['cwd'] as String? ?? '',
     userDir: r['userDir'] as String? ?? '~/.pi/agent/agents',
   );
-}
-
-/// ApiException → 服务端 error 字段;编辑底单与管理页共用
-String describeAgentError(Object e) {
-  if (e is ApiException) {
-    try {
-      final j = jsonDecode(e.body);
-      if (j is Map && j['error'] is String) return j['error'] as String;
-    } catch (_) {}
-    return e.toString();
-  }
-  return '$e';
 }
 
 /// 设置页「子代理」:看得见(全量定义 + 正文)+ 管得住(新建 / 编辑 / 启停 / 删除)。
@@ -127,9 +115,8 @@ class _AgentManagePageState extends State<AgentManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = null);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('切换失败:${describeAgentError(e)}')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('切换失败:${describeApiError(e)}')));
     }
   }
 
@@ -235,9 +222,8 @@ class _AgentManagePageState extends State<AgentManagePage> {
       _adopt(r);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('删除失败:${describeAgentError(e)}')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('删除失败:${describeApiError(e)}')));
     }
   }
 
@@ -246,10 +232,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
     setState(() => _trusting = true);
     try {
       // 信任只会让项目目录进入扫描;trust 响应是 skills 载荷,重拉 agents 列表即可
-      await _api.post(
-        '/api/skills/trust?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}',
-        const {},
-      );
+      await trustProject(_api, widget.settings.cwd);
       if (mounted) {
         setState(() => _trusting = false);
         await _reload();
@@ -257,9 +240,8 @@ class _AgentManagePageState extends State<AgentManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _trusting = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('信任失败:${describeAgentError(e)}')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('信任失败:${describeApiError(e)}')));
     }
   }
 
@@ -302,8 +284,16 @@ class _AgentManagePageState extends State<AgentManagePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _scopeBar(context),
-            if (_project && cat != null && !cat.trusted) _trustHint(context),
+            ScopeBar(
+              scope: _scope,
+              onChanged: (s) => setState(() => _scope = s),
+            ),
+            if (_project && cat != null && !cat.trusted)
+              TrustHint(
+                message: '这个工作区还没被 Pi 信任:项目级子代理不会被加载。信任会记到 ~/.pi/agent/trust.json,与终端 pi 共用。',
+                busy: _trusting,
+                onTrust: _trustProject,
+              ),
             Expanded(child: _body(context)),
           ],
         ),
@@ -314,7 +304,9 @@ class _AgentManagePageState extends State<AgentManagePage> {
   Widget _body(BuildContext context) {
     final cat = _cat;
     if (cat == null) {
-      if (_error != null) return _errorBox(context);
+      if (_error != null) {
+        return CatalogErrorBox(error: _error!, onRetry: _reload);
+      }
       return const Center(child: CircularProgressIndicator());
     }
     final here = _pick((a) => a.scope == _scope);
@@ -326,62 +318,16 @@ class _AgentManagePageState extends State<AgentManagePage> {
       children: [
         _group(context, hereTitle, here),
         _group(context, otherTitle, other),
-        if (here.isEmpty && other.isEmpty) _empty(context),
+        if (here.isEmpty && other.isEmpty)
+          const ManageEmpty(
+            icon: Icons.groups_outlined,
+            title: '还没有子代理',
+            hint:
+                '放在 ~/.pi/agent/agents 或项目 .pi/agents 下的 .md 定义会被自动发现,右上角 + 新建',
+          ),
         const SizedBox(height: 8),
         _footNote(context, cat),
       ],
-    );
-  }
-
-  Widget _scopeBar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'user', label: Text('全局')),
-          ButtonSegment(value: 'project', label: Text('本项目')),
-        ],
-        selected: {_scope},
-        showSelectedIcon: false,
-        onSelectionChanged: (set) => setState(() => _scope = set.first),
-      ),
-    );
-  }
-
-  /// 未信任横幅:项目级子代理不会被加载(信任决定与 skill 管理、终端 pi 共用同一份)
-  Widget _trustHint(BuildContext context) {
-    final color = context.palette.warn;
-    final line = TextStyle(fontSize: T.fsMicro, height: 1.4, color: color);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-      padding: const EdgeInsets.fromLTRB(10, 8, 6, 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(T.rInner),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(Icons.shield_outlined, size: 16, color: color),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                '这个工作区还没被 Pi 信任:项目级子代理不会被加载。信任会记到 ~/.pi/agent/trust.json,与终端 pi 共用。',
-                style: line,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: _trusting ? null : _trustProject,
-            child: Text(_trusting ? '处理中' : '信任本项目'),
-          ),
-        ],
-      ),
     );
   }
 
@@ -449,75 +395,6 @@ class _AgentManagePageState extends State<AgentManagePage> {
     return Switch(value: a.enabled, onChanged: (_) => _toggle(a));
   }
 
-  Widget _empty(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      child: Column(
-        children: [
-          Icon(Icons.groups_outlined, size: 36, color: cs.onSurfaceVariant),
-          const SizedBox(height: 12),
-          Text(
-            '还没有子代理',
-            style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '放在 ~/.pi/agent/agents 或项目 .pi/agents 下的 .md 定义会被自动发现,右上角 + 新建',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: T.fsLabel,
-              height: 1.4,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _errorBox(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_off_outlined,
-              size: 36,
-              color: cs.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '加载失败',
-              style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              describeAgentError(_error!),
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: cs.onSurfaceVariant,
-                fontSize: T.fsLabel,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _reload,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('重试'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _footNote(BuildContext context, AgentCatalog cat) {
     final cs = Theme.of(context).colorScheme;
     final n = cat.agents.where((a) => a.enabled && !a.shadowed).length;
@@ -533,26 +410,6 @@ class _AgentManagePageState extends State<AgentManagePage> {
       ),
     );
   }
-}
-
-/// 徽章 pill(与 skill_manage_page 的 _Badge 同款;私有类不能跨库导入,各留一份)
-class _Badge extends StatelessWidget {
-  final String text;
-  final Color color;
-  const _Badge(this.text, this.color);
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(T.rChip),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: color),
-    ),
-  );
 }
 
 /// 一行:图标 + 名称/徽标 + 说明 + 右侧开关;readOnly 行(全局视图里的项目项)只展示不操作
@@ -608,15 +465,15 @@ class _AgentRow extends StatelessWidget {
               ),
               if (a.readonly) ...[
                 const SizedBox(width: 6),
-                _Badge('只读', cs.onSurfaceVariant),
+                Badge('只读', cs.onSurfaceVariant),
               ],
               if (a.shadowed) ...[
                 const SizedBox(width: 6),
-                _Badge('被全局遮蔽', cs.onSurfaceVariant),
+                Badge('被全局遮蔽', cs.onSurfaceVariant),
               ],
               if (a.model.isNotEmpty) ...[
                 const SizedBox(width: 6),
-                _Badge(shortModel(a.model), cs.primary),
+                Badge(shortModel(a.model), cs.primary),
               ],
             ],
           ),
