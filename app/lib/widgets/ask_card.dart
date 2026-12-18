@@ -147,28 +147,34 @@ class _AskCardBodyState extends State<_AskCardBody>
     _ticker?.dispose();
     _ticker = null;
     setState(() => _expired = true);
-    // 服务端到期应答的 ui_resolve 一般几百毫秒内到;SSE 丢了就自己 POST(已到期 → 410 静默,乐观摘卡)
-    _fallback = Timer(const Duration(milliseconds: 1500), () {
+    // 服务端到期应答的 ui_resolve 一般几百毫秒内到;SSE 丢了就自己 POST 兑底(已到期 → 410 静默,乐观摘卡)
+    _fallback = Timer(const Duration(milliseconds: 1500), () async {
       final v = widget.req.recommendedOption;
       if (mounted && v != null && !_sending) {
         _sending = true;
-        widget.c.answerUi(v, auto: true);
+        final ok = await widget.c.answerUi(v, auto: true);
+        if (!ok && mounted) setState(() => _sending = false);
       }
     });
   }
 
-  void _answer(String value) {
+  /// 失败恢复的卡必须重新可点:AnimatedSwitcher 同 reqId 恢复时复用同一个 State,
+  /// _sending 停在 true 会吞掉全部重试(断网时必现),所以失败时复位;
+  /// 请求在途仍不可重复点(双击防护保留)
+  Future<void> _answer(String value) async {
     if (_sending) return;
     _sending = true;
     _fallback?.cancel();
-    widget.c.answerUi(value);
+    final ok = await widget.c.answerUi(value);
+    if (!ok && mounted) setState(() => _sending = false);
   }
 
-  void _cancel() {
+  Future<void> _cancel() async {
     if (_sending) return;
     _sending = true;
     _fallback?.cancel();
-    widget.c.cancelUi();
+    final ok = await widget.c.cancelUi();
+    if (!ok && mounted) setState(() => _sending = false);
   }
 
   @override

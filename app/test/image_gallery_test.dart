@@ -240,7 +240,9 @@ void main() {
       ),
     );
     await decodeThumbs(tester);
-    await tester.tap(find.byType(RawImage).first);
+    // ✕ 的 44×44 热区盖住缩略图右上角(点那里是移除),开图集要点图内避开热区的位置
+    final imgBL = tester.getBottomLeft(find.byType(RawImage).first);
+    await tester.tapAt(imgBL + const Offset(12, -12));
     await tester.pumpAndSettle();
     expect(find.text('1 / 2'), findsOneWidget);
     expect(find.text('a.jpg'), findsOneWidget);
@@ -248,6 +250,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 / 2'), findsOneWidget);
     expect(find.text('b.jpg'), findsOneWidget);
+  });
+
+  testWidgets('待发缩略图 ✕:缩略图右上角外 6px(44×44 热区内)可点中移除', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.pendingImages.add(PendingImage('/tmp/pibuddy/a.jpg', png));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              const Spacer(),
+              ListenableBuilder(listenable: c, builder: (_, _) => InputBar(c)),
+            ],
+          ),
+        ),
+      ),
+    );
+    await decodeThumbs(tester);
+    // ✕ 热区必须盖到缩略图外 6px:改前 ✕ 盒溢出行高之外,该点不参与命中,列表不变
+    final corner = tester.getTopRight(find.byType(Image).first);
+    await tester.tapAt(corner + const Offset(6, -6));
+    await tester.pump();
+    expect(c.pendingImages, isEmpty);
   });
 }
 

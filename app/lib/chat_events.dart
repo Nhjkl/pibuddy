@@ -220,11 +220,12 @@ extension ChatEvents on ChatController {
   /// 410 静默:已被应答/已过期/会话已重开 —— 摘卡本身就是正确终态;
   /// 其他错误恢复卡片可重试。reqId 快照在闭包里,恢复时不会误写新卡
   /// [auto] = 卡上倒计时到点的兜底应答(服务端通常已先到期 → 410 静默)
-  Future<void> answerUi(String value, {bool auto = false}) =>
+  /// 返回 false = 提交失败且卡已恢复,卡上要重新可点;true = 成功/410/无卡,卡保持摘除
+  Future<bool> answerUi(String value, {bool auto = false}) =>
       _answerUi(value: value, auto: auto);
 
-  /// 取消决策卡(✕):同链路,cancelled:true
-  Future<void> cancelUi() => _answerUi(cancelled: true);
+  /// 取消决策卡(✕):同链路,cancelled:true;返回值语义同 [answerUi]
+  Future<bool> cancelUi() => _answerUi(cancelled: true);
 
   /// 转手动:撤掉服务端倒计时,卡继续挂着等用户。不摘卡;
   /// 410 静默(服务端已到期应答,ui_resolve 马上到);其他失败只提示,卡不动
@@ -252,14 +253,14 @@ extension ChatEvents on ChatController {
     }
   }
 
-  Future<void> _answerUi({
+  Future<bool> _answerUi({
     String? value,
     bool cancelled = false,
     bool auto = false,
   }) async {
     final req = pendingReq;
     final sid = sessionId;
-    if (req == null || sid == null || api == null) return;
+    if (req == null || sid == null || api == null) return true;
     final body = <String, dynamic>{
       'id': req.id,
       // AC-08:首尾空格自动 trim 后提交
@@ -271,17 +272,20 @@ extension ChatEvents on ChatController {
     _notify();
     try {
       await _chain(() => api!.post('/api/sessions/$sid/ui_response', body));
+      return true;
     } on ApiException catch (e) {
-      if (_disposed || sessionId != sid) return;
-      if (e.status == 410) return; // 已被应答/已过期:另一端已处理,静默
+      if (_disposed || sessionId != sid) return true;
+      if (e.status == 410) return true; // 已被应答/已过期:另一端已处理,静默
       pendingReq = req;
       notice = AppNotice('决策卡提交失败（HTTP ${e.status}），请重试');
       _notify();
+      return false;
     } catch (e) {
-      if (_disposed || sessionId != sid) return;
+      if (_disposed || sessionId != sid) return true;
       pendingReq = req;
       notice = AppNotice('决策卡提交失败，请重试');
       _notify();
+      return false;
     }
   }
 

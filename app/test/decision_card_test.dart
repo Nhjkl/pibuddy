@@ -355,6 +355,29 @@ void main() {
     expect(posts.single.body, {'id': 'r1', 'value': 'staging'});
   });
 
+  testWidgets('AskCard:提交失败(500)恢复卡后可重试 — 同 key 同 State,_sending 必须复位', (
+    tester,
+  ) async {
+    uiResponseStatus = 500;
+    final (:server, :c) = await bootWithCard(tester, 'r1');
+    await tester.runAsync(() async {
+      await tester.tap(find.text('staging'));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await tester.pump();
+    });
+    expect(c.pendingReq?.id, 'r1'); // 失败恢复原卡
+    expect(c.notice?.text, contains('HTTP 500'));
+    // 恢复的卡必须能再点:改前 _sending 停在 true,第二次 tap 被吞,posts 只有 1
+    await tester.runAsync(() async {
+      await tester.tap(find.text('staging'));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await tester.pump();
+    });
+    expect(posts.length, 2);
+  });
+
   test(
     'ui_resolve(auto) 延迟 450ms 摘卡(推荐行闪选中可见);ui_hold → pendingReqHeld',
     () async {
