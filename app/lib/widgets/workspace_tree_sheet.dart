@@ -20,7 +20,7 @@ part 'tree_layout.dart';
 part 'tree_load.dart';
 part 'tree_rows.dart';
 
-/// 工作区树几何(逻辑 px),2026-12 原型 ws-style「紧凑」拍板:
+/// 工作区树几何(逻辑 px),紧凑风格:
 /// 列表边距 12 / 卡片间距 4 / 父子间距 4 / 搜索框到首卡 10 / 工作区行内距 4 / 会话行内距 5 / 会话缩进 40
 const double _kListPadH = 12;
 const double _kListPadTop = 4; // + 搜索框下 6 = 搜索框到首卡 10

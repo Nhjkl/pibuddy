@@ -331,7 +331,7 @@ class _CodeCard extends StatelessWidget {
 class FullScreenCodePage extends StatefulWidget {
   final String title;
   final String code;
-  final String? language; // 语法高亮用(B4)
+  final String? language; // 语法高亮用
   final QuoteCallback? onQuote; // 选区工具条「引用」;null = 不提供
   const FullScreenCodePage({
     super.key,
@@ -360,7 +360,7 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
       color: cs.onSurface,
       fontFamily: 'monospace',
     );
-    // B4:全屏页同样按语言高亮
+    // 全屏页同样按语言高亮
     final codeText = SelectableText.rich(
       codeSpan(context, widget.code, widget.language, base: mono),
       style: mono,

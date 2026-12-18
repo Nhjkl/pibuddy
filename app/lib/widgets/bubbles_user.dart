@@ -55,8 +55,8 @@ extension on _TranscriptViewState {
   }
 
   /// 无边框的可点胶囊底:折叠条 / 单轮 meta 共用,ink 波纹裁在圆角内
-  /// 默认内距横 6 竖 8(间距原型 strip-spacing 2026-12-06 拍板;共用底一起收紧,用户已确认);
-  /// 折叠条传竖向 8(2026-12-17 拍板):带背景的胶囊带自身上下留白,热区随带高变大;
+  /// 默认内距横 6 竖 8(共用底一起收紧);
+  /// 折叠条传竖向 8:带背景的胶囊带自身上下留白,热区随带高变大;
   Widget _chipSurface(
     BuildContext context,
     Widget child, {
@@ -81,7 +81,7 @@ extension on _TranscriptViewState {
   /// run 收敛后全部静止。chips 贴左单行排布,FittedBox 兑底:窄屏不折行,超宽才等比缩小;
   /// 耗时贴右不缩。次数全是"事件到了 +1"的一次性变化,没有随 delta 跳的文字。
   ///
-  /// agent loop 的可视化(2026-12-07 原型 strip-loop 拍板):活动 chip 背后一枚半透明胶囊
+  /// agent loop 的可视化:活动 chip 背后一枚半透明胶囊
   /// 随阶段在 chip 间滑动(请求→思考→工具);下一轮回到 ☁ 时(回绕)原位淡出再淡入 =
   /// "新一轮开始了",不滑回去、不加任何循环图标;任务在跑时尾注耗时是活表(每秒走,
   /// 收敛时冻结)。两件事都只在绘制层/独立 Timer 里做,条高与 chips 宽度不变。
@@ -136,7 +136,7 @@ extension on _TranscriptViewState {
                     alignment: Alignment.centerLeft,
                     child: Row(
                       children: [
-                        // chevron 自身 vertical:8 只为视觉居中(2026-12-17 拍板);
+                        // chevron 自身 vertical:8 只为视觉居中;
                         // 整条 InkWell 带都是热区,点 chevron 上下的空白也是开合整条
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -390,8 +390,8 @@ extension on _TranscriptViewState {
   /// 展开后的时间轴:每轮依次铺开 [思考行] [工具行×N] [文本行],左侧节点+竖线贯穿。
   /// 整块包在 AnimatedSize 里:行内展开/收起时高度平滑过渡。
   /// bubble:答案气泡正在展示的那轮,非筛选视图不再铺该行(插话的回答行除外:
-  /// 标记必须可见,筛选视图保留,对上 💬 计数)。filter 非空时只显示该类别的行(原型
-  /// strip-locate B 拍板):行内容头部(状态图标左侧)挂「第 N 轮」胶囊、
+  /// 标记必须可见,筛选视图保留,对上 💬 计数)。filter 非空时只显示该类别的行:
+  /// 行内容头部(状态图标左侧)挂「第 N 轮」胶囊、
   /// 面板顶部出筛选条;user 用于「显示全部」回调。胶囊放行头不占右列:
   /// 工具行展开后代码块不被挤窄
   Widget _timeline(

@@ -51,7 +51,7 @@ Widget _tlRow(
 }) {
   // 不用 IntrinsicHeight:内部代码块的横向滚动文本在 intrinsic 查询下会按
   // "换行后"的高度虚报(布局实际是不换行横向滚动),导致行被撑高、底部留白。
-  // 改用 Stack:行高完全由内容自然决定,竖线用 Positioned 拉满剩余高度。
+  // Stack:行高完全由内容自然决定,竖线用 Positioned 拉满剩余高度。
   return Stack(
     children: [
       if (!last)
@@ -317,7 +317,7 @@ MarkdownStyleSheet _mdSheet(
     code: TextStyle(
       fontSize: codeSize,
       height: 1.4,
-      // 行内代码与链接同色会被当成可点;改为正文色 + 代码底色
+      // 行内代码与链接同色会被当成可点;行内代码用正文色 + 代码底色区分
       color: cs.onSurface,
       backgroundColor: cs.onSurface.withValues(alpha: 0.08),
     ),

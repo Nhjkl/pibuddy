@@ -116,7 +116,7 @@ class _RunSheetState extends State<_RunSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 标题行:「本轮过程 · 用时 · N 行 …… ✕」(原型 .sh)
+              // 标题行:「本轮过程 · 用时 · N 行 …… ✕」
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 2, 4, 8),
                 child: Row(
@@ -194,7 +194,7 @@ class _RunSheetState extends State<_RunSheet> {
 
 /// 折叠条与全屏抽屉共用的生命周期 chips(☁→🧠→❓→⚒→👥→✕→🖼→✋→💬):
 /// 单行排布,顺序即 loop 里的阶段顺序,胶囊按这个顺序走位。每个 chip 包成
-/// 可点入口(原型 strip-locate B 拍板):点 chip = 只看该类行,再点同一个清除;
+/// 可点入口:点 chip = 只看该类行,再点同一个清除;
 /// chips 行盒内热区全归最近 chip(见 _RenderPhaseRow.hitTestChildren)。
 /// [onTap] 由调用方注入:条上走 _tapChip(置列表筛选,自动展开),抽屉里只切
 /// 自己的局部筛选。[dur] 耗时文本:读屏摘要「用时…」用
@@ -435,7 +435,7 @@ _runChips(
       ),
   ];
   final activeIdx = chips.indexWhere((c) => c.$1 == breath);
-  // 胶囊底色随阶段:请求/询问 primary、思考 thinking、工具 warn、回复中性(原型 PHASE_COLOR)
+  // 胶囊底色随阶段:请求/询问 primary、思考 thinking、工具 warn、回复中性
   final capColor = switch (breath) {
     'req' => cs.primary.withValues(alpha: 0.16),
     'ask' => cs.primary.withValues(alpha: 0.18),

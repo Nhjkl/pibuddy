@@ -44,8 +44,8 @@ export function createInflight() {
 }
 
 // TTL 加载缓存：未命中/过期/force 时经 inflight 去重跑 loader 并缓存结果；loader 抛错不落缓存，
-// 下次调用重试。原先五处「Map + at + TTL + 在途去重」样板（skills/extensions/workspaces/模型表
-// /模型配置）共用这一份；失败不缓存是各调用方「列表不能挂」兜底的前提。
+// 下次调用重试。skills/extensions/workspaces/模型表/模型配置五处共用这一份；
+// 失败不缓存是各调用方「列表不能挂」兜底的前提。
 export function createTtlCache(ms) {
   const store = new Map(); // key -> { at, value }
   const inflight = createInflight();

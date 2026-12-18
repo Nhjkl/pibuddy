@@ -18,7 +18,7 @@ import 'package:re_highlight/languages/yaml.dart';
 import 'package:re_highlight/styles/a11y-dark.dart';
 import 'package:re_highlight/styles/a11y-light.dart';
 
-// ---------------- 代码块语法高亮(B4) ----------------
+// ---------------- 代码块语法高亮 ----------------
 // re_highlight(纯 Dart 移植 highlight.js):按需注册常用语言,全局单例;
 // 主题用 a11y-dark/a11y-light(无障碍对比度优先),只取前景色,
 // 背景仍由代码块自己的 codeBg 提供,避免主题底色和气泡冲突。

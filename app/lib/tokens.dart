@@ -582,7 +582,7 @@ ThemeMode parseThemeMode(String? s) => switch (s) {
 String themeModeKey(ThemeMode m) => switch (m) {
   ThemeMode.light => 'light',
   ThemeMode.dark => 'dark',
-  ThemeMode.system => 'dark', // 不再有「跟随系统」;兜底按深色落盘
+  ThemeMode.system => 'dark', // 无「跟随系统」;兜底按深色落盘
 };
 
 // ---------------------------------------------------------------------------

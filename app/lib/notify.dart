@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// 决策卡的后台提醒,单一产线:全部经 MethodChannel(pibuddy/widget)落到
-/// 原生 AskNotifier(Android),不再引入 flutter_local_notifications。
+/// 原生 AskNotifier(Android),不引入 flutter_local_notifications。
 /// 初始化/发送失败一律静默;通知点击主体走 pibuddy:// 深链(deeplink.dart),不经这里。
 class Notifier {
   static const _widgetCh = MethodChannel('pibuddy/widget');

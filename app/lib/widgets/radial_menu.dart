@@ -85,7 +85,7 @@ class RadialMenuHost {
 }
 
 /// 以 [center](全局坐标)为锚点弹出纵向栈浮动菜单:动作以「图标+文字」胶囊
-/// 右对齐竖排悬在锚点上方(input-bottom 原型 C 方案),可读性优先、后续加子项不挤;
+/// 右对齐竖排悬在锚点上方,可读性优先、后续加子项不挤;
 /// 锚点贴屏幕左缘时传 [alignLeft],胶囊改为左对齐(栈从锚点左下角长出),否则会被
 /// 窄屏边距挤出屏幕;不传时自动判断:锚点在屏幕左半边就左对齐。
 /// 压暗背景保留、中心换成 [centerIcon](品牌渐变圆钮),点胶囊执行动作,
@@ -188,7 +188,7 @@ class _RadialMenuView extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: onDismiss,
-              // 轻微压暗底层,让动作成为唯一焦点(input-bottom 原型:保留)
+              // 轻微压暗底层,让动作成为唯一焦点
               child: const ColoredBox(color: T.scrim),
             ),
           ),
@@ -430,7 +430,7 @@ class _BrandDotButtonState extends State<BrandDotButton> {
         onTapCancel: () => setState(() => _pressed = false),
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
-        // 44×44 热区包住 40 视觉圆钮(input-bottom 原型:热区统一 44)
+        // 44×44 热区包住 40 视觉圆钮(热区统一 44)
         child: SizedBox(
           width: 44,
           height: 44,

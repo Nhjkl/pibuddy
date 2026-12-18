@@ -117,7 +117,6 @@ enum _AskPillState { normal, recommended, accent, muted }
 /// 下一轮回到 ☁ 时(回绕,活动下标往回跳)原位淡出、到 ☁ 再淡入并带一圈亮度脉冲 =
 /// "新一轮开始了",不滑回去;run 收敛(无活动)原位淡出。全部只在 paint 层做,子项布局
 /// 与条高不变;减少动画时直接跳位。自带 Ticker,过渡结束即停,静止时零开销。
-/// 原型:2026-12-07 strip-loop 方案 b 拍板。
 class _PhaseRow extends StatefulWidget {
   final int active; // 活动 chip 下标,-1 = 无(run 已收敛)
   final Color? color; // 胶囊底色,随阶段
@@ -533,7 +532,7 @@ class _RenderPhaseRow extends RenderBox
         r,
         Paint()..color = color.withValues(alpha: color.a * _alpha),
       );
-      // 淡入时的亮度脉冲:一圈逐渐扩散消失的描边(原型的 arrive 光环)
+      // 淡入时的亮度脉冲:一圈逐渐扩散消失的描边(arrive 光环)
       if (_stage == _fadeIn) {
         final k = 1 - _alpha;
         context.canvas.drawRRect(

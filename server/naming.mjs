@@ -84,7 +84,7 @@ export async function readTail(fh, bytes, pre = null) {
 }
 
 // 列表行尾部摘要:一次读 64KB 同时取「最近一条有文本消息的预览(60 字)」与「最后一个
-// pibuddy:settled 标记」——原先 preview/settled 两次各开文件各读一遍,这里合成一遍 IO + 一遍解析。
+// pibuddy:settled 标记」,一遍 IO + 一遍解析。
 // settled 窗口 64KB 的理由:标记可能被后续长对话推出尾部窗口,那就说明这个「新结果」已被看过,
 // 过期与否不影响正确性(客户端以 seen 比对)
 export async function readSessionTail(file) {

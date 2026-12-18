@@ -456,7 +456,7 @@ class _ExperienceCard extends StatelessWidget {
     required this.onOpenDesktopWidget,
   });
 
-  /// 外观行:标题 + 右侧「浅/深」图标切换钮(一键切换,不再有「跟随系统」)
+  /// 外观行:标题 + 右侧「浅/深」图标切换钮(一键切换,无「跟随系统」)
   Widget _themeBlock(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
