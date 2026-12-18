@@ -100,7 +100,7 @@ class _TranscriptViewState extends State<TranscriptView> {
     // ConstrainedBox 才能跟上;其余块无此量,hash 同值短路不受影响
     var lockFp = 0;
     if (b is _TimelineBlock && b.user != null) {
-      lockFp = (c.strips[b.user!]?.lockH).hashCode;
+      lockFp = (c.scroll.strips[b.user!]?.lockH).hashCode;
     }
     final fp = Object.hash(b.fingerprint, themeHash, lockFp);
     final hit = _wCache[b.key];
@@ -196,6 +196,8 @@ class _TranscriptViewState extends State<TranscriptView> {
           if (compact) {
             out.add(const _DotsBlock());
           } else {
+            final u = curUser;
+            if (u != null) c.scroll.anchorFor(u); // 锚点随块分配,build 只读
             out.add(
               _StripBlock(
                 curUser,
@@ -225,6 +227,8 @@ class _TranscriptViewState extends State<TranscriptView> {
         (a) => a.thinking.isNotEmpty || a.tools.isNotEmpty || a.thinkOpen,
       );
       if ((hasMeta || waiting) && !compact) {
+        final u = curUser;
+        if (u != null) c.scroll.anchorFor(u); // 锚点随块分配,build 只读
         out.add(
           _StripBlock(
             curUser,
@@ -310,7 +314,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         filter: b.filter,
         steers: b.steers,
       );
-      final a = b.user == null ? null : c.strips[b.user!];
+      final a = b.user == null ? null : c.scroll.strips[b.user!];
       if (a != null) {
         // 筛选期间锁高:行数骤减面板不塌陷(下方留白不裁切、不内滚),
         // 行数更多时自然长高;panelKey 量出的高度驱动收起原位换算与锁高

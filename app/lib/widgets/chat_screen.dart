@@ -49,7 +49,7 @@ class _ChatScreenState extends State<ChatScreen>
       if (!scroll.hasClients || _chaseJumping) return; // 程序化跳跃期间不重算贴底
       final pinned = _pinned();
       // 手动回底(或任何落到底部的滚动)都恢复贴底:开面板/筛选的 hold 解除
-      if (pinned) c.stickHold = false;
+      if (pinned) c.scroll.stickHold = false;
       if (pinned != stick) setState(() => stick = pinned);
     });
     if (!ChatController.demo) ErrorLog.init();
@@ -77,7 +77,7 @@ class _ChatScreenState extends State<ChatScreen>
     if (c.items.length != _lastItemCount) {
       _lastItemCount = c.items.length;
       if (c.items.isNotEmpty && c.items.last is UserMsg) {
-        c.stickHold = false;
+        c.scroll.stickHold = false;
         if (!stick) {
           setState(() {}); // FAB/TranscriptView 参数跟随,平时 stick 已是 true 不用重建
         }
@@ -86,7 +86,7 @@ class _ChatScreenState extends State<ChatScreen>
     }
     // 流式中打开过程面板/筛选 = 暂停贴底:关掉 stick 门(置底按钮出现、
     // 打字机增长不拉底)并跳过帧后追逐;上面两个强制落底分支或手动回底才恢复
-    if (c.stickHold) {
+    if (c.scroll.stickHold) {
       if (stick) setState(() => stick = false);
       return;
     }
@@ -182,11 +182,11 @@ class _ChatScreenState extends State<ChatScreen>
         // 抖进 60px 内时 _pinned() 为真,这里若清 hold,下一条流式增量就把刚
         // 展开的面板拽出视口;hold 只能由滚动监听里的真实回底事件解除。程序化
         // 收起不置 hold,不受此拦
-        if (c.stickHold) return;
+        if (c.scroll.stickHold) return;
         // 布局后重估:程序化开合(如收起折叠条)把位置抖回贴底时恢复贴底门;
         // 监听器里的 pinned 是跳跃时用旧 max 算的,不作数
         if (!_pinned()) return;
-        c.stickHold = false;
+        c.scroll.stickHold = false;
         setState(() => stick = true);
         return;
       }
@@ -251,7 +251,7 @@ class _ChatScreenState extends State<ChatScreen>
   void _toBottom() {
     if (!scroll.hasClients) return;
     _cancelChase();
-    c.stickHold = false;
+    c.scroll.stickHold = false;
     setState(() => stick = true);
     _startChase();
   }
@@ -503,7 +503,8 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
   // 显示与滚动位置解耦:只要还有展开中的折叠条就常驻,点它或条全部折叠才消失。
   // (滚动不隐藏;简洁模式本就看不到过程,不出胶囊)
   bool get _shouldShow =>
-      !widget.c.settings.compact && widget.c.strips.keys.any((u) => u.runOpen);
+      !widget.c.settings.compact &&
+      widget.c.scroll.strips.keys.any((u) => u.runOpen);
 
   // 滚动/数据回调发生在本帧布局之前,localToGlobal 还是旧几何 → 帧后再算;
   // 顺带把仍在视口附近的折叠条位置刷进 anchor(列表懒加载,滑远卸载后只能靠缓存值)。
@@ -520,8 +521,8 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
                 ?.localToGlobal(Offset.zero)
                 .dy ??
             0.0;
-        for (final u in widget.c.strips.keys) {
-          final a = widget.c.strips[u]!;
+        for (final u in widget.c.scroll.strips.keys) {
+          final a = widget.c.scroll.strips[u]!;
           final b = a.key.currentContext?.findRenderObject() as RenderBox?;
           if (b == null || !b.attached || !b.hasSize) continue;
           a.top =

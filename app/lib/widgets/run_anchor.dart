@@ -21,7 +21,7 @@ class RunAnchor {
     UserMsg? only,
     ScrollPosition? pos,
   }) {
-    final open = c.strips.keys.where((u) => u.runOpen).toList();
+    final open = c.scroll.strips.keys.where((u) => u.runOpen).toList();
     // only 不在展开集合里就没有可收的,其余条一律不动
     final closing = only != null
         ? (open.contains(only) ? [only] : <UserMsg>[])
@@ -33,7 +33,7 @@ class RunAnchor {
     if (only == null) {
       var best = -double.infinity;
       for (final u in closing) {
-        final a = c.strips[u]!;
+        final a = c.scroll.strips[u]!;
         final bottom = (a.top ?? 0.0) + a.height;
         if (bottom > best) {
           best = bottom;
@@ -41,7 +41,7 @@ class RunAnchor {
         }
       }
     }
-    final anchor = c.strips[target]!;
+    final anchor = c.scroll.strips[target]!;
     final position = pos ?? Scrollable.maybeOf(context)?.position;
     // 无有效滚动位置或目标条没有缓存坐标:退化为只 toggle
     if (position == null ||
@@ -54,11 +54,11 @@ class RunAnchor {
       return;
     }
     final viewportOffset = anchor.top! - position.pixels;
-    double panelH(UserMsg u) => c.strips[u]?.panelH ?? 0;
+    double panelH(UserMsg u) => c.scroll.strips[u]?.panelH ?? 0;
     // 目标条上方被收掉的面板高度:目标条的列表坐标上移同样多;
     // 全部被收掉的面板高度:内容缩短,视口上限同减
     final above = closing
-        .where((u) => (c.strips[u]?.top ?? 0.0) < anchor.top!)
+        .where((u) => (c.scroll.strips[u]?.top ?? 0.0) < anchor.top!)
         .fold(0.0, (s, u) => s + panelH(u));
     final total = closing.fold(0.0, (s, u) => s + panelH(u));
     for (final u in closing) {
@@ -90,7 +90,7 @@ class RunAnchor {
   /// 量一条折叠条当前展开面板的真实高度写回 panelH(没挂上树/没尺寸就不动)。
   /// 筛选切换前靠它取当前高:panelH 只在布局时赋值,用户没滚过就可能是旧值。
   static void measurePanel(ChatController c, UserMsg user) {
-    final a = c.strips[user];
+    final a = c.scroll.strips[user];
     if (a == null) return;
     final box = a.panelKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached || !box.hasSize) return;
@@ -108,7 +108,8 @@ class RunAnchor {
     if (!pos.hasContentDimensions || !pos.hasPixels) return;
     final vp = scrollable.context.findRenderObject() as RenderBox?;
     final box =
-        c.strips[user]?.key.currentContext?.findRenderObject() as RenderBox?;
+        c.scroll.strips[user]?.key.currentContext?.findRenderObject()
+            as RenderBox?;
     if (vp == null || !vp.attached || !vp.hasSize) return;
     if (box == null || !box.attached || !box.hasSize) return;
     final y =

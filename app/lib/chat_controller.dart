@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
-    show TextSelection, TextEditingController, GlobalKey;
+    show TextSelection, TextEditingController;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api.dart';
@@ -13,6 +13,7 @@ import 'models.dart';
 import 'notices.dart';
 import 'notify.dart';
 import 'notice_ledger.dart';
+import 'scroll_pin.dart';
 import 'session_link.dart';
 import 'skill_info.dart';
 import 'skill_prefs.dart';
@@ -35,16 +36,6 @@ part 'chat_events.dart';
 /// 所以测试要 override 的 send()/useSession(),以及测试经 dynamic 或只 import fake_server.dart
 /// 就调用的 refresh()/pickModel()/pickThink()/unqueue(),留在类本体。
 /// 事件 → 气泡的转录归约不依赖本类,单独在 transcript.dart(Transcript)
-/// 折叠条锚点:列表坐标系里的位置(列表懒加载,滑远后元素卸载,靠缓存值判断)
-class RunStripAnchor {
-  final GlobalKey key = GlobalKey();
-  final GlobalKey panelKey = GlobalKey(); // 时间轴面板盒:量面板高度用
-  double? top; // 折叠条顶部在列表内容中的位置(scroll.pixels 同系)
-  double height = 40;
-  double? panelH; // 时间轴面板当前高度(帧后量测):收起原位换算与筛选锁高用
-  double? lockH; // 筛选期间锁定的面板高度(null=不锁):行数骤减面板不塌陷
-}
-
 class ChatController extends ChangeNotifier {
   static const demo = bool.fromEnvironment('DEMO'); // 截图专用:打开即出模型底部弹层
 
@@ -92,8 +83,7 @@ class ChatController extends ChangeNotifier {
   /// 排队消息原文:不进气泡,轮到开跑才落盘 UI(items / pendingQ 都是 Transcript 内的
   /// 同一个 List,UI 与测试可直接改)
   List<String> get pendingQ => transcript.pendingQ;
-  final Map<UserMsg, RunStripAnchor> strips = {}; // 折叠条定位:缓存列表坐标,滑远卸载后仍可判断
-  bool stickHold = false; // 流式中打开过程面板/筛选 = 暂停贴底,手动回底才恢复
+  final scroll = ScrollPinState(); // 折叠条锚点与贴底暂停:状态与约束见 scroll_pin.dart
   List<Map<String, String>> models = []; // {id, name, provider}
   final Map<String, int> modelCw = {}; // id -> contextWindow(tokens)
   String? curModel; // active session's model
@@ -277,8 +267,7 @@ class ChatController extends ChangeNotifier {
   /// 清空当前会话内容(消息/队列/锚点/工具索引/决策卡),换会话/重置统一走这里
   void _clearTranscript() {
     transcript.clear();
-    strips.clear();
-    stickHold = false; // 不变量:无 strips 即无 hold,新会话从贴底状态起步
+    scroll.clear(); // 不变量:无 strips 即无 hold,新会话从贴底状态起步
     pendingReq = null; // 决策卡属于会话,切走即清(重进由快照 pendingUi 恢复)
     pendingReqLive = false;
     pendingReqHeld = false;

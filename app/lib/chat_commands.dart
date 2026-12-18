@@ -666,14 +666,14 @@ TextFormField(
     // 收起即清筛选并释放高度锁与量高残留:再展开是全部行,面板回自然高度
     if (!m.runOpen) {
       m.runFilter = null;
-      strips[m]?.lockH = null;
-      strips[m]?.panelH = null;
+      scroll.strips[m]?.lockH = null;
+      scroll.strips[m]?.panelH = null;
       // 收起后不再有展开条:hold 随之释放,否则收起是 no-op 滚动、
       // 没有滚动事件重估贴底,置底按钮会一直挂着
-      if (!strips.keys.any((u) => u.runOpen)) stickHold = false;
+      if (!scroll.strips.keys.any((u) => u.runOpen)) scroll.stickHold = false;
     } else {
       // 流式中打开过程面板:暂停贴底,手动回底才恢复
-      stickHold = true;
+      scroll.stickHold = true;
     }
     _notify();
   }
@@ -687,12 +687,12 @@ TextFormField(
     // 筛选期间暂停贴底;仅当面板本来就开着才锁当前高度,行数骤减不塌陷:
     // 折叠态点 chip 不能锁收起前残留的 panelH(只赋不清),否则预留几百 px 空白
     // (清筛选不释放锁,收起才释放;panelH 还没量到就不锁,等下次)
-    stickHold = true;
+    scroll.stickHold = true;
     // 展开态切筛选:锁重设为切换时实测高(panelH 已由 _tapChip 现量);
     // 用赋值而非 ??=——首个锁之后每次切换高度都在变,首锁优先会让行数
     // 骤减时面板塌回旧锁高。panelH 还没量到就不锁,等下次
-    if (wasOpen && strips[m]?.panelH != null) {
-      strips[m]?.lockH = strips[m]?.panelH;
+    if (wasOpen && scroll.strips[m]?.panelH != null) {
+      scroll.strips[m]?.lockH = scroll.strips[m]?.panelH;
     }
     _notify();
   }

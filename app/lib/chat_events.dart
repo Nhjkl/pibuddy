@@ -43,7 +43,7 @@ extension ChatEvents on ChatController {
     if (transcript.skippedHistory > 0) {
       ErrorLog.add('历史有 ${transcript.skippedHistory} 条消息解析失败,已跳过');
     }
-    strips.clear(); // 历史气泡全是新实例,旧锚点作废
+    scroll.clear(); // 历史气泡全是新实例,旧锚点作废(hold 随清:无 strips 即无 hold)
     // 决策卡快照:断线重连/重进会话恢复挂起的提问;读序在 lastSeq 之后,窗口内
     // 重复投递的 ui_request 由 SSE 重放路径按同 id 覆盖,内容一致不闪
     final pu = (r['pendingUi'] ?? const []) as List;

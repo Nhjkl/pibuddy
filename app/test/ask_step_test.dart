@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/scroll_pin.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
 /// 决策步骤(ask_user)收进折叠状态:
@@ -33,7 +34,7 @@ void main() {
       ..text = text;
     a.tools.addAll(tools);
     c.items.add(a);
-    c.strips[u] ??= RunStripAnchor();
+    c.scroll.strips[u] ??= RunStripAnchor();
     return c;
   }
 

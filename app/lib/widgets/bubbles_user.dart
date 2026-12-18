@@ -109,9 +109,8 @@ extension on _TranscriptViewState {
       dur: rt.dur,
       onTap: (key) => _tapChip(context, user, key),
     );
-    final k = user != null
-        ? (c.strips[user] ??= RunStripAnchor()).key
-        : null; // 浮动收起胶囊靠它定位
+    // 浮动收起胶囊靠它定位;锚点已在分块处分配(scroll_pin.dart),这里只读
+    final k = c.scroll.strips[user]?.key;
     return Align(
       key: k,
       alignment: Alignment.centerLeft,

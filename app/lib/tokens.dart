@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-
 /// PiBuddy design tokens — single source of truth for everything the M3
 /// ColorScheme (ThemeData in main.dart) doesn't model: brand colors,
 /// status colors, lines, type & spacing scale, corner radii and motion.

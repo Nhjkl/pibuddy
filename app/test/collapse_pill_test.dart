@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
+import 'package:pibuddy_app/scroll_pin.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 
 void main() {
@@ -13,7 +14,7 @@ void main() {
 
     final u = UserMsg('run1')..runOpen = true;
     c.items.add(u);
-    final anchor = c.strips[u] ??= RunStripAnchor();
+    final anchor = c.scroll.strips[u] ??= RunStripAnchor();
     final key = anchor.key;
 
     await tester.pumpWidget(
@@ -74,7 +75,7 @@ void main() {
 
     final u = UserMsg('run1')..runOpen = true;
     c.items.add(u);
-    final anchor = c.strips[u] ??= RunStripAnchor();
+    final anchor = c.scroll.strips[u] ??= RunStripAnchor();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -114,7 +115,7 @@ void main() {
     // 模拟 newSession:清消息+锚点并通知,同时列表切空态(ScrollController 失去 clients)。
     // 回归:此前 _update 因 !hasClients 提前 return,胶囊永远停在浮出态。
     c.items.clear();
-    c.strips.clear();
+    c.scroll.strips.clear();
     c.refresh();
     empty.value = true;
     await tester.pumpAndSettle();
