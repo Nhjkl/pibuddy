@@ -1,7 +1,7 @@
 // 子代理详情页底部插话输入栏(常驻):待送达提示行 + 输入框/发送。子代理
 // 结束后(running=false)转只读:不可输入、发送禁用、提示行隐藏。同 library
 // part,纯展示:文本与发送中状态都在详情页 State,这里经 controller 与回调收发
-part of 'bubbles.dart';
+part of 'child_detail.dart';
 
 class ChildSteerBar extends StatelessWidget {
   final int pending; // 子会话待交付插话数:> 0 且在跑时顶部提示行

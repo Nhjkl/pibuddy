@@ -1,9 +1,23 @@
 // 子代理详情页:任务原文卡 / 结果卡 / 过程时间轴;底栏插话输入栏(steer,在
 // 工具边界注入子代理上下文)常驻,结束后转只读——子会话已 dispose 无落盘。
 // 在跑时 2s 轮询详情接口;并行运行时切换 chips 挂在底栏输入栏下方。过程时间轴
-// 与主聊天共用同一套骨架(timeline.dart:面板/节点/竖线):工具行点开看命令与
-// 结果,思考/回复点开看正文
-part of 'bubbles.dart';
+// 与主聊天共用同一套骨架(timeline_skeleton.dart:面板/节点/竖线):工具行点开看
+// 命令与结果,思考/回复点开看正文
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+
+import '../api.dart';
+import '../chat_controller.dart';
+import '../models.dart';
+import '../tokens.dart';
+import '../util.dart';
+import 'memo_markdown.dart';
+import 'radial_menu.dart';
+import 'timeline_skeleton.dart';
+
+part 'child_detail_input.dart';
 
 class ChildDetailPage extends StatefulWidget {
   final ChatController c;
@@ -371,16 +385,11 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             ),
             child: MarkdownBody(
               data: result,
-              // 底样走 _mdSheet:链接/列表/引用/代码块与主聊天同源,主题色显式
+              // 底样走 mdSheet:链接/列表/引用/代码块与主聊天同源,主题色显式
               // 落在 span 上,切主题动画期间不烘中间态色;h1/h2 维持本页层级,
               // h3 用 fromTheme 默认(与本区原有层级一致)
-              styleSheet:
-                  _mdSheet(
-                    context,
-                    cs,
-                    fontSize: T.fsRead,
-                    codeSize: 12,
-                  ).copyWith(
+              styleSheet: mdSheet(context, cs, fontSize: T.fsRead, codeSize: 12)
+                  .copyWith(
                     h1: TextStyle(
                       fontSize: T.fsBody,
                       height: 1.4,
@@ -507,7 +516,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   }
 
   /// 过程时间轴面板:行已由 _processSection 按可渲染事件收集,运行中末尾
-  /// 追加"在跑"行。与主聊天同款骨架(_tlPanel/_tlRow,见 timeline.dart)
+  /// 追加"在跑"行。与主聊天同款骨架(tlPanel/tlRow,见 timeline_skeleton.dart)
   Widget _processTimeline(
     List<(Widget, Widget)> rows,
     bool running,
@@ -515,13 +524,13 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     Palette p,
   ) {
     if (running) rows.add(_runningRow(cs, p));
-    return _tlPanel(
+    return tlPanel(
       context,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (var i = 0; i < rows.length; i++)
-            _tlRow(context, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
+            tlRow(context, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
         ],
       ),
     );
@@ -546,7 +555,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   }
 
   /// 插话行:淡底圆角容器全文展示(不折叠);最后 pending 条(还没被子代理
-  /// 读到)行尾带「等送达」,交付后由下轮轮询摘掉。文本卡与主聊天时间轴共用(_steerCard)
+  /// 读到)行尾带「等送达」,交付后由下轮轮询摘掉。文本卡与主聊天时间轴共用(steerCard)
   (Widget, Widget) _userSteerRow(
     Map<String, dynamic> e,
     ColorScheme cs, {
@@ -554,8 +563,8 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   }) {
     final text = (e['text'] ?? '') as String;
     return (
-      _tlNode(Icons.front_hand_outlined, cs.primary),
-      _steerCard(context, text, waiting: waiting),
+      tlNode(Icons.front_hand_outlined, cs.primary),
+      steerCard(context, text, waiting: waiting),
     );
   }
 
@@ -576,11 +585,11 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final expandable = cmd.isNotEmpty || res.isNotEmpty;
     final openNow = expandable && _open.contains(i);
     return (
-      _tlNode(toolIcon(label), err ? cs.error : p.warn),
+      tlNode(toolIcon(label), err ? cs.error : p.warn),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _tlToolHead(
+          tlToolHead(
             context,
             text: title.isNotEmpty && title != label
                 ? '$label · $title'
@@ -618,12 +627,12 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             if (cmd.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: _tlCmdBlock(label, cmd),
+                child: tlCmdBlock(label, cmd),
               ),
             if (res.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: _tlResultBlock(context, label, res, isError: err),
+                child: tlResultBlock(context, label, res, isError: err),
               ),
           ],
         ],
@@ -636,11 +645,11 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final text = (e['text'] ?? '') as String;
     final openNow = _open.contains(i);
     return (
-      _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
+      tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _foldBar(
+          foldBar(
             context,
             label: '回复 · ${fmtTok(text.length)}字',
             open: openNow,
@@ -654,16 +663,16 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     );
   }
 
-  /// 回复正文(展开态):淡底 markdown 内滚,长按复制(对齐主聊天 _tlText);
+  /// 回复正文(展开态):淡底 markdown 内滚,长按复制(对齐主聊天回复正文);
   /// 插话的回答行同款共用
   Widget _replyBody(String text, ColorScheme cs) => GestureDetector(
     onLongPress: () => copyText(context, text),
-    child: _foldBody(
+    child: foldBody(
       color: cs.tertiary.withValues(alpha: 0.10),
-      child: _MemoMarkdown(
+      child: MemoMarkdown(
         data: text,
-        sheet: _tlSheet(context, cs),
-        onTapLink: (href) => _openLink(context, href),
+        sheet: tlSheet(context, cs),
+        onTapLink: (href) => openLink(context, href),
       ),
     ),
   );
@@ -681,7 +690,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final preview = clip(firstLine, 40);
     final openNow = _open.contains(i);
     return (
-      _tlNode(Icons.front_hand_outlined, cs.primary),
+      tlNode(Icons.front_hand_outlined, cs.primary),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -740,11 +749,11 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final text = (e['text'] ?? '') as String;
     final openNow = _open.contains(i);
     return (
-      _tlNode(Icons.psychology_alt, p.thinking),
+      tlNode(Icons.psychology_alt, p.thinking),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _foldBar(
+          foldBar(
             context,
             label: '思考 · ${fmtTok(text.length)}字',
             open: openNow,
@@ -753,7 +762,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
                 setState(() => openNow ? _open.remove(i) : _open.add(i)),
           ),
           if (openNow)
-            _foldBody(
+            foldBody(
               color: p.thinkingBg,
               child: SelectableText(
                 text,
@@ -777,8 +786,8 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     if (curTool.isNotEmpty) {
       final label = prettyTool(curTool);
       return (
-        _tlNode(toolIcon(label), p.warn),
-        _tlToolHead(
+        tlNode(toolIcon(label), p.warn),
+        tlToolHead(
           context,
           text: curTitle.isNotEmpty && curTitle != label
               ? '$label · $curTitle'
@@ -795,7 +804,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       );
     }
     return (
-      _tlNode(Icons.cloud_outlined, cs.primary),
+      tlNode(Icons.cloud_outlined, cs.primary),
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Text(

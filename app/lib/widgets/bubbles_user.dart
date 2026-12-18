@@ -267,7 +267,7 @@ extension on _TranscriptViewState {
           Container(
             margin: const EdgeInsets.symmetric(vertical: 4),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
+            constraints: BoxConstraints(maxWidth: bubbleMax(context)),
             decoration: BoxDecoration(
               gradient: context.palette.bubbleGradient,
               borderRadius: userRadius,
@@ -353,7 +353,7 @@ extension on _TranscriptViewState {
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        constraints: BoxConstraints(maxWidth: _bubbleMax(context)),
+        constraints: BoxConstraints(maxWidth: bubbleMax(context)),
         decoration: BoxDecoration(
           color: cs.error.withValues(alpha: 0.12),
           borderRadius: botRadius,
@@ -440,7 +440,7 @@ extension on _TranscriptViewState {
       }
       if (m.thinking.isNotEmpty) {
         rows.add((
-          node: _tlNode(Icons.psychology_alt, p.thinking),
+          node: tlNode(Icons.psychology_alt, p.thinking),
           content: _tlThinking(context, m, tag: turnTag),
           cats: {'think'},
           turn: ti,
@@ -451,7 +451,7 @@ extension on _TranscriptViewState {
         final ask = AskStep.of(t);
         if (ask != null) {
           rows.add((
-            node: _tlNode(Icons.alt_route, t.isError ? cs.error : cs.primary),
+            node: tlNode(Icons.alt_route, t.isError ? cs.error : cs.primary),
             content: _tlAsk(context, t, ask, tag: turnTag),
             cats: {'ask'},
             turn: ti,
@@ -466,8 +466,8 @@ extension on _TranscriptViewState {
           if (t.imgs > 0) cats.add('img');
           rows.add((
             node: t.children.isNotEmpty
-                ? _tlNode(Icons.groups, p.violet)
-                : _tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
+                ? tlNode(Icons.groups, p.violet)
+                : tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
             content: _tlTool(context, t, tag: turnTag),
             cats: cats,
             turn: ti,
@@ -482,8 +482,8 @@ extension on _TranscriptViewState {
         final steerAnswer = steerAnswers.contains(ti);
         rows.add((
           node: steerAnswer
-              ? _tlNode(Icons.front_hand_outlined, cs.primary)
-              : _tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
+              ? tlNode(Icons.front_hand_outlined, cs.primary)
+              : tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
           content: steerAnswer
               ? _tlSteerAnswer(context, m, tag: turnTag)
               : _tlText(context, m, tag: turnTag),
@@ -536,7 +536,7 @@ extension on _TranscriptViewState {
     if (rendered.isEmpty && filter == null) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
-      child: _tlPanel(
+      child: tlPanel(
         context,
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -561,7 +561,7 @@ extension on _TranscriptViewState {
                 ),
               ),
             for (var i = 0; i < rendered.length; i++)
-              _tlRow(
+              tlRow(
                 context,
                 rendered[i].$1,
                 rendered[i].$2,

@@ -154,188 +154,201 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      editing ? '编辑子代理' : '新建子代理',
-                      style: TextStyle(
-                        fontSize: T.fsTitle,
-                        fontWeight: FontWeight.w700,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _name,
-                      enabled: !editing,
-                      onChanged: _lowercaseName,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp('[a-zA-Z0-9_-]'),
-                        ),
-                      ],
-                      decoration: manageFieldDeco(
-                        context,
-                        '名称',
-                        hint: '小写字母/数字/连字符,如 doc-review',
-                      ),
-                      validator: (v) {
-                        final s = (v ?? '').trim();
-                        if (s.isEmpty) return '起个名字';
-                        if (!_kAgentNameRe.hasMatch(s)) {
-                          return '只允许小写字母数字开头,长度 ≤32';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _desc,
-                      minLines: 2,
-                      maxLines: 4,
-                      decoration: manageFieldDeco(
-                        context,
-                        '描述',
-                        hint: '它擅长什么、什么时候该调用(必填)',
-                      ),
-                      validator: (v) =>
-                          (v ?? '').trim().isEmpty ? '写一句它擅长什么' : null,
-                    ),
-                    const SizedBox(height: 10),
-                    if (!editing) ...[
-                      SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(value: 'user', label: Text('全局')),
-                            ButtonSegment(value: 'project', label: Text('本项目')),
-                          ],
-                          selected: {_scope},
-                          showSelectedIcon: false,
-                          onSelectionChanged: (set) =>
-                              setState(() => _scope = set.first),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 0,
-                      children: [
-                        for (final t in _kAgentToolChips)
-                          FilterChip(
-                            label: Text(
-                              t,
-                              style: TextStyle(fontSize: T.fsMicro),
-                            ),
-                            selected: _readonly || _tools.contains(t),
-                            showCheckmark: false,
-                            visualDensity: VisualDensity.compact,
-                            onSelected: _readonly
-                                ? null // 只读固定四件套,其余工具禁选
-                                : (on) => setState(
-                                    () => on ? _tools.add(t) : _tools.remove(t),
-                                  ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(
-                        '只读模式',
-                        style: TextStyle(
-                          fontSize: T.fsLabel,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '只保留 read/grep/find/ls,纯调研场景最安全',
-                        style: TextStyle(
-                          fontSize: T.fsMicro,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                      value: _readonly,
-                      onChanged: (v) => setState(() {
-                        _readonly = v;
-                        if (v) _tools = Set.of(AgentInfo.defaultTools);
-                      }),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(
-                        '启用',
-                        style: TextStyle(
-                          fontSize: T.fsLabel,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '禁用后 pi 不会再发现这个子代理',
-                        style: TextStyle(
-                          fontSize: T.fsMicro,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                      value: _enabled,
-                      onChanged: (v) => setState(() => _enabled = v),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _model,
-                      decoration: manageFieldDeco(
-                        context,
-                        '模型',
-                        hint: '留空 = 继承父会话',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: '', label: Text('继承')),
-                          ButtonSegment(value: 'off', label: Text('关')),
-                          ButtonSegment(value: 'low', label: Text('低')),
-                          ButtonSegment(value: 'medium', label: Text('中')),
-                          ButtonSegment(value: 'high', label: Text('高')),
-                        ],
-                        selected: {_thinking},
-                        showSelectedIcon: false,
-                        onSelectionChanged: (set) =>
-                            setState(() => _thinking = set.first),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _body,
-                      minLines: 6,
-                      maxLines: 12,
-                      decoration: manageFieldDeco(
-                        context,
-                        '正文',
-                        hint: '写给子代理的系统提示(Markdown)',
-                      ),
-                    ),
-                  ],
-                ),
+                child: _buildFields(context, cs, editing),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _saving ? null : _submit,
-                  child: Text(_saving ? '保存中…' : '保存'),
-                ),
-              ),
-            ),
+            _buildSaveButton(),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 表单主体:自上而下 标题/名称/描述/(作用域)/工具芯片/只读与启用/模型/思考档位/正文
+  Widget _buildFields(BuildContext context, ColorScheme cs, bool editing) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _titleText(context, cs, editing),
+        const SizedBox(height: 12),
+        _nameField(context, editing),
+        const SizedBox(height: 10),
+        _descField(context),
+        const SizedBox(height: 10),
+        if (!editing) ...[_scopeSegment(), const SizedBox(height: 10)],
+        _toolChips(),
+        const SizedBox(height: 6),
+        _readonlyTile(context, cs),
+        _enabledTile(context, cs),
+        const SizedBox(height: 6),
+        _modelField(context),
+        const SizedBox(height: 10),
+        _thinkingSegment(),
+        const SizedBox(height: 10),
+        _bodyField(context),
+      ],
+    );
+  }
+
+  Widget _titleText(BuildContext context, ColorScheme cs, bool editing) {
+    return Text(
+      editing ? '编辑子代理' : '新建子代理',
+      style: TextStyle(
+        fontSize: T.fsTitle,
+        fontWeight: FontWeight.w700,
+        color: cs.onSurface,
+      ),
+    );
+  }
+
+  Widget _nameField(BuildContext context, bool editing) {
+    return TextFormField(
+      controller: _name,
+      enabled: !editing,
+      onChanged: _lowercaseName,
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp('[a-zA-Z0-9_-]')),
+      ],
+      decoration: manageFieldDeco(
+        context,
+        '名称',
+        hint: '小写字母/数字/连字符,如 doc-review',
+      ),
+      validator: (v) {
+        final s = (v ?? '').trim();
+        if (s.isEmpty) return '起个名字';
+        if (!_kAgentNameRe.hasMatch(s)) {
+          return '只允许小写字母数字开头,长度 ≤32';
+        }
+        return null;
+      },
+    );
+  }
+
+  Widget _descField(BuildContext context) {
+    return TextFormField(
+      controller: _desc,
+      minLines: 2,
+      maxLines: 4,
+      decoration: manageFieldDeco(context, '描述', hint: '它擅长什么、什么时候该调用(必填)'),
+      validator: (v) => (v ?? '').trim().isEmpty ? '写一句它擅长什么' : null,
+    );
+  }
+
+  /// 作用域分段控件:仅新建时出现,编辑态名称/作用域都锁死
+  Widget _scopeSegment() {
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<String>(
+        segments: const [
+          ButtonSegment(value: 'user', label: Text('全局')),
+          ButtonSegment(value: 'project', label: Text('本项目')),
+        ],
+        selected: {_scope},
+        showSelectedIcon: false,
+        onSelectionChanged: (set) => setState(() => _scope = set.first),
+      ),
+    );
+  }
+
+  Widget _toolChips() {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 0,
+      children: [
+        for (final t in _kAgentToolChips)
+          FilterChip(
+            label: Text(t, style: TextStyle(fontSize: T.fsMicro)),
+            selected: _readonly || _tools.contains(t),
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            onSelected: _readonly
+                ? null // 只读固定四件套,其余工具禁选
+                : (on) => setState(() => on ? _tools.add(t) : _tools.remove(t)),
+          ),
+      ],
+    );
+  }
+
+  Widget _readonlyTile(BuildContext context, ColorScheme cs) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(
+        '只读模式',
+        style: TextStyle(fontSize: T.fsLabel, color: cs.onSurface),
+      ),
+      subtitle: Text(
+        '只保留 read/grep/find/ls,纯调研场景最安全',
+        style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+      ),
+      value: _readonly,
+      onChanged: (v) => setState(() {
+        _readonly = v;
+        if (v) _tools = Set.of(AgentInfo.defaultTools);
+      }),
+    );
+  }
+
+  Widget _enabledTile(BuildContext context, ColorScheme cs) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(
+        '启用',
+        style: TextStyle(fontSize: T.fsLabel, color: cs.onSurface),
+      ),
+      subtitle: Text(
+        '禁用后 pi 不会再发现这个子代理',
+        style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+      ),
+      value: _enabled,
+      onChanged: (v) => setState(() => _enabled = v),
+    );
+  }
+
+  Widget _modelField(BuildContext context) {
+    return TextFormField(
+      controller: _model,
+      decoration: manageFieldDeco(context, '模型', hint: '留空 = 继承父会话'),
+    );
+  }
+
+  Widget _thinkingSegment() {
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<String>(
+        segments: const [
+          ButtonSegment(value: '', label: Text('继承')),
+          ButtonSegment(value: 'off', label: Text('关')),
+          ButtonSegment(value: 'low', label: Text('低')),
+          ButtonSegment(value: 'medium', label: Text('中')),
+          ButtonSegment(value: 'high', label: Text('高')),
+        ],
+        selected: {_thinking},
+        showSelectedIcon: false,
+        onSelectionChanged: (set) => setState(() => _thinking = set.first),
+      ),
+    );
+  }
+
+  Widget _bodyField(BuildContext context) {
+    return TextFormField(
+      controller: _body,
+      minLines: 6,
+      maxLines: 12,
+      decoration: manageFieldDeco(context, '正文', hint: '写给子代理的系统提示(Markdown)'),
+    );
+  }
+
+  Widget _buildSaveButton() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: Text(_saving ? '保存中…' : '保存'),
         ),
       ),
     );

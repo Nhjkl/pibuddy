@@ -14,7 +14,7 @@ extension on _TranscriptViewState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _tlToolHead(
+        tlToolHead(
           context,
           // 折叠态就带上目标(bash 的命令/读写的路径),不用展开才知道干了什么
           text: (t.title.isNotEmpty && t.title != label)
@@ -69,12 +69,12 @@ extension on _TranscriptViewState {
           if (cmd.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: _tlCmdBlock(label, cmd),
+              child: tlCmdBlock(label, cmd),
             ),
           if (t.result.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: _tlResultBlock(
+              child: tlResultBlock(
                 context,
                 label,
                 t.result,
@@ -86,7 +86,7 @@ extension on _TranscriptViewState {
     );
   }
 
-  /// subagent 工具行:图标由时间轴节点(_tlNode groups)提供,行内只有标签 + 步数/耗时,点击进详情页(锁定决策:详情不在行内展开)
+  /// subagent 工具行:图标由时间轴节点(tlNode groups)提供,行内只有标签 + 步数/耗时,点击进详情页(锁定决策:详情不在行内展开)
   Widget _childRow(BuildContext context, ToolItem t, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
     final runs = t.children;

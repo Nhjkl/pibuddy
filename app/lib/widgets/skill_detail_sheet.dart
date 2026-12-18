@@ -93,72 +93,10 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
-          Row(
-            children: [
-              _avatar(context, s),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.name,
-                      style: TextStyle(
-                        fontSize: T.fsBody,
-                        fontWeight: FontWeight.w700,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      [
-                        s.isProject ? '项目' : '全局',
-                        if (s.origin == 'package') '来自包 ${s.package}',
-                        if (pinned) '已置顶',
-                        s.disableModelInvocation ? '仅命令触发' : '模型可自动匹配',
-                        if (!s.valid) '加载失败',
-                      ].join(' · '),
-                      style: TextStyle(
-                        fontSize: T.fsMicro,
-                        height: 1.4,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('skill-pin-button'),
-                tooltip: pinned ? '取消置顶' : '置顶到 / 面板',
-                onPressed: () {
-                  Haptics.light();
-                  unawaited(_prefs.togglePin(s.name));
-                },
-                icon: Icon(
-                  pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                  size: 19,
-                  color: pinned
-                      ? Theme.of(context).colorScheme.primary
-                      : Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              IconButton(
-                tooltip: '关闭',
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded, size: 20),
-              ),
-            ],
-          ),
+          _buildHeader(context, s, pinned),
           if (s.description.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(
-              s.description,
-              style: TextStyle(
-                fontSize: T.fsBody,
-                height: 1.5,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
+            _descriptionText(context, s),
           ],
           const SizedBox(height: 14),
           _meta(context, '路径', SelectableText(s.path, style: _mono(context))),
@@ -186,71 +124,156 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
               '提示',
               Text('正文过长,只显示前 ${body.length} 个字符', style: _plain(context)),
             ),
-          if (_error != null)
-            _meta(
-              context,
-              '正文',
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '加载失败',
-                      style: TextStyle(
-                        fontSize: T.fsLabel,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                  TextButton(onPressed: _load, child: const Text('重试')),
-                ],
-              ),
-            ),
-          if (files.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            _caption(context, '文件 · ${files.length}'),
-            const SizedBox(height: 4),
-            for (final (rel, size) in files)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.insert_drive_file_outlined,
-                      size: 14,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text(rel, style: _mono(context))),
-                    Text(
-                      fmtBytes(size),
-                      style: TextStyle(
-                        fontSize: T.fsMicro,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-          if (body.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            _caption(context, 'SKILL.md 正文'),
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: context.palette.codeBg,
-                borderRadius: BorderRadius.circular(T.rInner),
-              ),
-              child: SelectableText(
-                body,
-                style: _mono(context).copyWith(height: 1.5),
-              ),
-            ),
-          ],
+          if (_error != null) _meta(context, '正文', _loadErrorRow(context)),
+          if (files.isNotEmpty) _buildFiles(context, files),
+          if (body.isNotEmpty) _buildBody(context, body),
         ],
       ),
+    );
+  }
+
+  /// 头行:头像 + 名称/归属小字 + 置顶按钮 + 关闭
+  Widget _buildHeader(BuildContext context, SkillInfo s, bool pinned) {
+    return Row(
+      children: [
+        _avatar(context, s),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.name,
+                style: TextStyle(
+                  fontSize: T.fsBody,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  s.isProject ? '项目' : '全局',
+                  if (s.origin == 'package') '来自包 ${s.package}',
+                  if (pinned) '已置顶',
+                  s.disableModelInvocation ? '仅命令触发' : '模型可自动匹配',
+                  if (!s.valid) '加载失败',
+                ].join(' · '),
+                style: TextStyle(
+                  fontSize: T.fsMicro,
+                  height: 1.4,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('skill-pin-button'),
+          tooltip: pinned ? '取消置顶' : '置顶到 / 面板',
+          onPressed: () {
+            Haptics.light();
+            unawaited(_prefs.togglePin(s.name));
+          },
+          icon: Icon(
+            pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            size: 19,
+            color: pinned
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        IconButton(
+          tooltip: '关闭',
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.close_rounded, size: 20),
+        ),
+      ],
+    );
+  }
+
+  Widget _descriptionText(BuildContext context, SkillInfo s) {
+    return Text(
+      s.description,
+      style: TextStyle(
+        fontSize: T.fsBody,
+        height: 1.5,
+        color: Theme.of(context).colorScheme.onSurface,
+      ),
+    );
+  }
+
+  Widget _loadErrorRow(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '加载失败',
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ),
+        TextButton(onPressed: _load, child: const Text('重试')),
+      ],
+    );
+  }
+
+  /// 文件列表:相对路径 + 字节数,每行一条
+  Widget _buildFiles(BuildContext context, List<(String, int)> files) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 14),
+        _caption(context, '文件 · ${files.length}'),
+        const SizedBox(height: 4),
+        for (final (rel, size) in files)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.insert_drive_file_outlined,
+                  size: 14,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Expanded(child: Text(rel, style: _mono(context))),
+                Text(
+                  fmtBytes(size),
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildBody(BuildContext context, String body) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 14),
+        _caption(context, 'SKILL.md 正文'),
+        const SizedBox(height: 6),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: context.palette.codeBg,
+            borderRadius: BorderRadius.circular(T.rInner),
+          ),
+          child: SelectableText(
+            body,
+            style: _mono(context).copyWith(height: 1.5),
+          ),
+        ),
+      ],
     );
   }
 

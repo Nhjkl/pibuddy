@@ -57,137 +57,157 @@ class _RunSheetState extends State<_RunSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: widget.c,
-      builder: (context, _) {
-        // 每帧从控制器现算:turns/steers 跟着 items 走,live 按 busy 与末条
-        // 开新轮的用户消息判定(run_groups 同款切分)——开着的抽屉能看到新
-        // 轮次、跑完即停活表。抽屉只在详细模式可达:compact 恒 false,插话归轮
-        final (:turns, :steers) = runTurnsOf(
-          widget.c.items,
-          widget.user,
-          compact: false,
-        );
-        final live =
-            widget.c.busy &&
-            isLastRunUser(widget.c.items, widget.user, compact: false);
-        final rt = _runTailInfo(
-          context,
-          widget.c,
-          widget.user,
-          turns,
-          turns.isNotEmpty ? turns.last.ts : null,
-          live: live,
-        );
-        // 与条上同一等待公式(run_groups.isRunWaiting,三要素见模块注释):
-        // 工具在跑不算等接口,☁ 不呼吸、请求数不 +1。turns 非空由抽屉只从带
-        // 轮次的折叠条进入保证
-        final waiting = isRunWaiting(live: live, turns: turns);
-        final rc = _runChips(
-          context,
-          turns: turns,
-          waiting: waiting,
-          steers: steers,
-          filter: _filter,
-          dur: rt.dur,
-          onTap: (key) => setState(() {
-            _filter = _filter == key ? null : key;
-          }),
-        );
-        // 时间轴同步构建:行数徽标零漂移(标题行用同一个 shownN)
-        var shownN = 0;
-        final tl = widget.buildTimeline(
-          context,
-          turns: turns,
-          steers: steers,
-          live: live,
-          filter: _filter,
-          onClearFilter: () => setState(() => _filter = null),
-          onShown: (n) => shownN = n,
-        );
-        final dimStyle = TextStyle(
-          fontSize: T.fsMicro,
-          height: 1.2,
-          color: cs.onSurfaceVariant,
-        );
-        return SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.88,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 标题行:「本轮过程 · 用时 · N 行 …… ✕」
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 2, 4, 8),
-                child: Row(
-                  children: [
-                    Text(
-                      '本轮过程',
-                      style: TextStyle(
-                        fontSize: T.fsLabel,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (rt.tail != null) ...[
-                      rt.tail!,
-                      const SizedBox(width: 4),
-                      Text('·', style: dimStyle),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      '$shownN 行',
-                      style: dimStyle.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: Icon(
-                        Icons.close,
-                        size: 18,
-                        color: cs.onSurfaceVariant,
-                      ),
-                      tooltip: '关闭',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // chip 行:与条上同一套 chips,但筛选只作用于抽屉自己
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _PhaseRow(
-                    active: rc.activeIdx,
-                    color: rc.capColor,
-                    selected: rc.chips.indexWhere((ch) => ch.$1 == _filter),
-                    selectedColor: _filter != null
-                        ? _filterCatColor(context, _filter!)
-                        : null,
-                    animate: !reduceMotion(context),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    children: [for (final ch in rc.chips) ch.$2],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 16),
-                  child: tl,
-                ),
-              ),
-            ],
+      builder: (context, _) => _buildSheet(context),
+    );
+  }
+
+  /// 抽屉骨架:每帧从控制器现算 turns/steers/live,标题行/chip 行/列表各为
+  /// 一个分件。时间轴在标题行之前同步构建:行数徽标零漂移(标题行用同一个
+  /// shownN)
+  Widget _buildSheet(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    // 每帧从控制器现算:turns/steers 跟着 items 走,live 按 busy 与末条
+    // 开新轮的用户消息判定(run_groups 同款切分)——开着的抽屉能看到新
+    // 轮次、跑完即停活表。抽屉只在详细模式可达:compact 恒 false,插话归轮
+    final (:turns, :steers) = runTurnsOf(
+      widget.c.items,
+      widget.user,
+      compact: false,
+    );
+    final live =
+        widget.c.busy &&
+        isLastRunUser(widget.c.items, widget.user, compact: false);
+    final rt = _runTailInfo(
+      context,
+      widget.c,
+      widget.user,
+      turns,
+      turns.isNotEmpty ? turns.last.ts : null,
+      live: live,
+    );
+    // 与条上同一等待公式(run_groups.isRunWaiting,三要素见模块注释):
+    // 工具在跑不算等接口,☁ 不呼吸、请求数不 +1。turns 非空由抽屉只从带
+    // 轮次的折叠条进入保证
+    final waiting = isRunWaiting(live: live, turns: turns);
+    final rc = _runChips(
+      context,
+      turns: turns,
+      waiting: waiting,
+      steers: steers,
+      filter: _filter,
+      dur: rt.dur,
+      onTap: (key) => setState(() {
+        _filter = _filter == key ? null : key;
+      }),
+    );
+    var shownN = 0;
+    final tl = widget.buildTimeline(
+      context,
+      turns: turns,
+      steers: steers,
+      live: live,
+      filter: _filter,
+      onClearFilter: () => setState(() => _filter = null),
+      onShown: (n) => shownN = n,
+    );
+    final dimStyle = TextStyle(
+      fontSize: T.fsMicro,
+      height: 1.2,
+      color: cs.onSurfaceVariant,
+    );
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.88,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildTitleRow(context, rt, dimStyle, shownN),
+          _buildChipRow(context, rc),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(6, 2, 6, 16),
+              child: tl,
+            ),
           ),
-        );
-      },
+        ],
+      ),
+    );
+  }
+
+  /// 标题行:「本轮过程 · 用时 · N 行 …… ✕」
+  Widget _buildTitleRow(
+    BuildContext context,
+    ({String? dur, Widget? tail}) rt,
+    TextStyle dimStyle,
+    int shownN,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 2, 4, 8),
+      child: Row(
+        children: [
+          Text(
+            '本轮过程',
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (rt.tail != null) ...[
+            rt.tail!,
+            const SizedBox(width: 4),
+            Text('·', style: dimStyle),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            '$shownN 行',
+            style: dimStyle.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const Spacer(),
+          IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: Icon(Icons.close, size: 18, color: cs.onSurfaceVariant),
+            tooltip: '关闭',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// chip 行:与条上同一套 chips,但筛选只作用于抽屉自己
+  Widget _buildChipRow(
+    BuildContext context,
+    ({
+      List<(String, Widget)> chips,
+      int activeIdx,
+      Color? capColor,
+      String srLabel,
+    })
+    rc,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: _PhaseRow(
+          active: rc.activeIdx,
+          color: rc.capColor,
+          selected: rc.chips.indexWhere((ch) => ch.$1 == _filter),
+          selectedColor: _filter != null
+              ? _filterCatColor(context, _filter!)
+              : null,
+          animate: !reduceMotion(context),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [for (final ch in rc.chips) ch.$2],
+        ),
+      ),
     );
   }
 }

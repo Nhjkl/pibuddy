@@ -9,22 +9,21 @@ import 'package:flutter/rendering.dart'; // 折叠条胶囊绘制层(RenderBox �
 import 'package:flutter/scheduler.dart' show Ticker; // 胶囊过渡自驱
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../api.dart' show ApiException;
 import '../chat_controller.dart';
 import '../models.dart';
 import '../run_groups.dart';
 import '../tokens.dart';
 import '../util.dart';
 import 'attach_button.dart';
-import 'code_block.dart';
+import 'child_detail.dart';
 import 'dialogs.dart'; // showSheet:全屏查看本轮过程的底部抽屉
 import 'image_viewer.dart';
+import 'memo_markdown.dart';
 import 'quotes.dart';
-import 'radial_menu.dart';
 import 'remote_image.dart';
 import 'run_anchor.dart';
+import 'timeline_skeleton.dart';
 import 'typing.dart';
 
 part 'answer_block.dart';
@@ -33,8 +32,6 @@ part 'bubbles_assistant.dart';
 part 'bubbles_media.dart';
 part 'bubbles_status.dart';
 part 'bubbles_user.dart';
-part 'child_detail.dart';
-part 'child_detail_input.dart';
 part 'phase_row.dart';
 part 'run_clock.dart';
 part 'run_sheet.dart';
@@ -50,24 +47,6 @@ TextStyle _micro(ColorScheme cs, {double alpha = 0.75}) {
       ? cs.onSurfaceVariant.withValues(alpha: alpha)
       : cs.onSurfaceVariant;
   return TextStyle(fontSize: T.fsMicro, height: 1.2, color: base);
-}
-
-void _openLink(BuildContext context, String? href) async {
-  if (href == null) return;
-  final u = Uri.tryParse(href);
-  if (u == null || !u.hasScheme || !await canLaunchUrl(u)) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('无法打开链接: $href')));
-    }
-    return;
-  }
-  await launchUrl(u, mode: LaunchMode.externalApplication);
-}
-
-void copyText(BuildContext context, String text) {
-  Clipboard.setData(ClipboardData(text: text));
-  toast(context, '已复制');
 }
 
 // ---------------- 会话图集:点任意一张图,从这张开始左右滑看整个会话的图 ----------------
@@ -125,51 +104,6 @@ void _openGallery(BuildContext context, ChatController c, GalleryItem self) {
   final all = sessionGallery(c);
   final i = all.indexWhere((g) => g.key == self.key);
   showGalleryViewer(context, items: i < 0 ? [self] : all, index: i < 0 ? 0 : i);
-}
-
-/// 工具名 → 专属图标:折叠条/时间轴统一,识别不了的回退通用工具图标
-IconData toolIcon(String n) {
-  final s = n.toLowerCase();
-  if (s.contains('bash') ||
-      s.contains('shell') ||
-      s.contains('terminal') ||
-      s.contains('exec')) {
-    return Icons.terminal;
-  }
-  if (s.contains('web') ||
-      s.contains('browser') ||
-      s.contains('http') ||
-      s.contains('url')) {
-    return Icons.public;
-  }
-  if (s.contains('figma') || s.contains('design')) return Icons.design_services;
-  if (s.contains('screenshot') ||
-      s.contains('image') ||
-      s.contains('photo') ||
-      s.contains('vision')) {
-    return Icons.image_outlined;
-  }
-  if (s.contains('delegate') || s.contains('agent')) return Icons.groups;
-  if (s.contains('edit') || s.contains('patch') || s.contains('modify')) {
-    return Icons.edit_outlined;
-  }
-  if (s.contains('write') || s.contains('save') || s.contains('create')) {
-    return Icons.save_outlined;
-  }
-  if (s.contains('compress')) return Icons.compress;
-  if (s.contains('read') || s.contains('view') || s.contains('cat')) {
-    return Icons.description_outlined;
-  }
-  if (s.contains('grep') || s.contains('search') || s == 'rg') {
-    return Icons.search;
-  }
-  if (s == 'fd' ||
-      s.contains('find') ||
-      s.contains('glob') ||
-      s.contains('folder')) {
-    return Icons.folder_open;
-  }
-  return Icons.build_circle_outlined;
 }
 
 // ---------------- 分块描述(ListView.builder 用) ----------------

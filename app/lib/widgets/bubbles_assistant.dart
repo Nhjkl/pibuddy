@@ -2,9 +2,9 @@
 part of 'bubbles.dart';
 
 extension on _TranscriptViewState {
-  /// 答案气泡的 markdown 样式(每次 build 重建 sheet 很便宜;markdown 解析由 _MemoMarkdown 挡)
+  /// 答案气泡的 markdown 样式(每次 build 重建 sheet 很便宜;markdown 解析由 MemoMarkdown 挡)
   MarkdownStyleSheet _answerSheet(BuildContext context, ColorScheme cs) =>
-      _mdSheet(context, cs, fontSize: T.fsRead, codeSize: 13).copyWith(
+      mdSheet(context, cs, fontSize: T.fsRead, codeSize: 13).copyWith(
         // 标题层级:MarkdownSheet.fromTheme 的 h1-h6 全是正文样式,没有层级感;逐级补上
         h1: TextStyle(
           fontSize: 22,
@@ -136,10 +136,10 @@ extension on _TranscriptViewState {
                           text: m.text,
                           streaming: m.streaming,
                           onGrow: _stickToBottom,
-                          builder: (shown) => _MemoMarkdown(
+                          builder: (shown) => MemoMarkdown(
                             data: shown,
                             sheet: _answerSheet(context, cs),
-                            onTapLink: (href) => _openLink(context, href),
+                            onTapLink: (href) => openLink(context, href),
                           ),
                         ),
                       // 流式占位:尚未出字 → 三点呼吸(与简洁模式同一套);
@@ -211,7 +211,7 @@ extension on _TranscriptViewState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _foldBar(
+        foldBar(
           context,
           label: m.streaming
               ? '思考中…'
@@ -222,7 +222,7 @@ extension on _TranscriptViewState {
           tag: tag,
         ),
         if (m.metaOpen)
-          _foldBody(
+          foldBody(
             color: p.thinkingBg,
             child: SelectableText(
               m.thinking,
@@ -252,7 +252,7 @@ extension on _TranscriptViewState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _foldBar(
+          foldBar(
             context,
             label: label,
             open: m.textOpen,
@@ -262,12 +262,12 @@ extension on _TranscriptViewState {
           ),
           if (m.textOpen)
             // 与思考行同款气泡:淡色底+圆角包裹,超高内滚
-            _foldBody(
+            foldBody(
               color: cs.tertiary.withValues(alpha: 0.10),
-              child: _MemoMarkdown(
+              child: MemoMarkdown(
                 data: m.text,
-                sheet: _tlSheet(context, cs),
-                onTapLink: (href) => _openLink(context, href),
+                sheet: tlSheet(context, cs),
+                onTapLink: (href) => openLink(context, href),
               ),
             ),
         ],

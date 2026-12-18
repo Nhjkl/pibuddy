@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:pibuddy_app/widgets/bubbles.dart';
+import 'package:pibuddy_app/widgets/child_detail.dart';
 import 'package:pibuddy_app/widgets/code_block.dart';
 import 'package:pibuddy_app/widgets/radial_menu.dart';
 
