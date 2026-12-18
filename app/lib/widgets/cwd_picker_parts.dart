@@ -126,7 +126,7 @@ class _CwdDirList extends StatelessWidget {
                 size: 18,
                 color: cs.onSurfaceVariant,
               ),
-              onTap: () => onOpen('$cur/$d'.replaceAll('/+', '/')),
+              onTap: () => onOpen(joinDir(cur, d)),
             ),
           ),
         );

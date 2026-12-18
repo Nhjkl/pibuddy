@@ -193,7 +193,7 @@ Future<void> showQuotePreview(
                   color: cs.onSurface,
                 ),
               ),
-              if (q.text.length >= quoteMaxLen)
+              if (q.text.length > quoteMaxLen)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(

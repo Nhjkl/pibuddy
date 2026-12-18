@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'sse_error.dart';
+import 'sse_url.dart';
 
 import 'dart:convert';
 // 浏览器实现本就是 web-only:由 sse.dart 按平台条件导入,原生端不会编进来
@@ -18,7 +19,7 @@ SseHandle connectSse(
   Duration idleTimeout = const Duration(seconds: 45),
 }) {
   final ctrl = StreamController<Map<String, dynamic>>();
-  final es = EventSource('$url?token=$token');
+  final es = EventSource(sseUri(url, token).toString());
   var errored = false;
   es.onOpen.listen((_) {
     if (!ctrl.isClosed) ctrl.add({'t': '_open'});

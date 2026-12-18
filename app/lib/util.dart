@@ -169,6 +169,13 @@ String shortHome(String p, String home) {
   return p;
 }
 
+/// 目录树进入子目录:cwd 为根(/ 或空)直接 /name,否则去掉尾部 / 再拼 /name
+String joinDir(String cwd, String name) {
+  if (cwd.isEmpty || cwd == '/') return '/$name';
+  final p = cwd.endsWith('/') ? cwd.substring(0, cwd.length - 1) : cwd;
+  return '$p/$name';
+}
+
 /// 路径条用:超过 [max] 字符时丢掉前面的层级只留末两段(末段最有信息量),
 /// 比 Text 的尾部省略号更能保住项目名。
 String compactPath(String p, {int max = 36}) {

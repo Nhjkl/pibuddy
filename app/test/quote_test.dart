@@ -221,6 +221,35 @@ void main() {
       );
     });
 
+    testWidgets('恰好 2000 字的引用没被截,预览不标「过长已截断」', (tester) async {
+      // 预览 sheet 限高 9/16 屏高,默认 600px 测试面装不下 260px 全文区,先掽高
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final c = ChatController();
+      addTearDown(c.dispose);
+      c.addQuote(
+        Quote('x' * quoteMaxLen, 'assistant'),
+      ); // controller 不截,存 2000 字
+      await pump(tester, c);
+      await tester.tap(find.byIcon(Icons.format_quote_rounded));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('过长已截断'), findsNothing);
+    });
+
+    testWidgets('超限引用经 controller 截成 2000+…,预览标「过长已截断」', (tester) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final c = ChatController();
+      addTearDown(c.dispose);
+      c.addQuote(Quote('x' * (quoteMaxLen + 1), 'assistant'));
+      await pump(tester, c);
+      await tester.tap(find.byIcon(Icons.format_quote_rounded));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('过长已截断'), findsOneWidget);
+    });
+
     testWidgets('编辑重发:引用拆回 chip,正文回输入框', (tester) async {
       final c = ChatController();
       addTearDown(c.dispose);
