@@ -225,6 +225,61 @@ void main() {
     expect(find.text('alpha'), findsNothing);
   });
 
+  testWidgets('全局视图:项目组真只读——无开关无菜单,锁图标,点行仍可看详情', (t) async {
+    await pump(t);
+    // proj 行:无开关、无更多操作菜单,只有锁图标
+    expect(
+      find.descendant(of: rowOf('proj'), matching: find.byType(Switch)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: rowOf('proj'),
+        matching: find.byType(PopupMenuButton<String>),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: rowOf('proj'),
+        matching: find.byIcon(Icons.lock_outline),
+      ),
+      findsOneWidget,
+    );
+    // 全局行不受影响:仍有开关与菜单
+    expect(
+      find.descendant(of: rowOf('alpha'), matching: find.byType(Switch)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: rowOf('alpha'),
+        matching: find.byType(PopupMenuButton<String>),
+      ),
+      findsOneWidget,
+    );
+    // 只读仍可看:点行开详情底单
+    await t.tap(rowOf('proj'));
+    await t.pumpAndSettle();
+    expect(find.text('继承父会话'), findsOneWidget); // 详情底单的模型行
+    t.state<NavigatorState>(find.byType(Navigator)).pop();
+    await t.pumpAndSettle();
+    // 切到「本项目」视图:proj 行恢复可操作(有菜单与开关)
+    await t.tap(find.text('本项目'));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: rowOf('proj'),
+        matching: find.byType(PopupMenuButton<String>),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rowOf('proj'), matching: find.byType(Switch)),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('详情:点行开只读底单,显示字段与正文', (t) async {
     await pump(t);
     await t.tap(rowOf('alpha'));

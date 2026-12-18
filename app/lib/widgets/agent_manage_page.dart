@@ -410,6 +410,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
               agent: a,
               dimmed: !a.enabled || a.shadowed,
               trailing: _trailing(a),
+              readOnly: _readOnly(a),
               onTap: () => showAgentDetailSheet(context, a),
               onEdit: () => showAgentEditSheet(
                 context,
@@ -424,12 +425,25 @@ class _AgentManagePageState extends State<AgentManagePage> {
     );
   }
 
+  // 全局视图里项目自己的项:只能看,启停/编辑/删除去「本项目」视图操作(与 skill_manage_page 同语义)
+  bool _readOnly(AgentInfo a) => !_project && a.scope == 'project';
+
   Widget _trailing(AgentInfo a) {
     if (_busy == a.path) {
       return const SizedBox(
         width: 20,
         height: 20,
         child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    }
+    if (_readOnly(a)) {
+      return Tooltip(
+        message: '项目子代理请切到「本项目」视图操作',
+        child: Icon(
+          Icons.lock_outline,
+          size: 18,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
       );
     }
     return Switch(value: a.enabled, onChanged: (_) => _toggle(a));
@@ -541,10 +555,11 @@ class _Badge extends StatelessWidget {
   );
 }
 
-/// 一行:图标 + 名称/徽标 + 说明 + 右侧开关
+/// 一行:图标 + 名称/徽标 + 说明 + 右侧开关;readOnly 行(全局视图里的项目项)只展示不操作
 class _AgentRow extends StatelessWidget {
   final AgentInfo agent;
   final bool dimmed;
+  final bool readOnly; // true:不渲染更多操作菜单(编辑/删除都真写,只读行不能给)
   final Widget trailing;
   final VoidCallback onTap;
   final VoidCallback onEdit;
@@ -556,6 +571,7 @@ class _AgentRow extends StatelessWidget {
     required this.onTap,
     required this.onEdit,
     required this.onDelete,
+    this.readOnly = false,
   });
 
   @override
@@ -620,34 +636,35 @@ class _AgentRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               trailing,
-              PopupMenuButton<String>(
-                tooltip: '更多操作',
-                onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'edit',
-                    height: 40,
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit_outlined, size: 16),
-                        SizedBox(width: 8),
-                        Text('编辑'),
-                      ],
+              if (!readOnly)
+                PopupMenuButton<String>(
+                  tooltip: '更多操作',
+                  onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'edit',
+                      height: 40,
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 16),
+                          SizedBox(width: 8),
+                          Text('编辑'),
+                        ],
+                      ),
                     ),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    height: 40,
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline, size: 16),
-                        SizedBox(width: 8),
-                        Text('删除'),
-                      ],
+                    PopupMenuItem(
+                      value: 'delete',
+                      height: 40,
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline, size: 16),
+                          SizedBox(width: 8),
+                          Text('删除'),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ],
           ),
         ),
