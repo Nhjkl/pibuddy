@@ -11,7 +11,7 @@ import '../tokens.dart';
 part 'ask_card_parts.dart';
 
 /// 决策卡(ask_user):输入区上方自然长出的单选分岔,不是系统权限弹窗。
-/// 层序:决策卡 → 技能联想 → 主输入卡;显隐由 controller.pendingReq 驱动,
+/// 层序：决策卡 → 技能联想 → 主输入卡；显隐由 controller.ask.req 驱动，
 /// AnimatedSwitcher(durFast) 按 reqId 换卡做淡入缩放,不闪整卡。
 /// 选项=整行竖排(文字换行,永不省略);推荐项高亮 + 「推荐」标。
 /// 倒计时由服务端驱动(req.autoDelaySec,到期服务端按推荐项应答),卡上只做视觉与兜底:
@@ -25,7 +25,7 @@ class AskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final req = c.pendingReq;
+    final req = c.ask.req;
     return AnimatedSwitcher(
       duration: T.durFast,
       switchInCurve: T.curve,
@@ -81,13 +81,13 @@ class _AskCardBodyState extends State<_AskCardBody>
     if (sec != null && _auto) {
       _total = sec * 1000;
       // 现场收到的卡从满格起;快照恢复的按服务端 deadline 折算(两端时钟可能偏差,夹到 [0, total])
-      _initial = widget.c.pendingReqLive
+      _initial = widget.c.ask.live
           ? _total
           : ((req.deadline ?? 0) - DateTime.now().millisecondsSinceEpoch)
                 .clamp(0.0, _total)
                 .toDouble();
       _left.value = _initial;
-      _manual = widget.c.pendingReqHeld;
+      _manual = widget.c.ask.held;
       if (!_manual) {
         // 走 ticker 的单调 elapsed 而非墙钟:退后台回来不跳秒;到期以服务端为准,这里只做视觉与兜底
         _ticker = createTicker((elapsed) {
@@ -115,7 +115,7 @@ class _AskCardBodyState extends State<_AskCardBody>
 
   /// 另一端(或本机)已让服务端撤掉倒计时:一起停表
   void _onController() {
-    if (widget.c.pendingReqHeld) _setManual();
+    if (widget.c.ask.held) _setManual();
   }
 
   /// 键盘走进自定义输入框(web/外接键盘没有按下事件):视为接管,转手动

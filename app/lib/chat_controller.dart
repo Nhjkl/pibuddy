@@ -7,6 +7,7 @@ import 'package:flutter/material.dart'
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api.dart';
+import 'ask_card_ui_state.dart';
 import 'deeplink.dart';
 import 'error_log.dart';
 import 'models.dart';
@@ -143,11 +144,8 @@ class ChatController extends ChangeNotifier {
   String? curPath; // 当前会话文件路径(useSession 收到时记录),_safeCurPath 判可信
 
   // ---- 决策卡(ask_user)状态 ----
-  UiRequest? pendingReq; // 当前会话挂起的决策卡(服务端 sequential,至多一张)
-  // true = 这张卡是 SSE 现场收到的:倒计时从满格起;false = 快照恢复的,按服务端 deadline 折算剩余
-  bool pendingReqLive = false;
-  // true = 服务端已撤掉这张卡的倒计时(本机或另一端碰了卡):所有端一起停表转手动
-  bool pendingReqHeld = false;
+  /// 挂起决策卡 + live/held 修饰位,状态与约束见 ask_card_ui_state.dart
+  final ask = AskCardUiState();
   Map<String, String> get bgAsks =>
       ledger.bgAsks; // 后台会话待答提醒(sessionId→标题):AppBar 警示点数据源
   Map<String, Map<String, String>> get bgAskMeta =>
@@ -228,7 +226,7 @@ class ChatController extends ChangeNotifier {
       lastUserPrompt: lastPrompt,
       lastAnswer: busy ? '' : summarizeAssistantAnswer(items),
       queuedCount: pendingQ.length,
-      pendingReq: pendingReq,
+      pendingReq: ask.req,
       bgAsks: bgAsks,
       bgAskMeta: bgAskMeta,
       bgAskDetails: ledger.bgAskDetails,
@@ -268,9 +266,7 @@ class ChatController extends ChangeNotifier {
   void _clearTranscript() {
     transcript.clear();
     scroll.clear(); // 不变量:无 strips 即无 hold,新会话从贴底状态起步
-    pendingReq = null; // 决策卡属于会话,切走即清(重进由快照 pendingUi 恢复)
-    pendingReqLive = false;
-    pendingReqHeld = false;
+    ask.clear(); // 决策卡属于会话,切走即清(重进由快照 pendingUi 恢复)
   }
 
   Timer? _draftTimer;

@@ -67,7 +67,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
-    c.pendingReq = UiRequest.fromJson({
+    c.ask.req = UiRequest.fromJson({
       'id': 'r1',
       'kind': 'ask',
       'title': '部署到哪个环境?',

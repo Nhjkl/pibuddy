@@ -98,7 +98,7 @@ class _ChatScreenState extends State<ChatScreen>
         '|${c.items.isEmpty}|${c.loadingHistory}|${c.historyFailed}'
         '|${c.updateAvail}|${c.temp}|${c.settings.compact}'
         // 决策卡与后台待答进签名:卡 id/数量变化才整页重建(reqId 变化驱动警示点/输入区层叠)
-        '|${c.pendingReq?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}';
+        '|${c.ask.req?.id}|${c.bgAsks.length}|${c.bgAsks.keys.join(',')}';
     if (sig != _lastSig) {
       _lastSig = sig;
       setState(() {});

@@ -46,12 +46,11 @@ extension ChatEvents on ChatController {
     scroll.clear(); // 历史气泡全是新实例,旧锚点作废(hold 随清:无 strips 即无 hold)
     // 决策卡快照:断线重连/重进会话恢复挂起的提问;读序在 lastSeq 之后,窗口内
     // 重复投递的 ui_request 由 SSE 重放路径按同 id 覆盖,内容一致不闪
+    ask.clear(); // 快照里的卡不是现场来的:live 归 false,剩余时间按 deadline 折算
     final pu = (r['pendingUi'] ?? const []) as List;
-    pendingReq = pu.isNotEmpty && pu.first is Map
-        ? UiRequest.fromJson((pu.first as Map).cast<String, dynamic>())
-        : null;
-    pendingReqLive = false; // 快照里的卡不是现场来的:剩余时间按 deadline 折算
-    pendingReqHeld = false;
+    if (pu.isNotEmpty && pu.first is Map) {
+      ask.req = UiRequest.fromJson((pu.first as Map).cast<String, dynamic>());
+    }
     _notify();
   }
 
@@ -159,12 +158,10 @@ extension ChatEvents on ChatController {
       // 决策卡:快照+重放可能同 id 重复投递,同 id 直接覆盖,内容一致无闪烁
       final req = ev['req'];
       if (req is Map) {
-        final same = pendingReq?.id == req['id'];
         final parsed = UiRequest.fromJson(req.cast<String, dynamic>());
-        pendingReq = parsed;
+        final same = ask.isCurrent(req['id']);
+        ask.arrive(parsed, same: same);
         if (!same) {
-          pendingReqLive = true; // 现场到达:倒计时从满格起
-          pendingReqHeld = false;
           final sid = sessionId;
           if (sid != null && sid.isNotEmpty) {
             // App 在后台时也为当前会话弹交互通知(前台内部自动静默)
@@ -184,26 +181,26 @@ extension ChatEvents on ChatController {
       }
     } else if (t == 'ui_hold') {
       // 服务端撤了这张卡的倒计时(本机/另一端碰卡):一起转手动,不自己到期应答
-      if (pendingReq != null && ev['id'] == pendingReq!.id && !pendingReqHeld) {
-        pendingReqHeld = true;
+      if (ask.isCurrent(ev['id']) && !ask.held) {
+        ask.held = true;
         _notify();
       }
     } else if (t == 'ui_resolve') {
       // 唯一终态摘卡:选项/自定义 value、取消、24h 兕底、生命周期 settle 都走这里;
       // 非本卡的 resolve(跨会话/迟到旧卡)直接忽略,reqId 免疫旧回调
-      if (pendingReq != null && ev['id'] == pendingReq!.id) {
+      if (ask.isCurrent(ev['id'])) {
         final sid = sessionId;
         if (sid != null && sid.isNotEmpty) unawaited(Notifier.cancelAsk(sid));
-        if (ev['auto'] == true && pendingReqLive) {
+        if (ev['auto'] == true && ask.live) {
           // 服务端倒计时到点:卡上推荐项闪一下再收(让用户看见选了哪个);非现场/其他端直接摘
-          final gone = pendingReq!.id;
+          final gone = ask.req!.id;
           Future<void>.delayed(const Duration(milliseconds: 450), () {
-            if (_disposed || pendingReq?.id != gone) return;
-            pendingReq = null;
+            if (_disposed || ask.req?.id != gone) return;
+            ask.req = null;
             _notify();
           });
         } else {
-          pendingReq = null;
+          ask.req = null;
         }
         _notify();
       }
@@ -230,10 +227,10 @@ extension ChatEvents on ChatController {
   /// 转手动:撤掉服务端倒计时,卡继续挂着等用户。不摘卡;
   /// 410 静默(服务端已到期应答,ui_resolve 马上到);其他失败只提示,卡不动
   Future<void> manualUi() async {
-    final req = pendingReq;
+    final req = ask.req;
     final sid = sessionId;
-    if (req == null || sid == null || api == null || pendingReqHeld) return;
-    pendingReqHeld = true; // 乐观:先停表,失败再提示
+    if (req == null || sid == null || api == null || ask.held) return;
+    ask.held = true; // 乐观:先停表,失败再提示
     _notify();
     try {
       await _chain(
@@ -258,7 +255,7 @@ extension ChatEvents on ChatController {
     bool cancelled = false,
     bool auto = false,
   }) async {
-    final req = pendingReq;
+    final req = ask.req;
     final sid = sessionId;
     if (req == null || sid == null || api == null) return true;
     final body = <String, dynamic>{
@@ -267,7 +264,7 @@ extension ChatEvents on ChatController {
       if (cancelled) 'cancelled': true else 'value': value!.trim(),
       if (auto) 'auto': true,
     };
-    pendingReq = null; // 乐观摘卡:发请求前先摘,失败再恢复
+    ask.req = null; // 乐观摘卡:发请求前先摘,失败再恢复
     unawaited(Notifier.cancelAsk(sid));
     _notify();
     try {
@@ -276,13 +273,13 @@ extension ChatEvents on ChatController {
     } on ApiException catch (e) {
       if (_disposed || sessionId != sid) return true;
       if (e.status == 410) return true; // 已被应答/已过期:另一端已处理,静默
-      pendingReq = req;
+      ask.req = req;
       notice = AppNotice('决策卡提交失败（HTTP ${e.status}），请重试');
       _notify();
       return false;
     } catch (e) {
       if (_disposed || sessionId != sid) return true;
-      pendingReq = req;
+      ask.req = req;
       notice = AppNotice('决策卡提交失败，请重试');
       _notify();
       return false;
