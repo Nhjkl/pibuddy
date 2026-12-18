@@ -1,10 +1,11 @@
-part of 'settings_screen.dart';
+import '../api.dart';
+import '../settings.dart';
 
 // ---------------- Pi 扩展轻量摘要(异步拉取 + 内存短缓存) ----------------
 
 /// 设置页「Pi 扩展」三项的只读摘要。
 /// 某字段为 null 表示该接口未返回预期列表(离线 / 旧服务端 / 加载中),界面静默隐藏。
-class _ExtSummary {
+class ExtSummary {
   final int? skillsEnabled;
   final int? skillsTotal;
   final int? agentsEnabled;
@@ -14,7 +15,7 @@ class _ExtSummary {
   final int? extensionsErrors;
   final DateTime fetchedAt;
 
-  const _ExtSummary({
+  const ExtSummary({
     this.skillsEnabled,
     this.skillsTotal,
     this.agentsEnabled,
@@ -27,13 +28,13 @@ class _ExtSummary {
 }
 
 /// 按 (serverUrl, cwd) 隔离的内存缓存:二次进入设置页即刻显示,超 TTL 静默刷新。
-class _ExtSummaryCache {
+class ExtSummaryCache {
   static const _ttl = Duration(seconds: 30);
-  static final Map<String, _ExtSummary> _entries = {};
+  static final Map<String, ExtSummary> _entries = {};
 
   static String keyOf(Settings s) => '${s.serverUrl.trim()}\x00${s.cwd.trim()}';
 
-  static _ExtSummary? peek(String key) => _entries[key];
+  static ExtSummary? peek(String key) => _entries[key];
 
   static bool isFresh(String key) {
     final hit = _entries[key];
@@ -43,7 +44,7 @@ class _ExtSummaryCache {
   static void clear() => _entries.clear();
 
   /// 拉取 GET /api/overview(服务端一次聚合三域计数,各域自身带 TTL 缓存;单项失败为 null)
-  static Future<_ExtSummary?> fetch(Settings settings) async {
+  static Future<ExtSummary?> fetch(Settings settings) async {
     if (settings.serverUrl.trim().isEmpty) return null;
     final key = keyOf(settings);
     final api = Api(settings.serverUrl, settings.token);
@@ -94,7 +95,7 @@ class _ExtSummaryCache {
       return _entries[key];
     }
 
-    final summary = _ExtSummary(
+    final summary = ExtSummary(
       skillsEnabled: skillsEnabled,
       skillsTotal: skillsTotal,
       agentsEnabled: agentsEnabled,

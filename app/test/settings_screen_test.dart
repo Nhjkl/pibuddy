@@ -11,6 +11,7 @@ import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/widget_sync.dart';
+import 'package:pibuddy_app/widgets/server_edit_page.dart';
 import 'package:pibuddy_app/widgets/settings_screen.dart';
 
 import 'support/fake_server.dart';

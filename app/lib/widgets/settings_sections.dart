@@ -35,7 +35,7 @@ class _UpdateBanner extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
-              _iconBox(
+              settingsIconBox(
                 context,
                 Icons.system_update_alt_rounded,
                 color: cs.primary,
@@ -117,7 +117,7 @@ class _ConnectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!loaded || active == null) {
-      return _card(
+      return settingsCard(
         context,
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 22),
@@ -132,126 +132,12 @@ class _ConnectionCard extends StatelessWidget {
       );
     }
     final s = active!;
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    final configured = s.serverUrl.trim().isNotEmpty;
-    final title = s.name.isNotEmpty
-        ? s.name
-        : (configured ? s.serverUrl : '未配置服务器');
-    final cwdText = s.cwd.isEmpty ? '' : compactPath(shortHome(s.cwd, ''));
-    return _card(
+    return settingsCard(
       context,
       Column(
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(T.rInner),
-            onTap: onEditActive,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-              child: Row(
-                children: [
-                  _iconBox(
-                    context,
-                    Icons.dns_rounded,
-                    color: configured ? cs.primary : p.warn,
-                    size: 38,
-                    iconSize: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: T.fsRead,
-                                  height: 1.3,
-                                  fontWeight: FontWeight.w600,
-                                  color: cs.onSurface,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            _statusPill(
-                              context,
-                              configured ? '使用中' : '待配置',
-                              color: configured ? p.success : p.warn,
-                              bg: (configured ? p.success : p.warn).withValues(
-                                alpha: 0.14,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (!configured) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            '点击填写服务器地址与令牌',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: T.fsMicro,
-                              height: 1.3,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ] else if (s.name.isNotEmpty) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            s.serverUrl,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: T.fsMicro,
-                              height: 1.3,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                        if (cwdText.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.folder_outlined,
-                                size: 13,
-                                color: cs.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  cwdText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: T.fsMicro,
-                                    height: 1.3,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.edit_outlined,
-                    size: 18,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          _hairline(context, indent: 6),
+          _buildActiveRow(context, s),
+          settingsHairline(context, indent: 6),
           _subActionRow(
             context,
             icon: serverCount > 1
@@ -262,6 +148,121 @@ class _ConnectionCard extends StatelessWidget {
             onTap: serverCount > 1 ? onManage : onAdd,
           ),
         ],
+      ),
+    );
+  }
+
+  /// 启用服务器入口行:图标盒 + 名称/状态胶囊/地址/工作目录 + 编辑铅笔
+  Widget _buildActiveRow(BuildContext context, ServerProfile s) {
+    final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final configured = s.serverUrl.trim().isNotEmpty;
+    final title = s.name.isNotEmpty
+        ? s.name
+        : (configured ? s.serverUrl : '未配置服务器');
+    final cwdText = s.cwd.isEmpty ? '' : compactPath(shortHome(s.cwd, ''));
+    return InkWell(
+      borderRadius: BorderRadius.circular(T.rInner),
+      onTap: onEditActive,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+        child: Row(
+          children: [
+            settingsIconBox(
+              context,
+              Icons.dns_rounded,
+              color: configured ? cs.primary : p.warn,
+              size: 38,
+              iconSize: 20,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: T.fsRead,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      settingsStatusPill(
+                        context,
+                        configured ? '使用中' : '待配置',
+                        color: configured ? p.success : p.warn,
+                        bg: (configured ? p.success : p.warn).withValues(
+                          alpha: 0.14,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (!configured) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      '点击填写服务器地址与令牌',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        height: 1.3,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ] else if (s.name.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      s.serverUrl,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        height: 1.3,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  if (cwdText.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.folder_outlined,
+                          size: 13,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            cwdText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: T.fsMicro,
+                              height: 1.3,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.edit_outlined, size: 18, color: cs.onSurfaceVariant),
+          ],
+        ),
       ),
     );
   }
@@ -320,7 +321,7 @@ class _ConnectionCard extends StatelessWidget {
 
 /// Pi 扩展组:高频可管理项在前(Skill),只读查看项在后(MCP / 插件)
 class _ExtensionsCard extends StatelessWidget {
-  final _ExtSummary? summary;
+  final ExtSummary? summary;
   final VoidCallback onOpenSkills;
   final VoidCallback onOpenAgents;
   final VoidCallback onOpenMcp;
@@ -371,7 +372,7 @@ class _ExtensionsCard extends StatelessWidget {
     final p = context.palette;
     final errs = summary?.extensionsErrors ?? 0;
     if (errs > 0) {
-      return _statusPill(
+      return settingsStatusPill(
         context,
         '$errs 个报错',
         color: p.dangerText,
@@ -386,11 +387,11 @@ class _ExtensionsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return _card(
+    return settingsCard(
       context,
       Column(
         children: [
-          _entryRow(
+          settingsEntryRow(
             context,
             icon: Icons.auto_awesome_outlined,
             color: cs.secondary,
@@ -399,8 +400,8 @@ class _ExtensionsCard extends StatelessWidget {
             trailing: _skillsTrailing(context),
             onTap: onOpenSkills,
           ),
-          _hairline(context, indent: 52),
-          _entryRow(
+          settingsHairline(context, indent: 52),
+          settingsEntryRow(
             context,
             icon: Icons.groups_outlined,
             color: cs.secondary,
@@ -409,8 +410,8 @@ class _ExtensionsCard extends StatelessWidget {
             trailing: _agentsTrailing(context),
             onTap: onOpenAgents,
           ),
-          _hairline(context, indent: 52),
-          _entryRow(
+          settingsHairline(context, indent: 52),
+          settingsEntryRow(
             context,
             icon: Icons.extension_outlined,
             title: 'MCP 服务器',
@@ -418,8 +419,8 @@ class _ExtensionsCard extends StatelessWidget {
             trailing: _mcpTrailing(context),
             onTap: onOpenMcp,
           ),
-          _hairline(context, indent: 52),
-          _entryRow(
+          settingsHairline(context, indent: 52),
+          settingsEntryRow(
             context,
             icon: Icons.widgets_outlined,
             title: '插件',
@@ -476,9 +477,9 @@ class _ExperienceCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _iconBox(context, cur.$2, color: cs.primary),
+              settingsIconBox(context, cur.$2, color: cs.primary),
               const SizedBox(width: 12),
-              _settingsLead('外观', '${colorTheme.label} · ${cur.$3}', cs),
+              settingsLead('外观', '${colorTheme.label} · ${cur.$3}', cs),
               Material(
                 color: p.stroke,
                 borderRadius: const BorderRadius.all(Radius.circular(T.rChip)),
@@ -683,13 +684,13 @@ class _ExperienceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return _card(
+    return settingsCard(
       context,
       Column(
         children: [
           _themeBlock(context),
-          _hairline(context, indent: 6),
-          _switchRow(
+          settingsHairline(context, indent: 6),
+          settingsSwitchRow(
             context,
             icon: Icons.visibility_off_outlined,
             color: compact ? cs.primary : null,
@@ -699,15 +700,15 @@ class _ExperienceCard extends StatelessWidget {
             onChanged: onCompactChanged,
           ),
           if (showDesktopWidget) ...[
-            _hairline(context, indent: 52),
-            _entryRow(
+            settingsHairline(context, indent: 52),
+            settingsEntryRow(
               context,
               icon: Icons.dashboard_customize_outlined,
               color: cs.primary,
               title: '桌面小组件与后台',
               subtitle: widgetCount > 0 ? '极简状态条、通知与保活设置' : '添加状态条、后台保活与诊断',
               trailing: widgetCount > 0
-                  ? _statusPill(
+                  ? settingsStatusPill(
                       context,
                       '已添加 $widgetCount 个',
                       color: cs.primary,
@@ -793,13 +794,13 @@ class _AboutCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       child: Row(
         children: [
-          _iconBox(
+          settingsIconBox(
             context,
             Icons.system_update_alt_outlined,
             color: hasUpdate ? cs.primary : null,
           ),
           const SizedBox(width: 12),
-          _settingsLead('版本与更新', subtitle, cs),
+          settingsLead('版本与更新', subtitle, cs),
           if (trailing != null) ...[const SizedBox(width: 8), trailing],
         ],
       ),
@@ -811,18 +812,18 @@ class _AboutCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final hasErr = errorCount > 0;
-    return _card(
+    return settingsCard(
       context,
       Column(
         children: [
-          _entryRow(
+          settingsEntryRow(
             context,
             icon: Icons.report_outlined,
             color: hasErr ? p.danger : null,
             title: '错误日志',
             subtitle: '连接中断与运行时报错记录',
             trailing: hasErr
-                ? _statusPill(
+                ? settingsStatusPill(
                     context,
                     '$errorCount 条',
                     color: p.dangerText,
@@ -839,7 +840,7 @@ class _AboutCard extends StatelessWidget {
             onTap: onOpenLog,
           ),
           if (showVersion) ...[
-            _hairline(context, indent: 52),
+            settingsHairline(context, indent: 52),
             _versionRow(context),
           ],
         ],

@@ -1,4 +1,11 @@
-part of 'settings_screen.dart';
+import 'package:flutter/material.dart';
+
+import '../api.dart';
+import '../settings.dart';
+import '../tokens.dart';
+import '../util.dart';
+
+part 'cwd_picker_parts.dart';
 
 // ---------------- 服务器目录选择器 ----------------
 

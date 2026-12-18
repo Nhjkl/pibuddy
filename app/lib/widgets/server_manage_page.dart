@@ -1,16 +1,23 @@
-part of 'settings_screen.dart';
+import 'package:flutter/material.dart';
+
+import '../server_registry.dart';
+import '../settings.dart';
+import '../tokens.dart';
+import '../util.dart';
+import 'settings_atoms.dart';
 
 // ---------------- 多服务器管理页 ----------------
 
 /// 已保存的多台服务器管理:切换启用项、编辑、删除与新增。
 /// 列表与启用项直接读 ServerRegistry,变更经回调落在 registry 并通知刷新,
 /// 无本页状态副本,也不额外保留"保存"按钮。
-class _ServerManagePage extends StatelessWidget {
+class ServerManagePage extends StatelessWidget {
   final Future<void> Function(String id) onSelect;
   final Future<bool> Function(ServerProfile s, {bool isNew}) onEdit;
   final Future<String?> Function(ServerProfile s) onDelete;
   final Future<ServerProfile?> Function() onAdd;
-  const _ServerManagePage({
+  const ServerManagePage({
+    super.key,
     required this.onSelect,
     required this.onEdit,
     required this.onDelete,
@@ -87,7 +94,7 @@ class _ServerManagePage extends StatelessWidget {
                       ),
                       if (on) ...[
                         const SizedBox(width: 8),
-                        _statusPill(
+                        settingsStatusPill(
                           context,
                           '使用中',
                           color: p.success,
@@ -188,7 +195,7 @@ class _ServerManagePage extends StatelessWidget {
             children: [
               ListenableBuilder(
                 listenable: reg,
-                builder: (_, _) => _section(
+                builder: (_, _) => settingsSection(
                   context,
                   '已保存的服务器 · ${reg.profiles.length} 台',
                   first: true,
@@ -196,7 +203,7 @@ class _ServerManagePage extends StatelessWidget {
               ),
               ListenableBuilder(
                 listenable: reg,
-                builder: (_, _) => _card(
+                builder: (_, _) => settingsCard(
                   context,
                   RadioGroup<String>(
                     groupValue: reg.activeId,
@@ -207,9 +214,9 @@ class _ServerManagePage extends StatelessWidget {
                       children: [
                         for (final s in reg.profiles) ...[
                           _tile(context, s),
-                          _hairline(context),
+                          settingsHairline(context),
                         ],
-                        _entryRow(
+                        settingsEntryRow(
                           context,
                           icon: Icons.add_rounded,
                           color: cs.primary,
@@ -223,7 +230,7 @@ class _ServerManagePage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              _footer(context, '切换或修改后立即保存，返回聊天页自动生效'),
+              settingsFooter(context, '切换或修改后立即保存，返回聊天页自动生效'),
             ],
           ),
         ),

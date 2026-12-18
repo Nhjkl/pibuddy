@@ -1,24 +1,29 @@
-part of 'settings_screen.dart';
+import 'package:flutter/material.dart';
+
+import '../api.dart';
+import '../settings.dart';
+import '../tokens.dart';
 
 // ---------------- 通用资源列表页(MCP/插件) ----------------
 
 /// MCP/插件只读列表:Stateful 持有 future(避免重建重复请求),
 /// 失败给出内联错误 + 重试按钮。Skill 已改走 skill_manage_page.dart(要启停/详情)
-class _AssetListPage extends StatefulWidget {
+class AssetListPage extends StatefulWidget {
   final Settings settings;
   final String title;
   final Future<List<(String, String)>> Function(Api api) fetch;
-  const _AssetListPage({
+  const AssetListPage({
+    super.key,
     required this.settings,
     required this.title,
     required this.fetch,
   });
 
   @override
-  State<_AssetListPage> createState() => _AssetListPageState();
+  State<AssetListPage> createState() => _AssetListPageState();
 }
 
-class _AssetListPageState extends State<_AssetListPage> {
+class _AssetListPageState extends State<AssetListPage> {
   late Future<List<(String, String)>> _future;
 
   @override

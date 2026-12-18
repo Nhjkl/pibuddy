@@ -10,7 +10,7 @@ import '../tokens.dart';
 import '../util.dart';
 import '../workspace_tree_store.dart';
 import 'dialogs.dart';
-import 'settings_screen.dart' show CwdPicker;
+import 'cwd_picker.dart';
 
 part 'rows_skeleton.dart';
 part 'tree_actions.dart';

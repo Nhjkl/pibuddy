@@ -1,18 +1,24 @@
-part of 'settings_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../tokens.dart';
+import '../util.dart';
+import '../widget_sync.dart';
+import 'settings_atoms.dart';
 
 // ---------------- 桌面小组件与后台设置页(Android) ----------------
 
 /// 收纳 Android 桌面小组件、后台保活清单与小组件原生诊断,
 /// 避免这些平台专属项把设置首页撑成零散卡片。
-class _DesktopWidgetPage extends StatefulWidget {
+class DesktopWidgetPage extends StatefulWidget {
   final int initialCount;
-  const _DesktopWidgetPage({this.initialCount = 0});
+  const DesktopWidgetPage({super.key, this.initialCount = 0});
 
   @override
-  State<_DesktopWidgetPage> createState() => _DesktopWidgetPageState();
+  State<DesktopWidgetPage> createState() => _DesktopWidgetPageState();
 }
 
-class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
+class _DesktopWidgetPageState extends State<DesktopWidgetPage> {
   late int _count = widget.initialCount;
   bool _showSteps = false;
 
@@ -158,10 +164,10 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
             children: [
-              _section(context, '桌面卡片', first: true),
-              _card(
+              settingsSection(context, '桌面卡片', first: true),
+              settingsCard(
                 context,
-                _entryRow(
+                settingsEntryRow(
                   context,
                   icon: Icons.dashboard_customize_outlined,
                   color: cs.primary,
@@ -170,7 +176,7 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
                       ? '支持 4×1–4×3 状态面板：多条运行各占一行，跟随系统深浅色'
                       : '在桌面查看运行态与待决策，点击直达对应会话',
                   trailing: _count > 0
-                      ? _statusPill(
+                      ? settingsStatusPill(
                           context,
                           '已添加 $_count 个',
                           color: cs.primary,
@@ -180,11 +186,11 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
                   onTap: _addWidget,
                 ),
               ),
-              _card(
+              settingsCard(
                 context,
                 Column(
                   children: [
-                    _entryRow(
+                    settingsEntryRow(
                       context,
                       icon: Icons.notifications_active_outlined,
                       title: '通知与后台保活',
@@ -202,7 +208,7 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
                     ),
                     if (_showSteps) ...[
                       for (var i = 0; i < _bgSteps.length; i++) ...[
-                        _hairline(context, indent: 42),
+                        settingsHairline(context, indent: 42),
                         _stepRow(context, _bgSteps[i].$1, _bgSteps[i].$2),
                       ],
                       Padding(
@@ -220,10 +226,10 @@ class _DesktopWidgetPageState extends State<_DesktopWidgetPage> {
                   ],
                 ),
               ),
-              _section(context, '排障'),
-              _card(
+              settingsSection(context, '排障'),
+              settingsCard(
                 context,
-                _entryRow(
+                settingsEntryRow(
                   context,
                   icon: Icons.bug_report_outlined,
                   title: '小组件诊断',

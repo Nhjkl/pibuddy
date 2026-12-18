@@ -1,6 +1,6 @@
 // 单台服务器编辑页的纯渲染段:连接信息(名称 / 地址 / 令牌 / 测试连接行)+ 默认工作目录栏。
 // 四个 TextEditingController、令牌打码、内联错误、探测状态与 pop 结果留在 server_edit_page.dart 的 _ServerEditPageState;这里只收值与回调。
-part of 'settings_screen.dart';
+part of 'server_edit_page.dart';
 
 /// 输入框装饰:相对外层 fillSubtle 卡片拉开一层独立表面对比(深色下沉、浅色纯白),
 /// 左侧带紧凑图标槽,错误态走语义红描边。
@@ -137,7 +137,7 @@ class _ServerBasicFields extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
         child: Row(
           children: [
-            _iconBox(context, icon, color: iconColor),
+            settingsIconBox(context, icon, color: iconColor),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -160,7 +160,7 @@ class _ServerBasicFields extends StatelessWidget {
                       ),
                       if (ok) ...[
                         const SizedBox(width: 8),
-                        _statusPill(
+                        settingsStatusPill(
                           context,
                           '${probeMs}ms',
                           color: p.success,
@@ -284,7 +284,7 @@ class _ServerBasicFields extends StatelessWidget {
             ],
           ),
         ),
-        _hairline(context, indent: 6),
+        settingsHairline(context, indent: 6),
         _probeRow(context),
       ],
     );
@@ -332,8 +332,8 @@ class _ServerCwdField extends StatelessWidget {
             ),
           ),
         ),
-        _hairline(context, indent: 6),
-        _entryRow(
+        settingsHairline(context, indent: 6),
+        settingsEntryRow(
           context,
           icon: Icons.folder_open_rounded,
           color: cs.primary,

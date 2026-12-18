@@ -1,6 +1,6 @@
 // 服务器目录选择器的纯渲染段:面包屑 / 子目录列表 / 底部确认。
 // 目录加载与 pop 结果(选中 cwd 经 Navigator.pop 返回)留在 cwd_picker.dart 的 _CwdPickerState;这里只收值与回调。
-part of 'settings_screen.dart';
+part of 'cwd_picker.dart';
 
 /// 面包屑:当前路径(整条进 Tooltip,只展示短标签)+ 返回上级;
 /// [parent] 为 null(根目录)时整条不可点

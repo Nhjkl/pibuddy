@@ -1,4 +1,14 @@
-part of 'settings_screen.dart';
+import 'package:flutter/material.dart';
+
+import '../api.dart';
+import 'cwd_picker.dart';
+import '../error_log.dart';
+import '../settings.dart';
+import '../tokens.dart';
+import '../util.dart';
+import 'settings_atoms.dart';
+
+part 'server_edit_parts.dart';
 
 // ---------------- 单台服务器编辑页 ----------------
 
@@ -205,8 +215,8 @@ class _ServerEditPageState extends State<ServerEditPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
             children: [
-              _section(context, '连接信息', first: true),
-              _card(
+              settingsSection(context, '连接信息', first: true),
+              settingsCard(
                 context,
                 _ServerBasicFields(
                   name: name,
@@ -223,10 +233,13 @@ class _ServerEditPageState extends State<ServerEditPage> {
                   onTest: _test,
                 ),
               ),
-              _section(context, '默认工作目录'),
-              _card(context, _ServerCwdField(cwd: cwd, onBrowse: _browseCwd)),
+              settingsSection(context, '默认工作目录'),
+              settingsCard(
+                context,
+                _ServerCwdField(cwd: cwd, onBrowse: _browseCwd),
+              ),
               const SizedBox(height: 18),
-              _footer(context, '每台服务器独立保存令牌与工作目录 · 保存后立即生效'),
+              settingsFooter(context, '每台服务器独立保存令牌与工作目录 · 保存后立即生效'),
             ],
           ),
         ),
