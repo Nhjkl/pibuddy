@@ -48,11 +48,9 @@ class _TranscriptViewState extends State<TranscriptView> {
 
   void _onData() => setState(() {});
 
-  /// 原 StatelessWidget 的字段访问兼容:类内大量方法直接用 `c`/`stick` 等裸名
+  /// 字段转发:类内大量方法直接用 `c`/`stick` 等裸名
   ChatController get c => widget.c;
   bool get stick => widget.stick;
-  bool get userDragging => widget.userDragging;
-  ScrollController? get scroll => widget.scroll;
 
   @override
   Widget build(BuildContext context) {
@@ -273,7 +271,7 @@ class _TranscriptViewState extends State<TranscriptView> {
         // 时间分隔:与上一条用户消息不在同一天 → 插一条日期胶囊(今天/昨天/x月x日)
         final label = _dayLabel(it.ts);
         if (label != null && label != lastDay) {
-          out.add(_DateBlock(label, it.ts!));
+          out.add(_DateBlock(label));
           lastDay = label;
         }
         out.add(_UserBlock(it));

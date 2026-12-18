@@ -283,7 +283,7 @@ class InputBar extends StatelessWidget {
                   ],
                 ),
                 if (c.thinkLevels.length > 1) ...[
-                  const SizedBox(height: T.sp5),
+                  const SizedBox(height: 20), // 模型 chips 与思考等级行的间距
                   Row(
                     children: [
                       Icon(Icons.psychology_alt, size: 16, color: cs.secondary),

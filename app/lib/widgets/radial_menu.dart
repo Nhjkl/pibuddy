@@ -446,7 +446,6 @@ class _BrandDotButtonState extends State<BrandDotButton> {
                   color: bg,
                   gradient: bg == null ? context.palette.actionGradient : null,
                   shape: BoxShape.circle,
-                  boxShadow: bg == null ? context.palette.shadowBrand : null,
                 ),
                 child: Icon(
                   widget.icon,

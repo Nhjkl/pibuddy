@@ -69,7 +69,6 @@ class Palette extends ThemeExtension<Palette> {
   final Color fillSubtle; // 无边框 chip / 卡片的底色
   final Color fillHover; // 排队 chip 底
   final List<BoxShadow> shadowLift; // 输入卡、悬浮胶囊
-  final List<BoxShadow> shadowBrand; // 用户气泡、发送键的品牌光晕;两套主题均为全平面,当前都为空列表(bubbles_user/radial_menu 直接展开,空即无光晕)
 
   const Palette({
     required this.bgGradient,
@@ -97,7 +96,6 @@ class Palette extends ThemeExtension<Palette> {
     required this.fillSubtle,
     required this.fillHover,
     required this.shadowLift,
-    required this.shadowBrand,
   });
 
   // ---- 1. 静谧深空 (Deep Space · 默认经典款,全平面无渐变) ----
@@ -147,7 +145,6 @@ class Palette extends ThemeExtension<Palette> {
     shadowLift: [
       BoxShadow(color: Color(0x42000000), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [],
   );
 
   static const _deepSpaceLight = Palette(
@@ -196,7 +193,6 @@ class Palette extends ThemeExtension<Palette> {
     shadowLift: [
       BoxShadow(color: Color(0x1A000000), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [],
   );
 
   // ---- 2. 苔原松绿 (Tundra · 鼠尾草灰 + 松绿,全平面无渐变) ----
@@ -246,7 +242,6 @@ class Palette extends ThemeExtension<Palette> {
     shadowLift: [
       BoxShadow(color: Color(0x6B000000), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [],
   );
 
   static const _tundraLight = Palette(
@@ -295,7 +290,6 @@ class Palette extends ThemeExtension<Palette> {
     shadowLift: [
       BoxShadow(color: Color(0x1A1E3223), blurRadius: 24, offset: Offset(0, 8)),
     ],
-    shadowBrand: [],
   );
 
   /// 默认经典款快捷常量(供测试及缺省回退使用)
@@ -313,62 +307,9 @@ class Palette extends ThemeExtension<Palette> {
     };
   }
 
+  /// 不可变:无可换字段(ThemeExtension 接口要求的实现);要换主题直接换 Palette 实例
   @override
-  Palette copyWith({
-    LinearGradient? bgGradient,
-    LinearGradient? brandGradient,
-    LinearGradient? logoGradient,
-    Color? onLogo,
-    LinearGradient? bubbleGradient,
-    LinearGradient? actionGradient,
-    Color? onAction,
-    Color? accent,
-    Color? violet,
-    Color? accentPurpleLight,
-    Color? success,
-    Color? warn,
-    Color? danger,
-    Color? dangerText,
-    Color? microInk,
-    Color? offline,
-    Color? thinking,
-    Color? tool,
-    Color? thinkingBg,
-    Color? codeBg,
-    Color? hairline,
-    Color? stroke,
-    Color? fillSubtle,
-    Color? fillHover,
-    List<BoxShadow>? shadowLift,
-    List<BoxShadow>? shadowBrand,
-  }) => Palette(
-    bgGradient: bgGradient ?? this.bgGradient,
-    brandGradient: brandGradient ?? this.brandGradient,
-    logoGradient: logoGradient ?? this.logoGradient,
-    onLogo: onLogo ?? this.onLogo,
-    bubbleGradient: bubbleGradient ?? this.bubbleGradient,
-    actionGradient: actionGradient ?? this.actionGradient,
-    onAction: onAction ?? this.onAction,
-    accent: accent ?? this.accent,
-    violet: violet ?? this.violet,
-    accentPurpleLight: accentPurpleLight ?? this.accentPurpleLight,
-    success: success ?? this.success,
-    warn: warn ?? this.warn,
-    danger: danger ?? this.danger,
-    dangerText: dangerText ?? this.dangerText,
-    microInk: microInk ?? this.microInk,
-    offline: offline ?? this.offline,
-    thinking: thinking ?? this.thinking,
-    tool: tool ?? this.tool,
-    thinkingBg: thinkingBg ?? this.thinkingBg,
-    codeBg: codeBg ?? this.codeBg,
-    hairline: hairline ?? this.hairline,
-    stroke: stroke ?? this.stroke,
-    fillSubtle: fillSubtle ?? this.fillSubtle,
-    fillHover: fillHover ?? this.fillHover,
-    shadowLift: shadowLift ?? this.shadowLift,
-    shadowBrand: shadowBrand ?? this.shadowBrand,
-  );
+  Palette copyWith() => this;
 
   @override
   Palette lerp(ThemeExtension<Palette>? other, double t) {
@@ -404,7 +345,6 @@ class Palette extends ThemeExtension<Palette> {
       fillSubtle: l(fillSubtle, other.fillSubtle),
       fillHover: l(fillHover, other.fillHover),
       shadowLift: sh(shadowLift, other.shadowLift),
-      shadowBrand: sh(shadowBrand, other.shadowBrand),
     );
   }
 }
@@ -674,14 +614,6 @@ abstract final class T {
   static const fsRead = 15.0; // 对话正文、输入框
   static const fsTitle = 24.0; // 空状态标题
   static const lhRead = 1.5; // 长阅读行高
-
-  // ---- spacing scale ----
-  static const sp1 = 4.0;
-  static const sp2 = 8.0;
-  static const sp3 = 12.0;
-  static const sp4 = 16.0;
-  static const sp5 = 20.0;
-  static const sp6 = 24.0;
 
   // ---- corner radii:一套语法 ----
   static const rCode = 10.0; // code block(嵌在 16 圆角的气泡里)

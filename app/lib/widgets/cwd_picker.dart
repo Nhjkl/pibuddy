@@ -4,7 +4,7 @@ part of 'settings_screen.dart';
 
 /// 浏览服务端目录选 cwd:逐级进入,底部确认使用
 /// shortcut: 只列目录不列文件;目录可能很大,一次性 readdir 够快(本地盘)
-/// 最近用过的工作区在工作区树里已经按最近排序,这里不再重复列
+/// 最近用过的工作区在工作区树里已按最近排序,这里不重复列
 class CwdPicker extends StatefulWidget {
   final Settings settings;
   final String initial;
@@ -19,7 +19,6 @@ class _CwdPickerState extends State<CwdPicker> {
   List<String>? dirs;
   String? parent;
   String? err;
-  String selected = '';
   bool showHidden = false; // 隐藏目录默认折叠
 
   @override
@@ -48,7 +47,6 @@ class _CwdPickerState extends State<CwdPicker> {
       setState(() {
         dirs = ((r['dirs'] ?? []) as List).cast<String>();
         parent = r['parent'] as String?;
-        if (selected.isEmpty) selected = cur;
       });
     } catch (e) {
       if (!mounted) return;

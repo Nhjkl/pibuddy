@@ -272,7 +272,6 @@ extension on _TranscriptViewState {
             decoration: BoxDecoration(
               gradient: context.palette.bubbleGradient,
               borderRadius: userRadius,
-              boxShadow: context.palette.shadowBrand,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,

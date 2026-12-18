@@ -426,24 +426,8 @@ List<WorkspaceInfo> orderWorkspaces(
   return out;
 }
 
-// ---------------- Pi 包来源解析 ----------------
-// 与服务端 packages.mjs 的 sourceKind/packageName 同口径(服务端是权威,这里为
-// 安装前拦截明显打错的输入 + 各页共用短名显示;原先三处各抄一份,已收敛到此)
-
-/// 来源分类:'npm' | 'git' | 'local';空串/打错的输入返回 null
-String? packageSourceKind(String s) {
-  s = s.trim();
-  if (s.isEmpty) return null;
-  if (RegExp(r'^npm:@?[A-Za-z0-9_./-]+(?:@[A-Za-z0-9_.^~*-]+)?$').hasMatch(s)) {
-    return 'npm';
-  }
-  if (RegExp(r'^git:\S+$').hasMatch(s) ||
-      RegExp(r'^https?://\S+$').hasMatch(s)) {
-    return 'git';
-  }
-  if (s.startsWith('/') || s.startsWith('~')) return 'local';
-  return null;
-}
+// ---------------- Pi 包来源 ----------------
+// 与服务端 packages.mjs 的 packageName 同口径(服务端是权威),各页共用短名显示
 
 /// 来源 → 短名:npm:pi-tidy → pi-tidy;git:github.com/x/y → x/y;本地路径 → 末段
 String packageShortName(String source) {

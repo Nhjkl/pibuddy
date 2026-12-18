@@ -45,14 +45,15 @@ class _TypewriterState extends State<Typewriter>
   int _scanned = 0; // _wTarget 已扫描到的码元游标
   Duration _last = Duration.zero;
 
-  /// CJK/全角字符按 2 个宽度单位计(信息密度≈两个拉丁字符)
+  /// CJK/全角字符按 2 个宽度单位计(信息密度≈两个拉丁字符)。
+  /// 按 UTF-16 code unit 逐码元计宽:代理对两半各计 1,扩展平面字符不整体按 2 宽计
+  /// (codeUnitAt 永远取不到 > 0xFFFF 的值,所以区间只对 BMP 生效)。
   static double _weightOf(String s, int i) {
     final c = s.codeUnitAt(i);
     final wide =
         (c >= 0x2E80 && c <= 0x9FFF) || // CJK 部首/注音/日文/汉字
         (c >= 0xF900 && c <= 0xFAFF) || // CJK 兼容表意
-        (c >= 0xFF01 && c <= 0xFF60) || // 全角标点/字母
-        (c >= 0x20000 && c <= 0x3FFFD); // 扩展平面
+        (c >= 0xFF01 && c <= 0xFF60); // 全角标点/字母
     return wide ? 2.0 : 1.0;
   }
 

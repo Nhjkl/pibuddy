@@ -271,8 +271,7 @@ class _ErrorBlock extends _Block {
 /// 跨天日期分隔块:key 用日期标签,同一天只出现一次
 class _DateBlock extends _Block {
   final String label;
-  final int ts;
-  const _DateBlock(this.label, this.ts);
+  const _DateBlock(this.label);
   @override
   Key get key => ValueKey('day#$label');
   @override
