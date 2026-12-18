@@ -204,43 +204,6 @@ class QuoteCard extends StatefulWidget {
   State<QuoteCard> createState() => _QuoteCardState();
 }
 
-/// 深色渐变底上的通用「玻璃片」外壳:白玻璃标题条 + 可展开的黑玻璃正文
-/// (引用卡与气泡里的技能片共用)
-Widget gradientChipShell({
-  required bool open,
-  required VoidCallback onToggle,
-  required Widget header,
-  Widget? body,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    InkWell(
-      onTap: onToggle,
-      borderRadius: BorderRadius.circular(T.rTiny),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(T.rTiny),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-        ),
-        child: header,
-      ),
-    ),
-    if (body != null && open)
-      Container(
-        margin: const EdgeInsets.only(top: 6),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        constraints: const BoxConstraints(maxHeight: 280),
-        child: SingleChildScrollView(child: body),
-      ),
-  ],
-);
-
 class _QuoteCardState extends State<QuoteCard> {
   bool _open = false;
 

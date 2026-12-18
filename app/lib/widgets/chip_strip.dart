@@ -105,3 +105,42 @@ class PendingChip extends StatelessWidget {
     );
   }
 }
+
+/// 深色渐变底上的通用「玻璃片」外壳:白玻璃标题条 + 可展开的黑玻璃正文。
+/// 引用卡(quotes.dart 的 QuoteCard)与气泡技能片(bubbles 库 answer_block.dart 的
+/// _SkillChip)共用;放 chip_strip.dart 与 ChipStrip/PendingChip 同为 chip 家族共享件,
+/// 两个使用方都已 import 本文件。
+Widget gradientChipShell({
+  required bool open,
+  required VoidCallback onToggle,
+  required Widget header,
+  Widget? body,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    InkWell(
+      onTap: onToggle,
+      borderRadius: BorderRadius.circular(T.rTiny),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(T.rTiny),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+        ),
+        child: header,
+      ),
+    ),
+    if (body != null && open)
+      Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        constraints: const BoxConstraints(maxHeight: 280),
+        child: SingleChildScrollView(child: body),
+      ),
+  ],
+);

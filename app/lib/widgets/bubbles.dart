@@ -15,9 +15,10 @@ import '../models.dart';
 import '../run_groups.dart';
 import '../tokens.dart';
 import '../util.dart';
-import 'attach_button.dart';
 import 'child_detail.dart';
+import 'chip_strip.dart'; // gradientChipShell:引用卡/技能片共用的渐变玻璃外壳
 import 'dialogs.dart'; // showSheet:全屏查看本轮过程的底部抽屉
+import 'file_icon.dart'; // FileCard:文件类型图标 + 下载拉起
 import 'image_viewer.dart';
 import 'memo_markdown.dart';
 import 'quotes.dart';
@@ -29,6 +30,7 @@ import 'typing.dart';
 part 'answer_block.dart';
 part 'bubbles_ask.dart';
 part 'bubbles_assistant.dart';
+part 'bubbles_file.dart';
 part 'bubbles_media.dart';
 part 'bubbles_status.dart';
 part 'bubbles_user.dart';
