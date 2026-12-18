@@ -130,8 +130,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final text = raw.trim();
     if (text.isEmpty || _sending) return;
     if (text.length > 2000) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('插话太长，最多 2000 字')));
+      toast(context, '插话太长，最多 2000 字', error: true, small: true);
       return;
     }
     final sid = _c.sessionId;
@@ -161,16 +160,18 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       _fetch();
     } on ApiException catch (e) {
       if (!mounted || _run.runId != want) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.status == 409 ? '子代理已结束，无法插话' : '插话发送失败')),
+      toast(
+        context,
+        e.status == 409 ? '子代理已结束，无法插话' : '插话发送失败',
+        error: true,
+        small: true,
       );
       _resetSteerText();
       // 409 = 子代理刚结束:立刻拉一次详情,让状态翻成已完成、输入栏转只读
       if (e.status == 409) _fetch();
     } catch (_) {
       if (!mounted || _run.runId != want) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('插话发送失败')));
+      toast(context, '插话发送失败', error: true, small: true);
       _resetSteerText();
     } finally {
       if (mounted) setState(() => _sending = false);

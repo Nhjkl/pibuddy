@@ -10,6 +10,7 @@ import '../skill_info.dart';
 import '../skill_prefs.dart';
 import '../skill_prompts.dart';
 import '../tokens.dart';
+import '../util.dart';
 import 'manage_common.dart';
 import 'skill_detail_sheet.dart';
 
@@ -148,8 +149,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = null);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('切换失败:${describeApiError(e)}')));
+      toast(context, '切换失败:${describeApiError(e)}', error: true, small: true);
     }
   }
 
@@ -293,8 +293,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _trusting = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('信任失败:${describeApiError(e)}')));
+      toast(context, '信任失败:${describeApiError(e)}', error: true, small: true);
     }
   }
 

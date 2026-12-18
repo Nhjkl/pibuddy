@@ -3,5 +3,6 @@
 /// 原生桌面小组件轮询发系统通知,客户端无通知托盘
 class AppNotice {
   final String text;
-  const AppNotice(this.text);
+  final bool error; // true = 失败/不存在/超限类,toast 走长时长
+  const AppNotice(this.text, {this.error = false});
 }

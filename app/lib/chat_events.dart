@@ -236,11 +236,11 @@ extension ChatEvents on ChatController {
       );
     } on ApiException catch (e) {
       if (_disposed || sessionId != sid || e.status == 410) return;
-      notice = AppNotice('改为手动失败（HTTP ${e.status}），倒计时可能仍会继续');
+      notice = AppNotice('改为手动失败（HTTP ${e.status}），倒计时可能仍会继续', error: true);
       _notify();
     } catch (e) {
       if (_disposed || sessionId != sid) return;
-      notice = AppNotice('改为手动失败，倒计时可能仍会继续');
+      notice = AppNotice('改为手动失败，倒计时可能仍会继续', error: true);
       _notify();
     }
   }
@@ -269,13 +269,13 @@ extension ChatEvents on ChatController {
       if (_disposed || sessionId != sid) return true;
       if (e.status == 410) return true; // 已被应答/已过期:另一端已处理,静默
       ask.req = req;
-      notice = AppNotice('决策卡提交失败（HTTP ${e.status}），请重试');
+      notice = AppNotice('决策卡提交失败（HTTP ${e.status}），请重试', error: true);
       _notify();
       return false;
     } catch (e) {
       if (_disposed || sessionId != sid) return true;
       ask.req = req;
-      notice = AppNotice('决策卡提交失败，请重试');
+      notice = AppNotice('决策卡提交失败，请重试', error: true);
       _notify();
       return false;
     }

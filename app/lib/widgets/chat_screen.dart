@@ -106,11 +106,11 @@ class _ChatScreenState extends State<ChatScreen>
     final n = c.notice; // 操作反馈轻提示(如引用上限/提交失败)
     if (n != null) {
       c.notice = null;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar() // 新提示顶掉旧的,不排队堆积
-        ..showSnackBar(
-          SnackBar(content: Text(n.text), duration: const Duration(seconds: 3)),
-        );
+      toast(
+        context,
+        n.text,
+        error: n.error,
+      ); // toast 内置 hideCurrentSnackBar,新提示顶掉旧的
     }
     _scrollDown();
   }

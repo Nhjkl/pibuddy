@@ -107,7 +107,7 @@ extension ChatCommands on ChatController {
       }
       if (hit == null) {
         if (path == null || path.isEmpty) {
-          notice = AppNotice('该会话已不存在,无法打开');
+          notice = AppNotice('该会话已不存在,无法打开', error: true);
           _notify();
           return;
         }
@@ -136,7 +136,7 @@ extension ChatCommands on ChatController {
         path: hit['path'] as String?,
       );
     } catch (_) {
-      notice = AppNotice('打开会话失败,请重试');
+      notice = AppNotice('打开会话失败,请重试', error: true);
       _notify();
     }
   }
@@ -378,7 +378,7 @@ TextFormField(
   /// force 用于还原已发消息(撤回/编辑重发),不受上限约束
   bool addQuote(Quote q, {bool force = false}) {
     if (!force && pendingQuotes.length >= quoteMax) {
-      notice = AppNotice('最多引用 $quoteMax 段');
+      notice = AppNotice('最多引用 $quoteMax 段', error: true);
       _notify();
       return false;
     }
@@ -445,7 +445,7 @@ TextFormField(
     } catch (_) {
       // 失败保留旧列表;从未成功过才提示,下次输入 / 自动重试
       if (skills.isEmpty && !_disposed) {
-        notice = AppNotice('技能列表加载失败,再输一次 / 可重试');
+        notice = AppNotice('技能列表加载失败,再输一次 / 可重试', error: true);
       }
     } finally {
       if (!_disposed) {

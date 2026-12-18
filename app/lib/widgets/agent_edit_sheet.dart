@@ -133,8 +133,7 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('保存失败:${describeApiError(e)}')));
+      toast(context, '保存失败:${describeApiError(e)}', error: true, small: true);
     }
   }
 

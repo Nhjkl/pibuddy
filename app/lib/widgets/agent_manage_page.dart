@@ -9,6 +9,7 @@ import '../api.dart';
 import '../load_gate.dart';
 import '../settings.dart';
 import '../tokens.dart';
+import '../util.dart';
 import 'manage_common.dart';
 
 part 'agent_edit_sheet.dart';
@@ -120,8 +121,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = null);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('切换失败:${describeApiError(e)}')));
+      toast(context, '切换失败:${describeApiError(e)}', error: true, small: true);
     }
   }
 
@@ -227,8 +227,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
       _adopt(r);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('删除失败:${describeApiError(e)}')));
+      toast(context, '删除失败:${describeApiError(e)}', error: true, small: true);
     }
   }
 
@@ -245,8 +244,7 @@ class _AgentManagePageState extends State<AgentManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _trusting = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('信任失败:${describeApiError(e)}')));
+      toast(context, '信任失败:${describeApiError(e)}', error: true, small: true);
     }
   }
 

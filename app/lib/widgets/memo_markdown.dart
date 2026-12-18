@@ -73,8 +73,7 @@ void openLink(BuildContext context, String? href) async {
   final u = Uri.tryParse(href);
   if (u == null || !u.hasScheme || !await canLaunchUrl(u)) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('无法打开链接: $href')));
+      toast(context, '无法打开链接: $href', error: true, small: true);
     }
     return;
   }
