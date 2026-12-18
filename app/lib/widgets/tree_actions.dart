@@ -1,21 +1,22 @@
 part of 'workspace_tree_sheet.dart';
 
-/// 动作面:工作区(展开/切换/置顶/移除)、会话(长按删除)、恢复会话
+/// 动作面:工作区(展开/切换/置顶/移除)、会话(长按删除)、恢复会话。
+/// 一次性用户动作的请求留在 UI 侧,成功后的状态写走 store(与
+/// agent_manage_page 的 _adopt 语义一致:POST 结果比在途 GET 新,先作废之)
 extension _TreeActions on _TreeSheetState {
   // ---------------- 工作区动作 ----------------
 
   void _toggleWs(WorkspaceInfo w) {
     Haptics.light();
-    _refresh(() {
-      if (!_expanded.remove(w.cwd)) _expanded.add(w.cwd);
-    });
-    if (_expanded.contains(w.cwd)) _loadSessions(w.cwd);
+    if (!store.expanded.remove(w.cwd)) store.expanded.add(w.cwd);
+    store.notify();
+    if (store.expanded.contains(w.cwd)) store.loadSessions(w.cwd);
   }
 
   void _switchTo(WorkspaceInfo w) {
     Navigator.pop(context);
     if (w.cwd == _cur) return;
-    if (_TreeSheetState._isTemp(w.cwd)) {
+    if (WorkspaceTreeStore.isTemp(w.cwd)) {
       c.newSession(temp: true);
       return;
     }
@@ -23,75 +24,72 @@ extension _TreeActions on _TreeSheetState {
   }
 
   Future<void> _togglePinWs(WorkspaceInfo w) async {
-    final target = !_pins.contains(w.cwd);
-    final before = _pins;
-    _refresh(() {
-      _pins = target
-          ? [w.cwd, ..._pins.where((p) => p != w.cwd)]
-          : _pins.where((p) => p != w.cwd).toList();
-      _rerank();
-    });
+    final target = !store.pins.contains(w.cwd);
+    final before = store.pins;
+    store.pins = target
+        ? [w.cwd, ...store.pins.where((p) => p != w.cwd)]
+        : store.pins.where((p) => p != w.cwd).toList();
+    store.rerank();
+    store.notify();
     try {
       final r = await c.api!.post('/api/workspaces/pin', {
         'cwd': w.cwd,
         'pinned': target,
       });
-      if (!mounted) return;
-      _refresh(() {
-        _pins = _TreeSheetState._strs(r, 'pins');
-        _rerank();
-      });
+      store.reloadGate.invalidate();
+      store.pins = WorkspaceTreeStore.strs(r, 'pins');
+      store.rerank();
+      store.notify();
     } catch (e) {
-      if (!mounted) return;
-      _refresh(() {
-        _pins = before;
-        _rerank();
-      });
-      c.error('置顶失败: $e');
+      store.pins = before;
+      store.rerank();
+      store.notify();
+      if (mounted) c.error('置顶失败: $e');
     }
   }
 
   /// 从列表移除:服务端只记 hidden,目录与会话文件不动;「添加工作区」选回即恢复。
   /// 乐观更新,失败回滚三个容器(列表/展开态/子会话缓存)
   Future<void> _hideWs(WorkspaceInfo w) async {
-    final beforeItems = _items;
-    final beforeExpanded = Set<String>.of(_expanded);
-    final beforeSessions = Map<String, List<SessionInfo>>.of(_sessions);
-    _refresh(() {
-      _items = [
-        for (final it in _items)
-          if (it.cwd != w.cwd) it,
-      ];
-      _expanded.remove(w.cwd);
-      _sessions.remove(w.cwd);
-      _rerank();
-    });
+    final beforeItems = store.items;
+    final beforeExpanded = Set<String>.of(store.expanded);
+    final beforeSessions = Map<String, List<SessionInfo>>.of(store.sessions);
+    store.items = [
+      for (final it in store.items)
+        if (it.cwd != w.cwd) it,
+    ];
+    store.expanded.remove(w.cwd);
+    store.sessions.remove(w.cwd);
+    store.rerank();
+    store.notify();
     try {
       await c.api!.post('/api/workspaces/hide', {'cwd': w.cwd, 'hidden': true});
-      if (!mounted) return;
-      toast(context, '已移除「${w.name}」· 想再看时用「添加工作区」选回它', small: true);
+      // 服务端已 hidden:此工作区的在途 GET 晚到会把行带回列表,作废之
+      store.reloadGate.invalidate();
+      store.sessionsGate.invalidate(w.cwd);
+      if (mounted) {
+        toast(context, '已移除「${w.name}」· 想再看时用「添加工作区」选回它', small: true);
+      }
     } catch (e) {
-      if (!mounted) return;
-      _refresh(() {
-        _items = beforeItems;
-        _expanded
-          ..clear()
-          ..addAll(beforeExpanded);
-        _sessions
-          ..clear()
-          ..addAll(beforeSessions);
-        _rerank();
-      });
-      c.error('移除失败: $e');
+      store.items = beforeItems;
+      store.expanded
+        ..clear()
+        ..addAll(beforeExpanded);
+      store.sessions
+        ..clear()
+        ..addAll(beforeSessions);
+      store.rerank();
+      store.notify();
+      if (mounted) c.error('移除失败: $e');
     }
   }
 
   void _wsActions(WorkspaceInfo w) {
     final cur = w.cwd == _cur;
-    final temp = _TreeSheetState._isTemp(w.cwd);
+    final temp = WorkspaceTreeStore.isTemp(w.cwd);
     if (cur && temp) return; // 当前就是临时会话时没有可用动作
     Haptics.light();
-    final pinned = _pins.contains(w.cwd);
+    final pinned = store.pins.contains(w.cwd);
     showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -182,11 +180,10 @@ extension _TreeActions on _TreeSheetState {
       await c.api!.delete(
         '/api/sessions/${s.id}?file=1&cwd=${Uri.encodeComponent(s.cwd)}',
       );
-      if (!mounted) return;
-      _refresh(() {
-        _sessions.updateAll((_, v) => v.where((x) => x.id != s.id).toList());
-      });
-      if (s.id == c.sessionId) {
+      // 删除落在缓存上(与弹层开关无关),已加载的子列表同步去掉该会话
+      store.sessions.updateAll((_, v) => v.where((x) => x.id != s.id).toList());
+      store.notify();
+      if (s.id == c.sessionId && mounted) {
         Navigator.pop(context);
         c.clearAfterDelete();
       }

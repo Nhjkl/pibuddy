@@ -5,14 +5,17 @@ extension _TreeLayout on _TreeSheetState {
   Widget _header(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final showTemp =
-        _sessions.containsKey(ChatController.tempCwd) &&
-        ((_sessions[ChatController.tempCwd]?.isNotEmpty ?? false) || c.temp);
-    final totalWs = _ordered.length + (showTemp ? 1 : 0);
+        store.sessions.containsKey(ChatController.tempCwd) &&
+        ((store.sessions[ChatController.tempCwd]?.isNotEmpty ?? false) ||
+            c.temp);
+    final totalWs = store.ordered.length + (showTemp ? 1 : 0);
     var totalSess = 0;
-    for (final w in _ordered) {
-      totalSess += _sessions[w.cwd]?.length ?? w.sessionCount;
+    for (final w in store.ordered) {
+      totalSess += store.sessions[w.cwd]?.length ?? w.sessionCount;
     }
-    if (showTemp) totalSess += _sessions[ChatController.tempCwd]?.length ?? 0;
+    if (showTemp) {
+      totalSess += store.sessions[ChatController.tempCwd]?.length ?? 0;
+    }
     final sub = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 8, 2),
@@ -31,7 +34,7 @@ extension _TreeLayout on _TreeSheetState {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              _loading ? '' : '$totalWs 个工作区 · $totalSess 个会话',
+              store.loading ? '' : '$totalWs 个工作区 · $totalSess 个会话',
               textAlign: TextAlign.right,
               style: sub,
             ),
@@ -45,7 +48,7 @@ extension _TreeLayout on _TreeSheetState {
   /// 标题行右侧的主动刷新钮:刷新中转小圈,平时是普通图标
   Widget _refreshControl(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    if (_refreshing) {
+    if (store.refreshing) {
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: 8),
         child: SizedBox(
@@ -61,13 +64,13 @@ extension _TreeLayout on _TreeSheetState {
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       padding: EdgeInsets.zero,
       icon: Icon(Icons.refresh_rounded, size: 20, color: cs.onSurfaceVariant),
-      onPressed: _manualRefresh,
+      onPressed: store.refresh,
     );
   }
 
   Widget _body(BuildContext context) {
-    if (_loading) return const _RowsSkeleton(key: ValueKey('loading'));
-    if (_error != null) {
+    if (store.loading) return const _RowsSkeleton(key: ValueKey('loading'));
+    if (store.error != null) {
       return Padding(
         key: const ValueKey('error'),
         padding: const EdgeInsets.only(bottom: 24),
@@ -91,11 +94,13 @@ extension _TreeLayout on _TreeSheetState {
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: () => _refresh(() {
-              _loading = true;
-              _error = null;
-              _reload();
-            }),
+            onPressed: () {
+              store
+                ..loading = true
+                ..error = null
+                ..notify()
+                ..reload();
+            },
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('重试'),
           ),
@@ -105,16 +110,16 @@ extension _TreeLayout on _TreeSheetState {
   }
 
   Widget _tree(BuildContext context) {
-    final temp = _tempWs;
+    final temp = store.tempWs;
     // 拉取失败时也必须露出伪节点:错误行挂在它下面,节点不可见就无从重试
     final showTemp =
-        _sessions.containsKey(temp.cwd) &&
-            ((_sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp) ||
-        _wsErr.containsKey(temp.cwd);
+        store.sessions.containsKey(temp.cwd) &&
+            ((store.sessions[temp.cwd]?.isNotEmpty ?? false) || c.temp) ||
+        store.wsErr.containsKey(temp.cwd);
     // 组与组之间隔 _kGroupGap;组内父卡与首个子行之间由 _wsNodes 留 _kChildGap
     final groups = <List<Widget>>[
       if (c.temp && showTemp) _wsNodes(temp),
-      for (final w in _ordered) _wsNodes(w),
+      for (final w in store.ordered) _wsNodes(w),
       if (!c.temp && showTemp) _wsNodes(temp),
     ];
     final children = <Widget>[];

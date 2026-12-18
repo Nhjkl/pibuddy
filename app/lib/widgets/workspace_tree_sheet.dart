@@ -1,23 +1,20 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../chat_controller.dart';
 import '../error_log.dart';
-import '../load_gate.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import '../workspace_tree_store.dart';
 import 'dialogs.dart';
 import 'settings_screen.dart' show CwdPicker;
 
 part 'rows_skeleton.dart';
 part 'tree_actions.dart';
-part 'tree_cache.dart';
 part 'tree_layout.dart';
-part 'tree_load.dart';
 part 'tree_rows.dart';
 
 /// 工作区树几何(逻辑 px),紧凑风格:
@@ -66,72 +63,20 @@ class _TreeSheet extends StatefulWidget {
 class _TreeSheetState extends State<_TreeSheet> {
   ChatController get c => widget.c;
 
-  /// 弹层关闭后仍保留的内存缓存:状态字段直接落在这份缓存上,
-  /// 弹层内的增改自然写穿,下次打开瞬间渲染缓存再后台静默刷新。
-  static _TreeCache? _cache;
-  static bool get _hasCache => _cache != null && _cache!.items.isNotEmpty;
+  /// 数据与加载状态在 store(ChangeNotifier)上:State 只留交互动作与 build。
+  /// 弹层关闭后在途请求照常落缓存,下次打开瞬间渲染缓存再后台静默刷新
+  late final WorkspaceTreeStore _store = WorkspaceTreeStore(c);
 
-  /// 缓存按服务端隔离:换 serverUrl 后旧数据作废
-  String get _apiIdent => c.api!.s.serverUrl;
-
-  _TreeCache get _c => _cache ??= _TreeCache(apiIdent: _apiIdent);
-
-  String get _home => _c.home;
-  set _home(String v) => _c.home = v;
-  List<WorkspaceInfo> get _items => _c.items;
-  set _items(List<WorkspaceInfo> v) => _c.items = v;
-  List<String> get _pins => _c.pins;
-  set _pins(List<String> v) => _c.pins = v;
-  Set<String> get _expanded => _c.expanded;
-  // cwd → 子会话列表(已加载);临时目录也走这张表,key 固定为 tempCwd
-  Map<String, List<SessionInfo>> get _sessions => _c.sessions;
-  Map<String, String> get _wsErr => _c.wsErr;
-
-  bool _refreshing = false;
-  bool _loading = true;
-  String? _error;
-  List<WorkspaceInfo> _ordered = [];
-  final Set<String> _loadingWs = {}; // 最新一次在途的 cwd;配合 _sessionsGate 只在最新完成时摘除
-  final LoadGate _reloadGate = LoadGate(); // 工作区列表 GET 的代际:过期响应晚到不落状态
-  final LoadGateMap _sessionsGate = LoadGateMap(); // 按 cwd 分流的子列表代际
+  /// part 里短写
+  WorkspaceTreeStore get store => _store;
 
   String get _cur => c.cwdPath;
-  static bool _isTemp(String cwd) => cwd == ChatController.tempCwd;
-
-  /// extension 里的方法经这里刷 UI(setState 是 @protected,extension 不算子类)
-  void _refresh(VoidCallback fn) => setState(fn);
-
-  /// 临时会话伪工作区节点(列表里排在最后;当前是临时会话时排最前)
-  WorkspaceInfo get _tempWs {
-    final list = _sessions[ChatController.tempCwd] ?? const <SessionInfo>[];
-    return WorkspaceInfo(
-      cwd: ChatController.tempCwd,
-      name: '临时会话',
-      parent: '/tmp',
-      sessionCount: list.length,
-      running: list.where((s) => s.running).length,
-    );
-  }
 
   @override
   void initState() {
     super.initState();
-    // 换了服务端连接:旧缓存作废,退回骨架屏冷加载
-    if (_cache != null && _cache!.apiIdent != _apiIdent) _cache = null;
-    _loading = !_hasCache;
-    if (_hasCache) _rerank(); // 缓存直接可用,先摆好列表再静默刷新
-    _reload(silent: _hasCache);
-    _loadTemp();
-    if (_hasCache) {
-      // 展开着的子列表后台重拉:打开瞬间是缓存,稍后自动变新
-      for (final cwd in _expanded.toList()) {
-        if (!_isTemp(cwd)) _loadSessions(cwd, force: true);
-      }
-    }
+    _store.bootstrap(); // 冷启动骨架屏直载;热启动先摆缓存再静默刷新
   }
-
-  static List<String> _strs(Map r, String k) =>
-      ((r[k] as List?) ?? const []).cast<String>();
 
   // ---------------- 布局 ----------------
 
@@ -142,19 +87,22 @@ class _TreeSheetState extends State<_TreeSheet> {
     final sheetH = math.max(220.0, math.min(h * 0.82, h - kToolbarHeight));
     return SizedBox(
       height: sheetH,
-      child: Column(
-        children: [
-          _header(context),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: T.durBase,
-              switchInCurve: T.curve,
-              switchOutCurve: T.curve,
-              child: _body(context),
+      child: ListenableBuilder(
+        listenable: _store,
+        builder: (context, _) => Column(
+          children: [
+            _header(context),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: T.durBase,
+                switchInCurve: T.curve,
+                switchOutCurve: T.curve,
+                child: _body(context),
+              ),
             ),
-          ),
-          _footer(context),
-        ],
+            _footer(context),
+          ],
+        ),
       ),
     );
   }

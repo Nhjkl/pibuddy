@@ -21,13 +21,13 @@ extension _TreeRows on _TreeSheetState {
   }
 
   List<Widget> _wsNodes(WorkspaceInfo w) {
-    final open = _expanded.contains(w.cwd);
-    final list = _sessions[w.cwd];
+    final open = store.expanded.contains(w.cwd);
+    final list = store.sessions[w.cwd];
     final nodes = <Widget>[_wsRow(w, open)];
     if (!open) return nodes;
     nodes.add(const SizedBox(height: _kChildGap));
     if (list == null) {
-      nodes.add(_wsErr.containsKey(w.cwd) ? _errRow(w) : _loadingRow(w));
+      nodes.add(store.wsErr.containsKey(w.cwd) ? _errRow(w) : _loadingRow(w));
     } else if (list.isEmpty) {
       nodes.add(_emptyRow(w));
     } else {
@@ -42,9 +42,9 @@ extension _TreeRows on _TreeSheetState {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final cur = w.cwd == _cur;
-    final temp = _TreeSheetState._isTemp(w.cwd);
-    final pinned = _pins.contains(w.cwd);
-    final count = _sessions[w.cwd]?.length ?? w.sessionCount;
+    final temp = WorkspaceTreeStore.isTemp(w.cwd);
+    final pinned = store.pins.contains(w.cwd);
+    final count = store.sessions[w.cwd]?.length ?? w.sessionCount;
     final muted = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
     final radius = BorderRadius.circular(T.rCard);
     return Material(
@@ -109,7 +109,7 @@ extension _TreeRows on _TreeSheetState {
                         ],
                         Expanded(
                           child: Text(
-                            '${shortHome(w.cwd, _home)}'
+                            '${shortHome(w.cwd, store.home)}'
                             '${count == 0 ? ' · 还没有会话' : ' · $count 个会话'}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -219,12 +219,13 @@ extension _TreeRows on _TreeSheetState {
       child: InkWell(
         borderRadius: BorderRadius.circular(T.rInner),
         onTap: () {
-          _refresh(() => _wsErr.remove(w.cwd));
-          // 临时节点两路合并走 _loadTemp,普通工作区才走 _loadSessions
-          if (_TreeSheetState._isTemp(w.cwd)) {
-            _loadTemp();
+          store.wsErr.remove(w.cwd);
+          store.notify();
+          // 临时节点两路合并走 loadTemp,普通工作区才走 loadSessions
+          if (WorkspaceTreeStore.isTemp(w.cwd)) {
+            store.loadTemp();
           } else {
-            _loadSessions(w.cwd);
+            store.loadSessions(w.cwd);
           }
         },
         child: Padding(
@@ -257,7 +258,7 @@ extension _TreeRows on _TreeSheetState {
               Icon(Icons.add_rounded, size: 16, color: cs.onSurfaceVariant),
               const SizedBox(width: 8),
               Text(
-                _TreeSheetState._isTemp(w.cwd)
+                WorkspaceTreeStore.isTemp(w.cwd)
                     ? '还没有临时会话 · 点此新建'
                     : '还没有会话 · 切换过去开始新对话',
                 style: TextStyle(
