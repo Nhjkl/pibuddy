@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>PiBuddy v1.2.172 · 代码洁癖 review 32 步优化 · 总结报告</title>
+<style>
+  :root{
+    --bg:#0D111C; --surface:#151C2E; --surface2:#1B2336; --line:#273049;
+    --text:#E6EDF7; --muted:#8A98B8; --dim:#5F6C8A;
+    --brand:#52B8E8; --green:#6FD5A0; --amber:#F2C879; --red:#F08C8C; --violet:#B3A3F3;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;padding:0 14px calc(32px + env(safe-area-inset-bottom))}
+  .wrap{max-width:760px;margin:0 auto}
+  header{padding:28px 0 14px;border-bottom:1px solid var(--line)}
+  .eyebrow{color:var(--brand);font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+  h1{font-size:24px;line-height:1.3;margin:6px 0 8px;font-weight:700}
+  h1 small{display:block;color:var(--muted);font-size:14px;font-weight:400;margin-top:4px}
+  .meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px}
+  .meta b{color:var(--text);font-weight:600}
+  h2{font-size:18px;margin:30px 0 10px;padding-left:10px;border-left:3px solid var(--brand);line-height:1.3}
+  h3{font-size:15px;margin:18px 0 6px;color:var(--text)}
+  p{margin:8px 0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:10px 0}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:14px 0}
+  @media(min-width:640px){.grid{grid-template-columns:repeat(3,1fr)}}
+  .kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .kpi .v{font-size:24px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+  .kpi .v.brand{color:var(--brand)} .kpi .v.green{color:var(--green)} .kpi .v.amber{color:var(--amber)} .kpi .v.violet{color:var(--violet)}
+  .kpi .l{color:var(--muted);font-size:12px;margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;letter-spacing:.04em}
+  td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .up{color:var(--green)} .down{color:var(--red)} .same{color:var(--muted)}
+  .phase{border-left:3px solid var(--line);padding-left:14px;margin:14px 0}
+  .phase.p0{border-color:var(--dim)} .phase.p1{border-color:var(--red)} .phase.p2{border-color:var(--amber)} .phase.p3{border-color:var(--brand)}
+  .phase h3{margin:0 0 4px;color:var(--text);font-size:15px}
+  .phase .sub{color:var(--muted);font-size:13px;margin:0 0 8px}
+  .steps{list-style:none;padding:0;margin:0}
+  .steps li{padding:7px 0;border-top:1px dashed var(--line);font-size:14px}
+  .steps li:first-child{border-top:0}
+  .steps .id{display:inline-block;min-width:38px;color:var(--brand);font-family:var(--mono);font-size:12px;font-weight:700}
+  .steps .h{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-left:6px;vertical-align:middle;white-space:nowrap}
+  .tag.fix{color:var(--red);border-color:rgba(240,140,140,.4)} .tag.rf{color:var(--amber);border-color:rgba(242,200,121,.4)} .tag.perf{color:var(--violet);border-color:rgba(179,163,243,.4)} .tag.test{color:var(--green);border-color:rgba(111,213,160,.4)} .tag.srv{color:var(--brand);border-color:rgba(82,184,232,.4)}
+  ul.tight{padding-left:18px;margin:6px 0} ul.tight li{margin:4px 0}
+  code{font-family:var(--mono);font-size:12.5px;background:var(--surface2);padding:1px 5px;border-radius:5px}
+  .ok{color:var(--green);font-weight:600} .warn{color:var(--amber);font-weight:600} .info{color:var(--brand);font-weight:600}
+  .note{font-size:13px;color:var(--muted)}
+  .link{color:var(--brand);text-decoration:none;word-break:break-all}
+  .link:hover{text-decoration:underline}
+  .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:var(--surface2);border:1px solid var(--line);font-size:12px;color:var(--muted);margin:2px 4px 2px 0}
+  footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">PiBuddy · 发布报告</div>
+  <h1>代码洁癖 review → 32 步小步优化
+    <small>Flutter 客户端 + Node 服务端 · 2026-12-18 · 发布为 <b>v1.2.172</b></small>
+  </h1>
+  <div class="meta">
+    <span>时间 <b>09:39 → 16:50</b>(约 7 小时)</span>
+    <span><b>39</b> 个 commit</span>
+    <span><b>208</b> 个文件</span>
+    <span><b class="up">+10 072</b> / <b class="down">−5 901</b> 行</span>
+  </div>
+</header>
+
+<div class="grid">
+  <div class="kpi"><div class="v green">349 → 436</div><div class="l">客户端测试用例(+87)</div></div>
+  <div class="kpi"><div class="v green">125 → 130</div><div class="l">服务端测试用例(+5)</div></div>
+  <div class="kpi"><div class="v brand">0 / 0</div><div class="l">analyze error / warning(前后一致)</div></div>
+  <div class="kpi"><div class="v amber">57 → 0</div><div class="l">未格式化的 dart 文件(release.sh 加门禁)</div></div>
+  <div class="kpi"><div class="v violet">577 → 0</div><div class="l">测试遗留的 /tmp 临时目录</div></div>
+  <div class="kpi"><div class="v">847</div><div class="l">lib 内最大文件行数(硬界 1000)</div></div>
+</div>
+
+<h2>做了什么</h2>
+<p>以「有代码洁癖的架构师」视角对 <code>app/lib</code>(约 2.4 万行)与 <code>server/*.mjs</code>(约 3.6 千行)做了一轮完整 review,把发现整理成 32 步,每步独立 commit、独立验证、独立可回滚;服务端改动一律在另一端口起临时实例验证,从未触碰运行中的 8788 服务(本项目自托举,AI 会话就跑在那个进程里)。网络安全类问题按约定未纳入本轮。</p>
+
+<h2>修掉的 bug(用户可感知)</h2>
+<div class="card">
+<ul class="tight">
+  <li><b>决策卡(ask_user)失败后卡死</b> → 可重试;待发图 ✕ 热区从 32 撑到 44。</li>
+  <li><b>流式期间顶栏「正在…」不更新</b> → 标题行自订阅,实时跟随流式标题。</li>
+  <li><b>折叠条运行中「呼吸 + 计数 +1」错乱</b> → run 分组与等待判定收成纯函数 <code>run_groups.dart</code>,两处分块规则统一。</li>
+  <li><b>临时会话列表拉取失败被吞成空列表</b> → 显示错误态、可重试。</li>
+  <li><b>历史快照里一条坏消息导致整段拉不到、反复重拉</b> → 单条跳过并计数。</li>
+  <li><b>列表 loader 旧响应晚到覆盖新状态</b> → 请求代际守卫 <code>LoadGate</code>,POST 结果作废在途 GET。</li>
+  <li><b>插话(steer)交付按全文比对</b> → 服务端 <code>steer_delivery.mjs</code>:帧带 <code>#pibuddy-steer:&lt;id&gt;</code>,按 id 命中,历史回标 id 优先。</li>
+  <li><b>三个单行 bug</b>:目录拼接正则边界、引用截断标记 <code>&gt;=</code> 边界、web SSE 的 token 未做 URL 编码。</li>
+  <li><b>服务端健壮性</b>:<code>gSend</code> 单个客户端异常不再拖垮广播;<code>readBody</code> 按字节限而非字符估;SSE lite 订阅标志只在 openSse 设置。</li>
+  <li><b>静默 catch 治理</b>:约 60 处空 catch 逐个判定——可预期探测补注释说明为何可吞,不可预期的 I/O 失败写 <code>ErrorLog</code> / <code>console.warn</code>,不再无声丢数据。</li>
+</ul>
+</div>
+
+<h2>32 步全览</h2>
+
+<div class="phase p0">
+  <h3>阶段 0 · 基线与门禁</h3>
+  <p class="sub">先让「干净」有定义,再动手。</p>
+  <ul class="steps">
+    <li><span class="id">S1</span>全库 <code>dart format</code>(57 文件)+ release.sh 加格式门禁;4 处单行 if 补花括号 <span class="h">95b0241</span></li>
+    <li><span class="id">S2</span>服务端 contract 形状测试进 <code>npm test</code>,默认自起临时实例,不依赖生产服务 <span class="h">02f31d0</span><span class="tag test">test</span><span class="tag srv">server</span></li>
+  </ul>
+</div>
+
+<div class="phase p1">
+  <h3>阶段 1 · 修 bug</h3>
+  <p class="sub">review 报告里的每个行为错误,一步一个,带回归测试。</p>
+  <ul class="steps">
+    <li><span class="id">S3</span>三个单行 bug:joinDir 路径拼接 / quotes 截断边界 / web SSE token 编码 <span class="h">585dc8e</span><span class="tag fix">fix</span></li>
+    <li><span class="id">S4</span>临时会话拉取失败不再吞成空列表(<code>_wsErr</code> 可重试)<span class="h">ce7e282</span><span class="tag fix">fix</span></li>
+    <li><span class="id">S5</span>历史快照单条坏消息跳过 + 计数 <span class="h">3d92a73</span><span class="tag fix">fix</span></li>
+    <li><span class="id">S6</span>决策卡失败可重试(<code>answerUi/cancelUi</code> 返回 bool)+ 待发图 ✕ 热区 44 <span class="h">004e816</span><span class="tag fix">fix</span></li>
+    <li><span class="id">S7</span>子代理管理页「项目 · 只读」组做成真只读(对齐 skill 页)<span class="h">eecf811</span><span class="tag fix">fix</span></li>
+    <li><span class="id">S8</span>顶栏「正在…」行用 ListenableBuilder 跟随流式标题 <span class="h">8950049</span><span class="tag fix">fix</span></li>
+  </ul>
+</div>
+
+<div class="phase p2">
+  <h3>阶段 2 · 去重与收口</h3>
+  <p class="sub">同一件事只写一处。</p>
+  <ul class="steps">
+    <li><span class="id">S9</span><code>run_groups.dart</code> 纯函数收 transcript_view 与 run_sheet 两处分块规则 <span class="h">a26f460</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S10</span><code>util.clip / stripUploadPrefix</code> 收 10 处 substring 截断与上传前缀正则(按字素簇切)<span class="h">9828252</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S11</span><code>CircleIconButton</code> / <code>_StatusTrailing</code> / <code>_foldTextRow</code>;<code>ChipStrip</code> / <code>PendingChip</code> <span class="h">d7ebead · dfd6740</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S12</span><code>manage_common.dart</code>(describeApiError / trustProject / ScopeBar / TrustHint / CatalogErrorBox / ManageEmpty / Badge)+ <code>SkillInfo.isProject</code> 统一项目口径 <span class="h">06d8ecb</span><span class="tag rf">refactor</span></li>
+  </ul>
+</div>
+
+<div class="phase p3">
+  <h3>阶段 3 · 架构整理</h3>
+  <p class="sub">把「上帝对象」拆成有边界的模块,保持 ChangeNotifier + 构造直传的既有模式,无新框架、无新依赖。</p>
+  <ul class="steps">
+    <li><span class="id">S13</span>服务端插话交付收口 <code>steer_delivery.mjs</code>,frame 带 id 按命中判定,主/子代理共用账本 <span class="h">0b2504c</span><span class="tag srv">server</span></li>
+    <li><span class="id">S14</span><code>LoadGate / LoadGateMap</code> 请求代际守卫 + <code>ChatController.resumeSession</code> <span class="h">5837ce7</span><span class="tag fix">fix</span></li>
+    <li><span class="id">S15</span><code>SessionInfo.fromMap(cwdFallback:)</code> 真正传参,删下游两处三元兜底 <span class="h">3e85045</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S16</span>删死代码净 −157 行 <span class="h">c9d37d1</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S17</span>24 处「变更史」注释改写为当前约束 <span class="h">d9085a1</span><span class="tag rf">docs</span></li>
+    <li><span class="id">S18</span>外观偏好收口 <code>Prefs</code> 单例,删 <code>appThemeMode/appColorTheme</code> 全局与设置页本地副本 <span class="h">0605592</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S19</span>滚动锚点 <code>ScrollPinState</code> 与决策卡状态 <code>AskCardUiState</code> 从 ChatController 剥离 <span class="h">5921442 · 1da14e7</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S20</span>工作区树数据/加载态进 <code>WorkspaceTreeStore</code>,弹层 State 只剩 UI <span class="h">2fa0170</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S21</span><code>ServerProfile</code> 不可变 copyWith/==,<code>ServerRegistry</code> 收 profiles/activeId,删双键与 <code>Store.containsKey</code> <span class="h">bc25d83</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S22</span><code>Api(serverUrl, token)</code> 显式凭据不再快照 Settings;ChatController 只依赖 widgets <span class="h">282808c</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S23</span>settings「假库」拆真库:7 个页面独立编译,共用布局 helper 收口 <code>settings_atoms.dart</code> <span class="h">dea583c</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S24</span>三处超长 build 拆分;ChildDetail / MemoMarkdown / timeline 骨架脱离 bubbles 假库 <span class="h">1cfbb4b</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S25</span>SSE 事件 sealed <code>SseEvent</code> 类型化;thinking 等级事件拆为 <code>think_level</code>(兼容旧名)<span class="h">010b6c0</span><span class="tag srv">server</span></li>
+    <li><span class="id">S26</span>手写 SnackBar 统一 <code>util.toast</code>,AppNotice 带 error 标记 <span class="h">34fe97b</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S27</span>perf:代码块高亮/截断 build 级缓存、AskStep 解析缓存、时间线行加内容 key <span class="h">ffbae87</span><span class="tag perf">perf</span></li>
+    <li><span class="id">S28</span>tokens 收口:裸字号/圆角/等宽数字走 <code>T.*</code>,Palette 假渐变改单色并删 ShaderMask <span class="h">a755fb2 · 790ce95</span><span class="tag rf">refactor</span></li>
+    <li><span class="id">S29</span>客户端/服务端魔数常量化;readBody 按字节限;gSend 单客户端容错 <span class="h">ff56f0c</span><span class="tag srv">server</span></li>
+    <li><span class="id">S30</span>静默 catch 治理:可预期探测补注释,不可预期 I/O 失败记日志 <span class="h">0b4a72b</span><span class="tag srv">server</span></li>
+    <li><span class="id">S31</span>测试体系整理:<code>resetTestEnv / startFakeServer</code> 收口、等条件不等时间、新增 notice_ledger_test;服务端 <code>tmpDir(t)</code> 自动清理,/tmp 零遗留 <span class="h">13c4c2b · 4bf69e2</span><span class="tag test">test</span></li>
+    <li><span class="id">S32</span>文件归位:FileCard 进 bubbles 库,gradientChipShell 进 chip_strip,file_chip → file_icon,dialogs / models 拆 part <span class="h">63d072c</span><span class="tag rf">refactor</span></li>
+  </ul>
+</div>
+
+<h2>前后对比</h2>
+<table>
+  <thead><tr><th>指标</th><th>review 前</th><th>发布时</th><th></th></tr></thead>
+  <tbody>
+    <tr><td><code>flutter test</code></td><td class="n">349</td><td class="n">436</td><td class="up">+87</td></tr>
+    <tr><td><code>npm test</code>(服务端)</td><td class="n">125</td><td class="n">130</td><td class="up">+5</td></tr>
+    <tr><td><code>flutter analyze</code> error / warning</td><td class="n">0 / 0</td><td class="n">0 / 0</td><td class="same">持平</td></tr>
+    <tr><td>analyze info</td><td class="n">76</td><td class="n">96</td><td class="note">全是 material_ui 弃用提示 + 1 条 fake_async dev 依赖提示</td></tr>
+    <tr><td>未格式化 dart 文件</td><td class="n">57</td><td class="n">0</td><td class="up">门禁化</td></tr>
+    <tr><td>测试遗留 /tmp 目录</td><td class="n">577</td><td class="n">0</td><td class="up">自动清理</td></tr>
+    <tr><td><code>app/lib</code></td><td class="n">90 文件 · 23.9k 行</td><td class="n">108 文件 · 25.2k 行</td><td class="note">拆 part / 新增 store,单文件最大 847 行</td></tr>
+    <tr><td><code>server/*.mjs</code></td><td class="n">21 文件 · 3.6k 行</td><td class="n">21 文件 · 3.8k 行</td><td class="note">新增 steer_delivery.mjs</td></tr>
+    <tr><td>ChatController 职责</td><td>命令 + 事件 + 滚动锚点 + 决策卡态 + 树加载 + 服务器配置</td><td>命令 + 事件门面;其余各自成 ChangeNotifier</td><td class="up">收口</td></tr>
+  </tbody>
+</table>
+
+<h2>从注释里搬出来的设计决策(已留档 PROJECT_MEMORY)</h2>
+<div class="card">
+  <span class="pill">strip-loop 方案 b:折叠条 chips + paint 层胶囊</span>
+  <span class="pill">strip-locate 方案 B:chips 可点筛选</span>
+  <span class="pill">strip-spacing 横 6 竖 8</span>
+  <span class="pill">工作区树「紧凑」边距 12 / 间距 4 / 缩进 40</span>
+  <span class="pill">输入底栏浮动菜单右对齐竖排、热区 44</span>
+  <span class="pill">createTtlCache 五处 TTL 样板收敛</span>
+  <span class="pill">readSessionTail 64KB 尾窗读</span>
+  <span class="pill">代码块高亮 re_highlight + a11y-dark/light</span>
+  <span class="pill">Android 提醒全走原生 AskNotifier,不引入 flutter_local_notifications</span>
+</div>
+
+<h2>发布与回滚</h2>
+<div class="card">
+  <p><span class="info">双栈验收</span> — 项目自托举(这条 AI 会话就跑在 8788 服务进程里),所以验收期 8788 与老 APK 原样不动,新服务端另起 <code>8799</code>、候选 web/APK 走静态 <code>8791</code>,候选 APK 不进 <code>server/dl/</code>(否则老 app 会提前收到更新提示)。</p>
+  <p><span class="ok">正式发布</span> — 候选 API 冒烟 6 个接口全 200 → APK 拷入 <code>server/dl/</code>(8788 立即对外报 latest 1.2.172)→ 关候选栈 → <code>systemd-run --on-active</code> 延时 25 秒重启 8788(让收尾消息先送达)。</p>
+  <p><span class="warn">回滚</span> — 什么都不做就是老状态:<code>server/dl/PiBuddy-v1.2.171.apk</code> 仍在,代码 <code>git checkout 95b0241~1</code> 即 review 之前;39 个 commit 每步独立,可任意 <code>git revert</code> 单步。</p>
+</div>
+
+<h2>明确没做的</h2>
+<ul class="tight">
+  <li>旧服务端字段容错层(models / skill_info / agent_info / notice_ledger、settings 旧键迁移)——你选「保留不动」。</li>
+  <li>网络安全类问题——按约定不纳入本轮。</li>
+  <li>工作区树 <code>ListView(children)</code> → <code>builder</code> 懒加载:量小、价值低,未做。</li>
+  <li>fake_async <code>depend_on_referenced_packages</code> info:需改 pubspec dev_dependencies,未动。</li>
+  <li><code>settings_sections.dart</code>(847 行)/ <code>child_detail.dart</code>(834 行)在 1000 行硬界内,未再拆。</li>
+  <li><code>server/test/steer_test.mjs:309</code> 一处空 catch 属测试代码,未动。</li>
+</ul>
+
+<footer>
+  PiBuddy · v1.2.172 · 报告生成于 2026-12-18 16:5x · 详细记录见仓库 PROJECT_MEMORY.md「近期已交付」首条
+</footer>
+</div>
+</body>
+</html>
