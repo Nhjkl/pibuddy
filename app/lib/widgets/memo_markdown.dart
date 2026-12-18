@@ -18,11 +18,16 @@ class MemoMarkdown extends StatefulWidget {
   final String data;
   final MarkdownStyleSheet sheet;
   final void Function(String? href)? onTapLink;
+
+  /// 自定义元素 builder;null = 默认挂 CodeBlockBuilder(pre 块变成代码块组件)。
+  /// 要 flutter_markdown 默认的裸渲染(如详情页结果区)传 const {}
+  final Map<String, MarkdownElementBuilder>? builders;
   const MemoMarkdown({
     super.key,
     required this.data,
     required this.sheet,
     this.onTapLink,
+    this.builders,
   });
 
   @override
@@ -58,7 +63,7 @@ class MemoMarkdownState extends State<MemoMarkdown> {
           // (复制全文 / 重新生成)。需要选词复制的场景用菜单里的“复制全文”。
           selectable: false,
           onTapLink: (_, href, _) => widget.onTapLink?.call(href),
-          builders: {'pre': CodeBlockBuilder()},
+          builders: widget.builders ?? {'pre': CodeBlockBuilder()},
           styleSheet: widget.sheet,
         ),
       );

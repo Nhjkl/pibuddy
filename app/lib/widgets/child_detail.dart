@@ -6,7 +6,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../api.dart';
 import '../chat_controller.dart';
@@ -384,12 +383,12 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
               color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: MarkdownBody(
+            child: MemoMarkdown(
               data: result,
               // 底样走 mdSheet:链接/列表/引用/代码块与主聊天同源,主题色显式
               // 落在 span 上,切主题动画期间不烘中间态色;h1/h2 维持本页层级,
               // h3 用 fromTheme 默认(与本区原有层级一致)
-              styleSheet: mdSheet(context, cs, fontSize: T.fsRead, codeSize: 12)
+              sheet: mdSheet(context, cs, fontSize: T.fsRead, codeSize: 12)
                   .copyWith(
                     h1: TextStyle(
                       fontSize: T.fsBody,
@@ -404,6 +403,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
                       color: cs.onSurface,
                     ),
                   ),
+              // 结果区是裸 markdown 渲染(无 pre 代码块组件);轮询期间 data
+              // 不变时由 MemoMarkdown 复用同一 MarkdownBody,不再每 2s 重解析
+              builders: const {},
             ),
           )
         else
@@ -437,10 +439,13 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     ) {
       if ((events[i]['kind'] ?? '') == 'user') waitingSteers.add(i);
     }
-    final rows = <(Widget, Widget)>[];
+    // 行三元组 = (来源标识, 节点, 内容):轮询重建时事件列表只追加,
+    // 按来源标识给行加 key,列表位置上的内容换了 State 才跟着重建
+    // (不按 key 会按下标复用,新内容被塞进旧行的 CodeBlockView/RemoteImage)
+    final rows = <(Object, Widget, Widget)>[];
     for (var i = 0; i < events.length; i++) {
       final row = _eventRow(events[i], i, cs, p, waitingSteers);
-      if (row != null) rows.add(row);
+      if (row != null) rows.add((('evt', i), row.$1, row.$2));
     }
     final running = status == 'running';
     if (!running && rows.isEmpty) return const SizedBox.shrink();
@@ -519,19 +524,25 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
   /// 过程时间轴面板:行已由 _processSection 按可渲染事件收集,运行中末尾
   /// 追加"在跑"行。与主聊天同款骨架(tlPanel/tlRow,见 timeline_skeleton.dart)
   Widget _processTimeline(
-    List<(Widget, Widget)> rows,
+    List<(Object, Widget, Widget)> rows,
     bool running,
     ColorScheme cs,
     Palette p,
   ) {
-    if (running) rows.add(_runningRow(cs, p));
+    if (running) {
+      final rr = _runningRow(cs, p);
+      rows.add(('running', rr.$1, rr.$2));
+    }
     return tlPanel(
       context,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < rows.length; i++)
-            tlRow(context, rows[i].$1, rows[i].$2, last: i == rows.length - 1),
+          for (final (ri, r) in rows.indexed)
+            KeyedSubtree(
+              key: ValueKey(r.$1),
+              child: tlRow(context, r.$2, r.$3, last: ri == rows.length - 1),
+            ),
         ],
       ),
     );

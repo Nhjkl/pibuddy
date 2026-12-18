@@ -105,6 +105,11 @@ TextSpan? _highlightCodeSpan(
   }
 }
 
+/// codeSpan 全量解析次数(测试用):code_block 的 build 级高亮缓存
+/// 用它钉住「复制态切换等 rebuild 不重跑语法解析」
+@visibleForTesting
+int codeSpanCalls = 0;
+
 /// 便捷入口:按 Brightness 选主题;失败回退纯 TextSpan(颜色交给调用方的 style)
 TextSpan codeSpan(
   BuildContext context,
@@ -112,6 +117,7 @@ TextSpan codeSpan(
   String? language, {
   required TextStyle base,
 }) {
+  codeSpanCalls++;
   final dark = Theme.of(context).brightness == Brightness.dark;
   return _highlightCodeSpan(code, language, base: base, dark: dark) ??
       TextSpan(text: code, style: base);

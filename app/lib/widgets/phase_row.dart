@@ -26,9 +26,22 @@ class AskStep {
   });
   bool get pending => !cancelled && answer == null;
 
+  /// Expando 值包装:Expando 存不了 null,解析不成也记一条(坏 preview 每帧不再重试)
+  static final _askCache = Expando<_AskBox>();
+
   /// 非 ask_user 返回 null,调用方回退普通工具行
   static AskStep? of(ToolItem t) {
     if (t.name != 'ask_user') return null;
+    // 流式期间每个 delta 都重跑 _timeline,本方法每帧对同一 ToolItem 重入;
+    // jsonDecode(preview) 不便宜,按实例身份缓存解析结果(随 ToolItem 回收)
+    final box = _askCache[t];
+    if (box != null && box.matches(t)) return box.step;
+    final step = _parse(t);
+    _askCache[t] = _AskBox(t, step);
+    return step;
+  }
+
+  static AskStep _parse(ToolItem t) {
     var question = t.title.isNotEmpty ? t.title : '决策询问';
     var options = const <String>[];
     String? hint;
@@ -107,6 +120,25 @@ class AskStep {
       cancelled: true,
     );
   }
+}
+
+/// 解析缓存值:ToolItem 原地复用、字段被后续事件改写(preview 首次即定,
+/// title 补名、running/result 收尾翻转),记下解析时的输入做校验,
+/// 任一变化即重解析——缓存只对输入未变的调用生效
+class _AskBox {
+  final String preview, title, result;
+  final bool running;
+  final AskStep? step; // null = 「解析结果为空」也缓存(Expando 直存不了 null)
+  _AskBox(ToolItem t, this.step)
+    : preview = t.preview,
+      title = t.title,
+      running = t.running,
+      result = t.result;
+  bool matches(ToolItem t) =>
+      preview == t.preview &&
+      title == t.title &&
+      running == t.running &&
+      result == t.result;
 }
 
 /// 决策步骤选项胶囊态:挂起=线框原色(推荐项线框高亮无勾);已答未选/取消=灰化;选中=浅底+勾

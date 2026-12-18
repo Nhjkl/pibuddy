@@ -408,10 +408,20 @@ extension on _TranscriptViewState {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     // 行记录带类别集合:一行可属多类(tool/child/fail/img 重叠),按集合包含判断;
-    // skip = 非筛选视图不铺的行(答案气泡正在展示的那轮),筛选视图保留
+    // skip = 非筛选视图不铺的行(答案气泡正在展示的那轮),筛选视图保留;
+    // key = 行来源标识(来源类型 + 轮/条目序号):切换筛选时同一列表位置会
+    // 换成另一轮/另一类的行,行内 CodeBlockView/RemoteImage/MemoMarkdown 的
+    // State 按下标复用会错配上别的内容的展开态,按 key 钉住,内容换 State 重建
     final rows =
         <
-          ({Widget node, Widget content, Set<String> cats, int turn, bool skip})
+          ({
+            Object key,
+            Widget node,
+            Widget content,
+            Set<String> cats,
+            int turn,
+            bool skip,
+          })
         >[];
     // 插话的回答归属:每条插话认领 run 中第一条 index >= at 且有字的轮,
     // 已认领的轮让给下一条插话;被认领轮的文本行改用「插话的回答」样式
@@ -427,10 +437,11 @@ extension on _TranscriptViewState {
       final turnTag = filter == null ? null : _turnTag(context, ti);
       // 插话行进 rows(类别 'steer'):铺在它之后第一条轮(at == ti)的过程行
       // 之前,✋ 筛选才筛得出;非筛选视图顺序不变
-      for (final (at, sm) in steers) {
+      for (final (si, (at, sm)) in steers.indexed) {
         if (at != ti) continue;
         final (sn, sc) = _steerRow(context, sm);
         rows.add((
+          key: ('steer', si),
           node: sn,
           content: sc,
           cats: const {'steer'},
@@ -440,6 +451,7 @@ extension on _TranscriptViewState {
       }
       if (m.thinking.isNotEmpty) {
         rows.add((
+          key: ('think', ti),
           node: tlNode(Icons.psychology_alt, p.thinking),
           content: _tlThinking(context, m, tag: turnTag),
           cats: {'think'},
@@ -447,10 +459,11 @@ extension on _TranscriptViewState {
           skip: false,
         ));
       }
-      for (final t in m.tools) {
+      for (final (tj, t) in m.tools.indexed) {
         final ask = AskStep.of(t);
         if (ask != null) {
           rows.add((
+            key: ('tool', ti, tj),
             node: tlNode(Icons.alt_route, t.isError ? cs.error : cs.primary),
             content: _tlAsk(context, t, ask, tag: turnTag),
             cats: {'ask'},
@@ -465,6 +478,7 @@ extension on _TranscriptViewState {
           if (t.isError) cats.add('fail');
           if (t.imgs > 0) cats.add('img');
           rows.add((
+            key: ('tool', ti, tj),
             node: t.children.isNotEmpty
                 ? tlNode(Icons.groups, p.violet)
                 : tlNode(toolIcon(label), t.isError ? cs.error : p.warn),
@@ -481,6 +495,7 @@ extension on _TranscriptViewState {
       if (m.text.isNotEmpty) {
         final steerAnswer = steerAnswers.contains(ti);
         rows.add((
+          key: ('reply', ti),
           node: steerAnswer
               ? tlNode(Icons.front_hand_outlined, cs.primary)
               : tlNode(Icons.chat_bubble_outline, cs.onSurfaceVariant),
@@ -495,10 +510,11 @@ extension on _TranscriptViewState {
       }
     }
     // 尚无后续轮的插话(at == turns.length):铺在时间轴末尾
-    for (final (at, sm) in steers) {
+    for (final (si, (at, sm)) in steers.indexed) {
       if (at < turns.length) continue;
       final (sn, sc) = _steerRow(context, sm);
       rows.add((
+        key: ('steer', si),
         node: sn,
         content: sc,
         cats: const {'steer'},
@@ -527,13 +543,10 @@ extension on _TranscriptViewState {
                 kept[i],
           ];
     // rows 已按「轮内插话铺在其轮的过程行之前」排好,直接按 shown 输出
-    final rendered = <(Widget, Widget)>[
-      for (final r in shown) (r.node, r.content),
-    ];
     onShown?.call(shown.length);
     // 非筛选视图没内容:整块隐藏;筛选模式仍渲染(筛选条 + 空态),点 chip
     // 展开不能是一块空白、没有「显示全部」的出口
-    if (rendered.isEmpty && filter == null) return const SizedBox.shrink();
+    if (shown.isEmpty && filter == null) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.centerLeft,
       child: tlPanel(
@@ -560,12 +573,15 @@ extension on _TranscriptViewState {
                   ),
                 ),
               ),
-            for (var i = 0; i < rendered.length; i++)
-              tlRow(
-                context,
-                rendered[i].$1,
-                rendered[i].$2,
-                last: i == rendered.length - 1,
+            for (final (ri, r) in shown.indexed)
+              KeyedSubtree(
+                key: ValueKey(r.key),
+                child: tlRow(
+                  context,
+                  r.node,
+                  r.content,
+                  last: ri == shown.length - 1,
+                ),
               ),
           ],
         ),

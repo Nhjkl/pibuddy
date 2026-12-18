@@ -76,6 +76,15 @@ class _CodeBlockViewState extends State<CodeBlockView> {
   Timer? _reset;
   ScrollController? _vScroll;
 
+  // 高亮缓存:复制按钮两次 setState(勾号出现/消失)会整树重跑 build,
+  // 截断计算和 codeSpan 的全量语法解析都跟着白做;key 覆盖全部输入,不变即复用。
+  // 实例字段而非全局 Map:缓存随 State 销毁释放,不跨主题串色
+  Object? _cacheKey;
+  TextSpan? _cacheSpan;
+  String? _cacheShown;
+  bool? _cacheTruncated;
+  int? _cacheOmitted;
+
   @override
   void initState() {
     super.initState();
@@ -116,30 +125,62 @@ class _CodeBlockViewState extends State<CodeBlockView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    // 省略策略:先按行数截(多行日志的行高才是占屏大头),再按字数截(长单行);
-    // 全屏与复制始终用完整 code
-    var shown = widget.code;
-    if (widget.inlineLines != null || widget.inlineChars != null) {
-      final lines = widget.code.split('\n');
-      var cut = false;
-      if (widget.inlineLines != null && lines.length > widget.inlineLines!) {
-        lines.removeRange(widget.inlineLines!, lines.length);
-        cut = true;
+    // key = 高亮与截断的全部输入;codeSpan 从 context 只取亮度(主题色表按亮度选),
+    // 文本色取 widget.color ?? onSurface;字号/行高来自 widget 或本 State 常量
+    final key = (
+      widget.code,
+      widget.inlineLines,
+      widget.inlineChars,
+      widget.language,
+      widget.fontSize,
+      widget.color ?? cs.onSurface,
+      Theme.of(context).brightness,
+    );
+    if (key != _cacheKey) {
+      // 省略策略:先按行数截(多行日志的行高才是占屏大头),再按字数截(长单行);
+      // 全屏与复制始终用完整 code
+      var shown = widget.code;
+      if (widget.inlineLines != null || widget.inlineChars != null) {
+        final lines = widget.code.split('\n');
+        var cut = false;
+        if (widget.inlineLines != null && lines.length > widget.inlineLines!) {
+          lines.removeRange(widget.inlineLines!, lines.length);
+          cut = true;
+        }
+        var s = lines.join('\n');
+        if (widget.inlineChars != null && s.length > widget.inlineChars!) {
+          // 按字素簇取前缀:不加「…」,cut 由下方 truncated/omittedLines 呈现
+          s = s.characters.take(widget.inlineChars!).toString();
+          cut = true;
+        }
+        if (cut) shown = s;
       }
-      var s = lines.join('\n');
-      if (widget.inlineChars != null && s.length > widget.inlineChars!) {
-        // 按字素簇取前缀:不加「…」,cut 由下方 truncated/omittedLines 呈现
-        s = s.characters.take(widget.inlineChars!).toString();
-        cut = true;
-      }
-      if (cut) shown = s;
+      final truncated = shown.length < widget.code.length;
+      final omittedLines = truncated
+          ? '\n'.allMatches(widget.code).length +
+                1 -
+                ('\n'.allMatches(shown).length + 1)
+          : 0;
+      TextStyle mono() => TextStyle(
+        fontSize: widget.fontSize,
+        height: 1.4,
+        color: widget.color ?? cs.onSurface,
+        fontFamily: 'monospace',
+      );
+      _cacheKey = key;
+      _cacheShown = shown;
+      _cacheTruncated = truncated;
+      _cacheOmitted = omittedLines;
+      _cacheSpan = codeSpan(
+        context,
+        _cacheShown!,
+        widget.language,
+        base: mono(),
+      );
     }
-    final truncated = shown.length < widget.code.length;
-    final omittedLines = truncated
-        ? '\n'.allMatches(widget.code).length +
-              1 -
-              ('\n'.allMatches(shown).length + 1)
-        : 0;
+    final truncated = _cacheTruncated!;
+    final omittedLines = _cacheOmitted!;
+    final span = _cacheSpan!;
     TextStyle mono() => TextStyle(
       fontSize: widget.fontSize,
       height: 1.4,
@@ -150,7 +191,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.fromLTRB(12, 10, 40, truncated ? 2 : 10),
       child: SelectableText.rich(
-        codeSpan(context, shown, widget.language, base: mono()),
+        span,
         style: mono(),
         contextMenuBuilder: (ctx, e) =>
             codeContextMenu(ctx, e, full: widget.code),
@@ -348,21 +389,42 @@ class FullScreenCodePage extends StatefulWidget {
 class _FullScreenCodePageState extends State<FullScreenCodePage> {
   bool _copied = false;
 
+  // 高亮缓存:复制全部按钮的 setState 不重跑全量语法解析(同 _CodeBlockViewState);
+  // 字号/行高是本页常量,不参与 key
+  Object? _cacheKey;
+  TextSpan? _cacheSpan;
+
   Widget _menu(BuildContext ctx, EditableTextState e) =>
       codeContextMenu(ctx, e, full: widget.code);
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final key = (
+      widget.code,
+      widget.language,
+      cs.onSurface,
+      Theme.of(context).brightness,
+    );
+    if (key != _cacheKey) {
+      final mono = TextStyle(
+        fontSize: 13,
+        height: 1.45,
+        color: cs.onSurface,
+        fontFamily: 'monospace',
+      );
+      // 全屏页同样按语言高亮
+      _cacheSpan = codeSpan(context, widget.code, widget.language, base: mono);
+      _cacheKey = key;
+    }
     final mono = TextStyle(
       fontSize: 13,
       height: 1.45,
       color: cs.onSurface,
       fontFamily: 'monospace',
     );
-    // 全屏页同样按语言高亮
     final codeText = SelectableText.rich(
-      codeSpan(context, widget.code, widget.language, base: mono),
+      _cacheSpan!,
       style: mono,
       contextMenuBuilder: _menu,
     );
