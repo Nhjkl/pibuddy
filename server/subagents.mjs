@@ -13,7 +13,7 @@ import {
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { extractText, toolPreview, toolTitle } from "./messages.mjs";
+import { extractText, toolPreview, toolTitle, SUBAGENT_TASK_MAX } from "./messages.mjs";
 import { createSteerLedger } from "./steer_delivery.mjs";
 import { makeResourceEnv } from "./resource_env.mjs";
 import { isProjectTrusted } from "./trust.mjs";
@@ -86,7 +86,7 @@ const statusZh = { completed: "完成", failed: "失败", aborted: "被中止" }
 // notes 为空时返回空串,输出与无插话形态逐字节一致
 function noteSuffix(r) {
   if (!r.notes?.length) return "";
-  let s = `\n\n（用户中途插话 ${r.notes.length} 条：${r.notes.map((x) => cap(x, 200)).join(" / ")}）`;
+  let s = `\n\n（用户中途插话 ${r.notes.length} 条：${r.notes.map((x) => cap(x, SUBAGENT_TASK_MAX)).join(" / ")}）`;
   if (r.status === "completed") s += "子代理在回答插话后结束，结果可能只是中途汇报。";
   return s;
 }

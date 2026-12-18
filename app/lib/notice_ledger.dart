@@ -37,6 +37,10 @@ class NoticeLedger extends ChangeNotifier {
   Timer? _retry;
   bool _disposed = false;
 
+  // 全局流断开后固定 10s 再试:后台提醒流不值得指数退避的复杂度,固定间隔足够;
+  // 切回前台走 reconnectNow 立即重连,不等这个间隔
+  static const _rewatchDelay = Duration(seconds: 10);
+
   /// 全局事件流:hello 对齐后台决策卡;ui_request/ui_resolve/task_done 维护徽标
   void watch() {
     _sub?.cancel();
@@ -104,7 +108,7 @@ class NoticeLedger extends ChangeNotifier {
     _sub?.cancel();
     _cancel?.call();
     _retry?.cancel();
-    _retry = Timer(const Duration(seconds: 10), watch);
+    _retry = Timer(_rewatchDelay, watch);
   }
 
   /// 全局流已断则立即重连,不等 10s 固定退避(切回前台时)

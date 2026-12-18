@@ -43,6 +43,15 @@ class SessionLink {
       false; // 当前会话是否已有对齐过的快照(keepLocal 路径本地即真相):首连 _open 时仍为 false 就补拉
   int syncInFlight = 0; // 在途快照数:_open 触发补拉前确认没有在途的,免得每次进会话都拉两遍
   bool historyFailed = false; // 历史快照重试耗尽(弱网/服务端不可达):UI 给出"载入失败·重试"而非骨架屏
+  // 重连退避阶梯(秒数倍数,乘 reconnectBackoffMs):前两级(2/3)快,吃掉常规网络抖动;
+  // 之后逐级拉长,封顶 30× —— 后台挂着不高频空转,人回前台有 reconnectNow 兑底
+  static const _reconnectLadder = <int>[2, 3, 5, 8, 13, 21, 30];
+  // 前两级只当抖动纯重连;仍连不上才怀疑服务端丢了内存会话,按文件找回
+  static const _reviveAfterTries = 2;
+  // 快照重试:最多 6 次(耗尽给「载入失败·重试」),位移封顶 2^5=32×(再大间隔已无意义)
+  static const _resyncMaxTries = 6;
+  static const _resyncShiftCap = 5;
+
   int reconnectBackoffMs = 1000; // 阶梯秒数 × 该系数;测试压缩到 20 让重连几拍内走完
   int resyncBackoffMs = 2000; // 快照重试退避基值;测试可调小
   int lastSeq = 0; // seq≤此值的事件已被快照覆盖,直接丢弃
@@ -166,12 +175,18 @@ class SessionLink {
     // 连接层失败 = 服务端不可达:探测也是白等(GET 最长 ~20s),直接退避重连
     final gone = err is SseHttpException && err.status == 404;
     final unreachable = err is SseUnreachable;
-    final d = [2, 3, 5, 8, 13, 21, 30][rTries < 6 ? rTries : 6];
+    final i = rTries < _reconnectLadder.length - 1
+        ? rTries
+        : _reconnectLadder.length - 1;
+    final d = _reconnectLadder[i];
     rTimer = Timer(Duration(milliseconds: reconnectBackoffMs * d), () async {
       rTimer = null;
       if (_disposed || gen != _gen) return; // 排队期间切了会话:新会话自带订阅
       // 连不上但服务端可达:多为服务重启丢了内存会话 → 按文件找回
-      if ((gone || (!unreachable && rTries >= 2)) && await _revive(gen)) return;
+      if ((gone || (!unreachable && rTries >= _reviveAfterTries)) &&
+          await _revive(gen)) {
+        return;
+      }
       if (_disposed || gen != _gen) return; // revive 期间切了会话:别给新会话 rTries++/重订阅
       rTries++;
       reconnect();
@@ -277,14 +292,16 @@ class SessionLink {
   void _scheduleResync() {
     _resyncTimer?.cancel();
     if (_disposed || _sid == null) return;
-    if (resyncTries >= 6) {
+    if (resyncTries >= _resyncMaxTries) {
       ErrorLog.add('快照同步失败,已停止重试(重新进入会话可恢复)');
       historyFailed = true;
       onChange();
       return;
     }
     final d = Duration(
-      milliseconds: resyncBackoffMs << (resyncTries < 5 ? resyncTries : 5),
+      milliseconds:
+          resyncBackoffMs <<
+          (resyncTries < _resyncShiftCap ? resyncTries : _resyncShiftCap),
     );
     resyncTries++;
     _resyncTimer = Timer(d, () {

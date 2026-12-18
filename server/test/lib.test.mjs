@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCmdLock, createInflight } from '../concurrency.mjs';
-import { closeClients } from '../http.mjs';
+import { closeClients, readBody } from '../http.mjs';
 import { safeUploadName, uploadMime } from '../upload.mjs';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -267,4 +267,26 @@ test('uploadMime: 图片内联类型、常见文档类型、未知走 octet-stre
   assert.equal(uploadMime('data.csv'), 'text/csv');
   assert.equal(uploadMime('archive.bin'), 'application/octet-stream');
   assert.equal(uploadMime('noext'), 'application/octet-stream');
+});
+
+test('readBody: limit 按字节判不按字符(CJK 一字 3 字节),多字节 JSON 跨块解析无损', async () => {
+  // 喂法仿真实流:Buffer 块;这里把「你」的 3 个 UTF-8 字节单独拆一块,证明拼接按字节重组
+  const chunksOf = () => [
+    Buffer.from('{"text":"', 'utf8'),
+    Buffer.from([0xe4, 0xbd, 0xa0]), // 你
+    Buffer.from('好"}', 'utf8'),
+  ];
+  const feed = (chunks, limit) => {
+    const req = { destroy() {} };
+    req.on = (ev, cb) => {
+      if (ev === 'data') queueMicrotask(() => { for (const c of chunks) cb(c); });
+      if (ev === 'end') queueMicrotask(cb);
+      return req;
+    };
+    return readBody(req, limit);
+  };
+  // '{"text":"你好"}' = 13 个字符 / 17 字节:limit 15 卡在字符数与字节数之间,
+  // 按字符数的旧实现会放行(13 < 15),按字节必须拒绝
+  await assert.rejects(feed(chunksOf(), 15), /payload too large/);
+  assert.deepEqual(await feed(chunksOf(), 17), { text: '你好' }); // 恰好卡在字节上限:多字节往返无损
 });

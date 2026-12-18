@@ -8,8 +8,11 @@ import { liteMessages, stripSteerFrame } from "./messages.mjs";
 import { createSteerLedger } from "./steer_delivery.mjs";
 import { findHistoricalRun, STEER_CAP } from "./subagents.mjs";
 import { modelId } from "./sessions.mjs";
-import { settleAllPendingUi } from "./ask_user.mjs";
+import { settleAllPendingUi, UI_VALUE_MAX } from "./ask_user.mjs";
 import { sanitizeTitle, readSessionTail, readTail } from "./naming.mjs";
+
+const SESSION_LIST_MAX = 50; // 列表接口回包上限:控制响应体,更老的会话不随列表下发
+const TAIL_BYTES = 4096; // 尾部读取字节数:够取最后一条消息预览与收尾凭据,不必整读大文件
 
 // 摘下的队列原样续跑:在跑→steering/followUp 各回原通道;空闲→逐条 runPrompt(含 steering,
 // 否则插话时中止会丢掉插话内容——abort 只重排 followUp 是旧写法的坑)。纯函数(runPrompt 注入),导出给测试。
@@ -51,7 +54,7 @@ export function createSessionRoutes(deps) {
         const runningPaths = new Set([...live.values()].filter((e) => e.s.isStreaming).map((e) => e.s.sessionFile));
         const raw = list
           .sort((a, b) => b.modified - a.modified)
-          .slice(0, 50)
+          .slice(0, SESSION_LIST_MAX)
           .map((s) => ({
             id: s.id,
             name: s.name ? sanitizeTitle(s.name) : sanitizeTitle(s.firstMessage),
@@ -98,7 +101,7 @@ export function createSessionRoutes(deps) {
           try {
             const fh = await fs.promises.open(file, "r+");
             try {
-              const { size, entries } = await readTail(fh, 4096);
+              const { size, entries } = await readTail(fh, TAIL_BYTES);
               let lastId = null;
               for (const e of entries) {
                 if (e?.id && e.type !== "session") lastId = e.id;
@@ -129,9 +132,10 @@ export function createSessionRoutes(deps) {
         if (sub === "events" && req.method === "GET") {
           if (!entry) return send(res, 404, { error: "session not loaded" });
           touch(entry);
-          // ?lite=1:简洁模式订阅,broadcastSeq 只给它发答案类事件(客户端 compact 开着时用)
-          if (url.searchParams.get("lite") === "1") res.lite = true;
           openSse(req, res, {
+            // ?lite=1:简洁模式订阅,broadcastSeq 只给它发答案类事件(客户端 compact 开着时用);
+            // lite 标志由 openSse 统一写到 res 上
+            lite: url.searchParams.get("lite") === "1",
             // queued 只算 followUp 队列:客户端按它裁"排队中"气泡,steering 未交付不计入;
             // steering=待送达插话数,交付后归 0
             hello: {
@@ -237,7 +241,7 @@ export function createSessionRoutes(deps) {
           const value = typeof body.value === "string" ? body.value.trim() : "";
           if (cancelled && value) return send(res, 400, { error: "cancelled and value are mutually exclusive" });
           if (!cancelled && !value) return send(res, 400, { error: "value (1-1000 chars) or cancelled:true required" });
-          if (!cancelled && value.length > 1000) return send(res, 400, { error: "value too long (max 1000 chars)" });
+          if (!cancelled && value.length > UI_VALUE_MAX) return send(res, 400, { error: "value too long (max 1000 chars)" });
           const hit = entry.askBridge?.pending.get(reqId);
           if (!hit) return send(res, 410, { error: "request expired or already answered" });
           touch(entry);

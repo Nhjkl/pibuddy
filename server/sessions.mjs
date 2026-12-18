@@ -54,7 +54,15 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
 
   function gSend(obj) {
     const line = `data: ${JSON.stringify(obj)}\n\n`;
-    for (const res of gClients) res.write(line);
+    // per-client try/catch:一个死连接的 write 报错不能中断后面所有客户端的投递;
+    // 失败即摘除(与 openSse onDetach 同步),不做 destroy(与 broadcastSeq 保持一致)
+    for (const res of gClients) {
+      try {
+        res.write(line);
+      } catch {
+        gClients.delete(res);
+      }
+    }
   }
 
   // 插话历史账本:sm 拿不到/异常时按无插话处理。custom 条目在 branch 上按交付顺序排列,与 user

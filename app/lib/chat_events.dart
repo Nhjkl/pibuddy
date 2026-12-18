@@ -1,5 +1,9 @@
 part of 'chat_controller.dart';
 
+// 服务端倒计时到点自动应答后,推荐项在卡上闪现的时长:让用户看清选了哪个再收卡 ——
+// 高于变化可感知阈值(约 200ms)又不至于像拖沓的新卡
+const _recommendFlash = Duration(milliseconds: 450);
+
 /// 事件面:SessionLink 的回调(事件分发/快照对齐/会话失效)、决策卡应答、轮次收尾与
 /// 队列对齐、用户消息回显与钟差估计、重连与历史重试
 extension ChatEvents on ChatController {
@@ -187,7 +191,7 @@ extension ChatEvents on ChatController {
           if (e.auto && ask.live) {
             // 服务端倒计时到点:卡上推荐项闪一下再收(让用户看见选了哪个);非现场/其他端直接摘
             final gone = ask.req!.id;
-            Future<void>.delayed(const Duration(milliseconds: 450), () {
+            Future<void>.delayed(_recommendFlash, () {
               if (_disposed || ask.req?.id != gone) return;
               ask.req = null;
               _notify();

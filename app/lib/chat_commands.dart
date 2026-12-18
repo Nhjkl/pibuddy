@@ -323,13 +323,16 @@ TextFormField(
 
   // ---- 输入草稿:按会话持久化,切会话/重启不丢 ----
 
+  // 停笔 600ms 才落盘:连续输入不刷 SharedPreferences,又赶得上在切会话/退后台前写完
+  static const _draftDebounce = Duration(milliseconds: 600);
+
   void _onDraftChanged() {
     _draftTimer?.cancel();
     final key = draftKey; // 取值即定格:避免延迟写入串会话
     final txt = input.text;
     final sk = selectedSkill?.name;
     final qs = [for (final q in pendingQuotes) q.toJson()];
-    _draftTimer = Timer(const Duration(milliseconds: 600), () async {
+    _draftTimer = Timer(_draftDebounce, () async {
       final p = Store.instance;
       await p.setString(K.draft(key), txt);
       // skill tag 随草稿同键族持久化(select/clear 也调本方法刷新)
@@ -426,11 +429,13 @@ TextFormField(
 
   /// 首次输入 / 时懒加载;60s TTL,过期后台刷新(stale-while-revalidate)。
   /// 联想只给「启用且有效」的项:被管理页关掉 / SKILL.md 坏掉的 skill 不能被 / 选中
+  // TTL 只是兕底刷新周期(skills_changed 事件会主动作废缓存):列表低频变化,
+  // 1 分钟新鲜度足够,又不至于每记输入都打接口
+  static const _skillsTtl = Duration(seconds: 60);
   Future<void> ensureSkills() async {
     if (api == null) return;
     final fresh =
-        skillsAt != null &&
-        DateTime.now().difference(skillsAt!) < const Duration(seconds: 60);
+        skillsAt != null && DateTime.now().difference(skillsAt!) < _skillsTtl;
     if (fresh || skillsLoading) return;
     skillsLoading = true;
     _notify();

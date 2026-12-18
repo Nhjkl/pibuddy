@@ -28,6 +28,9 @@ export function askAutoDelaySec(autoDelaySec, title, options) {
 // 不设倒计时的卡永不业务超时:24h 只是资源兕底(按取消解决),不向用户展示
 export const UI_ASK_TTL_MS = 24 * 60 * 60 * 1000;
 
+// 决策卡自定义应答文本上限:粘贴一段代码也放得下,又防超长文本撑大 jsonl 与广播帧
+export const UI_VALUE_MAX = 1000;
+
 export function createAskBridge({ sessionId, broadcast, gSend, ttlMs = UI_ASK_TTL_MS, genId, meta }) {
   const pending = new Map(); // reqId -> { req, settle, timer, autoTimer }
   const idOf = genId || (() => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);

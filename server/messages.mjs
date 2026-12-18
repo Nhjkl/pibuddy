@@ -4,6 +4,11 @@
 // steer_delivery.mjs,这里转发导出保持既有 import 面不变。
 // 纯逻辑,零依赖;不懂 SSE、不懂会话生命周期。
 
+// 子代理 task 文本截断上限:摘要够辨认「当时派了什么活」,又不撑大快照/轨迹
+export const SUBAGENT_TASK_MAX = 200;
+// 工具行首行截断:气泡内单行展示,长命令/长路径看详情页
+const FIRST_LINE_MAX = 80;
+
 export function extractText(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -107,7 +112,7 @@ function childRunsSummary(msg) {
       status: String(r.status ?? ""),
       steps: r.steps | 0,
       elapsedMs: r.elapsedMs | 0,
-      task: String(r.task ?? "").slice(0, 200),
+      task: String(r.task ?? "").slice(0, SUBAGENT_TASK_MAX),
     })),
   };
 }
@@ -167,7 +172,7 @@ export function createSimplifyCache() {
 
 export function toolTitle(tc) {
   const a = tc?.arguments || {};
-  const first = (s) => String(s ?? "").split("\n")[0].slice(0, 80);
+  const first = (s) => String(s ?? "").split("\n")[0].slice(0, FIRST_LINE_MAX);
   if (tc.name === "subagent") {
     // 行内展示只带 agent 名/并行数:label(subagent)由客户端工具名渲染补齐
     if (Array.isArray(a.tasks) && a.tasks.length) return `${a.tasks.length} 个并行`;

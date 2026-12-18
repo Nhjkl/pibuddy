@@ -12,6 +12,9 @@ import { createTtlCache, createCmdLock } from "./concurrency.mjs";
 // 两个写路径都必须经同一把锁包住整个读-算-写
 const prefsLock = createCmdLock();
 
+const RECENT_MAX = 16; // recent 兜底回包上限:客户端最近列表的可视规模,再多只增噪音
+const HIDDEN_MAX = 200; // hidden 记录上限:防偏好文件无限膨胀,超限丢最旧
+
 // 目录可读可进(R_OK|X_OK):派生列表与 recent 补全都靠这个探测,探测失败即不展示
 async function dirReadable(real) {
   await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
@@ -120,7 +123,7 @@ export function createWorkspaces({ live, tempCwd }) {
         recent = JSON.parse(url.searchParams.get("recent") || "[]");
       } catch {}
       if (!Array.isArray(recent)) recent = [];
-      recent = recent.filter((p) => typeof p === "string" && path.isAbsolute(p)).slice(0, 16);
+      recent = recent.filter((p) => typeof p === "string" && path.isAbsolute(p)).slice(0, RECENT_MAX);
       const derived = await deriveWorkspaces();
       const prefs = await readWorkspacePrefs();
       const pinSet = new Set(prefs.pins);
@@ -196,7 +199,7 @@ export function createWorkspaces({ live, tempCwd }) {
       await prefsLock.run("ws-prefs", async () => {
         const prefs = await readWorkspacePrefs();
         const rest = prefs.hidden.filter((p) => p !== key);
-        hidden = body.hidden === false ? rest : [...rest, key].slice(-200); // 上限防偏好文件膨胀
+        hidden = body.hidden === false ? rest : [...rest, key].slice(-HIDDEN_MAX); // 上限防偏好文件膨胀
         await writeWorkspacePrefs({ version: 1, pins: prefs.pins, hidden });
       });
       send(res, 200, { ok: true, hidden });

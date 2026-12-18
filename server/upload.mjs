@@ -15,6 +15,8 @@ export const UPLOAD_TTL_MS = 48 * 3600e3;
 
 // 保留扩展名 + 中文等 Unicode(原名对 AI 有信息量);只去掉会让路径出错的部分:
 // 路径分隔符 / 控制字符 / 空白(消息里路径按空白切分,bash 里也要引号)。限长防超 NAME_MAX。
+const EXT_MAX = 16; // 扩展名截断上限:再长的「扩展名」几乎必是误拼/拼接串,截掉不影响类型辨识
+
 export function safeUploadName(raw) {
   let name = String(raw ?? "")
     .trim()
@@ -24,7 +26,7 @@ export function safeUploadName(raw) {
     .replace(/^[.]+/, "") // 不允许隐藏文件 / ..
     .replace(/^_+|_+$/g, "");
   if (name.length > 120) {
-    const ext = path.extname(name).slice(0, 16);
+    const ext = path.extname(name).slice(0, EXT_MAX);
     name = name.slice(0, 120 - ext.length) + ext;
   }
   return name || "file"; // 全是空白/点 → 兜底名(扩展名丢失也无妨,AI 用 file 辨类型)

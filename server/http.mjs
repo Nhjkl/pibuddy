@@ -20,16 +20,22 @@ export function authorized(req, url, token) {
 
 export function readBody(req, limit = 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    let data = "";
+    // 收 Buffer 按字节判超限(与 readRaw 同构):字符串拼接按 UTF-16 码元计数,
+    // CJK 一字 3 字节,按字符数放行会放过实际超限的包
+    const chunks = [];
+    let size = 0;
     req.on("data", (c) => {
-      data += c;
-      if (data.length > limit) {
+      const b = typeof c === "string" ? Buffer.from(c, "utf8") : c; // 测试假 req 喂字符串,真实流是 Buffer
+      size += b.length;
+      if (size > limit) {
         reject(new Error("payload too large"));
         req.destroy();
         return;
       }
+      chunks.push(b);
     });
     req.on("end", () => {
+      const data = Buffer.concat(chunks).toString("utf8");
       try {
         resolve(data ? JSON.parse(data) : {});
       } catch {
@@ -52,7 +58,13 @@ export const SSE_HEADERS = {
   "access-control-allow-origin": "*",
 };
 
-export function openSse(req, res, { hello, onAttach, onHeartbeat, onDetach, heartbeatMs = 15000 }) {
+// 心跳间隔 = 客户端 SSE 空闲超时 45s 的 1/3:连续丢两次心跳才到客户端死线,容忍两拍网络抖动
+export const SSE_HEARTBEAT_MS = 15_000;
+
+export function openSse(req, res, { hello, onAttach, onHeartbeat, onDetach, heartbeatMs = SSE_HEARTBEAT_MS, lite = false }) {
+  // 订阅者标志:broadcastSeq 据此过滤(简洁模式只收答案类事件);只在 openSse 这里设置,
+  // 路由不再自行写 res.lite,保证该字段的来源唯一
+  res.lite = !!lite;
   res.writeHead(200, SSE_HEADERS);
   if (hello !== undefined) res.write(`data: ${JSON.stringify(hello)}\n\n`);
   const hb = heartbeatMs > 0 ? setInterval(() => {
@@ -69,7 +81,8 @@ export function openSse(req, res, { hello, onAttach, onHeartbeat, onDetach, hear
 /// seq 门协议广播:obj.seq = ++holder.seq 后写给 holder.clients(会话流与脚本
 /// 运行流共用;客户端按 lastSeq 丢弃快照已含的旧事件,重连重放免疫)。写失败
 /// 静默:断开的 res 由 openSse 的 onDetach 摘除。
-/// 挂了 res.lite 的订阅者(简洁模式)只收 liteEvent 过滤后的事件;seq 对所有订阅者一致
+/// 挂了 res.lite 标志的订阅者(简洁模式,标志只在 openSse 设置)只收 liteEvent
+/// 过滤后的事件;seq 对所有订阅者一致
 export function broadcastSeq(holder, obj) {
   obj.seq = ++holder.seq;
   const line = `data: ${JSON.stringify(obj)}\n\n`;
