@@ -24,7 +24,7 @@ extension on _TranscriptViewState {
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
         decoration: BoxDecoration(
           color: p.thinkingBg,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(T.rPill),
           border: Border.all(color: p.thinking),
         ),
         child: Text(
@@ -121,7 +121,7 @@ extension on _TranscriptViewState {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: accent ? p.thinkingBg : null,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(T.rPill),
         border: Border.all(color: strong ? p.thinking : p.hairline),
       ),
       child: Row(

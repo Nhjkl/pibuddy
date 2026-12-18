@@ -95,7 +95,7 @@ Widget foldBar(
   required VoidCallback onToggle,
   Widget? tag,
 }) => InkWell(
-  borderRadius: BorderRadius.circular(8),
+  borderRadius: BorderRadius.circular(T.rTiny),
   onTap: onToggle,
   child: Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),
@@ -192,7 +192,7 @@ Widget tlToolHead(
 }) {
   final cs = Theme.of(context).colorScheme;
   return InkWell(
-    borderRadius: BorderRadius.circular(8),
+    borderRadius: BorderRadius.circular(T.rTiny),
     onTap: onTap,
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),

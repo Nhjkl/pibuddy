@@ -316,7 +316,7 @@ ThemeData buildTheme(
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
         color: s.snackbarBg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(T.rTiny),
       ),
       textStyle: TextStyle(fontSize: T.fsLabel, color: Colors.white),
       waitDuration: const Duration(milliseconds: 400),

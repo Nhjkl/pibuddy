@@ -113,7 +113,7 @@ class _AskCaption extends StatelessWidget {
               height: 1.3,
               color: accent,
               fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
+              fontFeatures: T.tabular,
             );
             return Row(
               mainAxisSize: MainAxisSize.min,
@@ -273,7 +273,7 @@ class _AskOption extends StatelessWidget {
                       color: flash
                           ? cs.onPrimary.withValues(alpha: 0.22)
                           : cs.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(T.rPill),
                     ),
                     child: Text(
                       '推荐',

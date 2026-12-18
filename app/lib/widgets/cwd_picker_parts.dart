@@ -50,7 +50,7 @@ class _CwdCrumb extends StatelessWidget {
                         fontSize: T.fsLabel,
                         height: 1.3,
                         color: cs.onSurface,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                        fontFeatures: T.tabular,
                       ),
                     ),
                   ),

@@ -340,7 +340,7 @@ class _ExtensionsCard extends StatelessWidget {
       fontSize: T.fsMicro,
       height: 1.3,
       color: Theme.of(context).colorScheme.onSurfaceVariant,
-      fontFeatures: const [FontFeature.tabularFigures()],
+      fontFeatures: T.tabular,
     ),
   );
 
@@ -782,7 +782,7 @@ class _AboutCard extends StatelessWidget {
           fontSize: T.fsMicro,
           height: 1.3,
           color: cs.onSurfaceVariant,
-          fontFeatures: const [FontFeature.tabularFigures()],
+          fontFeatures: T.tabular,
         ),
       );
     }

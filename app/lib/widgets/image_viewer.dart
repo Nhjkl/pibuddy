@@ -122,7 +122,7 @@ class _GalleryViewerState extends State<_GalleryViewer> {
                     ),
                     decoration: BoxDecoration(
                       color: Colors.black54,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(T.rPill),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,

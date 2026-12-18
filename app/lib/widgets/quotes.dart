@@ -216,12 +216,12 @@ Widget gradientChipShell({
   children: [
     InkWell(
       onTap: onToggle,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(T.rTiny),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(T.rTiny),
           border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
         ),
         child: header,
