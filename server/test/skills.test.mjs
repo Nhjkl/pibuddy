@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent";
 import {
@@ -16,11 +15,11 @@ import {
 } from "../skills.mjs";
 import { createCmdLock } from "../concurrency.mjs";
 import { localStamp } from "../fsutil.mjs";
+import { tmpDir } from "./helpers.mjs";
 
 // /api/skills:联想列表 + 设置页管理(启停)。agentDir 用 PI_CODING_AGENT_DIR、家目录用 HOME 指临时目录密封,
 // 绝不碰真实 ~/.pi/agent(toggle 会写 settings.json)。
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pbs-skills-"));
 const write = (f, s) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, s);
@@ -43,10 +42,10 @@ function mockRes() {
 }
 
 // 密封环境:临时家目录 + 临时 agentDir + 已信任的临时项目;fn 跑完恢复 env
-async function sealed(fn) {
-  const home = tmp();
+async function sealed(t, fn) {
+  const home = tmpDir(t, "pibuddy-skills-home");
   const agentDir = path.join(home, ".pi", "agent");
-  const cwd = tmp();
+  const cwd = tmpDir(t, "pibuddy-skills-proj");
   const pkg = path.join(home, "pkg");
   write(path.join(agentDir, "skills", "a", "SKILL.md"), skillMd("a", "skill a"));
   write(path.join(agentDir, "skills", "broken", "SKILL.md"), "---\nname: broken\n---\n没有 description\n");
@@ -139,8 +138,8 @@ test("applyPackageToggle / applyProjectPackageOverride:包条目字符串 ↔ �
   assert.deepEqual(applyProjectPackageOverride([{ source: "/h/pkg" }], local, "/h/pkg/skills/p/SKILL.md", "load", "/w", "/h"), [{ source: "/h/pkg", skills: ["+skills/p/SKILL.md"] }]);
 });
 
-test("GET /api/skills:全量含 scope/origin/package/valid + 诊断 + trusted;detail 只给列表内的路径", async () => {
-  await sealed(async ({ cwd, pkg, list, get, handle }) => {
+test("GET /api/skills:全量含 scope/origin/package/valid + 诊断 + trusted;detail 只给列表内的路径", async (t) => {
+  await sealed(t, async ({ cwd, pkg, list, get, handle }) => {
     const { res, body } = await list();
     assert.equal(res.code, 200);
     assert.equal(body.trusted, true);
@@ -177,8 +176,8 @@ test("GET /api/skills:全量含 scope/origin/package/valid + 诊断 + trusted;de
   });
 });
 
-test("toggle 用户视图:写 settings.json 的 -/+ 模式,真实会话视角同步,生成备份,广播 skills_changed", async () => {
-  await sealed(async ({ agentDir, cwd, list, toggle, loaderNames, events, hooks }) => {
+test("toggle 用户视图:写 settings.json 的 -/+ 模式,真实会话视角同步,生成备份,广播 skills_changed", async (t) => {
+  await sealed(t, async ({ agentDir, cwd, list, toggle, loaderNames, events, hooks }) => {
     const a = byName((await list()).body.skills).a;
     const r = await toggle({ path: a.path, scope: "user", enabled: false });
     assert.equal(r.res.code, 200, JSON.stringify(r.body));
@@ -204,8 +203,8 @@ test("toggle 用户视图:写 settings.json 的 -/+ 模式,真实会话视角同
   });
 });
 
-test("toggle 项目视图:全局项三态写绝对路径 + 裸路径;项目项相对 .pi;包内 skill 走项目 packages 增量", async () => {
-  await sealed(async ({ agentDir, cwd, list, toggle, loaderNames, pkg }) => {
+test("toggle 项目视图:全局项三态写绝对路径 + 裸路径;项目项相对 .pi;包内 skill 走项目 packages 增量", async (t) => {
+  await sealed(t, async ({ agentDir, cwd, list, toggle, loaderNames, pkg }) => {
     let s = byName((await list()).body.skills);
     assert.equal(s.b.projectState, "inherit");
 
@@ -243,8 +242,8 @@ test("toggle 项目视图:全局项三态写绝对路径 + 裸路径;项目项�
   });
 });
 
-test("toggle 用户视图包内 skill:packages[i] 字符串 → 对象,skills 记 -pat;真实会话视角同步", async () => {
-  await sealed(async ({ agentDir, pkg, list, toggle, loaderNames }) => {
+test("toggle 用户视图包内 skill:packages[i] 字符串 → 对象,skills 记 -pat;真实会话视角同步", async (t) => {
+  await sealed(t, async ({ agentDir, pkg, list, toggle, loaderNames }) => {
     const p = byName((await list()).body.skills).p;
     const r = await toggle({ path: p.path, scope: "user", enabled: false });
     assert.equal(r.res.code, 200, JSON.stringify(r.body));
@@ -268,8 +267,8 @@ test("setFrontmatterFlag:替换/追加/删行都只动那一行,正文原样;没
   assert.match(localStamp(new Date(2026, 11, 11, 20, 49, 53)), /^20261211-204953$/);
 });
 
-test("POST /api/skill/invocation:原子改 disable-model-invocation,列表与真实会话同步,广播;包内 400;未知 404", async () => {
-  await sealed(async ({ agentDir, cwd, list, post, loaderNames, events, hooks }) => {
+test("POST /api/skill/invocation:原子改 disable-model-invocation,列表与真实会话同步,广播;包内 400;未知 404", async (t) => {
+  await sealed(t, async ({ agentDir, cwd, list, post, loaderNames, events, hooks }) => {
     const file = path.join(agentDir, "skills", "a", "SKILL.md");
     const before = fs.readFileSync(file, "utf8");
     const bad = await post("/api/skill/invocation", { path: file });
@@ -291,8 +290,8 @@ test("POST /api/skill/invocation:原子改 disable-model-invocation,列表与真
   });
 });
 
-test("DELETE /api/skill:目录进 ~/.pi/agent/skills-trash,列表/会话同步;裸 .md 只动文件;包内 400;未知 404", async () => {
-  await sealed(async ({ agentDir, list, del, loaderNames, events, cwd }) => {
+test("DELETE /api/skill:目录进 ~/.pi/agent/skills-trash,列表/会话同步;裸 .md 只动文件;包内 400;未知 404", async (t) => {
+  await sealed(t, async ({ agentDir, list, del, loaderNames, events, cwd }) => {
     const a = (await list()).body.skills.find((s) => s.name === "a");
     const r = await del(a.path);
     assert.equal(r.res.code, 200, r.body.error);
@@ -315,8 +314,8 @@ test("DELETE /api/skill:目录进 ~/.pi/agent/skills-trash,列表/会话同步;�
   });
 });
 
-test("GET /api/skills?fresh=1 绕过 60s 缓存:AI 刚建好的 skill 立刻可见,普通 GET 仍走缓存", async () => {
-  await sealed(async ({ agentDir, list, listFresh }) => {
+test("GET /api/skills?fresh=1 绕过 60s 缓存:AI 刚建好的 skill 立刻可见,普通 GET 仍走缓存", async (t) => {
+  await sealed(t, async ({ agentDir, list, listFresh }) => {
     await list();
     write(path.join(agentDir, "skills", "newbie", "SKILL.md"), skillMd("newbie", "just made by AI"));
     assert.equal((await list()).body.skills.some((s) => s.name === "newbie"), false);
@@ -392,10 +391,10 @@ test("syncSkillsToSessions + flushDirtySkills:忙碌会话记 skillsDirty,settle
   assert.equal(race.skillsDirty, true);
 });
 
-test("全局 skill 改动时 onSkillsChanged 传 global=true 且清全 cwd 缓存;项目改动传 global=false", async () => {
+test("全局 skill 改动时 onSkillsChanged 传 global=true 且清全 cwd 缓存;项目改动传 global=false", async (t) => {
   const prevHome = process.env.HOME;
   const prevAgent = process.env.PI_CODING_AGENT_DIR;
-  const root = tmp();
+  const root = tmpDir(t, "pibuddy-skills");
   const home = path.join(root, "home");
   const agentDir = path.join(root, "agent");
   const cwdA = path.join(root, "proj-a");
@@ -444,12 +443,13 @@ test("全局 skill 改动时 onSkillsChanged 传 global=true 且清全 cwd 缓�
     process.env.HOME = prevHome;
     if (prevAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = prevAgent;
-    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("项目信任与 Pi 同口径:有 .pi/skills 但 trust.json 没记 → trusted:false、项目 skill 不加载;POST /api/skills/trust 写 trust.json 后加载;明确拒绝的目录仍算未信任", async () => {
-  const root = tmp();
+test("项目信任与 Pi 同口径:有 .pi/skills 但 trust.json 没记 → trusted:false、项目 skill 不加载;POST /api/skills/trust 写 trust.json 后加载;明确拒绝的目录仍算未信任", async (t) => {
+  const prevHome = process.env.HOME;
+  const prevAgent = process.env.PI_CODING_AGENT_DIR;
+  const root = tmpDir(t, "pibuddy-skills");
   const home = path.join(root, "home");
   const agentDir = path.join(root, "agent");
   const cwd = path.join(root, "proj");
@@ -487,6 +487,8 @@ test("项目信任与 Pi 同口径:有 .pi/skills 但 trust.json 没记 → trus
     const d = await call("GET", `/api/skills?${q(denied)}`);
     assert.equal(d.body.trusted, false, "trust.json 里的拒绝优先于\"目录里有配置\"");
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    process.env.HOME = prevHome;
+    if (prevAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = prevAgent;
   }
 });

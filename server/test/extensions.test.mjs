@@ -1,14 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { createExtensions, scanExtensionsDir } from "../extensions.mjs";
+import { tmpDir } from "./helpers.mjs";
 
 // /api/extensions:设置页插件列表。loader 路径用 PI_CODING_AGENT_DIR 指临时目录密封,
 // 绝不碰真实 ~/.pi/agent(会执行用户装的扩展代码)。
-
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pbs-ext-"));
 const write = (f, s) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, s);
@@ -29,8 +27,8 @@ function mockRes() {
 }
 const json = (res) => JSON.parse(res.body);
 
-test("scanExtensionsDir:顶层 ts/js、子目录 index 取目录名、pi.extensions manifest、跳点目录与 node_modules", () => {
-  const dir = tmp();
+test("scanExtensionsDir:顶层 ts/js、子目录 index 取目录名、pi.extensions manifest、跳点目录与 node_modules", (t) => {
+  const dir = tmpDir(t, "pibuddy-ext");
   write(path.join(dir, "solo.ts"), "export default () => {}");
   write(path.join(dir, "packed", "index.js"), "export default () => {}");
   write(
@@ -55,13 +53,13 @@ test("scanExtensionsDir:顶层 ts/js、子目录 index 取目录名、pi.extensi
   assert.ok(got.every((e) => e.scope === "global" && Array.isArray(e.tools) && Array.isArray(e.commands)));
 });
 
-test("scanExtensionsDir:目录不存在返回空,不抛", () => {
-  assert.deepEqual(scanExtensionsDir(path.join(tmp(), "nope"), "project"), []);
+test("scanExtensionsDir:目录不存在返回空,不抛", (t) => {
+  assert.deepEqual(scanExtensionsDir(path.join(tmpDir(t, "pibuddy-ext"), "nope"), "project"), []);
 });
 
-test("handleExtensionsApi:loader 路径枚举全局扩展 + 未命中路径返回 false", async () => {
-  const agentDir = tmp();
-  const cwd = tmp();
+test("handleExtensionsApi:loader 路径枚举全局扩展 + 未命中路径返回 false", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-ext");
+  const cwd = tmpDir(t, "pibuddy-ext");
   write(path.join(agentDir, "extensions", "hello.ts"), "export default function (pi) {}");
   const restore = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -86,9 +84,9 @@ test("handleExtensionsApi:loader 路径枚举全局扩展 + 未命中路径返�
   }
 });
 
-test("handleExtensionsApi:project 扩展 scope=project(已信项目),loader 结果带工具/命令计数", async () => {
-  const agentDir = tmp();
-  const cwd = tmp();
+test("handleExtensionsApi:project 扩展 scope=project(已信项目),loader 结果带工具/命令计数", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-ext");
+  const cwd = tmpDir(t, "pibuddy-ext");
   // 项目扩展注册一个命令,验证 tools/commands 字段真的从 Extension 带出来
   write(
     path.join(cwd, ".pi", "extensions", "proj.js"),

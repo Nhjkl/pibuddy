@@ -3,11 +3,10 @@
 // 保持原语义(含 steering),messages.steering 单独给插话数。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import os from "node:os";
-import path from "node:path";
 import { createSessionCore } from "../sessions.mjs";
 import { createSessionRoutes } from "../session_routes.mjs";
+import { tmpDir } from "./helpers.mjs";
 
 function fakeRes() {
   const captured = {};
@@ -88,9 +87,9 @@ test("messages 快照:steering 给插话数;queued 语义不变(仍含 steering)
   assert.deepEqual(body.messages, []);
 });
 
-test("queue_update 广播:帧为 {t:'queue', n=followUp 数, s=steering 数}", async () => {
-  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-q-agent-"));
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-q-cwd-"));
+test("queue_update 广播:帧为 {t:'queue', n=followUp 数, s=steering 数}", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-q-agent");
+  const cwd = tmpDir(t, "pibuddy-q-cwd");
   const saved = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir; // 密封 agent 目录:不加载用户扩展/技能
   try {
@@ -112,7 +111,5 @@ test("queue_update 广播:帧为 {t:'queue', n=followUp 数, s=steering 数}", a
     await core.settleAndDisposeAll();
   } finally {
     process.env.PI_CODING_AGENT_DIR = saved;
-    fs.rmSync(agentDir, { recursive: true, force: true });
-    fs.rmSync(cwd, { recursive: true, force: true });
   }
 });

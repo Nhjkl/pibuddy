@@ -1,18 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { createWorkspaces } from "../workspaces.mjs";
+import { tmpDir } from "./helpers.mjs";
 
 // /api/workspaces 的 hide 行为:agentDir 用 PI_CODING_AGENT_DIR 密封到临时目录,
 // 绝不碰真实 ~/.pi/agent(读写 pibuddy-workspaces.json)。派生列表需要 sessions 目录,
 // 这里直接用 recent 塞一个存在的目录来驱动 GET 的可见性判断。
 // hide 的存储键归一到 realpath(macOS 的 os.tmpdir() 在 /var 下,真实路径带 /private 前缀),
 // 断言一律用 fs.realpathSync 后的值。
-
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "pbs-ws-"));
 
 function mockRes() {
   return {
@@ -45,12 +43,11 @@ const seal = (dir) => {
   return () => {
     if (saved === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = saved;
-    fs.rmSync(dir, { recursive: true, force: true });
   };
 };
 
-test("workspaces: hide 记偏好并过滤列表,false 恢复,pin 不动 hidden,缺 cwd 400", async () => {
-  const dir = tmp();
+test("workspaces: hide 记偏好并过滤列表,false 恢复,pin 不动 hidden,缺 cwd 400", async (t) => {
+  const dir = tmpDir(t, "pibuddy-ws");
   const restore = seal(dir);
   const prefsFile = path.join(dir, "pibuddy-workspaces.json");
   const real = fs.realpathSync(dir); // hide 存的是 realpath 键
@@ -107,8 +104,8 @@ test("workspaces: hide 记偏好并过滤列表,false 恢复,pin 不动 hidden,�
   }
 });
 
-test("workspaces: pin 后 hide 不抹 pins", async () => {
-  const dir = tmp();
+test("workspaces: pin 后 hide 不抹 pins", async (t) => {
+  const dir = tmpDir(t, "pibuddy-ws");
   const restore = seal(dir);
   const prefsFile = path.join(dir, "pibuddy-workspaces.json");
   const real = fs.realpathSync(dir);
@@ -137,8 +134,8 @@ test("workspaces: pin 后 hide 不抹 pins", async () => {
   }
 });
 
-test("workspaces: hide 过滤 sessions 派生的工作区(软链路径也能对上)", async () => {
-  const dir = tmp();
+test("workspaces: hide 过滤 sessions 派生的工作区(软链路径也能对上)", async (t) => {
+  const dir = tmpDir(t, "pibuddy-ws");
   const restore = seal(dir);
   const proj = path.join(dir, "proj");
   fs.mkdirSync(proj, { recursive: true });
@@ -176,8 +173,8 @@ test("workspaces: hide 过滤 sessions 派生的工作区(软链路径也能对�
   }
 });
 
-test("workspaces: recent 兜底排除临时目录与 /tmp(realpath 归一,软链路径也命中)", async () => {
-  const dir = tmp();
+test("workspaces: recent 兜底排除临时目录与 /tmp(realpath 归一,软链路径也命中)", async (t) => {
+  const dir = tmpDir(t, "pibuddy-ws");
   const restore = seal(dir);
   const scratch = path.join(dir, "scratch");
   const other = path.join(dir, "other");

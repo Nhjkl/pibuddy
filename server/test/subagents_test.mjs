@@ -9,10 +9,7 @@ import { simplifyMessage, toolTitle } from "../messages.mjs";
 import { createSteerLedger } from "../steer_delivery.mjs";
 import { createSessionCore } from "../sessions.mjs";
 import { createSessionRoutes } from "../session_routes.mjs";
-
-function tmpDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-agents-"));
-}
+import { tmpDir } from "./helpers.mjs";
 
 test("parseAgentMeta: 完整 frontmatter(name/description/tools 列表/model/thinking)", () => {
   const meta = parseAgentMeta(
@@ -39,9 +36,9 @@ test("parseAgentMeta: 无 frontmatter 用文件名;enabled:false 不启用", () 
   assert.equal(parseAgentMeta("---\nname: off\nenabled: false\n---", "").enabled, false);
 });
 
-test("listAgents: 用户级 + 项目级(同名用户级优先)", () => {
-  const agentDir = tmpDir();
-  const cwd = tmpDir();
+test("listAgents: 用户级 + 项目级(同名用户级优先)", (t) => {
+  const agentDir = tmpDir(t, "pibuddy-agents");
+  const cwd = tmpDir(t, "pibuddy-agents");
   fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
   fs.mkdirSync(path.join(cwd, ".pi", "agents"), { recursive: true });
   fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 全局侦察\n---");
@@ -53,14 +50,12 @@ test("listAgents: 用户级 + 项目级(同名用户级优先)", () => {
   assert.equal(names.scout.description, "全局侦察");
   assert.equal(names.dup.description, "全局版"); // 同名:先扫用户级,项目级不覆盖
   assert.equal(names.scout.tools.join(","), "read,grep,find,ls"); // 默认只读白名单
-  fs.rmSync(agentDir, { recursive: true, force: true });
-  fs.rmSync(cwd, { recursive: true, force: true });
   resetAgentCache();
 });
 
-test("listAgents: 空/缺目录返回空数组", () => {
+test("listAgents: 空/缺目录返回空数组", (t) => {
   resetAgentCache();
-  assert.deepEqual(listAgents(tmpDir(), tmpDir()), []);
+  assert.deepEqual(listAgents(tmpDir(t, "pibuddy-agents"), tmpDir(t, "pibuddy-agents")), []);
   resetAgentCache();
 });
 
@@ -77,8 +72,8 @@ function fakePi() {
   return { pi, captured };
 }
 
-test("makeExtension: 注册 subagent 工具;无参调用回名册;未知 agent 回可用列表", async () => {
-  const agentDir = tmpDir();
+test("makeExtension: 注册 subagent 工具;无参调用回名册;未知 agent 回可用列表", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-agents");
   fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
   fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
   const savedEnv = process.env.PI_CODING_AGENT_DIR;
@@ -90,7 +85,7 @@ test("makeExtension: 注册 subagent 工具;无参调用回名册;未知 agent �
   const { pi, captured } = fakePi();
   ext.factory(pi);
   assert.equal(captured.tool.name, "subagent");
-  const ctx = { cwd: tmpDir(), model: undefined, thinkingLevel: undefined };
+  const ctx = { cwd: tmpDir(t, "pibuddy-agents"), model: undefined, thinkingLevel: undefined };
   const roster = await captured.tool.execute("call1", {}, undefined, null, ctx);
   assert.match(roster.content[0].text, /scout：侦察/);
   const miss = await captured.tool.execute("call2", { agent: "ghost", task: "x" }, undefined, null, ctx);
@@ -98,13 +93,12 @@ test("makeExtension: 注册 subagent 工具;无参调用回名册;未知 agent �
   assert.match(miss.content[0].text, /scout/);
   if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = savedEnv;
-  fs.rmSync(agentDir, { recursive: true, force: true });
   resetAgentCache();
 });
 
-test("runChild 广播:child_update/child_end 帧带非空 agent/task", async () => {
+test("runChild 广播:child_update/child_end 帧带非空 agent/task", async (t) => {
   // 重连后快照重建的工具行不重放 child_begin,客户端靠 update/end 帧补挂/回填运行记录
-  const agentDir = tmpDir();
+  const agentDir = tmpDir(t, "pibuddy-agents");
   fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
   fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
   const savedEnv = process.env.PI_CODING_AGENT_DIR;
@@ -130,7 +124,6 @@ test("runChild 广播:child_update/child_end 帧带非空 agent/task", async () 
   } finally {
     if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = savedEnv;
-    fs.rmSync(agentDir, { recursive: true, force: true });
     resetAgentCache();
   }
 });
@@ -329,8 +322,8 @@ test("装配: children GET 未加载会话按 id 找回(懒加载)后再查注�
   assert.ok(String(miss.body).includes("session not loaded"));
 });
 
-test("tool_result 钩子:含失败/中止 run 时返回 { isError: true },正常时无返回值", async () => {
-  const agentDir = tmpDir();
+test("tool_result 钩子:含失败/中止 run 时返回 { isError: true },正常时无返回值", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-agents");
   fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
   fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
   const savedEnv = process.env.PI_CODING_AGENT_DIR;
@@ -354,7 +347,6 @@ test("tool_result 钩子:含失败/中止 run 时返回 { isError: true },正常
   } finally {
     if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = savedEnv;
-    fs.rmSync(agentDir, { recursive: true, force: true });
     resetAgentCache();
   }
 });

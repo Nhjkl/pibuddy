@@ -5,7 +5,6 @@
 // agent_settled 清空未送达账本
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
@@ -13,6 +12,7 @@ import { createSessionCore, deliverSteer } from "../sessions.mjs";
 // 统一走 messages.mjs 转出面 import,钉住转发契约(实现都在 ../steer_delivery.mjs)
 import { liteMessages, simplifyMessage, steerFrame, stripSteerFrame, steerIdOf, newSteerId, STEER_MARK, createSteerLedger, extractText } from "../messages.mjs";
 import { requeue } from "../session_routes.mjs";
+import { tmpDir } from "./helpers.mjs";
 
 function makeCore() {
   return createSessionCore({
@@ -236,8 +236,8 @@ async function waitFor(fn, ms = 5000) {
   }
 }
 
-test("真实会话:插话交付时广播带 steer、落带 id 的 pibuddy:steer 条目、settle 清账本", async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-steer-"));
+test("真实会话:插话交付时广播带 steer、落带 id 的 pibuddy:steer 条目、settle 清账本", async (t) => {
+  const base = tmpDir(t, "pibuddy-steer");
   const saved = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = path.join(base, "agent"); // 密封:不加载用户扩展/技能
   let core = null;
@@ -307,7 +307,6 @@ test("真实会话:插话交付时广播带 steer、落带 id 的 pibuddy:steer 
   } finally {
     process.env.PI_CODING_AGENT_DIR = saved;
     try { core?.settleAndDisposeAll(); } catch {}
-    fs.rmSync(base, { recursive: true, force: true });
   }
 });
 
