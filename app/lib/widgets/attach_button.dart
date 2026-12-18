@@ -8,6 +8,7 @@ import '../chat_controller.dart';
 import '../models.dart';
 import '../tokens.dart';
 import '../util.dart';
+import 'circle_icon_button.dart';
 import 'file_chip.dart';
 import 'radial_menu.dart';
 
@@ -133,38 +134,14 @@ class _AttachButtonState extends State<AttachButton> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    // 44×44 拇指热区包住 40×40 正圆,与新会话/发送键同径,展开菜单时中心关闭钮严丝合缝
-    return Tooltip(
-      message: '添加附件',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkResponse(
-          onTap: _open,
-          highlightShape: BoxShape.circle,
-          radius: 20,
-          child: SizedBox.square(
-            dimension: 44,
-            child: Center(
-              child: Ink(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: context.palette.fillSubtle,
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Icon(
-                    Icons.add_rounded,
-                    size: 26,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    // 44×44 拇指热区包住 40×40 正圆,与新会话/发送键同径,展开菜单时中心关闭钮严丝合缝;
+    // Tooltip 原来未设 triggerMode,框架默认 longPress,显式写出保住改前行为
+    return CircleIconButton(
+      icon: Icons.add_rounded,
+      iconSize: 26,
+      tooltip: '添加附件',
+      tooltipTriggerMode: TooltipTriggerMode.longPress,
+      onTap: _open,
     );
   }
 }

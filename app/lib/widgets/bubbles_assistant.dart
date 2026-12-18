@@ -237,8 +237,15 @@ extension on _TranscriptViewState {
     );
   }
 
-  /// 文本轮:可点开“回复 · N字”标签(与思考行同样式),展开后 markdown 渲染,长按复制
-  Widget _tlText(BuildContext context, AssistantMsg m, {Widget? tag}) {
+  /// 文本/插话回答行共用骨架:长按复制 + 可开合折叠条 + tertiary 淡底 markdown
+  /// (插话回答的条是 primary 色,正文底色仍同普通回复行)。label/color 由调用方给。
+  Widget _foldTextRow(
+    BuildContext context,
+    AssistantMsg m, {
+    Widget? tag,
+    required String label,
+    required Color color,
+  }) {
     final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onLongPress: () => copyText(context, m.text),
@@ -247,9 +254,9 @@ extension on _TranscriptViewState {
         children: [
           _foldBar(
             context,
-            label: m.streaming ? '回复中…' : '回复 · ${fmtTok(m.text.length)}字',
+            label: label,
             open: m.textOpen,
-            color: cs.tertiary,
+            color: color,
             onToggle: () => c.toggleText(m),
             tag: tag,
           ),
@@ -268,34 +275,28 @@ extension on _TranscriptViewState {
     );
   }
 
+  /// 文本轮:可点开“回复 · N字”标签(与思考行同样式),展开后 markdown 渲染,长按复制
+  Widget _tlText(BuildContext context, AssistantMsg m, {Widget? tag}) {
+    final cs = Theme.of(context).colorScheme;
+    return _foldTextRow(
+      context,
+      m,
+      tag: tag,
+      label: m.streaming ? '回复中…' : '回复 · ${fmtTok(m.text.length)}字',
+      color: cs.tertiary,
+    );
+  }
+
   /// 插话的回答行:节点/行头区别于普通回复行(✋ 前手节点、「插话的回答」标签);
   /// 折叠态与正文同 _tlText(tertiary 淡底 markdown)
   Widget _tlSteerAnswer(BuildContext context, AssistantMsg m, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onLongPress: () => copyText(context, m.text),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _foldBar(
-            context,
-            label: '插话的回答',
-            open: m.textOpen,
-            color: cs.primary,
-            onToggle: () => c.toggleText(m),
-            tag: tag,
-          ),
-          if (m.textOpen)
-            _foldBody(
-              color: cs.tertiary.withValues(alpha: 0.10),
-              child: _MemoMarkdown(
-                data: m.text,
-                sheet: _tlSheet(context, cs),
-                onTapLink: (href) => _openLink(context, href),
-              ),
-            ),
-        ],
-      ),
+    return _foldTextRow(
+      context,
+      m,
+      tag: tag,
+      label: '插话的回答',
+      color: cs.primary,
     );
   }
 }

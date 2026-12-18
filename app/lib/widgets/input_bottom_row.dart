@@ -70,46 +70,19 @@ class _NewSessionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '新会话（长按临时会话）',
-      triggerMode: TooltipTriggerMode.manual,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkResponse(
-          key: const ValueKey('new-session-btn'),
-          onTap: () {
-            Haptics.light();
-            c.newSession();
-          },
-          onLongPress: () {
-            Haptics.send();
-            c.newSession(temp: true);
-          },
-          highlightShape: BoxShape.circle,
-          radius: 20,
-          child: SizedBox.square(
-            dimension: 44,
-            child: Center(
-              child: Ink(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: context.palette.fillSubtle,
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Icon(
-                    Icons.add_comment_outlined,
-                    size: 20,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return CircleIconButton(
+      icon: Icons.add_comment_outlined,
+      iconSize: 20,
+      tooltip: '新会话（长按临时会话）',
+      inkKey: const ValueKey('new-session-btn'),
+      onTap: () {
+        Haptics.light();
+        c.newSession();
+      },
+      onLongPress: () {
+        Haptics.send();
+        c.newSession(temp: true);
+      },
     );
   }
 }

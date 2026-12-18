@@ -31,6 +31,7 @@ part 'answer_block.dart';
 part 'bubbles_ask.dart';
 part 'bubbles_assistant.dart';
 part 'bubbles_media.dart';
+part 'bubbles_status.dart';
 part 'bubbles_user.dart';
 part 'child_detail.dart';
 part 'child_detail_input.dart';

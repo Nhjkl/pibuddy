@@ -8,21 +8,16 @@ extension on _TranscriptViewState {
     final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     final dim = cs.onSurfaceVariant;
-    Widget status;
-    if (t.running) {
-      status = const SizedBox(
-        width: 14,
-        height: 14,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      );
-    } else if (a.cancelled) {
-      status = Text(
-        '已取消',
-        style: TextStyle(fontSize: T.fsMicro, height: 1.3, color: dim),
-      );
-    } else {
-      status = Icon(Icons.check, size: 14, color: p.success);
-    }
+    Widget status = _StatusTrailing(
+      running: t.running,
+      // 已取消灰字作 idle;自动应答徽章在下面覆盖
+      idle: a.cancelled
+          ? Text(
+              '已取消',
+              style: TextStyle(fontSize: T.fsMicro, height: 1.3, color: dim),
+            )
+          : null,
+    );
     // 自动应答:状态位换成「自动」小标,提醒这不是用户亲手选的
     if (!t.running && a.auto && !a.cancelled) {
       status = Container(

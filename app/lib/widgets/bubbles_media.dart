@@ -5,24 +5,12 @@ extension on _TranscriptViewState {
   /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果。
   /// subagent 工具走 _childRow:点开是详情页,不展开行内结果
   Widget _tlTool(BuildContext context, ToolItem t, {Widget? tag}) {
-    final cs = Theme.of(context).colorScheme;
     final p = context.palette;
     if (t.children.isNotEmpty) return _childRow(context, t, tag: tag);
     final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
     // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
     final cmd = t.preview.isNotEmpty ? t.preview : t.title;
-    Widget trailing;
-    if (t.running) {
-      trailing = const SizedBox(
-        width: 14,
-        height: 14,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      );
-    } else if (t.isError) {
-      trailing = Icon(Icons.close, size: 15, color: cs.error);
-    } else {
-      trailing = Icon(Icons.check, size: 14, color: p.success);
-    }
+    final trailing = _StatusTrailing(running: t.running, failed: t.isError);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -101,7 +89,6 @@ extension on _TranscriptViewState {
   /// subagent 工具行:图标由时间轴节点(_tlNode groups)提供,行内只有标签 + 步数/耗时,点击进详情页(锁定决策:详情不在行内展开)
   Widget _childRow(BuildContext context, ToolItem t, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
     final runs = t.children;
     final running = runs.any((r) => r.status == 'running');
     final failed = runs.any(
@@ -110,18 +97,10 @@ extension on _TranscriptViewState {
     final label = runs.length > 1
         ? '子代理 × ${runs.length}'
         : '子代理 · ${runs.first.agent}';
-    Widget trailing;
-    if (running) {
-      trailing = const SizedBox(
-        width: 14,
-        height: 14,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      );
-    } else if (t.isError || failed) {
-      trailing = Icon(Icons.close, size: 15, color: cs.error);
-    } else {
-      trailing = Icon(Icons.check, size: 14, color: p.success);
-    }
+    final trailing = _StatusTrailing(
+      running: running,
+      failed: t.isError || failed,
+    );
     final steps = runs.fold<int>(0, (acc, r) => acc + r.steps);
     final elapsed = runs.fold<int>(0, (acc, r) => acc + r.elapsedMs);
     final steers = runs.fold<int>(0, (acc, r) => acc + r.steers);
