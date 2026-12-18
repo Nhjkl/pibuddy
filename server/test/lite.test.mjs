@@ -24,7 +24,7 @@ test("liteEvent: 思考增量/工具事件丢弃,等级变化与其余事件原�
   assert.equal(liteEvent({ t: "thinking", text: "x" }), null);
   assert.equal(liteEvent({ t: "tool_begin", id: "c1", name: "bash" }), null);
   assert.equal(liteEvent({ t: "toolResult", message: { role: "toolResult" } }), null);
-  const lvl = { t: "thinking", level: "high", levels: ["low", "high"] };
+  const lvl = { t: "think_level", level: "high", levels: ["low", "high"] };
   assert.equal(liteEvent(lvl), lvl);
   const delta = { t: "delta", text: "答" };
   assert.equal(liteEvent(delta), delta);

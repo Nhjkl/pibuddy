@@ -15,6 +15,7 @@ import 'notify.dart';
 import 'notice_ledger.dart';
 import 'scroll_pin.dart';
 import 'session_link.dart';
+import 'sse_event.dart';
 import 'skill_info.dart';
 import 'skill_prefs.dart';
 import 'transcript.dart';

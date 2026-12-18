@@ -215,7 +215,7 @@ export function createSessionCore({ config, getModelRuntime, hooks = {}, subagen
           broadcast(id, { t: "user", message: m });
         }
       } else if (event.type === "thinking_level_changed") {
-        broadcast(id, { t: "thinking", level: event.level, levels: session.getAvailableThinkingLevels() });
+        broadcast(id, { t: "think_level", level: event.level, levels: session.getAvailableThinkingLevels() });
       } else if (event.type === "queue_update") {
         // n=followUp 队列长度:客户端按它把最早"排队中"的气泡转为运行(旧客户端兼容,语义不变);
         // s=steering 队列长度(待送达插话数),插话在 SDK 真正交付(message_start role user)后

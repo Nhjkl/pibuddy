@@ -18,16 +18,18 @@ extension ChatEvents on ChatController {
   void retryHistory() => link.retryHistory();
 
   void onEvent(Map<String, dynamic> ev) {
-    // 暂存窗口('_open' 除外,它要立即触发重连对齐):事件在快照后按 seq 门统一应用
-    if (link.buffering && ev['t'] != '_open') {
+    // 暂存窗口('_open' 除外,它要立即触发重连对齐):事件在快照后按 seq 门统一应用;
+    // parse 前查事件名只能走 raw map,借用 nameOf(不提前 parse:坏形状在暂存窗口应原样入列,
+    // 留到回放时才解析,与原行为一致)
+    if (link.buffering && SseEvent.nameOf(ev) != '_open') {
       link.buffer(ev);
       return;
     }
     try {
-      _handleEvent(ev);
+      _handleEvent(SseEvent.parse(ev));
     } catch (e, st) {
       // 单条事件解析失败只记日志,不拖垮整条 SSE 订阅
-      ErrorLog.add('事件处理失败 (${ev['t']}): $e\n$st');
+      ErrorLog.add('事件处理失败 (${SseEvent.nameOf(ev)}): $e\n$st');
     }
   }
 
@@ -65,151 +67,144 @@ extension ChatEvents on ChatController {
     _notify();
   }
 
-  void _handleEvent(Map<String, dynamic> ev) {
-    final t = ev['t'] as String;
-    // seq 门:快照已含的旧事件(seq≤lastSeq)直接丢弃,重放/重复投递免疫
-    if (!link.acceptSeq(ev['seq'])) return;
-    if (t == '_open') {
-      link.onOpen();
-      return;
-    }
-    if (t == 'hello') {
-      // 重连时以服务端为准双向对齐:任务已结束(如断线期间完成)则解锁,仍在跑则切终止态
-      final b = ev['busy'] == true;
-      _syncQueue(((ev['queued'] ?? 0) as num).toInt());
-      // 本订阅起点即序号基线:keepLocal(无快照)路径靠它挡旧事件
-      final ls = (ev['lastSeq'] ?? 0) as num;
-      link.bumpSeq(ls.toInt());
-      if (b != busy) {
-        busy = b;
+  void _handleEvent(SseEvent e) {
+    // seq 门:快照已含的旧事件(seq≤lastSeq)直接丢弃,重放/重复投递免疫;
+    // _open 由客户端合成(无 seq,门永远放行):保持现状顺序,立即触发重连对齐
+    if (e is! OpenEv && !link.acceptSeq(e.seq)) return;
+    switch (e) {
+      case OpenEv():
+        link.onOpen();
+      case HelloEv():
+        // 重连时以服务端为准双向对齐:任务已结束(如断线期间完成)则解锁,仍在跑则切终止态
+        final b = e.busy;
+        _syncQueue(e.queued);
+        // 本订阅起点即序号基线:keepLocal(无快照)路径靠它挡旧事件
+        link.bumpSeq(e.lastSeq);
+        if (b != busy) {
+          busy = b;
+          _notify();
+        }
+      case BusyEv():
+        // 轮次真开始(服务端 runPrompt):修新会话首条消息 busy 被 useSession/hello 冲掉的窗口
+        if (!busy) {
+          busy = true;
+          _notify();
+        }
+      case ModelEv():
+        curModel = e.id;
         _notify();
-      }
-    } else if (t == 'busy') {
-      // 轮次真开始(服务端 runPrompt):修新会话首条消息 busy 被 useSession/hello 冲掉的窗口
-      if (!busy) {
-        busy = true;
+      case ThinkLevelEv():
+        curThink = e.level;
+        if (e.levels.isNotEmpty) thinkLevels = e.levels;
         _notify();
-      }
-    } else if (t == 'model') {
-      curModel = ev['id'] as String;
-      _notify();
-    } else if (t == 'thinking') {
-      // 服务端用同一事件名发 {level,levels} 与 {text} 两种载荷,按字段区分
-      if (ev.containsKey('level')) {
-        curThink = (ev['level'] ?? '') as String;
-        final lv = (ev['levels'] ?? []) as List;
-        if (lv.isNotEmpty) thinkLevels = lv.cast<String>();
+      case ThinkDeltaEv():
+        transcript.onThinking(e.text, now: ChatController._nowMs());
         _notify();
-      } else {
-        transcript.onThinking(
-          ev['text'] as String,
+      case DeltaEv():
+        transcript.onDelta(e.text, now: ChatController._nowMs());
+        _notify();
+      case ToolBeginEv():
+        transcript.onToolBegin(
+          e.id,
+          e.name,
+          e.title,
+          e.preview,
           now: ChatController._nowMs(),
         );
         _notify();
-      }
-    } else if (t == 'delta') {
-      transcript.onDelta(ev['text'] as String, now: ChatController._nowMs());
-      _notify();
-    } else if (t == 'tool_begin') {
-      transcript.onToolBegin(
-        ev['id'] as String,
-        (ev['name'] ?? '') as String,
-        (ev['title'] ?? '') as String,
-        (ev['preview'] ?? '') as String,
-        now: ChatController._nowMs(),
-      );
-      _notify();
-    } else if (t == 'tool_end') {
-      transcript.onToolEnd(ev['id'] as String);
-      _notify();
-    } else if (t == 'child_begin' || t == 'child_update' || t == 'child_end') {
-      transcript.onChildEvent(ev, now: ChatController._nowMs());
-      _notify();
-    } else if (t == 'assistant') {
-      final m = ev['message'] as Map<String, dynamic>;
-      final now = ChatController._nowMs();
-      // 轮终点走服务端时间轴(起点 ts + 模型耗时),老服务端没带 durationMs 就用客户端钟
-      // 加已估的钟差兜底
-      final mTs = m['ts'];
-      final mDur = m['durationMs'];
-      int endTs;
-      if (mTs is num && mDur is num) {
-        endTs = mTs.toInt() + mDur.toInt();
-        _estimateSkew(endTs);
-      } else {
-        endTs = now + serverSkewMs;
-      }
-      transcript.closeTurn(
-        m,
-        endTs: endTs,
-        now: now,
-        usage: (ev['usage'] ?? m['usage']) as Map<String, dynamic>?,
-      );
-      _notify();
-    } else if (t == 'toolResult') {
-      transcript.onToolResult(ev['message'] as Map<String, dynamic>);
-      _notify();
-    } else if (t == 'queue') {
-      // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡
-      _syncQueue(((ev['n'] ?? 0) as num).toInt());
-    } else if (t == 'user') {
-      _onUserEcho(ev['message']);
-    } else if (t == 'ui_request') {
-      // 决策卡:快照+重放可能同 id 重复投递,同 id 直接覆盖,内容一致无闪烁
-      final req = ev['req'];
-      if (req is Map) {
-        final parsed = UiRequest.fromJson(req.cast<String, dynamic>());
-        final same = ask.isCurrent(req['id']);
-        ask.arrive(parsed, same: same);
-        if (!same) {
-          final sid = sessionId;
-          if (sid != null && sid.isNotEmpty) {
-            // App 在后台时也为当前会话弹交互通知(前台内部自动静默)
-            Notifier.showAsk(
-              sessionKey: sid,
-              title: parsed.title,
-              reqId: parsed.id,
-              cwd: _cwd,
-              path: _safeCurPath ?? '',
-              hint: (parsed.message ?? '').trim(),
-              options: parsed.options,
-              recommended: parsed.recommended,
-            );
-          }
-        }
+      case ToolEndEv():
+        transcript.onToolEnd(e.id);
         _notify();
-      }
-    } else if (t == 'ui_hold') {
-      // 服务端撤了这张卡的倒计时(本机/另一端碰卡):一起转手动,不自己到期应答
-      if (ask.isCurrent(ev['id']) && !ask.held) {
-        ask.held = true;
+      case ChildEv():
+        transcript.onChildEvent(e.raw, now: ChatController._nowMs());
         _notify();
-      }
-    } else if (t == 'ui_resolve') {
-      // 唯一终态摘卡:选项/自定义 value、取消、24h 兕底、生命周期 settle 都走这里;
-      // 非本卡的 resolve(跨会话/迟到旧卡)直接忽略,reqId 免疫旧回调
-      if (ask.isCurrent(ev['id'])) {
-        final sid = sessionId;
-        if (sid != null && sid.isNotEmpty) unawaited(Notifier.cancelAsk(sid));
-        if (ev['auto'] == true && ask.live) {
-          // 服务端倒计时到点:卡上推荐项闪一下再收(让用户看见选了哪个);非现场/其他端直接摘
-          final gone = ask.req!.id;
-          Future<void>.delayed(const Duration(milliseconds: 450), () {
-            if (_disposed || ask.req?.id != gone) return;
-            ask.req = null;
-            _notify();
-          });
+      case AssistantEv():
+        final m = e.message;
+        final now = ChatController._nowMs();
+        // 轮终点走服务端时间轴(起点 ts + 模型耗时),老服务端没带 durationMs 就用客户端钟
+        // 加已估的钟差兜底
+        final mTs = m['ts'];
+        final mDur = m['durationMs'];
+        int endTs;
+        if (mTs is num && mDur is num) {
+          endTs = mTs.toInt() + mDur.toInt();
+          _estimateSkew(endTs);
         } else {
-          ask.req = null;
+          endTs = now + serverSkewMs;
         }
+        transcript.closeTurn(
+          m,
+          endTs: endTs,
+          now: now,
+          usage: e.usage ?? m['usage'] as Map<String, dynamic>?,
+        );
         _notify();
-      }
-    } else if (t == 'done') {
-      _finishTurn();
-    } else if (t == 'error') {
-      // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不粗暴置 busy=false
-      transcript.addError('${ev['message']}');
-      _finishTurn();
+      case ToolResultEv():
+        transcript.onToolResult(e.message);
+        _notify();
+      case QueueEv():
+        // followUp 队列变化:轮到的挂起消息开跑,此刻才落进气泡
+        _syncQueue(e.n);
+      case UserEv():
+        _onUserEcho(e.message);
+      case UiRequestEv():
+        // 决策卡:快照+重放可能同 id 重复投递,同 id 直接覆盖,内容一致无闪烁
+        final req = e.req;
+        if (req is Map) {
+          final parsed = UiRequest.fromJson(req.cast<String, dynamic>());
+          final same = ask.isCurrent(req['id']);
+          ask.arrive(parsed, same: same);
+          if (!same) {
+            final sid = sessionId;
+            if (sid != null && sid.isNotEmpty) {
+              // App 在后台时也为当前会话弹交互通知(前台内部自动静默)
+              Notifier.showAsk(
+                sessionKey: sid,
+                title: parsed.title,
+                reqId: parsed.id,
+                cwd: _cwd,
+                path: _safeCurPath ?? '',
+                hint: (parsed.message ?? '').trim(),
+                options: parsed.options,
+                recommended: parsed.recommended,
+              );
+            }
+          }
+          _notify();
+        }
+      case UiHoldEv():
+        // 服务端撤了这张卡的倒计时(本机/另一端碰卡):一起转手动,不自己到期应答
+        if (ask.isCurrent(e.id) && !ask.held) {
+          ask.held = true;
+          _notify();
+        }
+      case UiResolveEv():
+        // 唯一终态摘卡:选项/自定义 value、取消、24h 兕底、生命周期 settle 都走这里;
+        // 非本卡的 resolve(跨会话/迟到旧卡)直接忽略,reqId 免疫旧回调
+        if (ask.isCurrent(e.id)) {
+          final sid = sessionId;
+          if (sid != null && sid.isNotEmpty) unawaited(Notifier.cancelAsk(sid));
+          if (e.auto && ask.live) {
+            // 服务端倒计时到点:卡上推荐项闪一下再收(让用户看见选了哪个);非现场/其他端直接摘
+            final gone = ask.req!.id;
+            Future<void>.delayed(const Duration(milliseconds: 450), () {
+              if (_disposed || ask.req?.id != gone) return;
+              ask.req = null;
+              _notify();
+            });
+          } else {
+            ask.req = null;
+          }
+          _notify();
+        }
+      case DoneEv():
+        _finishTurn();
+      case ErrorEv():
+        // 轮次级失败:按收尾收敛(队列还有活时保持运行态),不粗暴置 busy=false
+        transcript.addError('${e.message}');
+        _finishTurn();
+      case UnknownEv():
+        return;
     }
   }
 
