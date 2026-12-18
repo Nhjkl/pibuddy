@@ -109,7 +109,7 @@ class _AskBell extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   color: cs.brightness == Brightness.dark
                       ? cs.surface
-                      : Colors.white,
+                      : p.onAction, // warn 徽标亮底上的前景,同色系亮色主题用白
                 ),
               ),
             ),
@@ -198,21 +198,18 @@ class _ChatTitle extends StatelessWidget {
                     semLabel: _dotLabel,
                   ),
                   const SizedBox(width: 10),
-                  // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
+                  // 标题直接取 p.brand 实色;状态点独立取色在旁,红/绿语义色不被标题色覆盖
                   Expanded(
-                    child: ShaderMask(
-                      blendMode: BlendMode.srcIn,
-                      shaderCallback: (r) => p.brandGradient.createShader(r),
-                      child: Text(
-                        c.sessionName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.3,
-                          height: 1.2,
-                        ),
+                    child: Text(
+                      c.sessionName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.3,
+                        height: 1.2,
+                        color: p.brand,
                       ),
                     ),
                   ),

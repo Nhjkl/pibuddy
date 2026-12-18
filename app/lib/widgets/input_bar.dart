@@ -226,7 +226,7 @@ class InputBar extends StatelessWidget {
     final used = c.ctxUsed();
     final selWin = sel == null ? null : c.modelCw[sel];
     final headerStyle = TextStyle(
-      fontSize: 15,
+      fontSize: T.fsRead,
       height: 1.3,
       fontWeight: FontWeight.w700,
       color: cs.onSurface,
@@ -433,7 +433,7 @@ class InputBar extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: T.fsLabel,
                 height: 1.2,
                 color: on ? cs.onSurface : cs.onSurface.withValues(alpha: 0.85),
                 fontWeight: on ? FontWeight.w600 : FontWeight.w500,

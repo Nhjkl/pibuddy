@@ -408,7 +408,7 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
     );
     if (key != _cacheKey) {
       final mono = TextStyle(
-        fontSize: 13,
+        fontSize: T.fsLabel,
         height: 1.45,
         color: cs.onSurface,
         fontFamily: 'monospace',
@@ -418,7 +418,7 @@ class _FullScreenCodePageState extends State<FullScreenCodePage> {
       _cacheKey = key;
     }
     final mono = TextStyle(
-      fontSize: 13,
+      fontSize: T.fsLabel,
       height: 1.45,
       color: cs.onSurface,
       fontFamily: 'monospace',

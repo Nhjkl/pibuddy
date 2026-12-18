@@ -294,7 +294,7 @@ class _ProgressChip extends StatelessWidget {
   }
 }
 
-/// 气泡里的文件附件卡片(用户气泡,品牌渐变底上用白色透明度派生层次):
+/// 气泡里的文件附件卡片(用户气泡纯色品牌底上用白色透明度派生层次):
 /// 类型图标 + 文件名;点按直接下载/打开。
 class FileCard extends StatelessWidget {
   final ChatController c;
@@ -327,6 +327,7 @@ class FileCard extends StatelessWidget {
     return Tooltip(
       message: name,
       child: Material(
+        // 白色半透明底/描边:叠在用户气泡纯色品牌底上派生层次,与主题无关,保留 Colors.white
         color: Colors.white.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(T.rInner),
         child: InkWell(

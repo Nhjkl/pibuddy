@@ -7,42 +7,42 @@ extension on _TranscriptViewState {
       mdSheet(context, cs, fontSize: T.fsRead, codeSize: 13).copyWith(
         // 标题层级:MarkdownSheet.fromTheme 的 h1-h6 全是正文样式,没有层级感;逐级补上
         h1: TextStyle(
-          fontSize: 22,
+          fontSize: T.fsH1,
           height: 1.3,
           fontWeight: FontWeight.w700,
           color: cs.onSurface,
         ),
         h1Padding: const EdgeInsets.only(top: 20, bottom: 8),
         h2: TextStyle(
-          fontSize: 19,
+          fontSize: T.fsH2,
           height: 1.3,
           fontWeight: FontWeight.w600,
           color: cs.onSurface,
         ),
         h2Padding: const EdgeInsets.only(top: 18, bottom: 6),
         h3: TextStyle(
-          fontSize: 16.5,
+          fontSize: T.fsH3,
           height: 1.3,
           fontWeight: FontWeight.w600,
           color: cs.onSurface,
         ),
         h3Padding: const EdgeInsets.only(top: 14, bottom: 4),
         h4: TextStyle(
-          fontSize: 14.5,
+          fontSize: T.fsH4,
           height: 1.3,
           fontWeight: FontWeight.w700,
           color: cs.onSurface,
         ),
         h4Padding: const EdgeInsets.only(top: 10, bottom: 2),
         h5: TextStyle(
-          fontSize: 13.5,
+          fontSize: T.fsH5,
           height: 1.3,
           fontWeight: FontWeight.w700,
           color: cs.onSurfaceVariant,
         ),
         h5Padding: const EdgeInsets.only(top: 8, bottom: 2),
         h6: TextStyle(
-          fontSize: 12.5,
+          fontSize: T.fsH6,
           height: 1.3,
           fontWeight: FontWeight.w700,
           color: cs.onSurfaceVariant,
@@ -53,7 +53,11 @@ extension on _TranscriptViewState {
           fontWeight: FontWeight.bold,
           color: cs.onSurface,
         ),
-        tableBody: TextStyle(fontSize: 13, height: 1.4, color: cs.onSurface),
+        tableBody: TextStyle(
+          fontSize: T.fsLabel,
+          height: 1.4,
+          color: cs.onSurface,
+        ),
       );
 
   /// 答案气泡壳:宽度上限 + 表面分层(深色高一级表面,浅色纯白卡浮底)

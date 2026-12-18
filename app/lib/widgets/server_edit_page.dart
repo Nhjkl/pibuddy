@@ -210,7 +210,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
         ],
       ),
       body: Container(
-        decoration: BoxDecoration(gradient: context.palette.bgGradient),
+        decoration: BoxDecoration(color: context.palette.bg),
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),

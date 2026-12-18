@@ -85,7 +85,7 @@ Widget settingsStatusPill(
       height: 1.25,
       fontWeight: FontWeight.w600,
       color: color,
-      fontFeatures: const [FontFeature.tabularFigures()],
+      fontFeatures: T.tabular,
     ),
   ),
 );

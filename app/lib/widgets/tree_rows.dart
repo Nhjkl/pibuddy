@@ -11,7 +11,7 @@ extension _TreeRows on _TreeSheetState {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 13,
+          fontSize: T.fsLabel,
           height: 1.3,
           fontWeight: picked ? FontWeight.w600 : FontWeight.w500,
           color: picked ? cs.primary : cs.onSurface,
@@ -91,7 +91,7 @@ extension _TreeRows on _TreeSheetState {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: T.fsBody,
                         height: 1.3,
                         fontWeight: cur ? FontWeight.w700 : FontWeight.w600,
                         color: cur ? cs.primary : cs.onSurface,

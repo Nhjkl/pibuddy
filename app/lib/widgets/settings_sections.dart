@@ -558,10 +558,7 @@ class _ExperienceCard extends StatelessWidget {
         color: Colors.transparent,
         borderRadius: radius,
         child: Ink(
-          decoration: BoxDecoration(
-            gradient: preview.bgGradient,
-            borderRadius: radius,
-          ),
+          decoration: BoxDecoration(color: preview.bg, borderRadius: radius),
           child: InkWell(
             borderRadius: radius,
             onTap: () => onColorThemeChanged(theme),
@@ -653,7 +650,7 @@ class _ExperienceCard extends StatelessWidget {
             height: 9,
             width: 38,
             decoration: BoxDecoration(
-              gradient: preview.bubbleGradient,
+              color: preview.bubble,
               borderRadius: BorderRadius.circular(4.5),
             ),
           ),

@@ -281,7 +281,7 @@ IconData toolIcon(String n) {
 Widget tlCmdBlock(String label, String cmd) => CodeBlockView(
   cmd,
   title: '$label · 命令',
-  fontSize: 12,
+  fontSize: T.fsMicro,
   inlineLines: 3, // 普通展示省略(3行/200字),全屏看完整命令
   inlineChars: 200,
 );
@@ -295,7 +295,7 @@ Widget tlResultBlock(
 }) => CodeBlockView(
   result,
   title: '$label · 结果',
-  fontSize: 12,
+  fontSize: T.fsMicro,
   inlineLines: 8, // 普通展示省略(8行/500字),全屏看完整结果
   inlineChars: 500,
   color: isError ? Theme.of(context).colorScheme.error : null,

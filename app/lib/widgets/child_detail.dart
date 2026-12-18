@@ -477,7 +477,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       _ => cs.onSurfaceVariant,
     };
     return InkWell(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(T.rPill),
       onTap: () => _pick(i),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -485,7 +485,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
           color: selected
               ? p.violet.withValues(alpha: 0.16)
               : cs.surfaceContainerHighest.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(T.rPill),
           border: Border.all(color: selected ? p.violet : Colors.transparent),
         ),
         child: Row(
@@ -619,7 +619,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
                       height: 1.2,
                       fontWeight: FontWeight.w500,
                       color: cs.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontFeatures: T.tabular,
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -707,7 +707,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(T.rTiny),
             onTap: () =>
                 setState(() => openNow ? _open.remove(i) : _open.add(i)),
             child: Padding(

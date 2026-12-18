@@ -162,12 +162,7 @@ class _RunSheetState extends State<_RunSheet> {
             Text('·', style: dimStyle),
             const SizedBox(width: 4),
           ],
-          Text(
-            '$shownN 行',
-            style: dimStyle.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          Text('$shownN 行', style: dimStyle.copyWith(fontFeatures: T.tabular)),
           const Spacer(),
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -297,7 +292,7 @@ _runChips(
       // 选中底由 _PhaseRow 的选中胶囊画,chip 内容不包底色:与运行胶囊同一
       // 几何(chip 外扩 横1/竖7),chip 外多出一圈边距
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(T.rTiny),
         onTap: () => onTap(key),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -508,7 +503,7 @@ _runChips(
     height: 1.2,
     fontWeight: FontWeight.w500,
     color: Theme.of(context).colorScheme.onSurfaceVariant,
-    fontFeatures: const [FontFeature.tabularFigures()],
+    fontFeatures: T.tabular,
   );
   final tail = live && user?.ts != null
       ? _RunClock(startTs: user!.ts!, skewMs: c.serverSkewMs, style: style)
@@ -540,7 +535,7 @@ class _DurEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final r = BorderRadius.circular(8);
+    final r = BorderRadius.circular(T.rTiny);
     return Tooltip(
       message: '全屏查看本轮过程',
       child: Semantics(
@@ -599,7 +594,7 @@ Widget _actChip(
             height: 1.2,
             color: strong || active ? color : cs.onSurfaceVariant,
             fontWeight: strong || active ? FontWeight.w600 : FontWeight.w500,
-            fontFeatures: const [FontFeature.tabularFigures()],
+            fontFeatures: T.tabular,
           ),
         ),
       ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../error_log.dart';
+import '../tokens.dart';
 
 // ---------------- 错误日志页 ----------------
 
@@ -51,7 +52,7 @@ class _LogScreenState extends State<LogScreen> {
               itemBuilder: (_, i) => SelectableText(
                 list[i],
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: T.fsLabel,
                   color: cs.onSurface,
                   fontFamily: 'monospace',
                 ),

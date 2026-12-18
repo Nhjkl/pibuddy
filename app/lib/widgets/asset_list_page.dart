@@ -136,7 +136,7 @@ class _AssetListPageState extends State<AssetListPage> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: T.fsBody,
                         height: 1.3,
                         fontWeight: FontWeight.w600,
                         color: cs.onSurface,

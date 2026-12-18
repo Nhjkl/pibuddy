@@ -352,7 +352,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: Container(
-        decoration: BoxDecoration(gradient: context.palette.bgGradient),
+        decoration: BoxDecoration(color: context.palette.bg),
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),

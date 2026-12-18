@@ -26,7 +26,7 @@ extension _TreeLayout on _TreeSheetState {
           Text(
             '工作区 / 历史',
             style: const TextStyle(
-              fontSize: 15,
+              fontSize: T.fsRead,
               height: 1.3,
               fontWeight: FontWeight.w700,
             ),
@@ -161,7 +161,7 @@ extension _TreeLayout on _TreeSheetState {
                 Text(
                   '添加工作区',
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: T.fsBody,
                     fontWeight: FontWeight.w600,
                     color: cs.primary,
                   ),

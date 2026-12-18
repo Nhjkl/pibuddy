@@ -166,7 +166,7 @@ ThemeData buildTheme(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: cs,
-    scaffoldBackgroundColor: p.bgGradient.colors.last,
+    scaffoldBackgroundColor: p.bg,
     canvasColor: cs.surfaceContainerLow,
     splashFactory: InkRipple.splashFactory,
     splashColor: s.splash,

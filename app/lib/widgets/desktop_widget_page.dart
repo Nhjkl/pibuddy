@@ -159,7 +159,7 @@ class _DesktopWidgetPageState extends State<DesktopWidgetPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('桌面小组件与后台')),
       body: Container(
-        decoration: BoxDecoration(gradient: context.palette.bgGradient),
+        decoration: BoxDecoration(color: context.palette.bg),
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),

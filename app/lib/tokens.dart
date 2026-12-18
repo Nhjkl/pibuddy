@@ -40,12 +40,12 @@ String colorThemeKey(AppColorTheme t) => t.key;
 // ---------------------------------------------------------------------------
 
 class Palette extends ThemeExtension<Palette> {
-  final LinearGradient bgGradient; // 页面底
-  final LinearGradient brandGradient; // app 标题
-  final LinearGradient logoGradient; // 空状态 π 徽标
+  final Color bg; // 页面底
+  final Color brand; // app 标题
+  final Color logo; // 空状态 π 徽标
   final Color onLogo; // 徽标前景字色
-  final LinearGradient bubbleGradient; // 用户气泡底(保证白字 ≥ 8:1)
-  final LinearGradient actionGradient; // 发送键 / 径向菜单中心圆钮
+  final Color bubble; // 用户气泡底(保证白字 ≥ 8:1)
+  final Color action; // 发送键 / 径向菜单中心圆钮
   final Color onAction; // 发送键图标色
   final Color accent; // 主色:动作、选中、品牌
   final Color violet; // 辅色
@@ -67,12 +67,12 @@ class Palette extends ThemeExtension<Palette> {
   final List<BoxShadow> shadowLift; // 输入卡、悬浮胶囊
 
   const Palette({
-    required this.bgGradient,
-    required this.brandGradient,
-    required this.logoGradient,
+    required this.bg,
+    required this.brand,
+    required this.logo,
     required this.onLogo,
-    required this.bubbleGradient,
-    required this.actionGradient,
+    required this.bubble,
+    required this.action,
     required this.onAction,
     required this.accent,
     required this.violet,
@@ -96,30 +96,12 @@ class Palette extends ThemeExtension<Palette> {
 
   // ---- 1. 静谧深空 (Deep Space · 默认经典款,全平面无渐变) ----
   static const _deepSpaceDark = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF0D111C), Color(0xFF0D111C), Color(0xFF0D111C)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF52B8E8), Color(0xFF52B8E8)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF2764AB), Color(0xFF2764AB)],
-    ),
+    bg: Color(0xFF0D111C),
+    brand: Color(0xFF52B8E8),
+    logo: Color(0xFF2764AB),
     onLogo: Colors.white,
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF213C6F), Color(0xFF213C6F)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF2564A7), Color(0xFF2564A7)],
-    ),
+    bubble: Color(0xFF213C6F),
+    action: Color(0xFF2564A7),
     onAction: Colors.white,
     accent: Color(0xFF52B8E8),
     violet: Color(0xFF9082F0),
@@ -144,30 +126,12 @@ class Palette extends ThemeExtension<Palette> {
   );
 
   static const _deepSpaceLight = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFFF4F6FB), Color(0xFFF4F6FB), Color(0xFFF4F6FB)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF146696), Color(0xFF146696)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF3051A3), Color(0xFF3051A3)],
-    ),
+    bg: Color(0xFFF4F6FB),
+    brand: Color(0xFF146696),
+    logo: Color(0xFF3051A3),
     onLogo: Colors.white,
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF1E3A69), Color(0xFF1E3A69)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF186292), Color(0xFF186292)],
-    ),
+    bubble: Color(0xFF1E3A69),
+    action: Color(0xFF186292),
     onAction: Colors.white,
     accent: Color(0xFF146696),
     violet: Color(0xFF5747BE),
@@ -193,30 +157,12 @@ class Palette extends ThemeExtension<Palette> {
 
   // ---- 2. 苔原松绿 (Tundra · 鼠尾草灰 + 松绿,全平面无渐变) ----
   static const _tundraDark = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF0C130F), Color(0xFF0C130F), Color(0xFF0C130F)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF6FD5A0), Color(0xFF6FD5A0)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF6FD5A0), Color(0xFF6FD5A0)],
-    ),
+    bg: Color(0xFF0C130F),
+    brand: Color(0xFF6FD5A0),
+    logo: Color(0xFF6FD5A0),
     onLogo: Color(0xFF06130C),
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF19523A), Color(0xFF19523A)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF3FC088), Color(0xFF3FC088)],
-    ),
+    bubble: Color(0xFF19523A),
+    action: Color(0xFF3FC088),
     onAction: Color(0xFF06130C),
     accent: Color(0xFF6FD5A0),
     violet: Color(0xFFB3A3F3),
@@ -241,30 +187,12 @@ class Palette extends ThemeExtension<Palette> {
   );
 
   static const _tundraLight = Palette(
-    bgGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFFF3F7F1), Color(0xFFF3F7F1), Color(0xFFF3F7F1)],
-    ),
-    brandGradient: LinearGradient(
-      colors: [Color(0xFF1A7A4B), Color(0xFF1A7A4B)],
-    ),
-    logoGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF1A7A4B), Color(0xFF1A7A4B)],
-    ),
+    bg: Color(0xFFF3F7F1),
+    brand: Color(0xFF1A7A4B),
+    logo: Color(0xFF1A7A4B),
     onLogo: Colors.white,
-    bubbleGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF1A5F40), Color(0xFF1A5F40)],
-    ),
-    actionGradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF1A7A4B), Color(0xFF1A7A4B)],
-    ),
+    bubble: Color(0xFF1A5F40),
+    action: Color(0xFF1A7A4B),
     onAction: Colors.white,
     accent: Color(0xFF1A7A4B),
     violet: Color(0xFF5B3FB8),
@@ -311,17 +239,15 @@ class Palette extends ThemeExtension<Palette> {
   Palette lerp(ThemeExtension<Palette>? other, double t) {
     if (other is! Palette) return this;
     Color l(Color a, Color b) => Color.lerp(a, b, t)!;
-    LinearGradient g(LinearGradient a, LinearGradient b) =>
-        LinearGradient.lerp(a, b, t)!;
     List<BoxShadow> sh(List<BoxShadow> a, List<BoxShadow> b) =>
         BoxShadow.lerpList(a, b, t) ?? a;
     return Palette(
-      bgGradient: g(bgGradient, other.bgGradient),
-      brandGradient: g(brandGradient, other.brandGradient),
-      logoGradient: g(logoGradient, other.logoGradient),
+      bg: l(bg, other.bg),
+      brand: l(brand, other.brand),
+      logo: l(logo, other.logo),
       onLogo: l(onLogo, other.onLogo),
-      bubbleGradient: g(bubbleGradient, other.bubbleGradient),
-      actionGradient: g(actionGradient, other.actionGradient),
+      bubble: l(bubble, other.bubble),
+      action: l(action, other.action),
       onAction: l(onAction, other.onAction),
       accent: l(accent, other.accent),
       violet: l(violet, other.violet),
@@ -605,9 +531,17 @@ abstract final class T {
   static const fsBody = 14.0; // 设置页标题、弹层正文
   static const fsRead = 15.0; // 对话正文、输入框
   static const fsTitle = 24.0; // 空状态标题
+  // 对话气泡 markdown 标题阶梯,相对 fsRead 15;h1 只在答案首段出现
+  static const fsH1 = 22.0;
+  static const fsH2 = 19.0;
+  static const fsH3 = 16.5;
+  static const fsH4 = 14.5;
+  static const fsH5 = 13.5;
+  static const fsH6 = 12.5;
   static const lhRead = 1.5; // 长阅读行高
 
   // ---- corner radii:一套语法 ----
+  static const rTiny = 8.0; // 缩略图 / 小标签 / 工具卡内嵌块
   static const rCode = 10.0; // code block(嵌在 16 圆角的气泡里)
   static const rInner = 10.0; // collapsible strip / meta chip / inset box
   static const rCard = 12.0; // tool card, dialog, input card
@@ -615,6 +549,10 @@ abstract final class T {
   static const rChip = 20.0; // chips(高度 ≤40 时呈胶囊)
   static const rPanel = 18.0; // panels, bottom-sheet top
   static const rSheet = 24.0; // bottom sheet
+  static const rPill = 999.0; // 胶囊:任意高度全圆
+
+  // ---- numerals:等宽数字,时钟/计数/耗时位数变化不跳动 ----
+  static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
 
   // ---- motion:按动作选参数 ----
   static const durFast = Duration(milliseconds: 150); // 按下、选中

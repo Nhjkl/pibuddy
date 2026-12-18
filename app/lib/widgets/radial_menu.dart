@@ -443,8 +443,7 @@ class _BrandDotButtonState extends State<BrandDotButton> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: bg,
-                  gradient: bg == null ? context.palette.actionGradient : null,
+                  color: bg ?? context.palette.action,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(

@@ -302,7 +302,7 @@ class _ChatScreenState extends State<ChatScreen>
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(gradient: context.palette.bgGradient),
+      decoration: BoxDecoration(color: context.palette.bg),
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: _ChatAppBar(
@@ -568,7 +568,7 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
               child: Material(
                 color: cs.surfaceContainerHighest,
                 elevation: 4,
-                shadowColor: Colors.black.withValues(alpha: 0.5),
+                shadowColor: cs.shadow.withValues(alpha: 0.5),
                 shape: const StadiumBorder(),
                 child: InkWell(
                   customBorder: const StadiumBorder(),
@@ -644,9 +644,9 @@ class _EmptyLogo extends StatelessWidget {
             height: 76,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: p.logoGradient,
+              color: p.logo,
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.22),
+                color: p.onLogo.withValues(alpha: 0.22),
                 width: 1,
               ),
               boxShadow: const [
