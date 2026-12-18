@@ -9,6 +9,11 @@ class Transcript {
   /// 排队消息原文:不进气泡,轮到开跑才落盘 UI
   final List<String> pendingQ = [];
 
+  /// 历史装载中解析失败被跳过的消息条数:applySnapshot 开头清零,loadHistory 只累加
+  /// 不清零(直接调用方多次追加时计数延续)。Transcript 无日志通道,只计数,
+  /// 由调用方消费该计数提示用户
+  int skippedHistory = 0;
+
   /// id→工具项:SSE tool_end/长历史装载 O(1) 查找
   final Map<String, ToolItem> _toolIdx = {};
 
@@ -313,6 +318,7 @@ class Transcript {
   /// 快照对齐的转录部分:历史入列、半截消息标回 streaming。
   /// 排队中的消息未落盘,快照里看不到:先留着,等首个 queue 事件对齐裁剪
   void applySnapshot(List<dynamic> messages, {required bool running}) {
+    skippedHistory = 0;
     clear(keepQueue: true);
     loadHistory(messages);
     if (running) {
@@ -328,29 +334,40 @@ class Transcript {
 
   void loadHistory(List<dynamic> messages) {
     for (final raw in messages) {
-      final m = raw as Map<String, dynamic>;
-      final role = m['role'] as String;
-      if (role == 'user') {
-        items.add(
-          UserMsg(
-            (m['text'] ?? '') as String,
-            ts: m['ts'] as int?,
-            echoed: true,
-          )..steered = m['steer'] == true,
-        );
-      } else if (role == 'assistant') {
-        final a = AssistantMsg(ts: m['ts'] as int?)
-          ..usage = m['usage'] as Map<String, dynamic>?
-          ..streaming = false;
-        if (!_fillAssistant(a, m)) continue;
-        // 历史轮的结束时刻:pi 落盘的 durationMs(模型耗时,timestamp 为起点)
-        if (a.ts != null && m['durationMs'] is num) {
-          a.endTs = a.ts! + (m['durationMs'] as num).toInt();
+      // 单条兜底:历史里一条形状不对的消息(ts 是字符串、usage 非 Map、role 缺失等)
+      // 只跳过该条并计入 skippedHistory,不整段抛错——快照路径上一抛会被当成
+      // 「拉不到」按退避反复重拉,每次都炸在同一坏数据上,最后落成空会话
+      // 工具胶囊先于宿主入列就登记进 _toolIdx:本条半途炸掉要按 keysBefore 回滚,
+      // 否则留下指向未入列宿主的孤儿索引,findTool 查得到 transcript 里没有的工具
+      final keysBefore = _toolIdx.keys.toSet();
+      try {
+        final m = raw as Map<String, dynamic>;
+        final role = m['role'] as String;
+        if (role == 'user') {
+          items.add(
+            UserMsg(
+              (m['text'] ?? '') as String,
+              ts: m['ts'] as int?,
+              echoed: true,
+            )..steered = m['steer'] == true,
+          );
+        } else if (role == 'assistant') {
+          final a = AssistantMsg(ts: m['ts'] as int?)
+            ..usage = m['usage'] as Map<String, dynamic>?
+            ..streaming = false;
+          if (!_fillAssistant(a, m)) continue;
+          // 历史轮的结束时刻:pi 落盘的 durationMs(模型耗时,timestamp 为起点)
+          if (a.ts != null && m['durationMs'] is num) {
+            a.endTs = a.ts! + (m['durationMs'] as num).toInt();
+          }
+          if (a.thinking.isNotEmpty) a.thinkSegs = 1; // 历史每条 assistant 消息即一段
+          items.add(a);
+        } else if (role == 'toolResult') {
+          _applyToolResult(m);
         }
-        if (a.thinking.isNotEmpty) a.thinkSegs = 1; // 历史每条 assistant 消息即一段
-        items.add(a);
-      } else if (role == 'toolResult') {
-        _applyToolResult(m);
+      } catch (_) {
+        _toolIdx.removeWhere((k, _) => !keysBefore.contains(k));
+        skippedHistory++;
       }
     }
   }

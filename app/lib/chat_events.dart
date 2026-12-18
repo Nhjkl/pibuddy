@@ -38,6 +38,11 @@ extension ChatEvents on ChatController {
       r['messages'] as List,
       running: r['running'] == true,
     );
+    // 坏形状消息已在 loadHistory 内逐条跳过:这里按计数补一条日志
+    // (快照 HTTP 是成功的,跳过比整段报「拉不到」重拉更接近事实)
+    if (transcript.skippedHistory > 0) {
+      ErrorLog.add('历史有 ${transcript.skippedHistory} 条消息解析失败,已跳过');
+    }
     strips.clear(); // 历史气泡全是新实例,旧锚点作废
     // 决策卡快照:断线重连/重进会话恢复挂起的提问;读序在 lastSeq 之后,窗口内
     // 重复投递的 ui_request 由 SSE 重放路径按同 id 覆盖,内容一致不闪
