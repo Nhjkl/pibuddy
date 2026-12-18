@@ -174,10 +174,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          !scroll.hasClients ||
-          _dragging ||
-          _chase != null) {
+      if (!mounted || !scroll.hasClients || _dragging || _chase != null) {
         return;
       }
       if (!stick) {
@@ -527,7 +524,8 @@ class _CollapseRunsPillState extends State<CollapseRunsPill> {
           final a = widget.c.strips[u]!;
           final b = a.key.currentContext?.findRenderObject() as RenderBox?;
           if (b == null || !b.attached || !b.hasSize) continue;
-          a.top = widget.scroll.position.pixels +
+          a.top =
+              widget.scroll.position.pixels +
               (b.localToGlobal(Offset.zero).dy - vpTop);
           a.height = b.size.height;
           // 时间轴面板盒高度:收起原位换算与筛选高度锁定都吃这个值

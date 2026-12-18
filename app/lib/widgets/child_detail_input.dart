@@ -68,16 +68,16 @@ class ChildSteerBar extends StatelessWidget {
                 ),
               ),
               IconButton(
-                onPressed:
-                    (sending || !running) ? null : () => onSend(controller.text),
-                icon:
-                    sending
-                        ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                        : const Icon(Icons.send_outlined),
+                onPressed: (sending || !running)
+                    ? null
+                    : () => onSend(controller.text),
+                icon: sending
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_outlined),
                 tooltip: '发送插话',
               ),
             ],

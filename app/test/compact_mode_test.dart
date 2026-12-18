@@ -95,7 +95,12 @@ void main() {
         ..ts = 3000
         ..text = '第一段回复',
     );
-    c.items.add(UserMsg('进度?')..ts = 5000..steered = true..echoed = true);
+    c.items.add(
+      UserMsg('进度?')
+        ..ts = 5000
+        ..steered = true
+        ..echoed = true,
+    );
     c.items.add(
       AssistantMsg()
         ..thinking = 'y' * 25

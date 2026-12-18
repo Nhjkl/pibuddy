@@ -94,8 +94,7 @@ class _FakeApi extends Api {
       final visible = [
         for (final w in _workspaces)
           if (!hiddenList.contains(w['cwd']))
-            Map<String, dynamic>.of(w)
-              ..['pinned'] = pinList.contains(w['cwd']),
+            Map<String, dynamic>.of(w)..['pinned'] = pinList.contains(w['cwd']),
         if (leakTempWs) ws(ChatController.tempCwd, '/tmp', 1, recent: true),
       ];
       return {
@@ -147,7 +146,10 @@ class _FakeApi extends Api {
   }
 
   @override
-  Future<Map<String, dynamic>> delete(String path, [Duration timeout = const Duration(seconds: 10)]) async {
+  Future<Map<String, dynamic>> delete(
+    String path, [
+    Duration timeout = const Duration(seconds: 10),
+  ]) async {
     deleteCalls.add(path);
     if (failDelete.contains(path)) throw Exception('stub boom');
     return {};
@@ -250,16 +252,17 @@ void main() {
     expect(find.text('~/proj-a · 2 个会话'), findsOneWidget);
     // 父卡与首个子行之间留 4 的缝(与 _kChildGap 同步):父底 < 子顶,不能贴成一块
     final parentBottom = tester
-        .getBottomLeft(find.ancestor(
-          of: find.text('proj-a'),
-          matching: find.byType(InkWell),
-        ))
+        .getBottomLeft(
+          find.ancestor(
+            of: find.text('proj-a'),
+            matching: find.byType(InkWell),
+          ),
+        )
         .dy;
     final childTop = tester
-        .getTopLeft(find.ancestor(
-          of: find.text('登录页调试'),
-          matching: find.byType(InkWell),
-        ))
+        .getTopLeft(
+          find.ancestor(of: find.text('登录页调试'), matching: find.byType(InkWell)),
+        )
         .dy;
     expect(childTop - parentBottom, 4);
     expect(find.text('添加工作区'), findsOneWidget);
@@ -269,9 +272,7 @@ void main() {
   });
 
   // 计数断言依赖本用例排在展开 proj-b 的用例之前:静态 _TreeCache 会缓存 proj-b 的子会话,展开后标题变「5 个会话」
-  testWidgets('服务端回显临时目录行(recent 兜底残留)被客户端滤掉,不与伪节点重复', (
-    tester,
-  ) async {
+  testWidgets('服务端回显临时目录行(recent 兜底残留)被客户端滤掉,不与伪节点重复', (tester) async {
     final (_, api) = await pump(tester);
     api.leakTempWs = true; // 模拟旧服务端把 tempCwd 回显成 fromRecent 工作区
     await open(tester);
@@ -346,9 +347,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('工作区行没有「切换到此工作区」入口:长按非当前工作区有置顶 + 从列表移除', (
-    tester,
-  ) async {
+  testWidgets('工作区行没有「切换到此工作区」入口:长按非当前工作区有置顶 + 从列表移除', (tester) async {
     await pump(tester);
     await open(tester);
     await settle(tester);
@@ -363,9 +362,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('长按非当前工作区 → 从列表移除:父行与子会话行消失、弹层仍开、toast 提示', (
-    tester,
-  ) async {
+  testWidgets('长按非当前工作区 → 从列表移除:父行与子会话行消失、弹层仍开、toast 提示', (tester) async {
     final (_, api) = await pump(tester);
     await open(tester);
     await settle(tester);
@@ -424,10 +421,9 @@ void main() {
     api.failDelete.add('/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a');
     await tester.tap(find.text('删除')); // 确认
     await settleConfirm(tester);
-    expect(
-      api.deleteCalls,
-      ['/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a'],
-    );
+    expect(api.deleteCalls, [
+      '/api/sessions/a2?file=1&cwd=%2Fhome%2Fu%2Fproj-a',
+    ]);
     expect(find.text('发版流程'), findsOneWidget); // 失败:行原样保留
     expect(find.textContaining('删除「发版流程」失败'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5)); // toast 退场
@@ -442,9 +438,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('双选中态:父工作区与当前会话之间留缝、子行四角圆角且「当前」标签右对齐', (
-    tester,
-  ) async {
+  testWidgets('双选中态:父工作区与当前会话之间留缝、子行四角圆角且「当前」标签右对齐', (tester) async {
     final (c, _) = await pump(tester);
     c.sessionId = 'a1';
     await open(tester);

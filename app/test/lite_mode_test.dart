@@ -24,8 +24,9 @@ void main() {
   });
   tearDown(() => fake.close());
 
-  Iterable<String> eventHits() =>
-      fake.hits.where((h) => h.contains('/s1/events') && h != 'GET /api/events');
+  Iterable<String> eventHits() => fake.hits.where(
+    (h) => h.contains('/s1/events') && h != 'GET /api/events',
+  );
   int snapshotHits() => fake.hitsOf('GET', '/api/sessions/s1/messages');
 
   // 该文件在并行 isolate 时序下偶发 30s 框架超时(环境性卡顿,非逻辑回归——回归会被

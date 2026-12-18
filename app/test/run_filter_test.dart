@@ -28,11 +28,8 @@ void main() {
       ToolItem(id: 'c1', name: 'task', title: '派子代理')
         ..running = false
         ..children.add(
-          ChildRun(
-            runId: 'r1',
-            agent: 'explore',
-            task: '查东西',
-          )..status = 'completed',
+          ChildRun(runId: 'r1', agent: 'explore', task: '查东西')
+            ..status = 'completed',
         ),
     ]);
     a1.text = '第一轮答';
@@ -211,7 +208,10 @@ void main() {
 
     final rect = tester.getRect(
       find
-          .ancestor(of: find.byIcon(Icons.groups), matching: find.byType(InkWell))
+          .ancestor(
+            of: find.byIcon(Icons.groups),
+            matching: find.byType(InkWell),
+          )
           .first,
     );
     // chips 行上下各留 8px:点这个区曾穿透到外层条 InkWell 收起清筛选,
@@ -245,9 +245,7 @@ void main() {
     );
     // 两胶囊之间的中点(左右各 2px 内边距 + 2px gap):曾穿透收起,
     // 现在应命中水平距离最近的 chip(同距取先者,这里严格中点 → ☁)
-    await tester.tapAt(
-      Offset((cloud.right + brain.left) / 2, cloud.center.dy),
-    );
+    await tester.tapAt(Offset((cloud.right + brain.left) / 2, cloud.center.dy));
     await tester.pumpAndSettle();
     expect(u.runOpen, true);
     expect(u.runFilter, anyOf('req', 'think'));
@@ -264,9 +262,7 @@ void main() {
     final strip = tester.getSemantics(find.bySemanticsLabel(RegExp('点按展开')));
     expect(strip.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
     // chip 节点:自带 tap + 按钮 flag
-    final chip = tester.getSemantics(
-      find.bySemanticsLabel(RegExp('子代理 1 个')),
-    );
+    final chip = tester.getSemantics(find.bySemanticsLabel(RegExp('子代理 1 个')));
     expect(chip.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
     expect(chip.getSemanticsData().hasFlag(SemanticsFlag.isButton), isTrue);
     h.dispose();
@@ -330,9 +326,7 @@ void main() {
     expect(find.text('第 1 轮'), findsNothing);
   });
 
-  testWidgets('T10 选中态与运行胶囊同几何:chip 外扩 横1/竖7,清除后无选中底', (
-    tester,
-  ) async {
+  testWidgets('T10 选中态与运行胶囊同几何:chip 外扩 横1/竖7,清除后无选中底', (tester) async {
     final c = buildItems();
     final u = c.items.whereType<UserMsg>().first;
     await pump(tester, c);
@@ -346,7 +340,10 @@ void main() {
     final pr = tester.getRect(phaseRow());
     final chip = tester.getRect(
       find
-          .ancestor(of: find.byIcon(Icons.groups), matching: find.byType(InkWell))
+          .ancestor(
+            of: find.byIcon(Icons.groups),
+            matching: find.byType(InkWell),
+          )
           .first,
     );
     // goal 公式:子项矩形外扩 横1/竖7(_vPad=7,由 chips 行 Padding(vertical:8) 撑住)
@@ -369,9 +366,7 @@ void main() {
     expect(ro.debugSelected, isNull);
   });
 
-  testWidgets('T11 轮次胶囊在状态图标左侧、不占行宽:展开后代码块不被挤窄', (
-    tester,
-  ) async {
+  testWidgets('T11 轮次胶囊在状态图标左侧、不占行宽:展开后代码块不被挤窄', (tester) async {
     final c = buildItems();
     final u = c.items.whereType<UserMsg>().first;
     await pump(tester, c);
@@ -402,7 +397,10 @@ void main() {
     // Padding(bottom:16) 同宽,右缘一致)
     final rowPad = tester.getRect(
       find
-          .ancestor(of: find.byIcon(Icons.check).first, matching: find.byType(Padding))
+          .ancestor(
+            of: find.byIcon(Icons.check).first,
+            matching: find.byType(Padding),
+          )
           .first,
     );
     expect(cb.right, greaterThanOrEqualTo(rowPad.right - 4));
@@ -428,7 +426,10 @@ void main() {
     c.items.add(a1);
     for (var i = 0; i < steerCount; i++) {
       c.items.add(
-        UserMsg('进度?')..ts = 3000 + i..steered = true..echoed = true,
+        UserMsg('进度?')
+          ..ts = 3000 + i
+          ..steered = true
+          ..echoed = true,
       );
     }
     c.items.add(
@@ -440,9 +441,7 @@ void main() {
     return c;
   }
 
-  testWidgets('折叠条 ✋ chip:有轮内插话才出现,计数 1 走语义标签、2 条显 ×2', (
-    tester,
-  ) async {
+  testWidgets('折叠条 ✋ chip:有轮内插话才出现,计数 1 走语义标签、2 条显 ×2', (tester) async {
     // 框架在测试体结束时校验句柄已释放,必须在体内显式 dispose
     final h = tester.ensureSemantics();
     // 1 条插话:时间轴收着,✋ 图标只可能是 chip;计数 1 不显 ×N 文本
@@ -460,10 +459,12 @@ void main() {
     // 2 条插话:✋ chip 内显 ×2(☁×2/💬×2 也在,必须圈定到 ✋ chip 内断言)
     await pump(tester, buildSteerRun(steerCount: 2));
     expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
-    final steerChip = find.ancestor(
-      of: find.byIcon(Icons.front_hand_outlined),
-      matching: find.byType(InkWell),
-    ).first;
+    final steerChip = find
+        .ancestor(
+          of: find.byIcon(Icons.front_hand_outlined),
+          matching: find.byType(InkWell),
+        )
+        .first;
     expect(
       find.descendant(of: steerChip, matching: find.text('×2')),
       findsOneWidget,
@@ -471,9 +472,7 @@ void main() {
     h.dispose();
   });
 
-  testWidgets('点 ✋ chip:只剩插话行与「插话的回答」行,思考/工具/普通回复不可见', (
-    tester,
-  ) async {
+  testWidgets('点 ✋ chip:只剩插话行与「插话的回答」行,思考/工具/普通回复不可见', (tester) async {
     final c = buildSteerRun();
     final u = c.items.whereType<UserMsg>().first;
     await pump(tester, c);

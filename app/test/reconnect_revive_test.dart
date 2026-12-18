@@ -110,7 +110,8 @@ void main() {
 
   test('T11 黑屏回来阶梯已到上限:reconnectNow 立即重连且退避从头爬,不带着 30s 台阶干等', () async {
     fake.eventsFailCount = 999;
-    fake.eventsStatus = 503; // 非 404 非 SseUnreachable:rTries≥2 后每级先 revive(也 503)再继续爬
+    fake.eventsStatus =
+        503; // 非 404 非 SseUnreachable:rTries≥2 后每级先 revive(也 503)再继续爬
     fake.listStatus = 503;
     final c = mk();
     addTearDown(c.dispose);

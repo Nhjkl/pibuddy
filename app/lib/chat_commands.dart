@@ -73,9 +73,7 @@ extension ChatCommands on ChatController {
   /// 文字留在输入框,配置好后手动发即可
   Future<void> dispatchPrompt(String text, {String? cwd}) async {
     if (_disposed || text.isEmpty) return;
-    if (cwd != null &&
-        cwd.isNotEmpty &&
-        cwd != _cwd) {
+    if (cwd != null && cwd.isNotEmpty && cwd != _cwd) {
       try {
         await switchWorkspace(cwd);
       } catch (_) {

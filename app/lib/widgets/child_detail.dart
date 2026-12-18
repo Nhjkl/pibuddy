@@ -31,8 +31,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
 
   ToolItem get _tool => widget.tool;
   ChatController get _c => widget.c;
-  ChildRun get _run =>
-      _tool.children[_sel.clamp(0, _tool.children.length - 1)];
+  ChildRun get _run => _tool.children[_sel.clamp(0, _tool.children.length - 1)];
 
   @override
   void initState() {
@@ -117,9 +116,8 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     final text = raw.trim();
     if (text.isEmpty || _sending) return;
     if (text.length > 2000) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('插话太长，最多 2000 字')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('插话太长，最多 2000 字')));
       return;
     }
     final sid = _c.sessionId;
@@ -150,18 +148,15 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     } on ApiException catch (e) {
       if (!mounted || _run.runId != want) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.status == 409 ? '子代理已结束，无法插话' : '插话发送失败'),
-        ),
+        SnackBar(content: Text(e.status == 409 ? '子代理已结束，无法插话' : '插话发送失败')),
       );
       _resetSteerText();
       // 409 = 子代理刚结束:立刻拉一次详情,让状态翻成已完成、输入栏转只读
       if (e.status == 409) _fetch();
     } catch (_) {
       if (!mounted || _run.runId != want) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('插话发送失败')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('插话发送失败')));
       _resetSteerText();
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -208,10 +203,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
       'failed' => cs.error,
       _ => cs.onSurfaceVariant,
     };
-    final events =
-        ((_snap?['events'] ?? const []) as List)
-            .whereType<Map<String, dynamic>>()
-            .toList();
+    final events = ((_snap?['events'] ?? const []) as List)
+        .whereType<Map<String, dynamic>>()
+        .toList();
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -380,25 +374,26 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
               // 底样走 _mdSheet:链接/列表/引用/代码块与主聊天同源,主题色显式
               // 落在 span 上,切主题动画期间不烘中间态色;h1/h2 维持本页层级,
               // h3 用 fromTheme 默认(与本区原有层级一致)
-              styleSheet: _mdSheet(
-                context,
-                cs,
-                fontSize: T.fsRead,
-                codeSize: 12,
-              ).copyWith(
-                h1: TextStyle(
-                  fontSize: T.fsBody,
-                  height: 1.4,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface,
-                ),
-                h2: TextStyle(
-                  fontSize: T.fsBody,
-                  height: 1.4,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface,
-                ),
-              ),
+              styleSheet:
+                  _mdSheet(
+                    context,
+                    cs,
+                    fontSize: T.fsRead,
+                    codeSize: 12,
+                  ).copyWith(
+                    h1: TextStyle(
+                      fontSize: T.fsBody,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                    h2: TextStyle(
+                      fontSize: T.fsBody,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                  ),
             ),
           )
         else
@@ -406,10 +401,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               '没有产出文本',
-              style: TextStyle(
-                fontSize: T.fsLabel,
-                color: cs.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: T.fsLabel, color: cs.onSurfaceVariant),
             ),
           ),
       ],
@@ -451,10 +443,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               '等待事件…',
-              style: TextStyle(
-                fontSize: T.fsLabel,
-                color: cs.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: T.fsLabel, color: cs.onSurfaceVariant),
             ),
           )
         else
@@ -482,9 +471,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
               ? p.violet.withValues(alpha: 0.16)
               : cs.surfaceContainerHighest.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? p.violet : Colors.transparent,
-          ),
+          border: Border.all(color: selected ? p.violet : Colors.transparent),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -551,7 +538,7 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     return switch ((e['kind'] ?? '') as String) {
       'tool' => _toolRow(e, i, cs, p),
       'reply' =>
-          e['steer'] == true ? _steerAnswerRow(e, i, cs) : _replyRow(e, i, cs),
+        e['steer'] == true ? _steerAnswerRow(e, i, cs) : _replyRow(e, i, cs),
       'think' => _thinkRow(e, i, cs, p),
       'user' => _userSteerRow(e, cs, waiting: waitingSteers.contains(i)),
       _ => null,
@@ -595,7 +582,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
         children: [
           _tlToolHead(
             context,
-            text: title.isNotEmpty && title != label ? '$label · $title' : label,
+            text: title.isNotEmpty && title != label
+                ? '$label · $title'
+                : label,
             isError: err,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,

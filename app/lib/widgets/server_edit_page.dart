@@ -176,7 +176,10 @@ class _ServerEditPageState extends State<ServerEditPage> {
               onPressed: _save,
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(T.rChip),
                 ),

@@ -131,7 +131,7 @@ class WidgetSnapshot {
     'queuedCount': queuedCount,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
-        'askCount': askCount,
+    'askCount': askCount,
     'ask': ask?.toJson(),
   });
 
@@ -147,7 +147,7 @@ class WidgetSnapshot {
     if (queuedCount > 0) 'queuedCount': queuedCount,
     'runningCount': runningCount,
     'runningSessions': [for (final s in runningSessions) s.toJson()],
-        'askCount': askCount,
+    'askCount': askCount,
     if (ask != null) 'ask': ask!.toJson(),
     'updatedAt': updatedAt,
   };
@@ -184,9 +184,21 @@ String summarizeAssistantAnswer(List<ChatItem> items, {int maxLen = 120}) {
         .replaceAll(RegExp(r'```[\s\S]*?```'), ' [代码] ')
         .replaceAll(RegExp(r'```[^\n]*'), ' ')
         .replaceAllMapped(RegExp(r'`([^`]+)`'), (m) => m.group(1) ?? '')
-        .replaceAllMapped(RegExp(r'!\[([^\]]*)\]\([^)]*\)'), (m) => m.group(1) ?? '')
-        .replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]*\)'), (m) => m.group(1) ?? '')
-        .replaceAll(RegExp(r'^\s{0,3}(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)', multiLine: true), '')
+        .replaceAllMapped(
+          RegExp(r'!\[([^\]]*)\]\([^)]*\)'),
+          (m) => m.group(1) ?? '',
+        )
+        .replaceAllMapped(
+          RegExp(r'\[([^\]]+)\]\([^)]*\)'),
+          (m) => m.group(1) ?? '',
+        )
+        .replaceAll(
+          RegExp(
+            r'^\s{0,3}(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)',
+            multiLine: true,
+          ),
+          '',
+        )
         .replaceAll(RegExp(r'[*_~]+'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
@@ -379,7 +391,7 @@ class WidgetSync {
     required Map<String, String> bgAsks,
     required Map<String, Map<String, String>> bgAskMeta,
     Map<String, UiRequest> bgAskDetails = const {},
-    }) {
+  }) {
     if (!_supported) return;
     final snap = buildWidgetSnapshot(
       configured: configured,

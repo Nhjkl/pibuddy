@@ -94,7 +94,10 @@ void main() {
       expect(c.input.text, isEmpty);
       // 发送即记录最近使用并持久化
       expect(SkillPrefs.instance.lastUsed('toktok-api'), isNotNull);
-      expect((Store.instance as MemStore)[K.skillRecent], contains('toktok-api'));
+      expect(
+        (Store.instance as MemStore)[K.skillRecent],
+        contains('toktok-api'),
+      );
     });
 
     test('手打 /skill:name 发送也会记录最近使用', () async {
@@ -300,10 +303,10 @@ void main() {
       expect(yOf('wsl-net-kit'), lessThan(yOf('proj-lint')));
       expect(yOf('proj-lint'), lessThan(yOf('toktok-publish')));
       expect(find.byIcon(Icons.push_pin_rounded), findsNWidgets(2));
-      expect(
-        (Store.instance as MemStore).list(K.skillPins),
-        ['wsl-net-kit', 'proj-lint'],
-      );
+      expect((Store.instance as MemStore).list(K.skillPins), [
+        'wsl-net-kit',
+        'proj-lint',
+      ]);
 
       // 再长按 wsl-net-kit → 取消置顶,退回普通顺序
       await tester.longPress(find.text('wsl-net-kit'));
@@ -314,6 +317,5 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 700));
     });
-
   });
 }

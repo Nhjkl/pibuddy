@@ -47,7 +47,9 @@ class _ExtSummaryCache {
     if (settings.serverUrl.trim().isEmpty) return null;
     final key = keyOf(settings);
     final api = Api(settings);
-    final q = settings.cwd.isEmpty ? null : <String, String>{'cwd': settings.cwd};
+    final q = settings.cwd.isEmpty
+        ? null
+        : <String, String>{'cwd': settings.cwd};
 
     Map<String, dynamic>? res;
     try {

@@ -246,7 +246,11 @@ Widget _tlToolHead(
               ),
             ),
           ),
-          if (tag != null) ...[const SizedBox(width: 6), tag, const SizedBox(width: 6)],
+          if (tag != null) ...[
+            const SizedBox(width: 6),
+            tag,
+            const SizedBox(width: 6),
+          ],
           trailing,
           // 徽标(如收起态图片数):与正文隔开一点,不挤标题
           if (badge != null) ...[const SizedBox(width: 6), badge],

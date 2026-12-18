@@ -99,13 +99,10 @@ class Api {
     String path, [
     Map<String, String>? q,
     Duration timeout = _httpTimeout,
-  ]) =>
-      _withRetry(() async {
-        final res = await http
-            .get(uri(path, q), headers: headers)
-            .timeout(timeout);
-        return _finish(res);
-      });
+  ]) => _withRetry(() async {
+    final res = await http.get(uri(path, q), headers: headers).timeout(timeout);
+    return _finish(res);
+  });
 
   /// 只重试传输层错误一次;HTTP 状态错误(ApiException)不重试。
   /// POST/DELETE 有副作用(建会话/发消息),不进此通道
@@ -144,9 +141,7 @@ class Api {
     String path, [
     Duration timeout = _httpTimeout,
   ]) async {
-    final res = await http
-        .delete(uri(path), headers: headers)
-        .timeout(timeout);
+    final res = await http.delete(uri(path), headers: headers).timeout(timeout);
     return _finish(res);
   }
 
@@ -222,8 +217,10 @@ class Api {
   /// SSE stream of session events. Returns a cancel function.
   /// [lite] = 简洁模式订阅(?lite=1):服务端只推答案类事件,不推思考增量/工具事件/工具结果
   SseHandle events(String sessionId, {bool lite = false}) => connectSse(
-    uri('/api/sessions/$sessionId/events', lite ? {'lite': '1'} : null)
-        .toString(),
+    uri(
+      '/api/sessions/$sessionId/events',
+      lite ? {'lite': '1'} : null,
+    ).toString(),
     s.token,
   );
 

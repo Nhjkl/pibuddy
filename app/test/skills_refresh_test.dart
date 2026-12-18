@@ -7,31 +7,52 @@ import 'support/fake_server.dart';
 void main() {
   initTestEnv();
 
-  test('ensureSkills 过滤 enabled=false / valid=false;invalidateSkills 强制重拉', () async {
-    final api = FakeApi()
-      ..onGet = (p) => p == '/api/skills'
-          ? {
-              'skills': [
-                {'name': 'on', 'description': '', 'enabled': true, 'valid': true},
-                {'name': 'off', 'description': '', 'enabled': false, 'valid': true},
-                {'name': 'broken', 'description': '', 'enabled': true, 'valid': false},
-                {'name': 'legacy', 'description': ''}, // 旧服务端:没 enabled/valid 字段 = 当启用
-              ],
-            }
-          : <String, dynamic>{};
-    final c = ChatController()..api = api;
-    addTearDown(c.dispose);
-    int skillGets() => api.gets.where((g) => g == '/api/skills').length;
-    await c.ensureSkills();
-    expect(c.skills.map((s) => s.name), ['on', 'legacy']);
-    expect(c.skills.first.enabled, isTrue);
+  test(
+    'ensureSkills 过滤 enabled=false / valid=false;invalidateSkills 强制重拉',
+    () async {
+      final api = FakeApi()
+        ..onGet = (p) => p == '/api/skills'
+            ? {
+                'skills': [
+                  {
+                    'name': 'on',
+                    'description': '',
+                    'enabled': true,
+                    'valid': true,
+                  },
+                  {
+                    'name': 'off',
+                    'description': '',
+                    'enabled': false,
+                    'valid': true,
+                  },
+                  {
+                    'name': 'broken',
+                    'description': '',
+                    'enabled': true,
+                    'valid': false,
+                  },
+                  {
+                    'name': 'legacy',
+                    'description': '',
+                  }, // 旧服务端:没 enabled/valid 字段 = 当启用
+                ],
+              }
+            : <String, dynamic>{};
+      final c = ChatController()..api = api;
+      addTearDown(c.dispose);
+      int skillGets() => api.gets.where((g) => g == '/api/skills').length;
+      await c.ensureSkills();
+      expect(c.skills.map((s) => s.name), ['on', 'legacy']);
+      expect(c.skills.first.enabled, isTrue);
 
-    await c.ensureSkills();
-    expect(skillGets(), 1, reason: '60s 内不重拉');
-    c.invalidateSkills();
-    await c.ensureSkills();
-    expect(skillGets(), 2);
-  });
+      await c.ensureSkills();
+      expect(skillGets(), 1, reason: '60s 内不重拉');
+      c.invalidateSkills();
+      await c.ensureSkills();
+      expect(skillGets(), 2);
+    },
+  );
 
   test('全局 SSE skills_changed → 联想列表重拉(不管 60s TTL)', () async {
     final fake = await FakeServer.start();

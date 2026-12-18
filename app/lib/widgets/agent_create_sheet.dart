@@ -22,7 +22,11 @@ Future<String?> showAgentCreateSheet(
   showDragHandle: true,
   builder: (ctx) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-    child: _AgentCreateSheet(scope: scope, targetDir: targetDir, models: models),
+    child: _AgentCreateSheet(
+      scope: scope,
+      targetDir: targetDir,
+      models: models,
+    ),
   ),
 );
 
@@ -30,7 +34,11 @@ class _AgentCreateSheet extends StatefulWidget {
   final String scope;
   final String targetDir;
   final List<AgentModelOpt> models;
-  const _AgentCreateSheet({required this.scope, required this.targetDir, required this.models});
+  const _AgentCreateSheet({
+    required this.scope,
+    required this.targetDir,
+    required this.models,
+  });
 
   @override
   State<_AgentCreateSheet> createState() => _AgentCreateSheetState();
@@ -55,7 +63,10 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
       filled: true,
       fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.35),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(T.rInner), borderSide: BorderSide.none),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(T.rInner),
+        borderSide: BorderSide.none,
+      ),
     );
   }
 
@@ -63,7 +74,9 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
   String _composedPrompt() {
     final desc = _prompt.text.trim();
     final model = _model.isEmpty ? '省略 model 行(继承父会话)' : 'model: $_model';
-    final think = _thinking.isEmpty ? '省略 thinking 行(继承默认)' : 'thinking: $_thinking';
+    final think = _thinking.isEmpty
+        ? '省略 thinking 行(继承默认)'
+        : 'thinking: $_thinking';
     return '请帮我创建一个 Pi 子代理定义文件,写到 ${widget.targetDir} 目录,文件名为 <name>.md。\n\n'
         '需求描述:\n$desc\n\n'
         '文件格式:YAML frontmatter + 正文。frontmatter 字段:\n'
@@ -81,7 +94,9 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
     final cs = Theme.of(context).colorScheme;
     final canGo = _prompt.text.trim().isNotEmpty;
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.9,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -96,12 +111,19 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                     children: [
                       Text(
                         'AI 创建子代理',
-                        style: TextStyle(fontSize: T.fsTitle, fontWeight: FontWeight.w700, color: cs.onSurface),
+                        style: TextStyle(
+                          fontSize: T.fsTitle,
+                          fontWeight: FontWeight.w700,
+                          color: cs.onSurface,
+                        ),
                       ),
                       const Spacer(),
                       Text(
                         widget.scope == 'project' ? '创建到:本项目' : '创建到:全局',
-                        style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -126,7 +148,10 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                     items: [
                       const DropdownMenuItem(value: '', child: Text('继承父会话')),
                       for (final m in widget.models)
-                        DropdownMenuItem(value: m.id, child: Text(m.label, overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(
+                          value: m.id,
+                          child: Text(m.label, overflow: TextOverflow.ellipsis),
+                        ),
                     ],
                     onChanged: (v) => setState(() => _model = v ?? ''),
                   ),
@@ -143,13 +168,17 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
                       ],
                       selected: {_thinking},
                       showSelectedIcon: false,
-                      onSelectionChanged: (set) => setState(() => _thinking = set.first),
+                      onSelectionChanged: (set) =>
+                          setState(() => _thinking = set.first),
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     '提交后新开一个临时会话,AI 在里面生成并写入定义文件,全过程可见;写完可在行内「编辑」微调。',
-                    style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -160,7 +189,9 @@ class _AgentCreateSheetState extends State<_AgentCreateSheet> {
             child: SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: canGo ? () => Navigator.pop(context, _composedPrompt()) : null,
+                onPressed: canGo
+                    ? () => Navigator.pop(context, _composedPrompt())
+                    : null,
                 icon: const Icon(Icons.auto_awesome_rounded, size: 18),
                 label: const Text('AI 生成并创建'),
               ),

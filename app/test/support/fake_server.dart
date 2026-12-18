@@ -46,7 +46,9 @@ Future<void> settleConfirm(WidgetTester tester) async {
     await Future<void>.delayed(const Duration(milliseconds: 500)); // 截帧 + 读像素
     await tester.pump(); // 进入化沙动画(或超时兜底)
     await tester.pump(T.durScatter + const Duration(milliseconds: 200)); // 播完
-    await Future<void>.delayed(const Duration(milliseconds: 300)); // pop → DELETE 到达假服务端
+    await Future<void>.delayed(
+      const Duration(milliseconds: 300),
+    ); // pop → DELETE 到达假服务端
   });
   await tester.pumpAndSettle(); // 路由退场 + 响应处理
 }
@@ -299,7 +301,8 @@ class FakeApi extends Api {
   final posts = <String>[];
   final deletes = <String>[];
   FutureOr<Map<String, dynamic>> Function(String path)? onGet;
-  FutureOr<Map<String, dynamic>> Function(String path, Map<String, String>? q)? onGetQ;
+  FutureOr<Map<String, dynamic>> Function(String path, Map<String, String>? q)?
+  onGetQ;
   FutureOr<Map<String, dynamic>> Function(String path)? onDelete;
   FutureOr<Map<String, dynamic>> Function(
     String path,
@@ -330,9 +333,11 @@ class FakeApi extends Api {
   }
 
   @override
-  Future<Map<String, dynamic>> delete(String path, [Duration timeout = _fakeTimeout]) async {
+  Future<Map<String, dynamic>> delete(
+    String path, [
+    Duration timeout = _fakeTimeout,
+  ]) async {
     deletes.add(path);
     return await (onDelete?.call(path) ?? {});
   }
-
 }

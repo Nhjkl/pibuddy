@@ -134,11 +134,14 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
           .toImageRect(rect, pixelRatio: 2)
           .then<ui.Image?>((img) => img);
       // 栅格化迟迟不返回(栅格线程卡住、测试的假时钟)就超时退回普通关闭,不让弹窗卡死;迟到的图直接释放
-      snap = await pending.timeout(const Duration(milliseconds: 600), onTimeout: () {
-        debugPrint('[confirm] 截帧超时,退回普通关闭 rect=$rect');
-        pending.then((img) => img?.dispose(), onError: (_) {});
-        return null;
-      });
+      snap = await pending.timeout(
+        const Duration(milliseconds: 600),
+        onTimeout: () {
+          debugPrint('[confirm] 截帧超时,退回普通关闭 rect=$rect');
+          pending.then((img) => img?.dispose(), onError: (_) {});
+          return null;
+        },
+      );
     } catch (e) {
       debugPrint('[confirm] 截帧失败,退回普通关闭: $e');
     }
@@ -178,7 +181,10 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
     final seeds = List.generate(
       (rect.width * rect.height / 9000).round().clamp(4, 10),
       (_) => (
-        Offset(rect.left + rnd.nextDouble() * rect.width, rect.top + rnd.nextDouble() * rect.height),
+        Offset(
+          rect.left + rnd.nextDouble() * rect.width,
+          rect.top + rnd.nextDouble() * rect.height,
+        ),
         0.02 + rnd.nextDouble() * 0.04, // 种子起酥时刻
       ),
       growable: false,
@@ -192,35 +198,45 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
       }
       return best + 0.06 * c / cols + (rnd.nextDouble() - .5) * 0.024;
     }
+
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
-        final sx = (((c + .5) * snap.width / cols).toInt())
-            .clamp(0, snap.width - 1);
-        final sy = (((r + .5) * snap.height / rows).toInt())
-            .clamp(0, snap.height - 1);
+        final sx = (((c + .5) * snap.width / cols).toInt()).clamp(
+          0,
+          snap.width - 1,
+        );
+        final sy = (((r + .5) * snap.height / rows).toInt()).clamp(
+          0,
+          snap.height - 1,
+        );
         final i = (sy * snap.width + sx) * 4;
         final a = px[i + 3];
         if (a < 8) continue; // 圆角外透明区不生成沙粒
-        final center = Offset(rect.left + (c + .5) * cw, rect.top + (r + .5) * ch);
-        pts.add(_Particle(
-          cell: center, // 整格实心时的位置:严丝合缝铺满卡片,拼出原图的马赛克
-          // 落点:横向小抖动 + 略微下沉(酥了之后受重力),颗粒不排成死板的网格
-          origin: Offset(
-            center.dx + (rnd.nextDouble() - .5) * cw * 0.38,
-            center.dy + (0.06 + rnd.nextDouble() * 0.22) * ch,
+        final center = Offset(
+          rect.left + (c + .5) * cw,
+          rect.top + (r + .5) * ch,
+        );
+        pts.add(
+          _Particle(
+            cell: center, // 整格实心时的位置:严丝合缝铺满卡片,拼出原图的马赛克
+            // 落点:横向小抖动 + 略微下沉(酥了之后受重力),颗粒不排成死板的网格
+            origin: Offset(
+              center.dx + (rnd.nextDouble() - .5) * cw * 0.38,
+              center.dy + (0.06 + rnd.nextDouble() * 0.22) * ch,
+            ),
+            color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
+            grain: 0.48 + rnd.nextDouble() * 0.26, // 颗粒占格子的比例:越小缝越明显
+            // 整格 → 颗粒的「化沙」:酥松波到了才开始,每粒用时不同,不像整齐划一的收缩
+            thaw: thawAt(center, c),
+            thawDur: 0.06 + rnd.nextDouble() * 0.04,
+            // 化沙完、停一拍,再按横向位置依次被风吹走(从左向右)
+            delay: 0.36 + 0.24 * c / cols + 0.05 * rnd.nextDouble(),
+            wind: 0.55 + rnd.nextDouble() * 0.45,
+            lift: 0.5 + rnd.nextDouble() * 0.5, // 上扬高度个体差异
+            swayAmp: 1.5 + rnd.nextDouble() * 3.5,
+            jP: rnd.nextDouble() * math.pi * 2,
           ),
-          color: Color.fromARGB(a, px[i], px[i + 1], px[i + 2]),
-          grain: 0.48 + rnd.nextDouble() * 0.26, // 颗粒占格子的比例:越小缝越明显
-          // 整格 → 颗粒的「化沙」:酥松波到了才开始,每粒用时不同,不像整齐划一的收缩
-          thaw: thawAt(center, c),
-          thawDur: 0.06 + rnd.nextDouble() * 0.04,
-          // 化沙完、停一拍,再按横向位置依次被风吹走(从左向右)
-          delay: 0.36 + 0.24 * c / cols + 0.05 * rnd.nextDouble(),
-          wind: 0.55 + rnd.nextDouble() * 0.45,
-          lift: 0.5 + rnd.nextDouble() * 0.5, // 上扬高度个体差异
-          swayAmp: 1.5 + rnd.nextDouble() * 3.5,
-          jP: rnd.nextDouble() * math.pi * 2,
-        ));
+        );
       }
     }
     final ctl = AnimationController(vsync: this, duration: T.durScatter);
@@ -248,7 +264,8 @@ class _ConfirmDissolveState extends State<_ConfirmDissolve>
         child: AlertDialog(
           key: _dialogKey,
           title: Text(widget.title),
-          content: widget.contentWidget ??
+          content:
+              widget.contentWidget ??
               (widget.content == null ? null : Text(widget.content!)),
           actions: [
             TextButton(
@@ -320,7 +337,8 @@ class _CardBoundary extends SingleChildRenderObjectWidget {
   const _CardBoundary({super.key, required super.child});
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderCardBoundary();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderCardBoundary();
 }
 
 class _RenderCardBoundary extends RenderRepaintBoundary {
@@ -401,15 +419,13 @@ class _ScatterPainter extends CustomPainter {
       if (alpha <= 0.01) continue;
       final ex = Curves.easeIn.transform(prog); // 风是加速带走的
       final wob = math.sin(prog * math.pi * 2 + p.jP) * p.swayAmp * ex;
-      final pos = p.origin + Offset(p.wind * carry * ex, -p.lift * liftMax * ex + wob);
+      final pos =
+          p.origin + Offset(p.wind * carry * ex, -p.lift * liftMax * ex + wob);
       // 沿风向拉长成沙痕,竖向略收窄
       final w = cellW * p.grain * (1 + 2.2 * ex);
       final h = cellH * p.grain * (1 - 0.3 * ex);
       paint.color = p.color.withValues(alpha: alpha);
-      canvas.drawRect(
-        Rect.fromCenter(center: pos, width: w, height: h),
-        paint,
-      );
+      canvas.drawRect(Rect.fromCenter(center: pos, width: w, height: h), paint);
     }
     // 原图盖在最上面淡出(开头 _fade):下面是严丝合缝的马赛克,两者几乎一样,
     // 清晰的字 → 3px 马赛克这一跳被淡出抹平,随后马赛克才开始酥松成沙

@@ -36,11 +36,22 @@ void main() {
     expect(tool.children, hasLength(1));
     expect(tool.childRev, rev0);
 
-    t.onChildEvent({'t': 'child_update', 'runId': 'r1', 'steps': 3, 'curTool': 'grep'}, now: 1003);
+    t.onChildEvent({
+      't': 'child_update',
+      'runId': 'r1',
+      'steps': 3,
+      'curTool': 'grep',
+    }, now: 1003);
     expect(run.steps, 3);
     expect(run.curTool, 'grep');
 
-    t.onChildEvent({'t': 'child_end', 'runId': 'r1', 'status': 'completed', 'steps': 5, 'elapsedMs': 4200}, now: 1004);
+    t.onChildEvent({
+      't': 'child_end',
+      'runId': 'r1',
+      'status': 'completed',
+      'steps': 5,
+      'elapsedMs': 4200,
+    }, now: 1004);
     expect(run.status, 'completed');
     expect(run.steps, 5);
     expect(run.elapsedMs, 4200);
@@ -114,7 +125,13 @@ void main() {
       'agent': 'scout',
       'task': '任务',
     }, now: 3001);
-    t.onChildEvent({'t': 'child_end', 'runId': 'r2', 'status': 'failed', 'steps': 2, 'elapsedMs': 800}, now: 3002);
+    t.onChildEvent({
+      't': 'child_end',
+      'runId': 'r2',
+      'status': 'failed',
+      'steps': 2,
+      'elapsedMs': 800,
+    }, now: 3002);
     final tool = t.findTool('c2')!;
     final rev1 = tool.childRev;
     t.onToolResult({
@@ -125,7 +142,14 @@ void main() {
       'isError': true,
       'child': {
         'runs': [
-          {'runId': 'r2', 'agent': 'scout', 'status': 'failed', 'steps': 2, 'elapsedMs': 800, 'task': '任务'},
+          {
+            'runId': 'r2',
+            'agent': 'scout',
+            'status': 'failed',
+            'steps': 2,
+            'elapsedMs': 800,
+            'task': '任务',
+          },
         ],
       },
     });
@@ -163,7 +187,12 @@ void main() {
     final t = Transcript();
     t.onToolBegin('c1', 'subagent', '', '', now: 4100);
     // 旧服务端 update/end 不带 agent/task:补挂出空名字空任务的记录
-    t.onChildEvent({'t': 'child_update', 'runId': 'r1', 'callId': 'c1', 'steps': 1}, now: 4101);
+    t.onChildEvent({
+      't': 'child_update',
+      'runId': 'r1',
+      'callId': 'c1',
+      'steps': 1,
+    }, now: 4101);
     final tool = t.findTool('c1')!;
     expect(tool.children.single.agent, '');
     expect(tool.children.single.task, '');

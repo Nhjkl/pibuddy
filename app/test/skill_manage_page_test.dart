@@ -47,7 +47,12 @@ Map<String, dynamic> pack(List<Map<String, dynamic>> skills) => {
 
 final alpha = sk('alpha', desc: '全局启用的');
 final zeta = sk('zeta', desc: '全局已关', enabled: false, inherited: false);
-final pkgtool = sk('pkgtool', desc: '包里的', origin: 'package', pkg: 'npm:pi-tools');
+final pkgtool = sk(
+  'pkgtool',
+  desc: '包里的',
+  origin: 'package',
+  pkg: 'npm:pi-tools',
+);
 final proj = sk('proj', desc: '项目的', scope: 'project');
 
 void main() {
@@ -84,7 +89,10 @@ void main() {
     };
   });
 
-  Future<void> pump(WidgetTester t, {void Function(String prompt)? onPrefill}) async {
+  Future<void> pump(
+    WidgetTester t, {
+    void Function(String prompt)? onPrefill,
+  }) async {
     await t.pumpWidget(
       MaterialApp(
         home: SkillManagePage(
@@ -109,7 +117,9 @@ void main() {
     final ys = t.getCenter(find.text('alpha')).dy;
     expect(ys, lessThan(t.getCenter(find.text('zeta')).dy));
     final dim = t.widget<Opacity>(
-      find.ancestor(of: find.text('zeta'), matching: find.byType(Opacity)).first,
+      find
+          .ancestor(of: find.text('zeta'), matching: find.byType(Opacity))
+          .first,
     );
     expect(dim.opacity, 0.55);
     expect(find.byType(Switch), findsNWidgets(3)); // alpha/zeta/pkgtool;proj 是锁
@@ -118,7 +128,10 @@ void main() {
       findsNothing,
     );
     expect(
-      find.descendant(of: rowOf('proj'), matching: find.byIcon(Icons.lock_outline)),
+      find.descendant(
+        of: rowOf('proj'),
+        matching: find.byIcon(Icons.lock_outline),
+      ),
       findsOneWidget,
     );
     expect(find.text('pi-tools'), findsOneWidget); // 包徽标去 npm: 前缀
@@ -128,9 +141,16 @@ void main() {
   testWidgets('全局视图 Switch:POST enabled=false,采用响应里的新列表置灰', (t) async {
     await pump(t);
     afterPost = () {
-      skills = [sk('alpha', enabled: false, inherited: false), zeta, pkgtool, proj];
+      skills = [
+        sk('alpha', enabled: false, inherited: false),
+        zeta,
+        pkgtool,
+        proj,
+      ];
     };
-    await t.tap(find.descendant(of: rowOf('alpha'), matching: find.byType(Switch)));
+    await t.tap(
+      find.descendant(of: rowOf('alpha'), matching: find.byType(Switch)),
+    );
     await t.pumpAndSettle();
     expect(posts.last, {
       'path': '/h/alpha/SKILL.md',
@@ -138,19 +158,28 @@ void main() {
       'enabled': false,
     });
     final dim = t.widget<Opacity>(
-      find.ancestor(of: find.text('alpha'), matching: find.byType(Opacity)).first,
+      find
+          .ancestor(of: find.text('alpha'), matching: find.byType(Opacity))
+          .first,
     );
     expect(dim.opacity, 0.55);
   });
 
-  testWidgets('项目视图:全局项三态 chip → 菜单「本项目禁用」→ POST state=unload;项目项是 Switch', (t) async {
+  testWidgets('项目视图:全局项三态 chip → 菜单「本项目禁用」→ POST state=unload;项目项是 Switch', (
+    t,
+  ) async {
     await pump(t);
     await t.tap(find.text('本项目'));
     await t.pumpAndSettle();
     expect(find.text('项目 · /w/proj · 1'), findsOneWidget);
     expect(find.text('继承 · 关'), findsOneWidget); // zeta 继承态 = 全局已关
-    expect(find.descendant(of: rowOf('proj'), matching: find.byType(Switch)), findsOneWidget);
-    await t.tap(find.descendant(of: rowOf('alpha'), matching: find.text('继承 · 开')));
+    expect(
+      find.descendant(of: rowOf('proj'), matching: find.byType(Switch)),
+      findsOneWidget,
+    );
+    await t.tap(
+      find.descendant(of: rowOf('alpha'), matching: find.text('继承 · 开')),
+    );
     await t.pumpAndSettle();
     await t.tap(find.text('本项目禁用'));
     await t.pumpAndSettle();
@@ -163,8 +192,11 @@ void main() {
 
   testWidgets('切换失败:服务端错误信息进 SnackBar,行不卡死', (t) async {
     await pump(t);
-    api.onPost = (p, body) => throw ApiException(400, '{"error":"project skill 只能在项目视图切换"}');
-    await t.tap(find.descendant(of: rowOf('alpha'), matching: find.byType(Switch)));
+    api.onPost = (p, body) =>
+        throw ApiException(400, '{"error":"project skill 只能在项目视图切换"}');
+    await t.tap(
+      find.descendant(of: rowOf('alpha'), matching: find.byType(Switch)),
+    );
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('project skill 只能在项目视图切换'), findsOneWidget);
@@ -206,7 +238,10 @@ void main() {
 
   testWidgets('诊断每条带「交给 AI 修」:点它 → onPrefill 收到含诊断文本的修复提示词', (t) async {
     diags = [
-      {'path': '/h/.pi/skills/broken/SKILL.md', 'message': 'missing description'},
+      {
+        'path': '/h/.pi/skills/broken/SKILL.md',
+        'message': 'missing description',
+      },
     ];
     final got = <String>[];
     await pump(t, onPrefill: got.add);
@@ -234,26 +269,29 @@ void main() {
     expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
   });
 
-  testWidgets('项目视图未信任:横幅带「信任本项目」→ POST /api/skills/trust → 采用响应里的 trusted=true,横幅消失', (t) async {
-    var trusted = false;
-    api.onGet = (p) => p == '/api/skills'
-        ? {...pack(skills), 'trusted': trusted}
-        : <String, dynamic>{};
-    api.onPost = (p, body) {
-      posts.add(body);
-      trusted = true;
-      return pack(skills);
-    };
-    await pump(t);
-    await t.tap(find.text('本项目'));
-    await t.pumpAndSettle();
-    expect(find.text('信任本项目'), findsOneWidget);
-    expect(find.textContaining('还没被 Pi 信任'), findsOneWidget);
+  testWidgets(
+    '项目视图未信任:横幅带「信任本项目」→ POST /api/skills/trust → 采用响应里的 trusted=true,横幅消失',
+    (t) async {
+      var trusted = false;
+      api.onGet = (p) => p == '/api/skills'
+          ? {...pack(skills), 'trusted': trusted}
+          : <String, dynamic>{};
+      api.onPost = (p, body) {
+        posts.add(body);
+        trusted = true;
+        return pack(skills);
+      };
+      await pump(t);
+      await t.tap(find.text('本项目'));
+      await t.pumpAndSettle();
+      expect(find.text('信任本项目'), findsOneWidget);
+      expect(find.textContaining('还没被 Pi 信任'), findsOneWidget);
 
-    await t.tap(find.text('信任本项目'));
-    await t.pumpAndSettle();
-    expect(api.posts.single, startsWith('/api/skills/trust?cwd=%2Fw%2Fproj'));
-    expect(find.text('信任本项目'), findsNothing);
-    expect(find.text('项目 · /w/proj · 1'), findsOneWidget);
-  });
+      await t.tap(find.text('信任本项目'));
+      await t.pumpAndSettle();
+      expect(api.posts.single, startsWith('/api/skills/trust?cwd=%2Fw%2Fproj'));
+      expect(find.text('信任本项目'), findsNothing);
+      expect(find.text('项目 · /w/proj · 1'), findsOneWidget);
+    },
+  );
 }

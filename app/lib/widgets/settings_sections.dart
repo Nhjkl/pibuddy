@@ -182,8 +182,9 @@ class _ConnectionCard extends StatelessWidget {
                               context,
                               configured ? '使用中' : '待配置',
                               color: configured ? p.success : p.warn,
-                              bg: (configured ? p.success : p.warn)
-                                  .withValues(alpha: 0.14),
+                              bg: (configured ? p.success : p.warn).withValues(
+                                alpha: 0.14,
+                              ),
                             ),
                           ],
                         ),
@@ -281,10 +282,7 @@ class _ConnectionCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
         child: Row(
           children: [
-            SizedBox(
-              width: 38,
-              child: Icon(icon, size: 19, color: cs.primary),
-            ),
+            SizedBox(width: 38, child: Icon(icon, size: 19, color: cs.primary)),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -506,7 +504,9 @@ class _ExperienceCard extends StatelessWidget {
                             child: Icon(
                               icon,
                               size: 18,
-                              color: mode == m ? cs.primary : cs.onSurfaceVariant,
+                              color: mode == m
+                                  ? cs.primary
+                                  : cs.onSurfaceVariant,
                             ),
                           ),
                         ),
@@ -705,9 +705,7 @@ class _ExperienceCard extends StatelessWidget {
               icon: Icons.dashboard_customize_outlined,
               color: cs.primary,
               title: '桌面小组件与后台',
-              subtitle: widgetCount > 0
-                  ? '极简状态条、通知与保活设置'
-                  : '添加状态条、后台保活与诊断',
+              subtitle: widgetCount > 0 ? '极简状态条、通知与保活设置' : '添加状态条、后台保活与诊断',
               trailing: widgetCount > 0
                   ? _statusPill(
                       context,
@@ -802,10 +800,7 @@ class _AboutCard extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           _settingsLead('版本与更新', subtitle, cs),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            trailing,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing],
         ],
       ),
     );

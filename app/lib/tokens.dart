@@ -441,7 +441,8 @@ class SchemeTones {
   final Color sheetBg; // 底部浮条/snackbar 底色
   final Color dragHandle; // 面板拖柄
   final Color snackbarBg;
-  final Color snackbarAction; // snackbar 动作按钮色:snackbar 两种模式都是深底,统一用 accent 亮档(≥ 5.8:1)
+  final Color
+  snackbarAction; // snackbar 动作按钮色:snackbar 两种模式都是深底,统一用 accent 亮档(≥ 5.8:1)
   final Color onBrand; // 品牌渐变/深底上的文字
 
   const SchemeTones({
@@ -694,7 +695,9 @@ abstract final class T {
   // ---- motion:按动作选参数 ----
   static const durFast = Duration(milliseconds: 150); // 按下、选中
   static const durBase = Duration(milliseconds: 220); // 展开、折叠、chip 切换、面板弹层
-  static const durScatter = Duration(milliseconds: 1600); // 弹窗风吹沙散:确认后原地酥成留缝细沙(停一小段)再被风按列吹走
+  static const durScatter = Duration(
+    milliseconds: 1600,
+  ); // 弹窗风吹沙散:确认后原地酥成留缝细沙(停一小段)再被风按列吹走
   static const curve = Curves.easeOutCubic;
   static const curveSpring = Curves.easeOutBack; // 只用于小物件的过冲
 }

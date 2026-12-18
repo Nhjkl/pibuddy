@@ -32,7 +32,8 @@ class SkillCatalog {
     ],
     diagnostics: [
       for (final d in (r['diagnostics'] as List? ?? const []))
-        if (d is Map) '${_tail(d['path'])}: ${d['message'] ?? d['error'] ?? ''}',
+        if (d is Map)
+          '${_tail(d['path'])}: ${d['message'] ?? d['error'] ?? ''}',
     ],
     trusted: r['trusted'] != false,
     cwd: r['cwd'] as String? ?? '',
@@ -101,7 +102,12 @@ class _SkillManagePageState extends State<SkillManagePage> {
       _error = null;
     });
     try {
-      _adopt(await _api.get('/api/skills', {'cwd': widget.settings.cwd, if (fresh) 'fresh': '1'}));
+      _adopt(
+        await _api.get('/api/skills', {
+          'cwd': widget.settings.cwd,
+          if (fresh) 'fresh': '1',
+        }),
+      );
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -128,12 +134,7 @@ class _SkillManagePageState extends State<SkillManagePage> {
     try {
       final r = await _api.post(
         '/api/skills/toggle?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}',
-        {
-          'path': s.path,
-          'scope': _scope,
-          'enabled': ?enabled,
-          'state': ?state,
-        },
+        {'path': s.path, 'scope': _scope, 'enabled': ?enabled, 'state': ?state},
       );
       if (mounted) {
         setState(() {
@@ -144,9 +145,8 @@ class _SkillManagePageState extends State<SkillManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = null);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('切换失败:${_describe(e)}')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('切换失败:${_describe(e)}')));
     }
   }
 
@@ -164,8 +164,10 @@ class _SkillManagePageState extends State<SkillManagePage> {
   // ---- 分组与排序 ----
 
   bool _isOn(SkillInfo s) => _project ? s.enabled : s.inheritedEnabled;
-  bool _inherited(SkillInfo s) => _project && s.scope != 'project'; // 项目视图里来自全局的项:三态
-  bool _readOnly(SkillInfo s) => !_project && s.scope == 'project'; // 全局视图里项目自己的项:只能看
+  bool _inherited(SkillInfo s) =>
+      _project && s.scope != 'project'; // 项目视图里来自全局的项:三态
+  bool _readOnly(SkillInfo s) =>
+      !_project && s.scope == 'project'; // 全局视图里项目自己的项:只能看
 
   List<SkillInfo> _pick(bool Function(SkillInfo) test) {
     final q = _query.trim().toLowerCase();
@@ -266,9 +268,16 @@ class _SkillManagePageState extends State<SkillManagePage> {
       child: TextField(
         decoration: InputDecoration(
           hintText: '搜索名称或说明',
-          prefixIcon: Icon(Icons.search_rounded, size: 18, color: cs.onSurfaceVariant),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 18,
+            color: cs.onSurfaceVariant,
+          ),
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 8,
+          ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(T.rInner),
             borderSide: BorderSide.none,
@@ -296,7 +305,10 @@ class _SkillManagePageState extends State<SkillManagePage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.shield_outlined, size: 16, color: color)),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(Icons.shield_outlined, size: 16, color: color),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Padding(
@@ -320,7 +332,10 @@ class _SkillManagePageState extends State<SkillManagePage> {
     if (_trusting) return;
     setState(() => _trusting = true);
     try {
-      final r = await _api.post('/api/skills/trust?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}', const {});
+      final r = await _api.post(
+        '/api/skills/trust?cwd=${Uri.encodeQueryComponent(widget.settings.cwd)}',
+        const {},
+      );
       if (mounted) {
         setState(() {
           _trusting = false;
@@ -330,7 +345,8 @@ class _SkillManagePageState extends State<SkillManagePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _trusting = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('信任失败:${_describe(e)}')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('信任失败:${_describe(e)}')));
     }
   }
 
@@ -351,7 +367,9 @@ class _SkillManagePageState extends State<SkillManagePage> {
             children: [
               Icon(Icons.error_outline, size: 16, color: color),
               const SizedBox(width: 8),
-              Expanded(child: Text('${diags.length} 个 skill 加载异常,已被忽略:', style: line)),
+              Expanded(
+                child: Text('${diags.length} 个 skill 加载异常,已被忽略:', style: line),
+              ),
             ],
           ),
           // 每条都可交给 AI 修:多数是 frontmatter 缺 description / YAML 写坏
@@ -366,7 +384,11 @@ class _SkillManagePageState extends State<SkillManagePage> {
                 ),
                 TextButton.icon(
                   key: ValueKey('skill-fix-$i'),
-                  onPressed: () => handoffPrompt(context, widget.onPrefill, skillFixPrompt(d)),
+                  onPressed: () => handoffPrompt(
+                    context,
+                    widget.onPrefill,
+                    skillFixPrompt(d),
+                  ),
                   icon: const Icon(Icons.auto_fix_high_outlined, size: 14),
                   label: const Text('交给 AI 修'),
                 ),
@@ -402,12 +424,8 @@ class _SkillManagePageState extends State<SkillManagePage> {
               dimmed: !_isOn(s),
               pinned: _prefs.isPinned(s.name),
               trailing: _trailing(s),
-              onTap: () => showSkillDetailSheet(
-                context,
-                _api,
-                widget.settings.cwd,
-                s,
-              ),
+              onTap: () =>
+                  showSkillDetailSheet(context, _api, widget.settings.cwd, s),
             ),
           ),
       ],
@@ -432,7 +450,11 @@ class _SkillManagePageState extends State<SkillManagePage> {
     if (_readOnly(s)) {
       return Tooltip(
         message: '项目 skill 请切到「本项目」视图操作',
-        child: Icon(Icons.lock_outline, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        child: Icon(
+          Icons.lock_outline,
+          size: 18,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
       );
     }
     return Switch(
@@ -449,15 +471,26 @@ class _SkillManagePageState extends State<SkillManagePage> {
       padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
       child: Column(
         children: [
-          Icon(Icons.auto_awesome_outlined, size: 36, color: cs.onSurfaceVariant),
+          Icon(
+            Icons.auto_awesome_outlined,
+            size: 36,
+            color: cs.onSurfaceVariant,
+          ),
           const SizedBox(height: 12),
-          Text(q.isEmpty ? '没有发现 skill' : '没有匹配「$q」的 skill', style: TextStyle(fontSize: T.fsBody, color: cs.onSurface)),
+          Text(
+            q.isEmpty ? '没有发现 skill' : '没有匹配「$q」的 skill',
+            style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
+          ),
           if (q.isEmpty) ...[
             const SizedBox(height: 6),
             Text(
               '放在 ~/.pi/agent/skills、~/.agents/skills 或项目的 .pi/skills、.agents/skills 下的 SKILL.md 目录会被自动发现',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: T.fsLabel, height: 1.4, color: cs.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: T.fsLabel,
+                height: 1.4,
+                color: cs.onSurfaceVariant,
+              ),
             ),
           ],
         ],
@@ -473,11 +506,28 @@ class _SkillManagePageState extends State<SkillManagePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 36, color: cs.onSurfaceVariant),
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 36,
+              color: cs.onSurfaceVariant,
+            ),
             const SizedBox(height: 12),
-            Text('加载失败', style: TextStyle(fontSize: T.fsBody, color: cs.onSurface)),
+            Text(
+              '加载失败',
+              style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
+            ),
             const SizedBox(height: 4),
-            Text(_describe(_error!), maxLines: 4, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant, fontSize: T.fsLabel, height: 1.4)),
+            Text(
+              _describe(_error!),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: cs.onSurfaceVariant,
+                fontSize: T.fsLabel,
+                height: 1.4,
+              ),
+            ),
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: _reload,
@@ -496,7 +546,11 @@ class _SkillManagePageState extends State<SkillManagePage> {
       child: Text(
         '开关直接写 Pi 的 settings.json(改前自动备份),与终端 pi config 互通 · ${cat.skills.length} 个',
         textAlign: TextAlign.center,
-        style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.7), fontSize: T.fsMicro, height: 1.4),
+        style: TextStyle(
+          color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+          fontSize: T.fsMicro,
+          height: 1.4,
+        ),
       ),
     );
   }
@@ -509,7 +563,13 @@ class _SkillRow extends StatelessWidget {
   final bool pinned;
   final Widget trailing;
   final VoidCallback onTap;
-  const _SkillRow({required this.skill, required this.dimmed, this.pinned = false, required this.trailing, required this.onTap});
+  const _SkillRow({
+    required this.skill,
+    required this.dimmed,
+    this.pinned = false,
+    required this.trailing,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -527,7 +587,11 @@ class _SkillRow extends StatelessWidget {
           leading: CircleAvatar(
             radius: 17,
             backgroundColor: color.withValues(alpha: 0.13),
-            child: Icon(s.valid ? Icons.bolt_outlined : Icons.broken_image_outlined, size: 17, color: color),
+            child: Icon(
+              s.valid ? Icons.bolt_outlined : Icons.broken_image_outlined,
+              size: 17,
+              color: color,
+            ),
           ),
           title: Row(
             children: [
@@ -536,7 +600,12 @@ class _SkillRow extends StatelessWidget {
                   s.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w600, color: cs.onSurface),
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
                 ),
               ),
               if (pinned) ...[
@@ -563,14 +632,17 @@ class _SkillRow extends StatelessWidget {
                   s.description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: T.fsLabel, height: 1.35, color: cs.onSurfaceVariant),
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.35,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
           trailing: trailing,
         ),
       ),
     );
   }
-
 }
 
 class _Badge extends StatelessWidget {
@@ -585,7 +657,10 @@ class _Badge extends StatelessWidget {
       color: color.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(T.rChip),
     ),
-    child: Text(text, style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: color)),
+    child: Text(
+      text,
+      style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: color),
+    ),
   );
 }
 
@@ -594,7 +669,11 @@ class _TriStateButton extends StatelessWidget {
   final String state; // inherit | load | unload
   final bool enabled; // 继承态下的实际效果
   final ValueChanged<String> onChanged;
-  const _TriStateButton({required this.state, required this.enabled, required this.onChanged});
+  const _TriStateButton({
+    required this.state,
+    required this.enabled,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -602,7 +681,11 @@ class _TriStateButton extends StatelessWidget {
     final (icon, label, color) = switch (state) {
       'load' => (Icons.check_circle_outline, '已启用', cs.primary),
       'unload' => (Icons.block, '已禁用', cs.onSurfaceVariant),
-      _ => (Icons.link_rounded, '继承 · ${enabled ? '开' : '关'}', cs.onSurfaceVariant),
+      _ => (
+        Icons.link_rounded,
+        '继承 · ${enabled ? '开' : '关'}',
+        cs.onSurfaceVariant,
+      ),
     };
     return PopupMenuButton<String>(
       tooltip: '本项目里的加载方式',
@@ -623,7 +706,10 @@ class _TriStateButton extends StatelessWidget {
           children: [
             Icon(icon, size: 13, color: color),
             const SizedBox(width: 4),
-            Text(label, style: TextStyle(fontSize: T.fsMicro, color: color)),
+            Text(
+              label,
+              style: TextStyle(fontSize: T.fsMicro, color: color),
+            ),
             Icon(Icons.arrow_drop_down_rounded, size: 16, color: color),
           ],
         ),
@@ -631,6 +717,14 @@ class _TriStateButton extends StatelessWidget {
     );
   }
 
-  static PopupMenuItem<String> _item(String value, String label, IconData icon) =>
-      PopupMenuItem<String>(value: value, child: Row(children: [Icon(icon, size: 16), const SizedBox(width: 8), Text(label)]));
+  static PopupMenuItem<String> _item(
+    String value,
+    String label,
+    IconData icon,
+  ) => PopupMenuItem<String>(
+    value: value,
+    child: Row(
+      children: [Icon(icon, size: 16), const SizedBox(width: 8), Text(label)],
+    ),
+  );
 }

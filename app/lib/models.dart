@@ -437,7 +437,8 @@ String? packageSourceKind(String s) {
   if (RegExp(r'^npm:@?[A-Za-z0-9_./-]+(?:@[A-Za-z0-9_.^~*-]+)?$').hasMatch(s)) {
     return 'npm';
   }
-  if (RegExp(r'^git:\S+$').hasMatch(s) || RegExp(r'^https?://\S+$').hasMatch(s)) {
+  if (RegExp(r'^git:\S+$').hasMatch(s) ||
+      RegExp(r'^https?://\S+$').hasMatch(s)) {
     return 'git';
   }
   if (s.startsWith('/') || s.startsWith('~')) return 'local';

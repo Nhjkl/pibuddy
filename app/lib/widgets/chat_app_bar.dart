@@ -107,7 +107,9 @@ class _AskBell extends StatelessWidget {
                   fontSize: T.fsMicroDecor,
                   height: 1.1,
                   fontWeight: FontWeight.w600,
-                  color: cs.brightness == Brightness.dark ? cs.surface : Colors.white,
+                  color: cs.brightness == Brightness.dark
+                      ? cs.surface
+                      : Colors.white,
                 ),
               ),
             ),

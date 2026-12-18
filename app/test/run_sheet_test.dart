@@ -144,7 +144,10 @@ void main() {
 
   testWidgets('S4:入口在 FittedBox 外:窄屏 chips 先缩、入口不缩,条高不变', (tester) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(500, 844); // chips(测试字宽约 207px)在 500 宽时不缩
+    tester.view.physicalSize = const Size(
+      500,
+      844,
+    ); // chips(测试字宽约 207px)在 500 宽时不缩
     addTearDown(tester.view.reset);
     final (c, _) = buildItems();
     await tester.pumpWidget(
@@ -167,7 +170,10 @@ void main() {
     expect(iconH(Icons.chevron_right), 16.0);
     final hWide = stripH();
 
-    tester.view.physicalSize = const Size(240, 844); // 减去入口后剩余宽 < chips 自然宽,挤出缩放
+    tester.view.physicalSize = const Size(
+      240,
+      844,
+    ); // 减去入口后剩余宽 < chips 自然宽,挤出缩放
     await tester.pump();
     expect(iconH(Icons.cloud_outlined), lessThan(13.0)); // chips 等比缩小
     expect(iconH(Icons.chevron_right), 16.0); // 入口不缩

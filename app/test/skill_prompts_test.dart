@@ -21,7 +21,12 @@ void main() {
   });
 
   test('skillCreatePrompt:带名称/用途/位置和 frontmatter 硬约束', () {
-    final p = skillCreatePrompt(name: 'pdf-tools', purpose: '处理 PDF', scope: 'project', cwd: '/w/p');
+    final p = skillCreatePrompt(
+      name: 'pdf-tools',
+      purpose: '处理 PDF',
+      scope: 'project',
+      cwd: '/w/p',
+    );
     expect(p, contains('名称:pdf-tools'));
     expect(p, contains('用途:处理 PDF'));
     expect(p, contains('/w/p/.pi/skills/pdf-tools/SKILL.md'));

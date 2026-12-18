@@ -24,7 +24,15 @@ class AgentDraft {
   });
 }
 
-const _kAgentToolChips = ['read', 'grep', 'find', 'ls', 'bash', 'write', 'edit'];
+const _kAgentToolChips = [
+  'read',
+  'grep',
+  'find',
+  'ls',
+  'bash',
+  'write',
+  'edit',
+];
 final _kAgentNameRe = RegExp(r'^[a-z0-9][a-z0-9_-]{0,31}$');
 
 /// 新建 / 编辑子代理。编辑时名称与作用域锁定(改这两样等于换一个文件,删除重建)。
@@ -48,17 +56,29 @@ class _AgentEditSheet extends StatefulWidget {
   final AgentInfo? initial;
   final String scope;
   final Future<void> Function(AgentDraft, AgentInfo?) onSave;
-  const _AgentEditSheet({this.initial, required this.scope, required this.onSave});
+  const _AgentEditSheet({
+    this.initial,
+    required this.scope,
+    required this.onSave,
+  });
 
   @override
   State<_AgentEditSheet> createState() => _AgentEditSheetState();
 }
 
 class _AgentEditSheetState extends State<_AgentEditSheet> {
-  late final TextEditingController _name = TextEditingController(text: widget.initial?.name ?? '');
-  late final TextEditingController _desc = TextEditingController(text: widget.initial?.description ?? '');
-  late final TextEditingController _model = TextEditingController(text: widget.initial?.model ?? '');
-  late final TextEditingController _body = TextEditingController(text: widget.initial?.body ?? '');
+  late final TextEditingController _name = TextEditingController(
+    text: widget.initial?.name ?? '',
+  );
+  late final TextEditingController _desc = TextEditingController(
+    text: widget.initial?.description ?? '',
+  );
+  late final TextEditingController _model = TextEditingController(
+    text: widget.initial?.model ?? '',
+  );
+  late final TextEditingController _body = TextEditingController(
+    text: widget.initial?.body ?? '',
+  );
   late String _scope = widget.initial?.scope ?? widget.scope;
   late String _thinking = widget.initial?.thinking ?? '';
   late Set<String> _tools = _initialTools();
@@ -84,7 +104,12 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
   /// 名称输入即转小写(长度不变,copyWith 保住光标位置)
   void _lowercaseName(String v) {
     final lower = v.toLowerCase();
-    if (lower != v) _name.value = _name.value.copyWith(text: lower, composing: TextRange.empty);
+    if (lower != v) {
+      _name.value = _name.value.copyWith(
+        text: lower,
+        composing: TextRange.empty,
+      );
+    }
   }
 
   Future<void> _submit() async {
@@ -114,7 +139,11 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
     }
   }
 
-  InputDecoration _decoration(BuildContext context, String label, {String? hint}) {
+  InputDecoration _decoration(
+    BuildContext context,
+    String label, {
+    String? hint,
+  }) {
     final cs = Theme.of(context).colorScheme;
     return InputDecoration(
       labelText: label,
@@ -134,7 +163,9 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
     final cs = Theme.of(context).colorScheme;
     final editing = widget.initial != null;
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.9,
+      ),
       child: Form(
         key: _formKey,
         child: Column(
@@ -148,14 +179,22 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                   children: [
                     Text(
                       editing ? '编辑子代理' : '新建子代理',
-                      style: TextStyle(fontSize: T.fsTitle, fontWeight: FontWeight.w700, color: cs.onSurface),
+                      style: TextStyle(
+                        fontSize: T.fsTitle,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _name,
                       enabled: !editing,
                       onChanged: _lowercaseName,
-                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[a-zA-Z0-9_-]'))],
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          RegExp('[a-zA-Z0-9_-]'),
+                        ),
+                      ],
                       decoration: _decoration(
                         context,
                         '名称',
@@ -164,7 +203,9 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                       validator: (v) {
                         final s = (v ?? '').trim();
                         if (s.isEmpty) return '起个名字';
-                        if (!_kAgentNameRe.hasMatch(s)) return '只允许小写字母数字开头,长度 ≤32';
+                        if (!_kAgentNameRe.hasMatch(s)) {
+                          return '只允许小写字母数字开头,长度 ≤32';
+                        }
                         return null;
                       },
                     ),
@@ -173,8 +214,13 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                       controller: _desc,
                       minLines: 2,
                       maxLines: 4,
-                      decoration: _decoration(context, '描述', hint: '它擅长什么、什么时候该调用(必填)'),
-                      validator: (v) => (v ?? '').trim().isEmpty ? '写一句它擅长什么' : null,
+                      decoration: _decoration(
+                        context,
+                        '描述',
+                        hint: '它擅长什么、什么时候该调用(必填)',
+                      ),
+                      validator: (v) =>
+                          (v ?? '').trim().isEmpty ? '写一句它擅长什么' : null,
                     ),
                     const SizedBox(height: 10),
                     if (!editing) ...[
@@ -187,7 +233,8 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                           ],
                           selected: {_scope},
                           showSelectedIcon: false,
-                          onSelectionChanged: (set) => setState(() => _scope = set.first),
+                          onSelectionChanged: (set) =>
+                              setState(() => _scope = set.first),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -198,13 +245,18 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                       children: [
                         for (final t in _kAgentToolChips)
                           FilterChip(
-                            label: Text(t, style: TextStyle(fontSize: T.fsMicro)),
+                            label: Text(
+                              t,
+                              style: TextStyle(fontSize: T.fsMicro),
+                            ),
                             selected: _readonly || _tools.contains(t),
                             showCheckmark: false,
                             visualDensity: VisualDensity.compact,
                             onSelected: _readonly
                                 ? null // 只读固定四件套,其余工具禁选
-                                : (on) => setState(() => on ? _tools.add(t) : _tools.remove(t)),
+                                : (on) => setState(
+                                    () => on ? _tools.add(t) : _tools.remove(t),
+                                  ),
                           ),
                       ],
                     ),
@@ -212,10 +264,19 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      title: Text('只读模式', style: TextStyle(fontSize: T.fsLabel, color: cs.onSurface)),
+                      title: Text(
+                        '只读模式',
+                        style: TextStyle(
+                          fontSize: T.fsLabel,
+                          color: cs.onSurface,
+                        ),
+                      ),
                       subtitle: Text(
                         '只保留 read/grep/find/ls,纯调研场景最安全',
-                        style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                       value: _readonly,
                       onChanged: (v) => setState(() {
@@ -226,10 +287,19 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      title: Text('启用', style: TextStyle(fontSize: T.fsLabel, color: cs.onSurface)),
+                      title: Text(
+                        '启用',
+                        style: TextStyle(
+                          fontSize: T.fsLabel,
+                          color: cs.onSurface,
+                        ),
+                      ),
                       subtitle: Text(
                         '禁用后 pi 不会再发现这个子代理',
-                        style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                       value: _enabled,
                       onChanged: (v) => setState(() => _enabled = v),
@@ -237,7 +307,11 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                     const SizedBox(height: 6),
                     TextFormField(
                       controller: _model,
-                      decoration: _decoration(context, '模型', hint: '留空 = 继承父会话'),
+                      decoration: _decoration(
+                        context,
+                        '模型',
+                        hint: '留空 = 继承父会话',
+                      ),
                     ),
                     const SizedBox(height: 10),
                     SizedBox(
@@ -252,7 +326,8 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                         ],
                         selected: {_thinking},
                         showSelectedIcon: false,
-                        onSelectionChanged: (set) => setState(() => _thinking = set.first),
+                        onSelectionChanged: (set) =>
+                            setState(() => _thinking = set.first),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -260,7 +335,11 @@ class _AgentEditSheetState extends State<_AgentEditSheet> {
                       controller: _body,
                       minLines: 6,
                       maxLines: 12,
-                      decoration: _decoration(context, '正文', hint: '写给子代理的系统提示(Markdown)'),
+                      decoration: _decoration(
+                        context,
+                        '正文',
+                        hint: '写给子代理的系统提示(Markdown)',
+                      ),
                     ),
                   ],
                 ),

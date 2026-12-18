@@ -110,8 +110,8 @@ class _RunSheetState extends State<_RunSheet> {
         // 每帧从控制器现算:turns/steers 跟着 items 走,live 按 busy 与末条
         // 开新轮的用户消息判定 —— 开着的抽屉能看到新轮次、跑完即停活表
         final (:turns, :steers) = _runTurnsOf(widget.c.items, widget.user);
-        final live = widget.c.busy &&
-            _isLastRunUser(widget.c.items, widget.user);
+        final live =
+            widget.c.busy && _isLastRunUser(widget.c.items, widget.user);
         final rt = _runTailInfo(
           context,
           widget.c,
@@ -577,7 +577,11 @@ class _DurEntry extends StatelessWidget {
                 children: [
                   ?tail,
                   const SizedBox(width: 1),
-                  Icon(Icons.chevron_right, size: 16, color: cs.onSurfaceVariant),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ],
               ),
             ),

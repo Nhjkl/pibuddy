@@ -3,7 +3,8 @@
 class AgentInfo {
   final String name;
   final String description;
-  final String scope; // user | project(文件在 ~/.pi/agent/agents 还是 <cwd>/.pi/agents)
+  final String
+  scope; // user | project(文件在 ~/.pi/agent/agents 还是 <cwd>/.pi/agents)
   final String path; // 定义文件绝对路径(toggle / 删除 / 编辑都用它定位)
   final String body; // frontmatter 之后的正文(系统提示)
   final List<String> tools;

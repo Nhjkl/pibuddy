@@ -67,10 +67,7 @@ extension _TreeActions on _TreeSheetState {
       _rerank();
     });
     try {
-      await c.api!.post('/api/workspaces/hide', {
-        'cwd': w.cwd,
-        'hidden': true,
-      });
+      await c.api!.post('/api/workspaces/hide', {'cwd': w.cwd, 'hidden': true});
       if (!mounted) return;
       toast(context, '已移除「${w.name}」· 想再看时用「添加工作区」选回它', small: true);
     } catch (e) {

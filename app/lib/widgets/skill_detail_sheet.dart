@@ -19,11 +19,7 @@ Future<void> showSkillDetailSheet(
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (_) => SkillDetailSheet(
-    api: api,
-    cwd: cwd,
-    skill: s,
-  ),
+  builder: (_) => SkillDetailSheet(api: api, cwd: cwd, skill: s),
 );
 
 class SkillDetailSheet extends StatefulWidget {
@@ -43,7 +39,8 @@ class SkillDetailSheet extends StatefulWidget {
 
 class _SkillDetailSheetState extends State<SkillDetailSheet> {
   late final SkillPrefs _prefs = SkillPrefs.instance;
-  Map<String, dynamic>? _detail; // GET /api/skill:body / files / mtime / truncated
+  Map<String, dynamic>?
+  _detail; // GET /api/skill:body / files / mtime / truncated
   Object? _error;
 
   @override
@@ -90,7 +87,9 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
     final lastUsed = _prefs.lastUsed(s.name);
     final pinned = _prefs.isPinned(s.name);
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
@@ -102,7 +101,14 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(s.name, style: TextStyle(fontSize: T.fsBody, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurface)),
+                    Text(
+                      s.name,
+                      style: TextStyle(
+                        fontSize: T.fsBody,
+                        fontWeight: FontWeight.w700,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       [
@@ -112,7 +118,11 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                         s.disableModelInvocation ? '仅命令触发' : '模型可自动匹配',
                         if (!s.valid) '加载失败',
                       ].join(' · '),
-                      style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        height: 1.4,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -127,7 +137,9 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                 icon: Icon(
                   pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
                   size: 19,
-                  color: pinned ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: pinned
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
               IconButton(
@@ -139,22 +151,56 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
           ),
           if (s.description.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(s.description, style: TextStyle(fontSize: T.fsBody, height: 1.5, color: Theme.of(context).colorScheme.onSurface)),
+            Text(
+              s.description,
+              style: TextStyle(
+                fontSize: T.fsBody,
+                height: 1.5,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
           ],
           const SizedBox(height: 14),
           _meta(context, '路径', SelectableText(s.path, style: _mono(context))),
-          if (mtime != null) _meta(context, '修改', Text('${relTime(d!['mtime'] as String)} · ${_ymd(mtime)}', style: _plain(context))),
+          if (mtime != null)
+            _meta(
+              context,
+              '修改',
+              Text(
+                '${relTime(d!['mtime'] as String)} · ${_ymd(mtime)}',
+                style: _plain(context),
+              ),
+            ),
           if (lastUsed != null)
-            _meta(context, '上次用', Text('${relTime(lastUsed.toIso8601String())} · ${_ymd(lastUsed)}', style: _plain(context))),
+            _meta(
+              context,
+              '上次用',
+              Text(
+                '${relTime(lastUsed.toIso8601String())} · ${_ymd(lastUsed)}',
+                style: _plain(context),
+              ),
+            ),
           if (d != null && d['truncated'] == true)
-            _meta(context, '提示', Text('正文过长,只显示前 ${body.length} 个字符', style: _plain(context))),
+            _meta(
+              context,
+              '提示',
+              Text('正文过长,只显示前 ${body.length} 个字符', style: _plain(context)),
+            ),
           if (_error != null)
             _meta(
               context,
               '正文',
               Row(
                 children: [
-                  Expanded(child: Text('加载失败', style: TextStyle(fontSize: T.fsLabel, color: Theme.of(context).colorScheme.error))),
+                  Expanded(
+                    child: Text(
+                      '加载失败',
+                      style: TextStyle(
+                        fontSize: T.fsLabel,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
                   TextButton(onPressed: _load, child: const Text('重试')),
                 ],
               ),
@@ -168,10 +214,20 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Row(
                   children: [
-                    Icon(Icons.insert_drive_file_outlined, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    Icon(
+                      Icons.insert_drive_file_outlined,
+                      size: 14,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                     const SizedBox(width: 6),
                     Expanded(child: Text(rel, style: _mono(context))),
-                    Text(fmtBytes(size), style: TextStyle(fontSize: T.fsMicro, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                    Text(
+                      fmtBytes(size),
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -183,8 +239,14 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: context.palette.codeBg, borderRadius: BorderRadius.circular(T.rInner)),
-              child: SelectableText(body, style: _mono(context).copyWith(height: 1.5)),
+              decoration: BoxDecoration(
+                color: context.palette.codeBg,
+                borderRadius: BorderRadius.circular(T.rInner),
+              ),
+              child: SelectableText(
+                body,
+                style: _mono(context).copyWith(height: 1.5),
+              ),
             ),
           ],
         ],
@@ -201,16 +263,34 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
     return CircleAvatar(
       radius: 18,
       backgroundColor: color.withValues(alpha: 0.13),
-      child: Icon(s.valid ? Icons.bolt_outlined : Icons.broken_image_outlined, size: 18, color: color),
+      child: Icon(
+        s.valid ? Icons.bolt_outlined : Icons.broken_image_outlined,
+        size: 18,
+        color: color,
+      ),
     );
   }
 
-  TextStyle _mono(BuildContext context) => TextStyle(fontSize: T.fsMicro, height: 1.4, color: Theme.of(context).colorScheme.onSurface, fontFamily: 'monospace');
-  TextStyle _plain(BuildContext context) => TextStyle(fontSize: T.fsLabel, height: 1.4, color: Theme.of(context).colorScheme.onSurfaceVariant);
+  TextStyle _mono(BuildContext context) => TextStyle(
+    fontSize: T.fsMicro,
+    height: 1.4,
+    color: Theme.of(context).colorScheme.onSurface,
+    fontFamily: 'monospace',
+  );
+  TextStyle _plain(BuildContext context) => TextStyle(
+    fontSize: T.fsLabel,
+    height: 1.4,
+    color: Theme.of(context).colorScheme.onSurfaceVariant,
+  );
 
   Widget _caption(BuildContext context, String t) => Text(
     t,
-    style: TextStyle(fontSize: T.fsMicro, fontWeight: FontWeight.w600, letterSpacing: 0.8, color: Theme.of(context).colorScheme.onSurfaceVariant),
+    style: TextStyle(
+      fontSize: T.fsMicro,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.8,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
   );
 
   // 两列:标签固定宽,值占满;值过长自动换行
@@ -219,7 +299,17 @@ class _SkillDetailSheetState extends State<SkillDetailSheet> {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 44, child: Text(label, style: TextStyle(fontSize: T.fsLabel, height: 1.4, color: Theme.of(context).colorScheme.onSurfaceVariant))),
+        SizedBox(
+          width: 44,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              height: 1.4,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
         Expanded(child: value),
       ],
     ),

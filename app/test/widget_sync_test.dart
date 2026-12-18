@@ -23,11 +23,7 @@ void main() {
         sessionId: 's1',
         sessionName: '测试会话',
         sessionPath: '/p.jsonl',
-        pendingReq: UiRequest(
-          id: 'r1',
-          title: '要继续吗',
-          options: ['继续', '取消'],
-        ),
+        pendingReq: UiRequest(id: 'r1', title: '要继续吗', options: ['继续', '取消']),
         bgAsks: const {'s2': '后台问'},
         bgAskMeta: const {},
         nowMs: 1000,
@@ -56,7 +52,11 @@ void main() {
         ),
         bgAsks: const {'s2': '另一个会话提问'},
         bgAskMeta: const {
-          's2': {'cwd': '/home/sean/other', 'path': '/tmp/s2.jsonl', 'reqId': 'req-2'},
+          's2': {
+            'cwd': '/home/sean/other',
+            'path': '/tmp/s2.jsonl',
+            'reqId': 'req-2',
+          },
         },
         nowMs: 2000,
       );
@@ -84,7 +84,11 @@ void main() {
         pendingReq: null,
         bgAsks: const {'s2': '是否覆盖旧配置？'},
         bgAskMeta: const {
-          's2': {'cwd': '/home/sean/other-repo', 'path': '/tmp/s2.jsonl', 'reqId': 'req-bg'},
+          's2': {
+            'cwd': '/home/sean/other-repo',
+            'path': '/tmp/s2.jsonl',
+            'reqId': 'req-bg',
+          },
         },
         nowMs: 3000,
       );
@@ -111,7 +115,11 @@ void main() {
         pendingReq: null,
         bgAsks: const {'s2': '是否立即发版？'},
         bgAskMeta: const {
-          's2': {'cwd': '/home/sean/other-repo', 'path': '/tmp/s2.jsonl', 'reqId': 'req-bg2'},
+          's2': {
+            'cwd': '/home/sean/other-repo',
+            'path': '/tmp/s2.jsonl',
+            'reqId': 'req-bg2',
+          },
         },
         bgAskDetails: {
           's2': UiRequest(
@@ -341,7 +349,8 @@ void main() {
     test('跳过仍在流式的回复,清洗 Markdown 为单行并截断超长文本', () {
       final done = AssistantMsg()
         ..streaming = false
-        ..text = '## 结果\n- 已修复 **冷启动闪烁**，详见 `tokens.dart` 和 [文档](https://x.y)\n```dart\nfinal a = 1;\n```';
+        ..text =
+            '## 结果\n- 已修复 **冷启动闪烁**，详见 `tokens.dart` 和 [文档](https://x.y)\n```dart\nfinal a = 1;\n```';
       final live = AssistantMsg()
         ..streaming = true
         ..text = '流式输出中的半句话';

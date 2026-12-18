@@ -169,10 +169,7 @@ Widget _entryRow(
           _iconBox(context, icon, color: color),
           const SizedBox(width: 12),
           _settingsLead(title, subtitle, cs),
-          if (trailing != null) ...[
-            const SizedBox(width: 8),
-            trailing,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing],
           const SizedBox(width: 4),
           Icon(
             Icons.chevron_right_rounded,
@@ -520,7 +517,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _openAgents(BuildContext context) async {
     final prompt = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (_) => AgentManagePage(settings: widget.settings, onAskTemp: widget.onAskTemp)),
+      MaterialPageRoute(
+        builder: (_) => AgentManagePage(
+          settings: widget.settings,
+          onAskTemp: widget.onAskTemp,
+        ),
+      ),
     );
     if (mounted) unawaited(_loadExtSummary(force: true));
     if (prompt != null && mounted) Navigator.pop(context);
@@ -562,11 +564,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ) => Navigator.push<void>(
     context,
     MaterialPageRoute(
-      builder: (_) => _AssetListPage(
-        settings: widget.settings,
-        title: title,
-        fetch: fetch,
-      ),
+      builder: (_) =>
+          _AssetListPage(settings: widget.settings, title: title, fetch: fetch),
     ),
   );
 

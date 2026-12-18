@@ -35,10 +35,8 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('pibuddy/widget'), null);
   });
 
-  Widget wrap(Widget child) => MaterialApp(
-    theme: buildTheme(Brightness.dark),
-    home: child,
-  );
+  Widget wrap(Widget child) =>
+      MaterialApp(theme: buildTheme(Brightness.dark), home: child);
 
   Future<void> settleAsync(WidgetTester tester) async {
     for (var i = 0; i < 15; i++) {
@@ -50,9 +48,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('单台服务器展示四大分组、无底部保存栏，主题/触感实时保存', (
-    tester,
-  ) async {
+  testWidgets('单台服务器展示四大分组、无底部保存栏，主题/触感实时保存', (tester) async {
     final srv = (await tester.runAsync(() => FakeServer.start()))!;
     addTearDown(() async => await tester.runAsync(() => srv.close()));
     srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
@@ -68,7 +64,11 @@ void main() {
       cwd: '/home/sean/repo',
     );
     await ServerProfile.save([s1], 'srv_1');
-    final settings = Settings(serverUrl: srv.baseUrl, token: 'tok', cwd: s1.cwd);
+    final settings = Settings(
+      serverUrl: srv.baseUrl,
+      token: 'tok',
+      cwd: s1.cwd,
+    );
 
     await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
     await settleAsync(tester);
@@ -109,9 +109,7 @@ void main() {
     expect(find.textContaining('发现新版本'), findsNothing);
   });
 
-  testWidgets('多台服务器进入管理页切换即时生效，并同步到 Settings 与存储', (
-    tester,
-  ) async {
+  testWidgets('多台服务器进入管理页切换即时生效，并同步到 Settings 与存储', (tester) async {
     final srv = (await tester.runAsync(() => FakeServer.start()))!;
     final srv2 = (await tester.runAsync(() => FakeServer.start()))!;
     addTearDown(() async {
@@ -142,7 +140,11 @@ void main() {
       cwd: '/work/b',
     );
     await ServerProfile.save([s1, s2], 'srv_1');
-    final settings = Settings(serverUrl: srv.baseUrl, token: 'tok1', cwd: s1.cwd);
+    final settings = Settings(
+      serverUrl: srv.baseUrl,
+      token: 'tok1',
+      cwd: s1.cwd,
+    );
 
     await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
     await settleAsync(tester);
@@ -169,144 +171,134 @@ void main() {
     expect(find.text('家里 NAS'), findsOneWidget);
   });
 
-  testWidgets(
-    '切换配色主题与明暗模式：即时落盘',
-    (tester) async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('pibuddy/widget'), (
-            call,
-          ) async {
-            if (call.method == 'widgetCount') return 1;
-            return null;
-          });
+  testWidgets('切换配色主题与明暗模式：即时落盘', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('pibuddy/widget'), (
+          call,
+        ) async {
+          if (call.method == 'widgetCount') return 1;
+          return null;
+        });
 
-      final srv = (await tester.runAsync(() => FakeServer.start()))!;
-      addTearDown(() async => await tester.runAsync(() => srv.close()));
-      srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
-        'latest': '1.2.100',
-        'apk': 'PiBuddy-v1.2.100.apk',
-      });
+    final srv = (await tester.runAsync(() => FakeServer.start()))!;
+    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
+      'latest': '1.2.100',
+      'apk': 'PiBuddy-v1.2.100.apk',
+    });
 
-      final s1 = ServerProfile(
-        id: 'srv_1',
-        name: '主力机',
-        serverUrl: srv.baseUrl,
-        token: 'tok',
-        cwd: '/work',
-      );
-      await ServerProfile.save([s1], 'srv_1');
-      final settings = Settings(
-        serverUrl: srv.baseUrl,
-        token: 'tok',
-        cwd: s1.cwd,
-      );
+    final s1 = ServerProfile(
+      id: 'srv_1',
+      name: '主力机',
+      serverUrl: srv.baseUrl,
+      token: 'tok',
+      cwd: '/work',
+    );
+    await ServerProfile.save([s1], 'srv_1');
+    final settings = Settings(
+      serverUrl: srv.baseUrl,
+      token: 'tok',
+      cwd: s1.cwd,
+    );
 
-      await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
-      await settleAsync(tester);
+    await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
+    await settleAsync(tester);
 
-      // 滚到「外观与交互」组，两套配色均可见，点「苔原松绿」即时落盘
-      await tester.drag(find.byType(ListView), const Offset(0, -350));
-      await tester.pumpAndSettle();
-      expect(find.text('静谧深空'), findsOneWidget);
-      expect(find.text('苔原松绿'), findsOneWidget);
+    // 滚到「外观与交互」组，两套配色均可见，点「苔原松绿」即时落盘
+    await tester.drag(find.byType(ListView), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(find.text('静谧深空'), findsOneWidget);
+    expect(find.text('苔原松绿'), findsOneWidget);
 
-      await tester.tap(find.text('苔原松绿'));
-      await tester.pumpAndSettle();
-      expect(appColorTheme.value, AppColorTheme.tundra);
-      expect((Store.instance as MemStore)[K.colorTheme], 'tundra');
+    await tester.tap(find.text('苔原松绿'));
+    await tester.pumpAndSettle();
+    expect(appColorTheme.value, AppColorTheme.tundra);
+    expect((Store.instance as MemStore)[K.colorTheme], 'tundra');
 
-      // 切换明暗模式为浅色
-      await tester.ensureVisible(find.byKey(const ValueKey('theme-toggle-浅色模式')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('theme-toggle-浅色模式')));
-      await tester.pumpAndSettle();
-      expect(appThemeMode.value, ThemeMode.light);
-      expect((Store.instance as MemStore)[K.themeMode], 'light');
+    // 切换明暗模式为浅色
+    await tester.ensureVisible(find.byKey(const ValueKey('theme-toggle-浅色模式')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-toggle-浅色模式')));
+    await tester.pumpAndSettle();
+    expect(appThemeMode.value, ThemeMode.light);
+    expect((Store.instance as MemStore)[K.themeMode], 'light');
 
-      // 再切回「静谧深空」
-      await tester.ensureVisible(find.text('静谧深空'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('静谧深空'));
-      await tester.pumpAndSettle();
-      expect(appColorTheme.value, AppColorTheme.deepSpace);
-      expect((Store.instance as MemStore)[K.colorTheme], 'deep_space');
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
+    // 再切回「静谧深空」
+    await tester.ensureVisible(find.text('静谧深空'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('静谧深空'));
+    await tester.pumpAndSettle();
+    expect(appColorTheme.value, AppColorTheme.deepSpace);
+    expect((Store.instance as MemStore)[K.colorTheme], 'deep_space');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets(
-    '有新版本置顶横幅 + 错误计数 + Android 桌面小组件子页',
-    (tester) async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('pibuddy/widget'), (
-            call,
-          ) async {
-            if (call.method == 'widgetCount') return 2;
-            if (call.method == 'diag') return 'ok-line-1';
-            return null;
-          });
+  testWidgets('有新版本置顶横幅 + 错误计数 + Android 桌面小组件子页', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('pibuddy/widget'), (
+          call,
+        ) async {
+          if (call.method == 'widgetCount') return 2;
+          if (call.method == 'diag') return 'ok-line-1';
+          return null;
+        });
 
-      final srv = (await tester.runAsync(() => FakeServer.start()))!;
-      addTearDown(() async => await tester.runAsync(() => srv.close()));
-      srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
-        'latest': '1.3.0',
-        'apk': 'PiBuddy-v1.3.0.apk',
-      });
+    final srv = (await tester.runAsync(() => FakeServer.start()))!;
+    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    srv.routes['GET /api/version'] = (req, _) =>
+        FakeServer.json(req, {'latest': '1.3.0', 'apk': 'PiBuddy-v1.3.0.apk'});
 
-      final s1 = ServerProfile(
-        id: 'srv_1',
-        name: '主力机',
-        serverUrl: srv.baseUrl,
-        token: 'tok',
-        cwd: '/work',
-      );
-      await ServerProfile.save([s1], 'srv_1');
-      ErrorLog.entries.addAll(['err1', 'err2', 'err3']);
-      final settings = Settings(
-        serverUrl: srv.baseUrl,
-        token: 'tok',
-        cwd: s1.cwd,
-      );
+    final s1 = ServerProfile(
+      id: 'srv_1',
+      name: '主力机',
+      serverUrl: srv.baseUrl,
+      token: 'tok',
+      cwd: '/work',
+    );
+    await ServerProfile.save([s1], 'srv_1');
+    ErrorLog.entries.addAll(['err1', 'err2', 'err3']);
+    final settings = Settings(
+      serverUrl: srv.baseUrl,
+      token: 'tok',
+      cwd: s1.cwd,
+    );
 
-      await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
-      await settleAsync(tester);
+    await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
+    await settleAsync(tester);
 
-      // 顶部高亮更新横幅
-      expect(find.text('发现新版本 v1.3.0'), findsOneWidget);
+    // 顶部高亮更新横幅
+    expect(find.text('发现新版本 v1.3.0'), findsOneWidget);
 
-      // 滚到底部看桌面小组件计数、错误计数和版本行
-      await tester.drag(find.byType(ListView), const Offset(0, -600));
-      await tester.pumpAndSettle();
-      expect(find.text('已添加 2 个'), findsOneWidget);
-      expect(find.text('3 条'), findsOneWidget);
-      expect(find.text('v1.2.100 → v1.3.0 可用'), findsOneWidget);
+    // 滚到底部看桌面小组件计数、错误计数和版本行
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('已添加 2 个'), findsOneWidget);
+    expect(find.text('3 条'), findsOneWidget);
+    expect(find.text('v1.2.100 → v1.3.0 可用'), findsOneWidget);
 
-      // 进入桌面小组件与后台子页
-      await tester.ensureVisible(find.text('桌面小组件与后台'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('桌面小组件与后台'));
-      await tester.pumpAndSettle();
-      expect(find.text('通知与后台保活'), findsOneWidget);
-      expect(find.text('自启动'), findsNothing); // 清单默认收起
-      expect(find.text('小组件诊断'), findsOneWidget);
+    // 进入桌面小组件与后台子页
+    await tester.ensureVisible(find.text('桌面小组件与后台'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('桌面小组件与后台'));
+    await tester.pumpAndSettle();
+    expect(find.text('通知与后台保活'), findsOneWidget);
+    expect(find.text('自启动'), findsNothing); // 清单默认收起
+    expect(find.text('小组件诊断'), findsOneWidget);
 
-      // 展开清单
-      await tester.tap(find.text('通知与后台保活'));
-      await tester.pumpAndSettle();
-      expect(find.text('自启动'), findsOneWidget);
-      expect(find.text('多任务锁定'), findsOneWidget);
-      expect(find.text('收起清单'), findsOneWidget);
+    // 展开清单
+    await tester.tap(find.text('通知与后台保活'));
+    await tester.pumpAndSettle();
+    expect(find.text('自启动'), findsOneWidget);
+    expect(find.text('多任务锁定'), findsOneWidget);
+    expect(find.text('收起清单'), findsOneWidget);
 
-      // 点开诊断弹窗可看到内容与复制按钮
-      await tester.ensureVisible(find.text('小组件诊断'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('小组件诊断'));
-      await tester.pumpAndSettle();
-      expect(find.text('ok-line-1'), findsOneWidget);
-      expect(find.text('复制'), findsOneWidget);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
+    // 点开诊断弹窗可看到内容与复制按钮
+    await tester.ensureVisible(find.text('小组件诊断'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('小组件诊断'));
+    await tester.pumpAndSettle();
+    expect(find.text('ok-line-1'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('Pi 扩展异步摘要显示计数/异常/可更新，切服后自动更新', (tester) async {
     final srvA = (await tester.runAsync(() => FakeServer.start()))!;
@@ -377,9 +369,7 @@ void main() {
     expect(find.text('3 个'), findsOneWidget); // 插件 3
   });
 
-  testWidgets('编辑服务器子页:URL 校验拦截测试与浏览、测试成功/失败与改字段重置状态', (
-    tester,
-  ) async {
+  testWidgets('编辑服务器子页:URL 校验拦截测试与浏览、测试成功/失败与改字段重置状态', (tester) async {
     final srv = (await tester.runAsync(() => FakeServer.start()))!;
     addTearDown(() async => await tester.runAsync(() => srv.close()));
     var failHealth = false;
@@ -493,9 +483,19 @@ void main() {
       'extensions': {'count': 0, 'errors': 0},
     });
     await ServerProfile.save([
-      ServerProfile(id: 's', name: '本机', serverUrl: srv.baseUrl, token: 'tok', cwd: '/work'),
+      ServerProfile(
+        id: 's',
+        name: '本机',
+        serverUrl: srv.baseUrl,
+        token: 'tok',
+        cwd: '/work',
+      ),
     ], 's');
-    final settings = Settings(serverUrl: srv.baseUrl, token: 'tok', cwd: '/work');
+    final settings = Settings(
+      serverUrl: srv.baseUrl,
+      token: 'tok',
+      cwd: '/work',
+    );
     await tester.pumpWidget(wrap(SettingsScreen(settings: settings)));
     await settleAsync(tester);
 

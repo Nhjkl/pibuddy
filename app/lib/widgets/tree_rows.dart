@@ -162,7 +162,12 @@ extension _TreeRows on _TreeSheetState {
           onTap: () => _resume(s),
           onLongPress: () => _deleteOne(s),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(8, _kSessPadV, cur ? 10 : 2, _kSessPadV),
+            padding: EdgeInsets.fromLTRB(
+              8,
+              _kSessPadV,
+              cur ? 10 : 2,
+              _kSessPadV,
+            ),
             child: Row(
               children: [
                 Icon(
@@ -170,9 +175,7 @@ extension _TreeRows on _TreeSheetState {
                       ? Icons.play_circle_rounded
                       : Icons.chat_bubble_outline_rounded,
                   size: 15,
-                  color: cur || s.running
-                      ? cs.primary
-                      : cs.onSurfaceVariant,
+                  color: cur || s.running ? cs.primary : cs.onSurfaceVariant,
                 ),
                 const SizedBox(width: 8),
                 _sessionTitle(s.name, cur),
@@ -184,10 +187,7 @@ extension _TreeRows on _TreeSheetState {
                     color: cs.onSurfaceVariant,
                   ),
                 ),
-                if (cur) ...[
-                  const SizedBox(width: 8),
-                  _tag(context, '当前'),
-                ],
+                if (cur) ...[const SizedBox(width: 8), _tag(context, '当前')],
               ],
             ),
           ),

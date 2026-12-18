@@ -46,16 +46,18 @@ class Notifier {
       return;
     }
     unawaited(
-      _widgetCh.invokeMethod<void>('showAskNotification', {
-        'sid': sessionKey,
-        'reqId': reqId,
-        'title': title,
-        'hint': hint,
-        'cwd': cwd,
-        'path': path,
-        'options': options,
-        'recommended': recommended,
-      }).catchError((Object _) {}),
+      _widgetCh
+          .invokeMethod<void>('showAskNotification', {
+            'sid': sessionKey,
+            'reqId': reqId,
+            'title': title,
+            'hint': hint,
+            'cwd': cwd,
+            'path': path,
+            'options': options,
+            'recommended': recommended,
+          })
+          .catchError((Object _) {}),
     );
   }
 

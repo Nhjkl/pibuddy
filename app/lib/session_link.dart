@@ -244,7 +244,10 @@ class SessionLink {
     }
     syncInFlight++;
     try {
-      final r = await api().get('/api/sessions/$id/messages', lite() ? {'lite': '1'} : null);
+      final r = await api().get(
+        '/api/sessions/$id/messages',
+        lite() ? {'lite': '1'} : null,
+      );
       if (_disposed || myGen != _gen || g != syncGen) return; // 更新的同步接管
       lastSeq = ((r['lastSeq'] ?? 0) as num).toInt();
       _resyncTimer?.cancel();

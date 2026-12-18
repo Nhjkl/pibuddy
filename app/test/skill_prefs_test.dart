@@ -110,5 +110,4 @@ void main() {
     expect(prefs.lastUsed('ancient'), isNull);
     expect(prefs.lastUsed('fresh'), now);
   });
-
 }

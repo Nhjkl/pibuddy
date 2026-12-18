@@ -124,10 +124,18 @@ class Transcript {
     if (r == null && callId != null) {
       var tool = findTool(callId);
       if (tool == null) {
-        tool = ToolItem(id: callId, name: 'subagent', title: (ev['agent'] ?? '') as String);
+        tool = ToolItem(
+          id: callId,
+          name: 'subagent',
+          title: (ev['agent'] ?? '') as String,
+        );
         _addTool(streamMsg(now: now)..thinkOpen = false, tool);
       }
-      final nr = ChildRun(runId: runId, agent: (ev['agent'] ?? '') as String, task: (ev['task'] ?? '') as String);
+      final nr = ChildRun(
+        runId: runId,
+        agent: (ev['agent'] ?? '') as String,
+        task: (ev['task'] ?? '') as String,
+      );
       tool.children.add(nr);
       r = nr;
       owner = tool;
@@ -139,7 +147,8 @@ class Transcript {
     if (na != null && na.isEmpty) na = null;
     String? nt = ev['task'] as String?;
     if (nt != null && nt.isEmpty) nt = null;
-    if (foundIdx != null && ((r.agent.isEmpty && na != null) || (r.task.isEmpty && nt != null))) {
+    if (foundIdx != null &&
+        ((r.agent.isEmpty && na != null) || (r.task.isEmpty && nt != null))) {
       final nr = ChildRun(
         runId: r.runId,
         agent: r.agent.isEmpty ? (na ?? r.agent) : r.agent,
@@ -350,8 +359,11 @@ class Transcript {
 
   /// 填 assistant 消息体(收尾事件与历史加载共用):正文/思考/停止说明/工具胶囊;
   /// 返回是否值得保留(四项全空 false)
-  bool _fillAssistant(AssistantMsg a, Map<String, dynamic> m,
-      {bool dedupeTools = false}) {
+  bool _fillAssistant(
+    AssistantMsg a,
+    Map<String, dynamic> m, {
+    bool dedupeTools = false,
+  }) {
     a
       ..text = (m['text'] ?? '') as String
       ..thinking = (m['thinking'] ?? '') as String;
@@ -436,14 +448,13 @@ class Transcript {
         final runId = (r['runId'] ?? '') as String;
         if (runId.isEmpty) continue;
         final idx = tool.children.indexWhere((c) => c.runId == runId);
-        final run =
-            idx >= 0
-                ? tool.children[idx]
-                : ChildRun(
-                  runId: runId,
-                  agent: (r['agent'] ?? '') as String,
-                  task: (r['task'] ?? '') as String,
-                );
+        final run = idx >= 0
+            ? tool.children[idx]
+            : ChildRun(
+                runId: runId,
+                agent: (r['agent'] ?? '') as String,
+                task: (r['task'] ?? '') as String,
+              );
         if (idx < 0) tool.children.add(run);
         run
           ..status = (r['status'] ?? 'completed') as String

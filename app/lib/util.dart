@@ -43,7 +43,6 @@ String fmtTok(int n) => n < 1000
     ? '${(n / 1000).toStringAsFixed(n < 10000 ? 1 : 0)}k'
     : '${(n / 1000000).toStringAsFixed(1)}M';
 
-
 /// 文件大小:1024 进制,KB/MB 保留 1 位小数到两位数为止(1.5 MB / 12 MB)
 String fmtBytes(int n) {
   if (n < 1024) return '$n B';

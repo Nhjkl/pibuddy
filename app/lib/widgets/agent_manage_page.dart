@@ -56,7 +56,12 @@ class AgentManagePage extends StatefulWidget {
   final Settings settings;
   final Api? api; // 测试注入;缺省按 settings 新建
   final void Function(String prompt)? onAskTemp; // AI 创建的落点:新开临时会话并直接发送提示词
-  const AgentManagePage({super.key, required this.settings, this.api, this.onAskTemp});
+  const AgentManagePage({
+    super.key,
+    required this.settings,
+    this.api,
+    this.onAskTemp,
+  });
 
   @override
   State<AgentManagePage> createState() => _AgentManagePageState();
@@ -152,15 +157,23 @@ class _AgentManagePageState extends State<AgentManagePage> {
   Future<void> _newAgent() async {
     final models = await _ensureModels();
     if (!mounted) return;
-    final prompt = await showAgentCreateSheet(context, scope: _scope, targetDir: _targetDir, models: models);
+    final prompt = await showAgentCreateSheet(
+      context,
+      scope: _scope,
+      targetDir: _targetDir,
+      models: models,
+    );
     if (prompt == null) return;
     widget.onAskTemp?.call(prompt); // 新开临时会话发送;页面随之关闭露出会话,生成全程可见
-    if (mounted) Navigator.pop(context, prompt); // 提示词继续沿导航栈回传(chat_screen 落临时会话)
+    if (mounted) {
+      Navigator.pop(context, prompt); // 提示词继续沿导航栈回传(chat_screen 落临时会话)
+    }
   }
 
   /// AI 创建提示词里的目标目录:项目级跟工作区,全局级用服务端告知的用户目录
-  String get _targetDir =>
-      _scope == 'project' ? '${widget.settings.cwd}/.pi/agents' : (_cat?.userDir ?? '~/.pi/agent/agents');
+  String get _targetDir => _scope == 'project'
+      ? '${widget.settings.cwd}/.pi/agents'
+      : (_cat?.userDir ?? '~/.pi/agent/agents');
 
   // 模型下拉数据懒加载一次;/api/models 失败只剩「继承父会话」,不阻断创建
   List<AgentModelOpt> _models = const [];
@@ -177,7 +190,9 @@ class _AgentManagePageState extends State<AgentManagePage> {
             if (m is Map && m['id'] is String)
               AgentModelOpt(
                 id: m['id'] as String,
-                label: ((m['name'] ?? '') as String).isEmpty ? m['id'] as String : m['name'] as String,
+                label: ((m['name'] ?? '') as String).isEmpty
+                    ? m['id'] as String
+                    : m['name'] as String,
               ),
         ];
       }
@@ -193,10 +208,17 @@ class _AgentManagePageState extends State<AgentManagePage> {
         title: const Text('删除子代理'),
         content: Text(
           '删除子代理 ${a.name}?\n文件会移到 ~/.pi/agent/agents-trash,可手动恢复。',
-          style: TextStyle(fontSize: T.fsLabel, height: 1.5, color: cs.onSurfaceVariant),
+          style: TextStyle(
+            fontSize: T.fsLabel,
+            height: 1.5,
+            color: cs.onSurfaceVariant,
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(foregroundColor: cs.error),
@@ -245,7 +267,8 @@ class _AgentManagePageState extends State<AgentManagePage> {
 
   List<AgentInfo> _pick(bool Function(AgentInfo) test) {
     final list = [
-      for (final a in _cat?.agents ?? const <AgentInfo>[]) if (test(a)) a,
+      for (final a in _cat?.agents ?? const <AgentInfo>[])
+        if (test(a)) a,
     ];
     list.sort((x, y) {
       if (x.enabled != y.enabled) return x.enabled ? -1 : 1;
@@ -339,15 +362,24 @@ class _AgentManagePageState extends State<AgentManagePage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.shield_outlined, size: 16, color: color)),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(Icons.shield_outlined, size: 16, color: color),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text('这个工作区还没被 Pi 信任:项目级子代理不会被加载。信任会记到 ~/.pi/agent/trust.json,与终端 pi 共用。', style: line),
+              child: Text(
+                '这个工作区还没被 Pi 信任:项目级子代理不会被加载。信任会记到 ~/.pi/agent/trust.json,与终端 pi 共用。',
+                style: line,
+              ),
             ),
           ),
-          TextButton(onPressed: _trusting ? null : _trustProject, child: Text(_trusting ? '处理中' : '信任本项目')),
+          TextButton(
+            onPressed: _trusting ? null : _trustProject,
+            child: Text(_trusting ? '处理中' : '信任本项目'),
+          ),
         ],
       ),
     );
@@ -379,7 +411,12 @@ class _AgentManagePageState extends State<AgentManagePage> {
               dimmed: !a.enabled || a.shadowed,
               trailing: _trailing(a),
               onTap: () => showAgentDetailSheet(context, a),
-              onEdit: () => showAgentEditSheet(context, initial: a, scope: a.scope, onSave: _save),
+              onEdit: () => showAgentEditSheet(
+                context,
+                initial: a,
+                scope: a.scope,
+                onSave: _save,
+              ),
               onDelete: () => _remove(a),
             ),
           ),
@@ -389,7 +426,11 @@ class _AgentManagePageState extends State<AgentManagePage> {
 
   Widget _trailing(AgentInfo a) {
     if (_busy == a.path) {
-      return const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2));
+      return const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
     }
     return Switch(value: a.enabled, onChanged: (_) => _toggle(a));
   }
@@ -402,12 +443,19 @@ class _AgentManagePageState extends State<AgentManagePage> {
         children: [
           Icon(Icons.groups_outlined, size: 36, color: cs.onSurfaceVariant),
           const SizedBox(height: 12),
-          Text('还没有子代理', style: TextStyle(fontSize: T.fsBody, color: cs.onSurface)),
+          Text(
+            '还没有子代理',
+            style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
+          ),
           const SizedBox(height: 6),
           Text(
             '放在 ~/.pi/agent/agents 或项目 .pi/agents 下的 .md 定义会被自动发现,右上角 + 新建',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: T.fsLabel, height: 1.4, color: cs.onSurfaceVariant),
+            style: TextStyle(
+              fontSize: T.fsLabel,
+              height: 1.4,
+              color: cs.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -422,16 +470,27 @@ class _AgentManagePageState extends State<AgentManagePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 36, color: cs.onSurfaceVariant),
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 36,
+              color: cs.onSurfaceVariant,
+            ),
             const SizedBox(height: 12),
-            Text('加载失败', style: TextStyle(fontSize: T.fsBody, color: cs.onSurface)),
+            Text(
+              '加载失败',
+              style: TextStyle(fontSize: T.fsBody, color: cs.onSurface),
+            ),
             const SizedBox(height: 4),
             Text(
               describeAgentError(_error!),
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: TextStyle(color: cs.onSurfaceVariant, fontSize: T.fsLabel, height: 1.4),
+              style: TextStyle(
+                color: cs.onSurfaceVariant,
+                fontSize: T.fsLabel,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 16),
             OutlinedButton.icon(
@@ -452,7 +511,11 @@ class _AgentManagePageState extends State<AgentManagePage> {
       child: Text(
         '定义文件在 ~/.pi/agent/agents 与 <cwd>/.pi/agents,与终端 pi 共用 · $n 个可用',
         textAlign: TextAlign.center,
-        style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.7), fontSize: T.fsMicro, height: 1.4),
+        style: TextStyle(
+          color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+          fontSize: T.fsMicro,
+          height: 1.4,
+        ),
       ),
     );
   }
@@ -471,7 +534,10 @@ class _Badge extends StatelessWidget {
       color: color.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(T.rChip),
     ),
-    child: Text(text, style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: color)),
+    child: Text(
+      text,
+      style: TextStyle(fontSize: T.fsMicro, height: 1.4, color: color),
+    ),
   );
 }
 
@@ -516,7 +582,12 @@ class _AgentRow extends StatelessWidget {
                   a.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w600, color: cs.onSurface),
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
                 ),
               ),
               if (a.readonly) ...[
@@ -539,7 +610,11 @@ class _AgentRow extends StatelessWidget {
                   a.description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: T.fsLabel, height: 1.35, color: cs.onSurfaceVariant),
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    height: 1.35,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -549,8 +624,28 @@ class _AgentRow extends StatelessWidget {
                 tooltip: '更多操作',
                 onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', height: 40, child: Row(children: [Icon(Icons.edit_outlined, size: 16), SizedBox(width: 8), Text('编辑')])),
-                  PopupMenuItem(value: 'delete', height: 40, child: Row(children: [Icon(Icons.delete_outline, size: 16), SizedBox(width: 8), Text('删除')])),
+                  PopupMenuItem(
+                    value: 'edit',
+                    height: 40,
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined, size: 16),
+                        SizedBox(width: 8),
+                        Text('编辑'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    height: 40,
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_outline, size: 16),
+                        SizedBox(width: 8),
+                        Text('删除'),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -586,12 +681,21 @@ class _AgentDetailSheet extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final a = agent;
     final label = TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant);
-    final value = TextStyle(fontSize: T.fsLabel, height: 1.4, color: cs.onSurface);
+    final value = TextStyle(
+      fontSize: T.fsLabel,
+      height: 1.4,
+      color: cs.onSurface,
+    );
     final rows = <(String, String)>[
       ('作用域', a.scope == 'project' ? '项目' : '全局'),
       ('模型', a.model.isEmpty ? '继承父会话' : a.model),
       ('思考', a.thinking.isEmpty ? '继承' : a.thinking),
-      ('工具', a.tools.isEmpty ? AgentInfo.defaultTools.join(' / ') : a.tools.join(' / ')),
+      (
+        '工具',
+        a.tools.isEmpty
+            ? AgentInfo.defaultTools.join(' / ')
+            : a.tools.join(' / '),
+      ),
       ('路径', a.path),
       if (a.shadowed) ('注意', '同名全局子代理已启用,这个项目级定义当前不会生效'),
     ];
@@ -603,7 +707,14 @@ class _AgentDetailSheet extends StatelessWidget {
           builder: (ctx, scroll) => ListView(
             controller: scroll,
             children: [
-              Text(a.name, style: TextStyle(fontSize: T.fsTitle, fontWeight: FontWeight.w700, color: cs.onSurface)),
+              Text(
+                a.name,
+                style: TextStyle(
+                  fontSize: T.fsTitle,
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
               const SizedBox(height: 10),
               Text(a.description, style: value),
               const SizedBox(height: 14),
@@ -631,9 +742,14 @@ class _AgentDetailSheet extends StatelessWidget {
                   ),
                   child: MarkdownBody(
                     data: a.body,
-                    styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-                      p: TextStyle(fontSize: T.fsLabel, height: 1.45, color: cs.onSurface),
-                    ),
+                    styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                        .copyWith(
+                          p: TextStyle(
+                            fontSize: T.fsLabel,
+                            height: 1.45,
+                            color: cs.onSurface,
+                          ),
+                        ),
                   ),
                 ),
               ],
@@ -644,4 +760,3 @@ class _AgentDetailSheet extends StatelessWidget {
     );
   }
 }
-

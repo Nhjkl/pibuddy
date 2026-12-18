@@ -86,7 +86,12 @@ extension on _TranscriptViewState {
           if (t.result.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: _tlResultBlock(context, label, t.result, isError: t.isError),
+              child: _tlResultBlock(
+                context,
+                label,
+                t.result,
+                isError: t.isError,
+              ),
             ),
         ],
       ],
@@ -99,7 +104,9 @@ extension on _TranscriptViewState {
     final p = context.palette;
     final runs = t.children;
     final running = runs.any((r) => r.status == 'running');
-    final failed = runs.any((r) => r.status == 'failed' || r.status == 'aborted');
+    final failed = runs.any(
+      (r) => r.status == 'failed' || r.status == 'aborted',
+    );
     final label = runs.length > 1
         ? '子代理 × ${runs.length}'
         : '子代理 · ${runs.first.agent}';
@@ -162,11 +169,7 @@ extension on _TranscriptViewState {
             const SizedBox(width: 6),
             trailing,
             const SizedBox(width: 4),
-            Icon(
-              Icons.chevron_right,
-              size: 15,
-              color: cs.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right, size: 15, color: cs.onSurfaceVariant),
           ],
         ),
       ),
@@ -176,7 +179,11 @@ extension on _TranscriptViewState {
   void _openChildDetail(ToolItem t) {
     if (!LayerGuard.begin('child')) return;
     Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => ChildDetailPage(c: c, tool: t)))
+        .push(
+          MaterialPageRoute(
+            builder: (_) => ChildDetailPage(c: c, tool: t),
+          ),
+        )
         .whenComplete(() => LayerGuard.end('child'));
   }
 }

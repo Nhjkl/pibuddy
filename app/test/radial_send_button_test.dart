@@ -34,10 +34,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       c.onEvent({'t': 'busy', 'v': true});
     });
-    addTearDown(() async => t.runAsync(() async {
-      c.dispose();
-      await s.close();
-    }));
+    addTearDown(
+      () async => t.runAsync(() async {
+        c.dispose();
+        await s.close();
+      }),
+    );
     return (s, c);
   }
 

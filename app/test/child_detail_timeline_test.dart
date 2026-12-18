@@ -40,7 +40,11 @@ ChildRun runOf(String status) =>
 
 // 挂上详情页并等首轮快照落地(_fetch 的微任务在前两帧内完成)
 Future<void> mount(WidgetTester t, ChatController c, ToolItem tool) async {
-  await t.pumpWidget(MaterialApp(home: ChildDetailPage(c: c, tool: tool)));
+  await t.pumpWidget(
+    MaterialApp(
+      home: ChildDetailPage(c: c, tool: tool),
+    ),
+  );
   await t.pump();
   await t.pump();
 }
@@ -66,27 +70,28 @@ Future<({FakeServer server, ChatController c})> bootSrv(
   snap['events'] = [...((snap['events'] ?? const []) as List)];
   await t.runAsync(() async {
     server = await FakeServer.start();
-    server.routes['GET /api/sessions/s1/children/r1'] =
-        (req, _) => FakeServer.json(req, snap);
-    server.routes['POST /api/sessions/s1/children/r1/steer'] = (
-      req,
-      body,
-    ) async {
+    server.routes['GET /api/sessions/s1/children/r1'] = (req, _) =>
+        FakeServer.json(req, snap);
+    server
+        .routes['POST /api/sessions/s1/children/r1/steer'] = (req, body) async {
       if (steerStatus < 400) {
         (snap['events'] as List).add({'kind': 'user', 'text': body['text']});
         snap['pending'] = 1; // 服务端 truth:插话已入队,细节快照带回同值
       }
-      await FakeServer.json(
-        req,
-        {'ok': true, 'queued': 1},
-        status: steerStatus,
-      );
+      await FakeServer.json(req, {
+        'ok': true,
+        'queued': 1,
+      }, status: steerStatus);
     };
     c = ctrlFor(server)..sessionId = 's1';
     final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
       ..running = (snap['status'] == 'running');
     tool.children.add(runOf((snap['status'] ?? 'running') as String));
-    await t.pumpWidget(MaterialApp(home: ChildDetailPage(c: c, tool: tool)));
+    await t.pumpWidget(
+      MaterialApp(
+        home: ChildDetailPage(c: c, tool: tool),
+      ),
+    );
     await t.pump();
     await Future<void>.delayed(const Duration(milliseconds: 120));
     await t.pump();
@@ -105,12 +110,21 @@ void main() {
       events: [
         {'kind': 'think', 'text': '先想想'},
         {
-          'kind': 'tool', 'name': 'bash', 'title': 'ls',
-          'preview': 'ls -la', 'result': 'a.txt', 'isError': false, 'durMs': 1200,
+          'kind': 'tool',
+          'name': 'bash',
+          'title': 'ls',
+          'preview': 'ls -la',
+          'result': 'a.txt',
+          'isError': false,
+          'durMs': 1200,
         },
         {
-          'kind': 'tool', 'name': 'read', 'title': 'read: x.dart',
-          'isError': true, 'durMs': 5, 'result': 'Boom',
+          'kind': 'tool',
+          'name': 'read',
+          'title': 'read: x.dart',
+          'isError': true,
+          'durMs': 5,
+          'result': 'Boom',
         },
         {'kind': 'reply', 'text': '好了'},
       ],
@@ -148,8 +162,9 @@ void main() {
     // 错误行(read:有 result)点开只有「read · 结果」块,错误结果红字;可收起
     await t.tap(find.text('read · read: x.dart'));
     await t.pumpAndSettle();
-    final readBlocks =
-        t.widgetList<CodeBlockView>(find.byType(CodeBlockView)).toList();
+    final readBlocks = t
+        .widgetList<CodeBlockView>(find.byType(CodeBlockView))
+        .toList();
     expect(readBlocks, hasLength(1));
     expect(readBlocks.single.color, isNotNull);
     await t.tap(find.text('read · read: x.dart'));
@@ -232,8 +247,13 @@ void main() {
       events: [
         {'kind': 'tool', 'name': 'ls', 'title': 'ls'},
         {
-          'kind': 'tool', 'name': 'bash', 'title': 'pwd',
-          'preview': 'pwd', 'result': '/w', 'isError': false, 'durMs': 30,
+          'kind': 'tool',
+          'name': 'bash',
+          'title': 'pwd',
+          'preview': 'pwd',
+          'result': '/w',
+          'isError': false,
+          'durMs': 30,
         },
       ],
     );
@@ -374,12 +394,14 @@ void main() {
     expect(tf.readOnly, isFalse);
     expect(tf.controller!.text, '进度?'); // 输入框默认「进度?」
     expect(
-      t.widget<IconButton>(
-        find.ancestor(
-          of: find.byIcon(Icons.send_outlined),
-          matching: find.byType(IconButton),
-        ),
-      ).onPressed,
+      t
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.send_outlined),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
       isNotNull,
     );
     await unmount(t);
@@ -399,12 +421,14 @@ void main() {
     expect(tf.readOnly, isTrue);
     expect(tf.decoration!.hintText, '子代理已结束，无法插话');
     expect(
-      t.widget<IconButton>(
-        find.ancestor(
-          of: find.byIcon(Icons.send_outlined),
-          matching: find.byType(IconButton),
-        ),
-      ).onPressed,
+      t
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.send_outlined),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
       isNull,
     );
     await unmount(t);
@@ -420,10 +444,9 @@ void main() {
       await t.pump();
     });
 
-    expect(
-      srv.server.bodiesFor('/api/sessions/s1/children/r1/steer').single,
-      {'text': '先看一下 config.dart'},
-    );
+    expect(srv.server.bodiesFor('/api/sessions/s1/children/r1/steer').single, {
+      'text': '先看一下 config.dart',
+    });
     expect(find.text('先看一下 config.dart'), findsOneWidget);
     expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
     // 请求结束:输入框重置为「进度?」并全选(点发送 = 再问一次进度)
@@ -448,11 +471,11 @@ void main() {
     });
 
     expect(find.text('子代理已结束，无法插话'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '进度?');
     expect(
-      t.widget<TextField>(find.byType(TextField)).controller!.text,
-      '进度?',
+      srv.server.bodiesFor('/api/sessions/s1/children/r1/steer'),
+      hasLength(1),
     );
-    expect(srv.server.bodiesFor('/api/sessions/s1/children/r1/steer'), hasLength(1));
     await unmount(t);
   });
 
@@ -465,10 +488,9 @@ void main() {
       await t.pump();
     });
 
-    expect(
-      srv.server.bodiesFor('/api/sessions/s1/children/r1/steer').single,
-      {'text': '进度?'},
-    );
+    expect(srv.server.bodiesFor('/api/sessions/s1/children/r1/steer').single, {
+      'text': '进度?',
+    });
     expect(find.byIcon(Icons.front_hand_outlined), findsOneWidget);
     await unmount(t);
   });
@@ -505,7 +527,8 @@ void main() {
     final c = ChatController()..sessionId = 's1';
     addTearDown(c.dispose);
     c.api = FakeApi()..onGet = (_) => snapOf(status: 'running', result: '进行中');
-    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')..running = true;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = true;
     tool.children
       ..add(runOf('running'))
       ..add(ChildRun(runId: 'r2', agent: 'coder', task: '修一个 bug'));
@@ -571,24 +594,27 @@ void main() {
     var steerReplied = false;
     await t.runAsync(() async {
       server = await FakeServer.start();
-      server.routes['GET /api/sessions/s1/children/r1'] =
-          (req, _) => FakeServer.json(req, snapOf(status: 'running', result: '进行中'));
-      server.routes['GET /api/sessions/s1/children/r2'] =
-          (req, _) => FakeServer.json(req, snap2);
-      server.routes['POST /api/sessions/s1/children/r1/steer'] = (
-        req,
-        body,
-      ) async {
-        await steerGate.future;
-        await FakeServer.json(req, {'ok': true, 'queued': 1});
-        steerReplied = true;
-      };
+      server.routes['GET /api/sessions/s1/children/r1'] = (req, _) =>
+          FakeServer.json(req, snapOf(status: 'running', result: '进行中'));
+      server.routes['GET /api/sessions/s1/children/r2'] = (req, _) =>
+          FakeServer.json(req, snap2);
+      server.routes['POST /api/sessions/s1/children/r1/steer'] =
+          (req, body) async {
+            await steerGate.future;
+            await FakeServer.json(req, {'ok': true, 'queued': 1});
+            steerReplied = true;
+          };
       c = ctrlFor(server)..sessionId = 's1';
-      final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')..running = true;
+      final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+        ..running = true;
       tool.children
         ..add(ChildRun(runId: 'r1', agent: 'scout', task: '侦察目标目录'))
         ..add(ChildRun(runId: 'r2', agent: 'coder', task: '修一个 bug'));
-      await t.pumpWidget(MaterialApp(home: ChildDetailPage(c: c, tool: tool)));
+      await t.pumpWidget(
+        MaterialApp(
+          home: ChildDetailPage(c: c, tool: tool),
+        ),
+      );
       await t.pump();
       await Future<void>.delayed(const Duration(milliseconds: 120));
       await t.pump();
@@ -669,17 +695,12 @@ void main() {
     await unmount(t);
   });
 
-  testWidgets('插话的回答行:默认展开,头带 label + 首句预览(超 40 字截断)', (
-    t,
-  ) async {
+  testWidgets('插话的回答行:默认展开,头带 label + 首句预览(超 40 字截断)', (t) async {
     final snap = snapOf(
       result: 'ok',
       events: [
         {'kind': 'user', 'text': '重点看 tokens.dart'},
-        {
-          'kind': 'reply', 'steer': true,
-          'text': '这是首句预览\n\n第二段只有展开才可见',
-        },
+        {'kind': 'reply', 'steer': true, 'text': '这是首句预览\n\n第二段只有展开才可见'},
         {'kind': 'reply', 'steer': true, 'text': '好' * 60},
       ],
     );

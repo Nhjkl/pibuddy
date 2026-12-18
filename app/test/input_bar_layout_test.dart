@@ -48,9 +48,7 @@ void main() {
     );
   });
 
-  testWidgets('上下文用量:顶边条常显 + 路径条右端百分比', (
-    tester,
-  ) async {
+  testWidgets('上下文用量:顶边条常显 + 路径条右端百分比', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
@@ -62,7 +60,12 @@ void main() {
     c.items.add(
       AssistantMsg()
         ..streaming = false
-        ..usage = {'input': 90000, 'cacheRead': 8000, 'cacheWrite': 0, 'output': 2000},
+        ..usage = {
+          'input': 90000,
+          'cacheRead': 8000,
+          'cacheWrite': 0,
+          'output': 2000,
+        },
     );
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1.0;
@@ -70,7 +73,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ListenableBuilder(listenable: c, builder: (_, _) => InputBar(c)),
+          body: ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => InputBar(c),
+          ),
         ),
       ),
     );

@@ -111,9 +111,7 @@ void main() {
     expect(FileCard.displayName('/tmp/pibuddy/oldformat.jpg'), 'oldformat.jpg');
   });
 
-  testWidgets('+键回归纯附件菜单(相册/拍照/文件),新会话钮短按新会话/长按临时会话', (
-    tester,
-  ) async {
+  testWidgets('+键回归纯附件菜单(相册/拍照/文件),新会话钮短按新会话/长按临时会话', (tester) async {
     final c = ChatController();
     c.api = Api(c.settings);
     addTearDown(c.dispose);

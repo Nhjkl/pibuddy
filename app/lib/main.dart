@@ -343,10 +343,10 @@ class PiBuddyApp extends StatelessWidget {
   ]);
 
   static ThemeData themeFor(AppColorTheme colorTheme, Brightness brightness) =>
-      _cache.putIfAbsent(
-        (colorTheme, brightness),
-        () => buildTheme(brightness, colorTheme),
-      );
+      _cache.putIfAbsent((
+        colorTheme,
+        brightness,
+      ), () => buildTheme(brightness, colorTheme));
 
   static ThemeData get light =>
       themeFor(AppColorTheme.deepSpace, Brightness.light);

@@ -32,7 +32,8 @@ class SkillInfo {
   });
 
   /// 来源标签:项目 / 全局(包内 skill 在管理页另有徽标)
-  String get sourceLabel => scope == 'project' || source == 'project' ? '项目' : '全局';
+  String get sourceLabel =>
+      scope == 'project' || source == 'project' ? '项目' : '全局';
 
   factory SkillInfo.fromJson(Map<String, dynamic> j) => SkillInfo(
     name: j['name'] as String? ?? '',

@@ -75,7 +75,8 @@ double _stripVpY(dynamic st, UserMsg u) {
 
 double _panelH(dynamic st, UserMsg u) =>
     (st.c.strips[u].panelKey.currentContext.findRenderObject() as RenderBox)
-        .size.height;
+        .size
+        .height;
 
 double _answerTop(WidgetTester t) => t.getRect(find.text('run1 的答案。')).top;
 
@@ -88,7 +89,10 @@ double _panelBottom(dynamic st, UserMsg u) {
 }
 
 Finder _stripMat() => find
-    .ancestor(of: find.byIcon(Icons.cloud_outlined), matching: find.byType(Material))
+    .ancestor(
+      of: find.byIcon(Icons.cloud_outlined),
+      matching: find.byType(Material),
+    )
     .first;
 
 // 点折叠条 chevron(整条开合);时间轴 fold bar 用同名图标,不能直接 find
@@ -139,7 +143,11 @@ Future<void> _tapStripOf(
 }
 
 // 点折叠条上的类别 chip:直接点图标本体(hit 透传到 chip 的 InkWell)
-Future<void> _tapChip(WidgetTester t, IconData icon, {bool settle = true}) async {
+Future<void> _tapChip(
+  WidgetTester t,
+  IconData icon, {
+  bool settle = true,
+}) async {
   // 展开后同名图标出现两颗(条 chip + 时间轴 filterBar),树上靠前的是条 chip
   await t.tap(find.byIcon(icon).first, warnIfMissed: false);
   // settle=false:面板含 ChildRun/流式行有常驻动画,用定长 pump
@@ -461,7 +469,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(_stripVpY(st, u2), closeTo(y2, 2)); // 第二条视口位置不变
     expect(_panelH(st, u1), greaterThan(0)); // 第一条面板仍展开着
-    expect(st.scroll.position.pixels, moreOrLessEquals(pxBefore, epsilon: 2)); // 收起不引发自动滚
+    expect(
+      st.scroll.position.pixels,
+      moreOrLessEquals(pxBefore, epsilon: 2),
+    ); // 收起不引发自动滚
 
     await tester.pumpWidget(const SizedBox());
   });
@@ -476,9 +487,11 @@ void main() {
     // 否则 reveal 目标被 clamp 回 pixels,条留在原位
     // thinking 非空串才有面板;非空判定不能写 != null(String 非空类型,恒真)
     // 时间轴思考行折叠开关是 metaOpen(默认 false,正文不渲染,_foldBody 限高 260)
-    c.items.whereType<AssistantMsg>().firstWhere((AssistantMsg a) => a.thinking.isNotEmpty)
-        ..thinking = 'x' * 3000
-        ..metaOpen = true;
+    c.items.whereType<AssistantMsg>().firstWhere(
+        (AssistantMsg a) => a.thinking.isNotEmpty,
+      )
+      ..thinking = 'x' * 3000
+      ..metaOpen = true;
     c.refresh();
     await tester.pump();
     for (var i = 0; i < 5; i++) {
@@ -489,8 +502,9 @@ void main() {
     final y0 = _stripVpY(st, u);
     // 前提:reveal 会触发(run_anchor 只跳过视口上部 40%);边距调整后条变高,
     // 阈值跟生产门走不写死
-    final vp = st.scroll.position.context.storageContext.findRenderObject()
-        as RenderBox;
+    final vp =
+        st.scroll.position.context.storageContext.findRenderObject()
+            as RenderBox;
     expect(y0, greaterThan(vp.size.height * 0.4));
     expect(st.stick, true);
 
@@ -513,11 +527,12 @@ void main() {
     final c = st.c;
     _seed(c, before: 0, tools: 0, after: 2);
     // 长思考把自然面板撑高;子代理工具让 👥 chip 存在
-    final a1 = c.items
-        .whereType<AssistantMsg>()
-        .firstWhere((AssistantMsg a) => a.thinking.isNotEmpty)
-      ..thinking = 'x' * 800
-      ..metaOpen = true; // 思考行默认折叠,不开正文自然面板撑不高
+    final a1 =
+        c.items.whereType<AssistantMsg>().firstWhere(
+            (AssistantMsg a) => a.thinking.isNotEmpty,
+          )
+          ..thinking = 'x' * 800
+          ..metaOpen = true; // 思考行默认折叠,不开正文自然面板撑不高
     final child = ToolItem(id: 's0', name: 'task');
     child.children.add(
       ChildRun(runId: 'cr0', agent: 'scout', task: '查一查')
@@ -612,7 +627,12 @@ void main() {
     await _pumpApp(tester);
     final st = _st(tester);
     final c = st.c;
-    _seed(c, before: 0, tools: 2, after: 2); // 条在首屏上部能构建;展开面板后内容仍超一屏,回底监听不会误清 hold
+    _seed(
+      c,
+      before: 0,
+      tools: 2,
+      after: 2,
+    ); // 条在首屏上部能构建;展开面板后内容仍超一屏,回底监听不会误清 hold
     st.stick = false;
     c.refresh();
     await tester.pumpAndSettle();

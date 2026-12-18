@@ -17,7 +17,8 @@ void main() {
   initTestEnv();
 
   test('握手中途消失的 SSE 客户端不卡死 fake.close', () async {
-    final fake = await FakeServer.start()..holdEvents = true;
+    final fake = await FakeServer.start()
+      ..holdEvents = true;
     final c = HttpClient();
     final req = await c.getUrl(
       Uri.parse('http://127.0.0.1:${fake.server.port}/api/events'),

@@ -55,7 +55,9 @@ void main() {
     });
 
     test('仅 path + cwd 也允许打开', () {
-      final t = SessionTarget.parse('pibuddy://open?cwd=%2Fwork&path=%2Fp.jsonl');
+      final t = SessionTarget.parse(
+        'pibuddy://open?cwd=%2Fwork&path=%2Fp.jsonl',
+      );
       expect(t, isNotNull);
       expect(t!.sid, '');
       expect(t.path, '/p.jsonl');
@@ -65,7 +67,10 @@ void main() {
       expect(SessionTarget.parse('pibuddy://run?sid=s1&cwd=/w'), isNull);
       expect(SessionTarget.parse('pibuddy://open?sid=s1'), isNull);
       expect(SessionTarget.parse('pibuddy://open?cwd=/w'), isNull);
-      expect(SessionTarget.parse('https://example.com/open?sid=s1&cwd=/w'), isNull);
+      expect(
+        SessionTarget.parse('https://example.com/open?sid=s1&cwd=/w'),
+        isNull,
+      );
     });
   });
 }
