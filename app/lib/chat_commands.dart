@@ -27,11 +27,8 @@ extension ChatCommands on ChatController {
       return _fillDemo(); // screenshot-only build: --dart-define=DEMO=true
     }
     // 多服务器:读全部配置 + 启用项,Settings 仍只承载当前启用服务器的运行时值
-    final (servers, activeId) = await ServerProfile.load();
-    final act = servers.firstWhere(
-      (s) => s.id == activeId,
-      orElse: () => servers.first,
-    );
+    await ServerRegistry.instance.load();
+    final act = ServerRegistry.instance.active;
     settings
       ..serverUrl = act.serverUrl
       ..token = act.token
@@ -622,19 +619,18 @@ TextFormField(
   }
 
   /// 把 settings.cwd / recentCwds / lastSession 写回启用的 ServerProfile。
-  /// 读-改-写:不覆盖设置页可能同时改过的其它字段(name/token/其它服务器);
+  /// 只改这三项:不覆盖设置页可能同时改过的其它字段(name/token/其它服务器);
   /// 链式串行:连续快速切换时后一次状态最终胜出
   Future<void> _persistProfile() {
     _persistChain = _persistChain.then((_) async {
       try {
-        final (servers, activeId) = await ServerProfile.load();
-        final i = servers.indexWhere((s) => s.id == activeId);
-        if (i == -1) return;
-        servers[i]
-          ..cwd = settings.cwd
-          ..recentCwds = List.of(recentCwds)
-          ..lastSession = Map.of(lastSession);
-        await ServerProfile.save(servers, activeId);
+        await ServerRegistry.instance.updateActive(
+          (p) => p.copyWith(
+            cwd: settings.cwd,
+            recentCwds: List.of(recentCwds),
+            lastSession: Map.of(lastSession),
+          ),
+        );
       } catch (_) {} // 持久化失败不影响内存态
     });
     return _persistChain;

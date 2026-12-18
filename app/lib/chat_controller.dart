@@ -22,6 +22,7 @@ import 'transcript.dart';
 import 'util.dart';
 import 'widget_sync.dart';
 import '../store.dart';
+import 'server_registry.dart';
 import 'settings.dart';
 
 export 'skill_info.dart'; // SkillInfo 随门面一起对外(联想面板/管理页只 import 这里)

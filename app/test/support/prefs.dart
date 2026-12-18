@@ -1,4 +1,5 @@
 import 'package:pibuddy_app/prefs.dart';
+import 'package:pibuddy_app/server_registry.dart';
 import 'package:pibuddy_app/skill_prefs.dart';
 import 'package:pibuddy_app/store.dart';
 
@@ -19,6 +20,7 @@ class MemStore implements Store {
     Store.instance = s;
     Prefs.reset();
     SkillPrefs.reset();
+    ServerRegistry.reset();
     return s;
   }
 
@@ -29,8 +31,6 @@ class MemStore implements Store {
   @override
   Future<List<String>?> getStringList(String key) async =>
       (_m[key] as List?)?.cast<String>().toList();
-  @override
-  Future<bool> containsKey(String key) async => _m.containsKey(key);
   @override
   Future<void> setString(String key, String value) async => _m[key] = value;
   @override

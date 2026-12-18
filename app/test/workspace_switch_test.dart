@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:pibuddy_app/settings.dart';
+import 'package:pibuddy_app/server_registry.dart';
 
 import 'support/fake_server.dart';
 
@@ -39,6 +39,8 @@ void main() {
     final c = ctrlFor(server);
     addTearDown(c.dispose);
     c.settings.cwd = '/a';
+    // registry 未加载时 updateActive 空列表不动作,持久化断言会落空
+    await ServerRegistry.instance.load();
     return c;
   }
 
@@ -69,10 +71,9 @@ void main() {
     expect((c.items.first as UserMsg).text, 'old'); // 历史已装载
     expect(c.recentCwds, ['/b']);
 
-    // 持久化链(读-改-写 ServerProfile)落地
+    // 持久化链(copyWith 替换 + 落盘)落地
     await Future<void>.delayed(const Duration(milliseconds: 120));
-    final (servers, active) = await ServerProfile.load();
-    final prof = servers.firstWhere((s) => s.id == active);
+    final prof = ServerRegistry.instance.active;
     expect(prof.cwd, '/b');
     expect(prof.recentCwds, ['/b']);
     expect(prof.lastSession['/b'], '/p/sB.jsonl');
@@ -300,8 +301,7 @@ void main() {
     expect(c.lastSession['/b'], '/p/sB.jsonl');
 
     await Future<void>.delayed(const Duration(milliseconds: 120));
-    final (servers, active) = await ServerProfile.load();
-    expect(servers.firstWhere((s) => s.id == active).cwd, '/b');
+    expect(ServerRegistry.instance.active.cwd, '/b');
 
     // 临时会话不算工作区:不改 settings.cwd
     await c.useSession('t1', 'T', temp: true, cwd: ChatController.tempCwd);

@@ -1,10 +1,5 @@
-import 'dart:convert';
-
-import 'package:flutter/foundation.dart' show kIsWeb;
-
-import 'store.dart';
-
-// 连接配置:Settings 是当前启用服务器的运行时值,ServerProfile 是持久化的多台服务器列表。
+// 连接配置:Settings 是当前启用服务器的运行时值,ServerProfile 是持久化的多台服务器列表
+// (列表的读改写与落盘集中在 ServerRegistry)。
 
 class Settings {
   String serverUrl; // e.g. http://192.168.1.5:8788
@@ -22,21 +17,22 @@ class Settings {
   static const defCwd = '/home/sean/.local/learn/docs';
 }
 
-/// 一台 Pi 服务器配置。可保存多台,同一时刻仅启用一台(activeId 指向其 id)。
-/// cwd 随服务器走:不同机器路径不同。
+/// 一台 Pi 服务器配置(不可变:改动经 copyWith 出新对象,由 ServerRegistry 持有与落盘)。
+/// 可保存多台,同一时刻仅启用一台(activeId 指向其 id);cwd 随服务器走:不同机器路径不同。
+/// 相等性按 id:列表查找/替换与 Radio 选中比较都以 id 为准。
 class ServerProfile {
-  String id;
-  String name;
-  String serverUrl;
-  String token;
-  String cwd;
+  final String id;
+  final String name;
+  final String serverUrl;
+  final String token;
+  final String cwd;
 
   /// 最近切换过的工作目录(最新在前,≤kMaxRecent,可含尚无会话的目录):
   /// 服务端列表只派生「有会话」的 cwd,这里兑底补上刚切、还没发过消息的
-  List<String> recentCwds;
+  final List<String> recentCwds;
 
   /// cwd → 最近打开的会话文件路径:切回工作区时恢复现场
-  Map<String, String> lastSession;
+  final Map<String, String> lastSession;
   ServerProfile({
     required this.id,
     this.name = '',
@@ -45,8 +41,8 @@ class ServerProfile {
     this.cwd = '',
     List<String>? recentCwds,
     Map<String, String>? lastSession,
-  }) : recentCwds = recentCwds ?? [],
-       lastSession = lastSession ?? {};
+  }) : recentCwds = recentCwds ?? const [],
+       lastSession = lastSession ?? const {};
 
   static const kMaxRecent = 12;
 
@@ -76,54 +72,27 @@ class ServerProfile {
     'lastSession': lastSession,
   };
 
-  static const kList = 'servers'; // JSON 数组
-  static const kActive = 'activeServerId';
+  ServerProfile copyWith({
+    String? id,
+    String? name,
+    String? serverUrl,
+    String? token,
+    String? cwd,
+    List<String>? recentCwds,
+    Map<String, String>? lastSession,
+  }) => ServerProfile(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    serverUrl: serverUrl ?? this.serverUrl,
+    token: token ?? this.token,
+    cwd: cwd ?? this.cwd,
+    recentCwds: recentCwds ?? this.recentCwds,
+    lastSession: lastSession ?? this.lastSession,
+  );
 
-  /// 读取全部服务器 + 启用的 id。首次使用(无列表)时从旧版单值键
-  /// serverUrl/token/cwd 迁移,或按平台默认值新建,保证老安装无缝升级。
-  static Future<(List<ServerProfile>, String)> load() async {
-    final p = Store.instance;
-    var list = <ServerProfile>[];
-    final raw = await p.getString(kList);
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        // 单条损坏只跳过该条,不拖垮整份配置(曾因一条坏数据丢光所有服务器)
-        list = (jsonDecode(raw) as List)
-            .cast<Map>()
-            .map((j) {
-              try {
-                return ServerProfile.fromJson(j.cast<String, dynamic>());
-              } catch (_) {
-                return null;
-              }
-            })
-            .whereType<ServerProfile>()
-            .toList();
-      } catch (_) {} // 损坏则走迁移/默认
-    }
-    if (list.isEmpty) {
-      list = [
-        ServerProfile(
-          id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
-          name: '默认服务器',
-          serverUrl:
-              await p.getString(K.serverUrl) ??
-              (kIsWeb ? Settings.localUrl : Settings.vpnUrl),
-          token: await p.getString(K.token) ?? Settings.defToken,
-          cwd: await p.getString(K.cwd) ?? Settings.defCwd,
-        ),
-      ];
-    }
-    var active = await p.getString(kActive);
-    if (active == null || !list.any((s) => s.id == active)) {
-      active = list.first.id;
-    }
-    return (list, active);
-  }
+  @override
+  bool operator ==(Object other) => other is ServerProfile && other.id == id;
 
-  static Future<void> save(List<ServerProfile> list, String activeId) async {
-    final p = Store.instance;
-    await p.setString(kList, jsonEncode(list.map((s) => s.toJson()).toList()));
-    await p.setString(kActive, activeId);
-  }
+  @override
+  int get hashCode => id.hashCode;
 }

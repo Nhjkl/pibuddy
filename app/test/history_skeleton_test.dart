@@ -7,6 +7,7 @@ import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/main.dart' show PiBuddyApp;
 import 'package:pibuddy_app/settings.dart';
+import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:pibuddy_app/widgets/history_skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -61,7 +62,7 @@ void main() {
   }) async {
     // 预置一台服务器:否则 load() 判定 needsSetup 并把设置页推到聊天页上面
     SharedPreferences.setMockInitialValues({
-      ServerProfile.kList: jsonEncode([
+      K.servers: jsonEncode([
         ServerProfile(
           id: 'a',
           name: '测试',
@@ -70,7 +71,7 @@ void main() {
           cwd: '/',
         ).toJson(),
       ]),
-      ServerProfile.kActive: 'a',
+      K.activeServerId: 'a',
     });
     await tester.pumpWidget(
       MaterialApp(

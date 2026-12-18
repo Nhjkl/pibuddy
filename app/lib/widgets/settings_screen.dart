@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api.dart';
 import '../error_log.dart';
 import '../prefs.dart';
+import '../server_registry.dart';
 import '../settings.dart';
 import '../store.dart';
 import '../tokens.dart';
@@ -253,8 +254,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  List<ServerProfile> _servers = [];
-  String _activeId = '';
   bool _loaded = false;
   int _widgetCount = 0;
   _VersionInfo? _ver;
@@ -265,9 +264,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  ServerProfile? get _active =>
-      _servers.where((s) => s.id == _activeId).firstOrNull;
-
   @override
   void initState() {
     super.initState();
@@ -275,12 +271,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _init() async {
-    final (list, active) = await ServerProfile.load();
+    await ServerRegistry.instance.load(); // 幂等:聊天页已加载则直接复用
     if (!mounted) return;
     final key = _ExtSummaryCache.keyOf(widget.settings);
     setState(() {
-      _servers = list;
-      _activeId = active;
       _loaded = true;
       _summary = _ExtSummaryCache.peek(key);
     });
@@ -331,15 +325,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  /// 服务器任何改动都即时落盘并同步运行时 Settings,退出返回聊天页由 applySettings 对齐
+  /// registry 变更后的收尾:落盘已在 registry 完成,这里把启用项同步进运行时
+  /// Settings,退出返回聊天页由 applySettings 对齐
   Future<void> _persistServers({bool haptic = false}) async {
-    final act = _active;
-    if (act == null) return;
+    final reg = ServerRegistry.instance;
+    if (reg.profiles.isEmpty) return;
     if (haptic) Haptics.send();
+    final act = reg.active;
     final prevUrl = widget.settings.serverUrl;
     final prevToken = widget.settings.token;
     final prevCwd = widget.settings.cwd;
-    await ServerProfile.save(_servers, _activeId);
     widget.settings
       ..serverUrl = act.serverUrl
       ..token = act.token
@@ -355,22 +350,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _selectServer(String id) async {
-    if (id == _activeId) return;
-    setState(() => _activeId = id);
+    if (id == ServerRegistry.instance.activeId) return;
+    await ServerRegistry.instance.setActive(id);
     await _persistServers(haptic: true);
   }
 
   Future<bool> _editServer(ServerProfile s, {bool isNew = false}) async {
-    final ok = await Navigator.push<bool>(
+    final saved = await Navigator.push<ServerProfile>(
       context,
       MaterialPageRoute(
         builder: (_) => ServerEditPage(profile: s, isNew: isNew),
       ),
     );
-    if (ok != true || !mounted) return false;
-    setState(() {
-      if (isNew) _servers.add(s);
-    });
+    if (saved == null || !mounted) return false;
+    await ServerRegistry.instance.upsert(saved);
     await _persistServers(haptic: true);
     return true;
   }
@@ -382,7 +375,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       cwd: Settings.defCwd,
     );
     final ok = await _editServer(fresh, isNew: true);
-    return ok ? fresh : null;
+    if (!ok) return null;
+    return ServerRegistry.instance[fresh.id];
   }
 
   Future<void> _addFromHome() async {
@@ -411,12 +405,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       content: '仅删除本机保存的配置,不影响服务器本身。',
     );
     if (sure != true || !mounted) return null;
-    setState(() {
-      _servers.remove(s);
-      if (_activeId == s.id) _activeId = _servers.first.id;
-    });
+    await ServerRegistry.instance.remove(s.id);
     await _persistServers(haptic: true);
-    return _activeId;
+    return ServerRegistry.instance.activeId;
   }
 
   Future<void> _openServerManage() async {
@@ -424,8 +415,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => _ServerManagePage(
-          servers: _servers,
-          initialActiveId: _activeId,
           onSelect: _selectServer,
           onEdit: _editServer,
           onDelete: _deleteServer,
@@ -433,7 +422,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
-    if (mounted) setState(() {});
   }
 
   Future<void> _setMode(ThemeMode m) async {
@@ -576,16 +564,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (ver != null && ver.hasUpdate)
                 _UpdateBanner(info: ver, onDownload: _downloadApk),
               _section(context, '连接', first: true),
-              _ConnectionCard(
-                loaded: _loaded,
-                active: _active,
-                serverCount: _servers.length,
-                onEditActive: () {
-                  final act = _active;
-                  if (act != null) _editServer(act);
+              ListenableBuilder(
+                listenable: ServerRegistry.instance,
+                builder: (_, _) {
+                  final reg = ServerRegistry.instance;
+                  return _ConnectionCard(
+                    loaded: _loaded,
+                    active: reg.profiles.isEmpty ? null : reg.active,
+                    serverCount: reg.profiles.length,
+                    onEditActive: () {
+                      if (reg.profiles.isNotEmpty) _editServer(reg.active);
+                    },
+                    onManage: _openServerManage,
+                    onAdd: _addFromHome,
+                  );
                 },
-                onManage: _openServerManage,
-                onAdd: _addFromHome,
               ),
               _section(context, 'Pi 扩展'),
               _ExtensionsCard(

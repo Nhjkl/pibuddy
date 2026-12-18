@@ -5,7 +5,7 @@ part of 'settings_screen.dart';
 enum _ProbeKind { idle, testing, ok, fail }
 
 /// 编辑/新增一台服务器:名称、地址、令牌、测试连接 + 默认工作目录。
-/// 保存时写回传入的 profile 对象(同一引用,父页持有),返回 true。
+/// profile 不可变:保存时 copyWith 出新对象经 pop 回传,由调用方 upsert。
 class ServerEditPage extends StatefulWidget {
   final ServerProfile profile;
   final bool isNew;
@@ -138,13 +138,16 @@ class _ServerEditPageState extends State<ServerEditPage> {
       final host = Uri.tryParse(u)?.host;
       n = (host == null || host.isEmpty) ? u : host;
     }
-    widget.profile
-      ..name = n
-      ..serverUrl = u
-      ..token = token.text.trim()
-      ..cwd = cwd.text.trim();
     Haptics.light();
-    Navigator.pop(context, true);
+    Navigator.pop(
+      context,
+      widget.profile.copyWith(
+        name: n,
+        serverUrl: u,
+        token: token.text.trim(),
+        cwd: cwd.text.trim(),
+      ),
+    );
   }
 
   /// 浏览服务端目录:先校验地址再起目录选择器,选中即回填

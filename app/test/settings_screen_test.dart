@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +39,17 @@ void main() {
   Widget wrap(Widget child) =>
       MaterialApp(theme: buildTheme(Brightness.dark), home: child);
 
+  /// 预置服务器到 MemStore:ServerRegistry.load 时从这里读
+  /// (真源已在 registry,测试只负责种子数据)
+  Future<void> seedServers(List<ServerProfile> list, String activeId) async {
+    final mem = Store.instance as MemStore;
+    await mem.setString(
+      K.servers,
+      jsonEncode(list.map((s) => s.toJson()).toList()),
+    );
+    await mem.setString(K.activeServerId, activeId);
+  }
+
   Future<void> settleAsync(WidgetTester tester) async {
     for (var i = 0; i < 15; i++) {
       await tester.runAsync(
@@ -62,7 +75,7 @@ void main() {
       token: 'tok',
       cwd: '/home/sean/repo',
     );
-    await ServerProfile.save([s1], 'srv_1');
+    await seedServers([s1], 'srv_1');
     final settings = Settings(
       serverUrl: srv.baseUrl,
       token: 'tok',
@@ -138,7 +151,7 @@ void main() {
       token: 'tok2',
       cwd: '/work/b',
     );
-    await ServerProfile.save([s1, s2], 'srv_1');
+    await seedServers([s1, s2], 'srv_1');
     final settings = Settings(
       serverUrl: srv.baseUrl,
       token: 'tok1',
@@ -193,7 +206,7 @@ void main() {
       token: 'tok',
       cwd: '/work',
     );
-    await ServerProfile.save([s1], 'srv_1');
+    await seedServers([s1], 'srv_1');
     final settings = Settings(
       serverUrl: srv.baseUrl,
       token: 'tok',
@@ -253,7 +266,7 @@ void main() {
       token: 'tok',
       cwd: '/work',
     );
-    await ServerProfile.save([s1], 'srv_1');
+    await seedServers([s1], 'srv_1');
     ErrorLog.entries.addAll(['err1', 'err2', 'err3']);
     final settings = Settings(
       serverUrl: srv.baseUrl,
@@ -342,7 +355,7 @@ void main() {
       token: 'tok',
       cwd: '/work/b',
     );
-    await ServerProfile.save([s1, s2], 'srv_a');
+    await seedServers([s1, s2], 'srv_a');
     final settings = Settings(
       serverUrl: srvA.baseUrl,
       token: 'tok',
@@ -386,7 +399,7 @@ void main() {
       token: 'tok',
       cwd: '/work',
     );
-    bool? savedResult;
+    ServerProfile? savedResult;
 
     await tester.pumpWidget(
       wrap(
@@ -395,7 +408,7 @@ void main() {
             body: Center(
               child: ElevatedButton(
                 onPressed: () async {
-                  savedResult = await Navigator.push<bool>(
+                  savedResult = await Navigator.push<ServerProfile>(
                     ctx,
                     MaterialPageRoute(
                       builder: (_) =>
@@ -458,14 +471,14 @@ void main() {
     expect(find.textContaining('令牌校验失败'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
 
-    // 保存时名称为空自动取 host 回填
+    // 保存时名称为空自动取 host 回填;copyWith 出新对象回传,原 profile 不再被原地改
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(savedResult, isTrue);
-    expect(profile.name, '127.0.0.1');
-    expect(profile.serverUrl, srv.baseUrl);
-    expect(profile.token, 'bad-tok');
-    expect(profile.cwd, '/work');
+    expect(savedResult?.name, '127.0.0.1');
+    expect(savedResult?.serverUrl, srv.baseUrl);
+    expect(savedResult?.token, 'bad-tok');
+    expect(savedResult?.cwd, '/work');
+    expect(identical(savedResult, profile), isFalse);
   });
 
   testWidgets('Pi 扩展摘要含子代理计数(overview 的 agents 域)', (tester) async {
@@ -481,7 +494,7 @@ void main() {
       'mcp': {'count': 0},
       'extensions': {'count': 0, 'errors': 0},
     });
-    await ServerProfile.save([
+    await seedServers([
       ServerProfile(
         id: 's',
         name: '本机',

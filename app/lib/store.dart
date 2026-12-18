@@ -8,7 +8,6 @@ abstract class Store {
   Future<String?> getString(String key);
   Future<bool?> getBool(String key);
   Future<List<String>?> getStringList(String key);
-  Future<bool> containsKey(String key);
   Future<void> setString(String key, String value);
   Future<void> setBool(String key, bool value);
   Future<void> setStringList(String key, List<String> value);
@@ -25,8 +24,6 @@ class PrefsStore implements Store {
   @override
   Future<List<String>?> getStringList(String key) async =>
       (await _p).getStringList(key);
-  @override
-  Future<bool> containsKey(String key) async => (await _p).containsKey(key);
   @override
   Future<void> setString(String key, String value) async =>
       (await _p).setString(key, value);
@@ -49,7 +46,7 @@ abstract final class K {
   static const skillPins = 'skillPins'; // / 面板置顶的 skill 名称列表(按置顶顺序)
   static const skillRecent =
       'skillRecent'; // 最近用过的 skill JSON map: {name: epochMs}
-  static const servers = 'servers'; // JSON 数组
+  static const servers = 'servers'; // 服务器列表 JSON 数组(真源 ServerRegistry)
   static const activeServerId = 'activeServerId';
   static const serverUrl = 'serverUrl'; // 旧版单值键:只在迁移时读
   static const token = 'token';
