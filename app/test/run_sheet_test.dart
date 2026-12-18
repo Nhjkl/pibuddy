@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_server.dart';
 
 void main() {
   tearDown(resetTestEnv);
+  // 临时诊断:记录所有 pop 的路由与时刻
   // 两轮收敛运行:轮0 思考+2 普通工具+中间文本,轮1 思考+子代理工具+最终答案
   // (答案气泡展示轮)→ 抽屉时间轴行数 = 4+2 = 6;耗时 = 17000-1000 = 16s
   (ChatController, UserMsg) buildItems() {
@@ -306,5 +309,91 @@ void main() {
       find.descendant(of: sheet(), matching: find.text('×2')),
       findsNothing,
     );
+  });
+
+  testWidgets('S8:抽屉开着时切走会话(锚点消息被清)→ 不灰屏,抽屉自关', (tester) async {
+    final (c, _) = buildItems();
+    // 答案气泡有常驻动画(repeat),全程不能用 pumpAndSettle
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('全屏查看本轮过程'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // 弹层入场动画
+    Finder sheet() =>
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_RunSheet');
+    expect(sheet(), findsOneWidget);
+
+    // 模拟小组件深链切会话:useSession → _clearTranscript 清空 items,
+    // 抽屉锚定的 user 消息没了。api 非 null 才能过 link.attach;指向 9 端口
+    // + flutter_test 的 400 mock,请求干净失败不挂真 socket;mock prefs
+    // 供 restoreDraft 读(不挂 SharedPreferences 会 MissingPluginException)
+    SharedPreferences.setMockInitialValues(const {});
+    c.api = Api('http://127.0.0.1:9', 't');
+    await c.useSession('s10', '另一个会话');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(sheet(), findsNothing);
+    expect(find.text('本轮过程'), findsNothing);
+  });
+
+  testWidgets('S9:抽屉上压着别的路由时切会话不误弹;上面路由关掉后抽屉自关', (tester) async {
+    final (c, _) = buildItems();
+    // 答案气泡有常驻动画(repeat),全程不能用 pumpAndSettle
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('全屏查看本轮过程'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // 弹层入场动画
+    // 不透明全屏页入座后,下面路由的 overlay entry 会被压进 overlay 的
+    // 台下区(_Theater 只访问 skipCount 之上的孩子),默认 finder 看不见
+    // 但路由还活着 —— 压顶阶段断言「存在」用 skipOffstage:false
+    Finder sheetOff() => find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_RunSheet',
+      skipOffstage: false,
+    );
+
+    // 抽屉上再压一个全屏路由(模拟时间轴里代码块的全屏查看页)
+    final ctx = tester.element(find.text('本轮过程'));
+    Navigator.of(ctx).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('代码全屏页')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400)); // 页面入场动画
+    expect(find.text('代码全屏页'), findsOneWidget);
+    expect(sheetOff(), findsOneWidget);
+
+    // 上面压着路由时切会话:锚点没了但本抽屉非 isCurrent,这次不关 ——
+    // 不许误弹代码页,也不许在压着路由时 pop 自己。切换做法与 S8 同款
+    SharedPreferences.setMockInitialValues(const {});
+    c.api = Api('http://127.0.0.1:9', 't');
+    await c.useSession('s11', '另一个会话');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(find.text('代码全屏页'), findsOneWidget); // 没被误弹
+    expect(sheetOff(), findsOneWidget); // 抽屉还活着,只是被盖住
+
+    // 关掉上面的代码页:isCurrent 翻回 true 触发抽屉重建自关。pop 在帧
+    // 末执行,退场动画下一帧才 tick(S8 同款经验),必要时再补一帧。
+    // findsNothing 用 skipOffstage:false —— 台下残留也算没关干净
+    Navigator.of(ctx).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('代码全屏页'), findsNothing);
+    expect(sheetOff(), findsNothing);
+    expect(find.text('本轮过程'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

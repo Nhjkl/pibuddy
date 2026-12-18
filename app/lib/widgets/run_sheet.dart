@@ -48,11 +48,32 @@ class _RunSheet extends StatefulWidget {
 
 class _RunSheetState extends State<_RunSheet> {
   String? _filter; // 抽屉自己的筛选,初值跟随条上筛选,不影响列表
+  bool _closing = false;
 
   @override
   void initState() {
     super.initState();
     _filter = widget.user.runFilter;
+  }
+
+  /// 抽屉锚定 user 这条消息:会话被切走或历史重载换了对象后,旧 run 不在
+  /// items 里,没有可展示内容,锚点一没就自关。比对走 identical,与
+  /// run_groups.runTurnsOf 的锚定同款。
+  ///
+  /// 判定放在 build 里做:c 的每次通知都会走到 ListenableBuilder 的 build;
+  /// `ModalRoute.of(context)` 登记依赖,压在抽屉上面的弹层(如代码块全屏
+  /// 查看页)关掉后 isCurrent 变化会触发重建再判。只在 isCurrent 时才关:
+  /// 上面压着别的路由时这次不关(避免误弹上面的路由),等下次重建再判;
+  /// pop 推到帧末,避免 build 中改路由
+  void _closeIfOrphaned(BuildContext context) {
+    if (_closing) return;
+    if (widget.c.items.any((it) => identical(it, widget.user))) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return;
+    _closing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
   }
 
   @override
@@ -67,6 +88,7 @@ class _RunSheetState extends State<_RunSheet> {
   /// 一个分件。时间轴在标题行之前同步构建:行数徽标零漂移(标题行用同一个
   /// shownN)
   Widget _buildSheet(BuildContext context) {
+    _closeIfOrphaned(context);
     final cs = Theme.of(context).colorScheme;
     // 每帧从控制器现算:turns/steers 跟着 items 走,live 按 busy 与末条
     // 开新轮的用户消息判定(run_groups 同款切分)——开着的抽屉能看到新
