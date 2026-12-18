@@ -122,6 +122,9 @@ class _AskBell extends StatelessWidget {
 
 /// 顶栏标题:状态点 + 渐变会话名,下面按需跟断线行与“正在…”行。
 /// 整块可点 = 工作区/历史树(与输入卡路径条同一入口,这里热区更高)。
+/// 自订阅 controller(ListenableBuilder):页面结构签名刻意不含流式增量
+/// (工具开跑/思考开合/文本增长),“正在…”行读的恰是这些值,不自订阅就
+/// 卡在上次整页重建时的内容;重建范围只有本块,点击结构与回调不变。
 class _ChatTitle extends StatelessWidget {
   final ChatController c;
   final VoidCallback onTap;
@@ -174,70 +177,75 @@ class _ChatTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final p = context.palette;
-    final busy = _busyLine();
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        final cs = Theme.of(context).colorScheme;
+        final p = context.palette;
+        final busy = _busyLine();
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _StatusDot(
-                color: _dotColor(context),
-                pulse: c.busy,
-                semLabel: _dotLabel,
-              ),
-              const SizedBox(width: 10),
-              // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
-              Expanded(
-                child: ShaderMask(
-                  blendMode: BlendMode.srcIn,
-                  shaderCallback: (r) => p.brandGradient.createShader(r),
-                  child: Text(
-                    c.sessionName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.3,
-                      height: 1.2,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _StatusDot(
+                    color: _dotColor(context),
+                    pulse: c.busy,
+                    semLabel: _dotLabel,
+                  ),
+                  const SizedBox(width: 10),
+                  // 状态点在 ShaderMask 外,否则被渐变遮罩染色、红/绿失效
+                  Expanded(
+                    child: ShaderMask(
+                      blendMode: BlendMode.srcIn,
+                      shaderCallback: (r) => p.brandGradient.createShader(r),
+                      child: Text(
+                        c.sessionName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                          height: 1.2,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
+              if (!c.connected && c.sessionId != null)
+                Text(
+                  '连接断开·重连中…',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    fontWeight: FontWeight.w500,
+                    color: cs.error,
+                    height: 1.3,
+                  ),
+                ),
+              if (busy != null)
+                Text(
+                  busy,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: T.fsMicro,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurfaceVariant,
+                    height: 1.3,
+                  ),
+                ),
             ],
           ),
-          if (!c.connected && c.sessionId != null)
-            Text(
-              '连接断开·重连中…',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: T.fsMicro,
-                fontWeight: FontWeight.w500,
-                color: cs.error,
-                height: 1.3,
-              ),
-            ),
-          if (busy != null)
-            Text(
-              busy,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: T.fsMicro,
-                fontWeight: FontWeight.w500,
-                color: cs.onSurfaceVariant,
-                height: 1.3,
-              ),
-            ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
