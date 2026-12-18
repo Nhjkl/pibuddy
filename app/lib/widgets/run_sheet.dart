@@ -16,52 +16,6 @@ typedef RunTimelineBuilder = Widget Function(
   ValueChanged<int>? onShown,
 });
 
-/// 某条用户消息锚定的整轮 run:turns = 它到下一条开新轮的用户消息之间的全部
-/// 轮次;steers = 轮内插话 (插入位置, 消息)。与 _buildBlocks 的分组同规则
-/// (那里在简洁模式下插话自成一组;抽屉只在详细模式可达,这里不分支)。
-/// 抽屉每帧现算:开着的抽屉能看到新落盘的轮次
-({List<AssistantMsg> turns, List<(int, UserMsg)> steers}) _runTurnsOf(
-  List<ChatItem> items,
-  UserMsg user,
-) {
-  final turns = <AssistantMsg>[];
-  final steers = <(int, UserMsg)>[];
-  var inRun = false;
-  for (final it in items) {
-    if (!inRun) {
-      if (identical(it, user)) inRun = true;
-      continue;
-    }
-    if (it is AssistantMsg) {
-      turns.add(it);
-    } else if (it is UserMsg) {
-      // 已有轮次时的插话归本轮继续扫;真下一轮/普通消息:run 到此为止
-      if (it.steered && turns.isNotEmpty) {
-        steers.add((turns.length, it));
-      } else {
-        break;
-      }
-    }
-  }
-  return (turns: turns, steers: steers);
-}
-
-/// [user] 是否是转录里末条开新轮的用户消息(轮内插话不算,与 _buildBlocks 的
-/// lastUser 预扫同规则):抽屉的 live/尾注活表按它判定
-bool _isLastRunUser(List<ChatItem> items, UserMsg user) {
-  UserMsg? last;
-  var seenTurns = 0;
-  for (final it in items) {
-    if (it is AssistantMsg) {
-      seenTurns++;
-    } else if (it is UserMsg && !(it.steered && seenTurns > 0)) {
-      last = it;
-      seenTurns = 0;
-    }
-  }
-  return identical(last, user);
-}
-
 /// 打开「本轮过程」抽屉:88% 屏高(grip 由 showSheet 的拖把承担),列表完全不动。
 /// 只锚定 [user] 这条:turns/steers/live 由 build 时现算,开着的抽屉跟随新轮次
 Future<void> showRunSheet(
@@ -108,10 +62,16 @@ class _RunSheetState extends State<_RunSheet> {
       listenable: widget.c,
       builder: (context, _) {
         // 每帧从控制器现算:turns/steers 跟着 items 走,live 按 busy 与末条
-        // 开新轮的用户消息判定 —— 开着的抽屉能看到新轮次、跑完即停活表
-        final (:turns, :steers) = _runTurnsOf(widget.c.items, widget.user);
+        // 开新轮的用户消息判定(run_groups 同款切分)——开着的抽屉能看到新
+        // 轮次、跑完即停活表。抽屉只在详细模式可达:compact 恒 false,插话归轮
+        final (:turns, :steers) = runTurnsOf(
+          widget.c.items,
+          widget.user,
+          compact: false,
+        );
         final live =
-            widget.c.busy && _isLastRunUser(widget.c.items, widget.user);
+            widget.c.busy &&
+            isLastRunUser(widget.c.items, widget.user, compact: false);
         final rt = _runTailInfo(
           context,
           widget.c,
@@ -120,8 +80,10 @@ class _RunSheetState extends State<_RunSheet> {
           turns.isNotEmpty ? turns.last.ts : null,
           live: live,
         );
-        // 与条上等待接口同款:在跑但末轮已收敛 → ☁ 继续呼吸、请求数 +1
-        final waiting = live && turns.isNotEmpty && !turns.last.streaming;
+        // 与条上同一等待公式(run_groups.isRunWaiting,三要素见模块注释):
+        // 工具在跑不算等接口,☁ 不呼吸、请求数不 +1。turns 非空由抽屉只从带
+        // 轮次的折叠条进入保证
+        final waiting = isRunWaiting(live: live, turns: turns);
         final rc = _runChips(
           context,
           turns: turns,

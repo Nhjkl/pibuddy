@@ -178,32 +178,19 @@ class _TranscriptViewState extends State<TranscriptView> {
     var run = <AssistantMsg>[];
     UserMsg? curUser;
     var steers = <(int, UserMsg)>[]; // 当前轮的轮内插话 (插入位置, 消息),flush 后清空
-    UserMsg? lastUser; // 末尾的用户消息:它这一轮就是"当前任务"
-    // 预扫须与主循环严格镜像:seenTurns 对应主循环的 run 非空,非插话的
-    // 用户消息(flush 点)即归零——否则 run 已空的空闲降级插话会被误判成
-    // 轮内插话,等接口条/live 归属错位。插话不算 lastUser,否则会把「当前
-    // 任务」的归属抢走
-    var seenTurns = 0;
-    for (final it in items) {
-      if (it is AssistantMsg) {
-        seenTurns++;
-      } else if (it is UserMsg && !(it.steered && seenTurns > 0 && !compact)) {
-        lastUser = it;
-        seenTurns = 0;
-      }
-    }
+    // 末尾的用户消息:它这一轮就是"当前任务"。预扫规则以 run_groups.lastRunUser
+    // 为准(与主循环的切分严格镜像,插话不算——否则会把「当前任务」归属抢走)
+    final lastUser = lastRunUser(items, compact: compact);
     String? lastDay; // 上一条用户消息所在日的标签,用于跨天插入分隔
     void flush() {
       final curSteers = steers;
       steers = []; // 插话只属于当前轮:随时间轴下发后即清空
-      // 等接口 = 当前任务在跑,但没有进行中的轮次(没有轮/末轮已结束)且没工具在跑:
+      // 等接口三要素(live/无工具在跑/无进行中的轮)见 run_groups.isRunWaiting:
       // message_end 之后到下一段思考之前,模型在等 API
-      final toolRunning = run.any((a) => a.tools.any((t) => t.running));
-      final waiting =
-          c.busy &&
-          identical(curUser, lastUser) &&
-          (run.isEmpty || !run.last.streaming) &&
-          !toolRunning;
+      final waiting = isRunWaiting(
+        live: c.busy && identical(curUser, lastUser),
+        turns: run,
+      );
       if (run.isEmpty) {
         // 初始等接口:详细模式出折叠条(☁ 呼吸),简洁模式出呼吸点卡,
         // 两种模式都从头就有"在工作中"的归属
@@ -272,11 +259,12 @@ class _TranscriptViewState extends State<TranscriptView> {
       run = [];
     }
 
+    // 切分规则(开新轮/轮内插话/末条开新轮)以 run_groups.runTurnsOf 为准:
+    // 本循环为渲染须交错日期/错误/用户块而无法直接调用,分组判定复用模块函数,
+    // 两处须同步核对
     for (final it in c.items) {
       if (it is UserMsg) {
-        // 详细模式下前面已有轮的插话是轮内插话:不单独成轮,挂进当前轮随时间轴展示;
-        // run 为空(空闲时降级为普通发送)或简洁模式维持右侧气泡
-        if (!compact && it.steered && run.isNotEmpty) {
+        if (isSteerIntoRun(it, compact: compact, haveTurns: run.isNotEmpty)) {
           steers.add((run.length, it));
           continue;
         }

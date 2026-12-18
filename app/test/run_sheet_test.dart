@@ -250,4 +250,58 @@ void main() {
     // 它不出现即条未被原地展开
     expect(find.byIcon(Icons.expand_less), findsNothing);
   });
+
+  testWidgets('S7:live 中末轮已结束但工具在跑:☁ 不呼吸、请求数不 +1', (tester) async {
+    final c = ChatController();
+    addTearDown(c.dispose);
+    c.busy = true;
+    final u = UserMsg('q')..ts = 1000;
+    c.items.add(u);
+    final a = AssistantMsg(ts: 2000)
+      ..streaming = false
+      ..text = '先干着';
+    a.tools.add(ToolItem(id: 't1', name: 'bash', title: 'ls')..running = true);
+    c.items.add(a);
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: TranscriptView(c))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('全屏查看本轮过程'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    Finder sheet() =>
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_RunSheet');
+    // chip 呼吸 = _Breath.active(呼吸中图标变实,icon 恒为空心版)
+    Finder breathOf(IconData icon) => find.descendant(
+      of: sheet(),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w.runtimeType.toString() == '_Breath' &&
+            (w as dynamic).icon == icon,
+      ),
+    );
+    // 工具在跑 = 不是等接口:呼吸源是 ⚒,☁ 静止
+    expect(
+      (tester.widget(breathOf(Icons.cloud_outlined)) as dynamic).active,
+      isFalse,
+    );
+    expect(
+      (tester.widget(breathOf(Icons.build_outlined)) as dynamic).active,
+      isTrue,
+    );
+    // 请求数 = 已开始的轮数,等接口才 +1:1 轮只显示 ×1(不渲染 ×N)、语义「请求 1 个」
+    expect(
+      find.descendant(
+        of: sheet(),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == '请求 1 个,点按只看这类',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet(), matching: find.text('×2')),
+      findsNothing,
+    );
+  });
 }
