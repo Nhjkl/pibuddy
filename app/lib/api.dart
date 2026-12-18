@@ -7,7 +7,6 @@ import 'package:http/http.dart' as http;
 
 import 'sse/sse.dart';
 import 'sse/sse_error.dart';
-import 'settings.dart';
 
 // ---------------- API client ----------------
 
@@ -55,22 +54,25 @@ class Uploaded {
 }
 
 class Api {
-  final Settings s;
+  final String _serverUrl;
+  final String _token;
 
-  /// 构造时快照连接参数:设置页保存改的是同一个 Settings 实例,
-  /// 不快照的话"切服务器前 abort 旧会话"会误打到新地址
-  Api(Settings s)
-    : s = Settings(serverUrl: s.serverUrl, token: s.token, cwd: s.cwd);
+  /// 连接参数构造时定格:设置页保存改的是同一个 Settings 实例,不定格的话
+  /// "切服务器前 abort 旧会话"会误打到新地址
+  Api(String serverUrl, String token) : _serverUrl = serverUrl, _token = token;
+
+  String get serverUrl => _serverUrl;
+  String get token => _token;
 
   Uri uri(String path, [Map<String, String>? q]) {
-    var base = s.serverUrl.replaceAll(RegExp(r'/+$'), '');
+    var base = _serverUrl.replaceAll(RegExp(r'/+$'), '');
     var u = Uri.parse('$base$path');
     if (q != null) u = u.replace(queryParameters: {...u.queryParameters, ...q});
     return u;
   }
 
   Map<String, String> get headers => {
-    'authorization': 'Bearer ${s.token}',
+    'authorization': 'Bearer $_token',
     'content-type': 'application/json; charset=utf-8',
   };
 
@@ -156,7 +158,7 @@ class Api {
     final req =
         _ProgressRequest(uri('/api/upload', {'name': name}), bytes, onProgress)
           ..headers.addAll({
-            'authorization': 'Bearer ${s.token}',
+            'authorization': 'Bearer $_token',
             'content-type': 'application/octet-stream',
           });
     final res = await req.send().timeout(const Duration(seconds: 120));
@@ -180,7 +182,7 @@ class Api {
   /// 拉取服务器上的字节资源(已上传图片 /api/file、工具结果图片 /api/toolimg/…)
   Future<Uint8List> getBytes(String path, [Map<String, String>? q]) async {
     final res = await http
-        .get(uri(path, q), headers: {'authorization': 'Bearer ${s.token}'})
+        .get(uri(path, q), headers: {'authorization': 'Bearer $_token'})
         .timeout(const Duration(seconds: 20));
     if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
     return res.bodyBytes;
@@ -221,10 +223,9 @@ class Api {
       '/api/sessions/$sessionId/events',
       lite ? {'lite': '1'} : null,
     ).toString(),
-    s.token,
+    _token,
   );
 
   /// 全局事件流(后台会话完成通知等,与具体会话无关)
-  SseHandle globalEvents() =>
-      connectSse(uri('/api/events').toString(), s.token);
+  SseHandle globalEvents() => connectSse(uri('/api/events').toString(), _token);
 }

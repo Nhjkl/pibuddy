@@ -37,7 +37,7 @@ int _bytesTotal = 0;
 final _inflight = <String, Future<Uint8List>>{};
 
 String _cacheKey(Api? api, String path, {bool toolImg = false}) =>
-    '${api?.s.serverUrl ?? ''}|${toolImg ? 'tool|' : ''}|$path';
+    '${api?.serverUrl ?? ''}|${toolImg ? 'tool|' : ''}|$path';
 
 /// 已缓存的字节(同步;命中即挪到队尾 = LRU touch),没缓存返回 null
 Uint8List? _peekImageBytes(Api? api, String path, {bool toolImg = false}) {

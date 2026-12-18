@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
-import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/tokens.dart';
 
 import 'prefs.dart';
@@ -23,7 +22,7 @@ ChatController ctrlFor(FakeServer s) {
   final c = ChatController();
   c.settings.serverUrl = s.baseUrl;
   c.settings.token = 't';
-  c.api = Api(c.settings);
+  c.api = Api(c.settings.serverUrl, c.settings.token);
   return c;
 }
 
@@ -289,12 +288,7 @@ class FakeServer {
 /// 可编程的 Api:按回调回 JSON;不配的路径 get/post 都回 {}。
 class FakeApi extends Api {
   static const _fakeTimeout = Duration(seconds: 10);
-  FakeApi([String tag = 'srv'])
-    : super(
-        Settings()
-          ..serverUrl = tag
-          ..token = 't',
-      );
+  FakeApi([String tag = 'srv']) : super(tag, 't');
 
   final gets = <String>[];
   final getQueries = <Map<String, String>?>[];

@@ -57,7 +57,8 @@ class AgentManagePage extends StatefulWidget {
 }
 
 class _AgentManagePageState extends State<AgentManagePage> {
-  late final Api _api = widget.api ?? Api(widget.settings);
+  late final Api _api =
+      widget.api ?? Api(widget.settings.serverUrl, widget.settings.token);
   AgentCatalog? _cat;
   Object? _error;
   bool _loading = false;

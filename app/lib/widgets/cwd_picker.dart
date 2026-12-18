@@ -40,7 +40,7 @@ class _CwdPickerState extends State<CwdPicker> {
       err = null;
       cur = p;
     });
-    final api = Api(widget.settings);
+    final api = Api(widget.settings.serverUrl, widget.settings.token);
     try {
       final r = await api.get('/api/fs', {'path': p});
       if (!mounted) return;

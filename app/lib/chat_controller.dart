@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart'
-    show TextSelection, TextEditingController;
+import 'package:flutter/widgets.dart' show TextSelection, TextEditingController;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api.dart';

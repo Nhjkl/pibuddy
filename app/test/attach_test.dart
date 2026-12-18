@@ -113,7 +113,7 @@ void main() {
 
   testWidgets('+键回归纯附件菜单(相册/拍照/文件),新会话钮短按新会话/长按临时会话', (tester) async {
     final c = ChatController();
-    c.api = Api(c.settings);
+    c.api = Api(c.settings.serverUrl, c.settings.token);
     addTearDown(c.dispose);
     await tester.pumpWidget(
       // 输入栏贴底,与真机一致:菜单要在锚点上方弹出需要上方有足够空间

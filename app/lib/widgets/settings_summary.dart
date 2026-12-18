@@ -46,7 +46,7 @@ class _ExtSummaryCache {
   static Future<_ExtSummary?> fetch(Settings settings) async {
     if (settings.serverUrl.trim().isEmpty) return null;
     final key = keyOf(settings);
-    final api = Api(settings);
+    final api = Api(settings.serverUrl, settings.token);
     final q = settings.cwd.isEmpty
         ? null
         : <String, String>{'cwd': settings.cwd};

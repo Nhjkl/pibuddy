@@ -34,7 +34,7 @@ class WorkspaceTreeStore extends ChangeNotifier {
   static bool get _hasCache => _cache != null && _cache!.items.isNotEmpty;
 
   /// 按 serverUrl 隔离缓存;[Api] 在构造时快照连接参数,读它的快照才准
-  String get apiIdent => c.api!.s.serverUrl;
+  String get apiIdent => c.api!.serverUrl;
 
   TreeCache get _c => _cache ??= TreeCache(apiIdent: apiIdent);
 

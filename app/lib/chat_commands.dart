@@ -191,7 +191,7 @@ extension ChatCommands on ChatController {
       } catch (_) {}
       await newSession();
     }
-    api = Api(settings);
+    api = Api(settings.serverUrl, settings.token);
     WidgetSync.syncConfig(
       serverUrl: settings.serverUrl,
       token: settings.token,

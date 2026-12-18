@@ -17,7 +17,7 @@ import 'support/fake_server.dart' show settleConfirm;
 /// 为此改用普通 test();widget 测试没法绕开,改为覆写 Api)。
 /// 数据:proj-a 当前 + 1 个运行中,proj-b 置顶,new-cwd 无会话,临时目录 1 条。
 class _FakeApi extends Api {
-  _FakeApi(super.s);
+  _FakeApi(super.serverUrl, super.token);
 
   List<String> pinList = ['/home/u/proj-b'];
   final pinCalls = <Map<String, dynamic>>[];
@@ -212,7 +212,7 @@ void main() {
     c.settings.serverUrl = serverUrl;
     c.settings.token = 't';
     c.settings.cwd = '/home/u/proj-a';
-    final api = _FakeApi(c.settings);
+    final api = _FakeApi(c.settings.serverUrl, c.settings.token);
     c.api = api;
     await tester.pumpWidget(
       MaterialApp(

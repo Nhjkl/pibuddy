@@ -24,11 +24,17 @@ class _AssetListPageState extends State<_AssetListPage> {
   @override
   void initState() {
     super.initState();
-    _future = widget.fetch(Api(widget.settings));
+    _future = widget.fetch(
+      Api(widget.settings.serverUrl, widget.settings.token),
+    );
   }
 
   void _retry() {
-    setState(() => _future = widget.fetch(Api(widget.settings)));
+    setState(
+      () => _future = widget.fetch(
+        Api(widget.settings.serverUrl, widget.settings.token),
+      ),
+    );
   }
 
   @override

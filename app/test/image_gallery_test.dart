@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/image_viewer.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
@@ -283,12 +282,7 @@ class _FakeApi extends Api {
   final Uint8List bytes;
   final fileCalls = <String>[];
   final toolCalls = <String>[];
-  _FakeApi(this.bytes)
-    : super(
-        Settings()
-          ..serverUrl = 'srv'
-          ..token = 't',
-      );
+  _FakeApi(this.bytes) : super('srv', 't');
 
   @override
   Future<Uint8List> getFile(String path) async {

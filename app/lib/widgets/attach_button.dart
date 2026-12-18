@@ -310,8 +310,8 @@ class FileCard extends StatelessWidget {
     final api = c.api;
     if (api == null) return;
     final ok = await launchDownload(
-      api.s.serverUrl,
-      api.s.token,
+      api.serverUrl,
+      api.token,
       path,
       displayName(path),
     ).catchError((_) => false);

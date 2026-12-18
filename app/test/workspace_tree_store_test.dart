@@ -114,7 +114,7 @@ void main() {
     s2.routes['GET /api/workspaces'] = (req, body) async =>
         FakeServer.json(req, _wsPayload(items: [_w('/w9')]));
     c.settings.serverUrl = s2.baseUrl;
-    c.api = Api(c.settings);
+    c.api = Api(c.settings.serverUrl, c.settings.token);
     final reopened = WorkspaceTreeStore(c)..bootstrap();
     expect(reopened.loading, isTrue); // 缓存已作废 → 冷加载
     expect(reopened.ordered, isEmpty); // 没拿旧缓存摆列表

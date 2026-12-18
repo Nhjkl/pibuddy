@@ -11,7 +11,7 @@ void main() {
   test('新开会话:curModel/curThink 暂存到 pending 并清空会话态', () async {
     final c = ChatController();
     addTearDown(c.dispose);
-    c.api = Api(c.settings);
+    c.api = Api(c.settings.serverUrl, c.settings.token);
     c.curModel = 'kimi/k3';
     c.curThink = 'high';
     c.thinkLevels = ['off', 'high'];
@@ -29,7 +29,7 @@ void main() {
   test('空态选模型:写入 pendingModel(首条消息发送时才落到服务端会话)', () async {
     final c = ChatController();
     addTearDown(c.dispose);
-    c.api = Api(c.settings);
+    c.api = Api(c.settings.serverUrl, c.settings.token);
     await c.newSession();
 
     await c.pickModel('bigmodel/glm-5.3');
@@ -42,7 +42,7 @@ void main() {
   test('新会话保留已有 pendingModel(??= 语义,不覆盖更早的选择)', () async {
     final c = ChatController();
     addTearDown(c.dispose);
-    c.api = Api(c.settings);
+    c.api = Api(c.settings.serverUrl, c.settings.token);
     c.pendingModel = 'kimi/k3-256k';
     c.curModel = 'kimi/k3';
 

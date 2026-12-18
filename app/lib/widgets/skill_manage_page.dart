@@ -66,7 +66,8 @@ class SkillManagePage extends StatefulWidget {
 }
 
 class _SkillManagePageState extends State<SkillManagePage> {
-  late final Api _api = widget.api ?? Api(widget.settings);
+  late final Api _api =
+      widget.api ?? Api(widget.settings.serverUrl, widget.settings.token);
   late final SkillPrefs _prefs = SkillPrefs.instance;
   SkillCatalog? _cat;
   Object? _error;

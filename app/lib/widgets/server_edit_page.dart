@@ -108,7 +108,7 @@ class _ServerEditPageState extends State<ServerEditPage> {
       _probeMsg = '';
     });
     try {
-      await Api(_tmp()).get('/api/health');
+      await Api(url.text.trim(), token.text.trim()).get('/api/health');
       if (!mounted || seq != _probeSeq) return;
       Haptics.light();
       setState(() {

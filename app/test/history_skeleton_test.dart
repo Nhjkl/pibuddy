@@ -15,7 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 从新会话切到历史会话:快照回来之前 transcript 为空,原来停在新会话空态像是卡住;
 /// 现在用骨架屏占位,快照落位后撤下。空历史 / 减少动画 / 载入失败各有分支。
 class _FakeApi extends Api {
-  _FakeApi(super.s);
+  _FakeApi(super.serverUrl, super.token);
 
   Completer<Map<String, dynamic>>? gate; // 挂住 /messages,模拟慢网
   bool fail = false; // /messages 直接抛错,模拟服务端不可达
@@ -90,7 +90,7 @@ void main() {
     await tester.pumpAndSettle();
     final st = tester.state(find.byType(ChatScreen)) as dynamic;
     final c = st.c as ChatController;
-    final fake = _FakeApi(c.settings);
+    final fake = _FakeApi(c.settings.serverUrl, c.settings.token);
     c.api = fake;
     return (c, fake);
   }

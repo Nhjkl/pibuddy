@@ -305,9 +305,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final results = await Future.wait<dynamic>([
         PackageInfo.fromPlatform(),
-        Api(widget.settings)
-            .get('/api/version')
-            .catchError((_) => <String, dynamic>{}),
+        Api(
+          widget.settings.serverUrl,
+          widget.settings.token,
+        ).get('/api/version').catchError((_) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
       final cur = (results[0] as PackageInfo).version;

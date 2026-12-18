@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/remote_image.dart';
 
@@ -60,11 +59,7 @@ void main() {
         await req.response.close();
       };
 
-      final api = Api(
-        Settings()
-          ..serverUrl = server.baseUrl
-          ..token = 't',
-      );
+      final api = Api(server.baseUrl, 't');
 
       final bytes = await api.getFile('/tmp/pic.png');
       expect(bytes, png);
@@ -287,12 +282,7 @@ class _FakeApi extends Api {
   final Uint8List bytes;
   int fileCalls = 0;
   final toolCalls = <String>[];
-  _FakeApi(String tag, this.bytes)
-    : super(
-        Settings()
-          ..serverUrl = tag
-          ..token = 't',
-      );
+  _FakeApi(String tag, this.bytes) : super(tag, 't');
 
   @override
   Future<Uint8List> getFile(String path) async {

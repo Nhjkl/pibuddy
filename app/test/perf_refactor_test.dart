@@ -71,7 +71,7 @@ void main() {
 
   test('newSession 清空工具索引,旧 id 查不到', () async {
     final c = ChatController();
-    c.api = Api(c.settings);
+    c.api = Api(c.settings.serverUrl, c.settings.token);
     addTearDown(c.dispose);
     c.loadHistory([
       {'role': 'user', 'text': 'hi', 'ts': 1},
