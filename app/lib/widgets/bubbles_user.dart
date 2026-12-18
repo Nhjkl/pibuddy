@@ -193,7 +193,9 @@ extension on _TranscriptViewState {
                             ctx,
                             turns,
                             // turns 为空只发生在抽屉比锚点活得久(会话已切走):不进答案气泡
-                            bubble: live || turns.isEmpty ? null : _answerTurn(turns),
+                            bubble: live || turns.isEmpty
+                                ? null
+                                : _answerTurn(turns),
                             user: user,
                             filter: filter,
                             steers: steers,
