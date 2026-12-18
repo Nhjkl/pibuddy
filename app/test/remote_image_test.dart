@@ -22,6 +22,7 @@ import 'support/fake_server.dart';
 /// 展示层用 Api 子类直接回字节 —— widget 的 _load 在 FakeAsync 区发起的
 /// 真实 socket IO 事件出不了 fake zone,连 runAsync 窗口也收不到连接。
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   final png = base64Decode(
@@ -35,8 +36,7 @@ void main() {
       final sawFile = <String>[]; // query path
       final sawTool = <List<String>>[]; // pathSegments
       String? auth;
-      final server = await FakeServer.start();
-      addTearDown(server.close);
+      final server = await startFakeServer();
       server.unknownStatus = 404; // 只允许这两条路由,别的都是 bug
       server.routes['/api/file'] = (req, _) async {
         auth = req.headers.value('authorization');

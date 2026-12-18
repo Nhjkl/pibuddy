@@ -9,12 +9,16 @@ import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_server.dart';
+
 // 只认顶栏标题这一行:正文时间轴的同名文案(如思考折叠条)不掺和
 Finder _title(String s) =>
     find.descendant(of: find.byType(AppBar), matching: find.text(s));
 
 Future<void> _pumpApp(WidgetTester t) async {
   // defToken 现为空串:不种配置会弹设置页盖住聊天页
+  // 用 setMockInitialValues 保留 flutter_test 的 HTTP 400 mock:启动链探测
+  // 请求拿 ApiException 干净收敛,不挂真 socket 等 10s 超时(pending timer)。
   SharedPreferences.setMockInitialValues({
     K.serverUrl: 'http://127.0.0.1:9',
     K.token: 'test-token',
@@ -25,6 +29,8 @@ Future<void> _pumpApp(WidgetTester t) async {
 }
 
 void main() {
+  setUp(resetTestEnv);
+  tearDown(resetTestEnv);
   testWidgets('流式期间顶栏“正在…”行跟随增量刷新(标题自订阅)', (t) async {
     await _pumpApp(t);
     final c = (t.state(find.byType(ChatScreen)) as dynamic).c;

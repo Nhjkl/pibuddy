@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/settings.dart';
 
+import 'support/fake_server.dart';
+
 WorkspaceInfo ws(String cwd, {int modified = 0, int sessionCount = 1}) =>
     WorkspaceInfo(
       cwd: cwd,
@@ -12,6 +14,7 @@ WorkspaceInfo ws(String cwd, {int modified = 0, int sessionCount = 1}) =>
     );
 
 void main() {
+  tearDown(resetTestEnv);
   test('置顶按 pins 顺序排最前,其余按最近会话时间倒序', () {
     final list = [
       ws('/a', modified: 3),

@@ -4,7 +4,10 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   // 两轮运行:中间轮有字,末轮尚未出字(答案气泡应留用中间轮)
   ChatController buildItems() {
     final c = ChatController();

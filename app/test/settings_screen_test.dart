@@ -18,6 +18,7 @@ import 'support/fake_server.dart';
 import 'support/prefs.dart';
 
 void main() {
+  tearDown(resetTestEnv);
   setUp(() {
     initTestEnv();
     ErrorLog.entries.clear();
@@ -62,8 +63,7 @@ void main() {
   }
 
   testWidgets('单台服务器展示四大分组、无底部保存栏，主题/触感实时保存', (tester) async {
-    final srv = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    final srv = await startFakeServer(tester);
     srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
@@ -123,12 +123,8 @@ void main() {
   });
 
   testWidgets('多台服务器进入管理页切换即时生效，并同步到 Settings 与存储', (tester) async {
-    final srv = (await tester.runAsync(() => FakeServer.start()))!;
-    final srv2 = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async {
-      await tester.runAsync(() => srv.close());
-      await tester.runAsync(() => srv2.close());
-    });
+    final srv = await startFakeServer(tester);
+    final srv2 = await startFakeServer(tester);
     srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
@@ -193,8 +189,7 @@ void main() {
           return null;
         });
 
-    final srv = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    final srv = await startFakeServer(tester);
     srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',
@@ -255,8 +250,7 @@ void main() {
           return null;
         });
 
-    final srv = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    final srv = await startFakeServer(tester);
     srv.routes['GET /api/version'] = (req, _) =>
         FakeServer.json(req, {'latest': '1.3.0', 'apk': 'PiBuddy-v1.3.0.apk'});
 
@@ -314,12 +308,8 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('Pi 扩展异步摘要显示计数/异常/可更新，切服后自动更新', (tester) async {
-    final srvA = (await tester.runAsync(() => FakeServer.start()))!;
-    final srvB = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async {
-      await tester.runAsync(() => srvA.close());
-      await tester.runAsync(() => srvB.close());
-    });
+    final srvA = await startFakeServer(tester);
+    final srvB = await startFakeServer(tester);
 
     // 服务器 A:3/4 skill 启用,2 个 MCP,1 个插件 + 1 个报错
     srvA.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
@@ -383,8 +373,7 @@ void main() {
   });
 
   testWidgets('编辑服务器子页:URL 校验拦截测试与浏览、测试成功/失败与改字段重置状态', (tester) async {
-    final srv = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    final srv = await startFakeServer(tester);
     var failHealth = false;
     srv.routes['GET /api/health'] = (req, _) {
       if (failHealth) {
@@ -483,8 +472,7 @@ void main() {
   });
 
   testWidgets('Pi 扩展摘要含子代理计数(overview 的 agents 域)', (tester) async {
-    final srv = (await tester.runAsync(() => FakeServer.start()))!;
-    addTearDown(() async => await tester.runAsync(() => srv.close()));
+    final srv = await startFakeServer(tester);
     srv.routes['GET /api/version'] = (req, _) => FakeServer.json(req, {
       'latest': '1.2.100',
       'apk': 'PiBuddy-v1.2.100.apk',

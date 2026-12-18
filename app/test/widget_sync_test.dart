@@ -2,7 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widget_sync.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   group('workspaceLabel', () {
     test('取路径末段名并裁掉尾部斜杠', () {
       expect(workspaceLabel('/home/sean/.local/learn/pibuddy'), 'pibuddy');

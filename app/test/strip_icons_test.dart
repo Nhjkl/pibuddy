@@ -4,7 +4,10 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   // 构造一轮带思考+多工具(含失败/多计次)的运行
   ChatController buildItems() {
     final c = ChatController();

@@ -7,7 +7,10 @@ import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/typing.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   bool isType(Widget w, String name) => w.runtimeType.toString() == name;
 
   Future<void> pumpTurn(WidgetTester tester, AssistantMsg m) async {

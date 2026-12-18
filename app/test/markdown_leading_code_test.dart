@@ -6,10 +6,13 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/code_block.dart';
 
+import 'support/fake_server.dart';
+
 /// 回归:flutter_markdown 的 inline 栈 bug —— 消息以代码块开头时,
 /// visitText 返回 null 导致 _inlines 未清理,build 末尾 assert 炸成 ErrorWidget。
 /// CodeBlockBuilder.visitText 返回 SizedBox.shrink() 规避。
 void main() {
+  tearDown(resetTestEnv);
   testWidgets('以代码块开头的消息:正常渲染,不出 ErrorWidget', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);

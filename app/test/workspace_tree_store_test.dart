@@ -24,10 +24,10 @@ Map<String, dynamic> _wsPayload({
 
 /// WorkspaceTreeStore 的数据面单测:不走 UI,直接驱动 store 的加载/代际/缓存
 void main() {
+  setUp(initTestEnv);
+  tearDown(resetTestEnv);
   test('冷加载落缓存;重开(热启动)直接渲染缓存再静默刷新', () async {
-    initTestEnv();
-    final s = await FakeServer.start();
-    addTearDown(s.close);
+    final s = await startFakeServer();
     final c = ctrlFor(s);
     c.settings.cwd = '/w1';
     var payload = _wsPayload(items: [_w('/w1', sessionCount: 1)], pins: ['w1']);
@@ -60,9 +60,7 @@ void main() {
   });
 
   test('过期响应晚到不覆盖:后发的先回,先发的被代际门丢弃', () async {
-    initTestEnv();
-    final s = await FakeServer.start();
-    addTearDown(s.close);
+    final s = await startFakeServer();
     final c = ctrlFor(s);
     c.settings.cwd = '/w1';
     final rel1 = Completer<void>();
@@ -99,9 +97,7 @@ void main() {
   });
 
   test('换 serverUrl:旧缓存作废,退回骨架屏冷加载', () async {
-    initTestEnv();
-    final s1 = await FakeServer.start();
-    addTearDown(s1.close);
+    final s1 = await startFakeServer();
     final c = ctrlFor(s1);
     c.settings.cwd = '/w1';
     s1.routes['GET /api/workspaces'] = (req, body) async =>
@@ -109,8 +105,7 @@ void main() {
     final store = WorkspaceTreeStore(c)..bootstrap();
     expect(await until(() => !store.loading && store.items.isNotEmpty), isTrue);
 
-    final s2 = await FakeServer.start();
-    addTearDown(s2.close);
+    final s2 = await startFakeServer();
     s2.routes['GET /api/workspaces'] = (req, body) async =>
         FakeServer.json(req, _wsPayload(items: [_w('/w9')]));
     c.settings.serverUrl = s2.baseUrl;
@@ -124,9 +119,7 @@ void main() {
   });
 
   test('弹层关闭后在途 loadSessions 仍落缓存', () async {
-    initTestEnv();
-    final s = await FakeServer.start();
-    addTearDown(s.close);
+    final s = await startFakeServer();
     final c = ctrlFor(s);
     c.settings.cwd = '/w1';
     s.routes['GET /api/workspaces'] = (req, body) async =>

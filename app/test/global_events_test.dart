@@ -7,14 +7,14 @@ import 'support/fake_server.dart';
 /// 断线期间错过的 ui_request/ui_resolve 让后台决策卡徽标不丢即多。
 /// 现在 hello 带服务端快照 asks,客户端按快照 reconcile;reconnectNow 也覆盖全局流
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   late FakeServer fake;
   setUp(() async {
-    fake = await FakeServer.start();
+    fake = await startFakeServer();
     fake.holdEvents = true; // 全局流与会话流都保持打开
   });
-  tearDown(() => fake.close());
 
   ChatController mk() => ctrlFor(fake);
 

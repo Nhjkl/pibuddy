@@ -8,9 +8,8 @@ import 'package:pibuddy_app/error_log.dart';
 import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/workspace_tree_sheet.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import 'support/fake_server.dart' show settleConfirm;
+import 'support/fake_server.dart' show initTestEnv, resetTestEnv, settleConfirm;
 
 /// 进程内假 Api:widget 测试不走真 socket——testWidgets 的 FakeAsync 区里
 /// 真 socket IO 不可靠,且 binding 会装全局 HttpClient mock(first_send_test
@@ -195,7 +194,8 @@ class _Ctl extends ChatController {
 }
 
 void main() {
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
+  tearDown(resetTestEnv);
 
   Future<(_Ctl, _FakeApi)> pump(
     WidgetTester tester, {

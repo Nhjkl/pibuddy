@@ -6,11 +6,12 @@ import 'support/fake_server.dart';
 /// 真简洁模式:compact 开着时事件流与快照都带 ?lite=1(服务端只给答案,省流量);
 /// 设置页切换后不换会话,重订阅 + 重拉新模式的快照
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   late FakeServer fake;
   setUp(() async {
-    fake = await FakeServer.start();
+    fake = await startFakeServer();
     fake.holdEvents = true;
     fake.snapshot = {
       'messages': [
@@ -22,7 +23,6 @@ void main() {
       'queued': 0,
     };
   });
-  tearDown(() => fake.close());
 
   Iterable<String> eventHits() => fake.hits.where(
     (h) => h.contains('/s1/events') && h != 'GET /api/events',

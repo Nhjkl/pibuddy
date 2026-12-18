@@ -64,12 +64,11 @@ Future<({FakeServer server, ChatController c})> bootSrv(
   Map<String, dynamic> snap, {
   int steerStatus = 200,
 }) async {
-  late FakeServer server;
+  final server = await startFakeServer(t);
   late ChatController c;
   // snapOf 的 events 是 const 不可变列表,换成可变副本:POST 成功时要往里追加落盘行
   snap['events'] = [...((snap['events'] ?? const []) as List)];
   await t.runAsync(() async {
-    server = await FakeServer.start();
     server.routes['GET /api/sessions/s1/children/r1'] = (req, _) =>
         FakeServer.json(req, snap);
     server
@@ -96,12 +95,12 @@ Future<({FakeServer server, ChatController c})> bootSrv(
     await Future<void>.delayed(const Duration(milliseconds: 120));
     await t.pump();
   });
-  addTearDown(() => t.runAsync(() => server.close()));
   addTearDown(c.dispose);
   return (server: server, c: c);
 }
 
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   testWidgets('已完成 run 的时间轴:节点/行/展开/收起', (t) async {
@@ -587,13 +586,12 @@ void main() {
   });
 
   testWidgets('POST 在途时切并行 chip:晚到的成功回包不把 user 行串到新页签', (t) async {
-    late FakeServer server;
+    final server = await startFakeServer(t);
     late ChatController c;
     final snap2 = snapOf(status: 'running', result: '另一路进行中');
     final steerGate = Completer<void>(); // 挂住 steer 响应,制造「在途时切页签」
     var steerReplied = false;
     await t.runAsync(() async {
-      server = await FakeServer.start();
       server.routes['GET /api/sessions/s1/children/r1'] = (req, _) =>
           FakeServer.json(req, snapOf(status: 'running', result: '进行中'));
       server.routes['GET /api/sessions/s1/children/r2'] = (req, _) =>
@@ -619,7 +617,6 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 120));
       await t.pump();
     });
-    addTearDown(() => t.runAsync(() => server.close()));
     addTearDown(c.dispose);
 
     // r1 页发送:请求已到服务端、回包被挂住(run 切换 chips 不受 _sending 影响)

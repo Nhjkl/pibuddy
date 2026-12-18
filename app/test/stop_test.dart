@@ -8,12 +8,13 @@ import 'support/fake_server.dart';
 /// 服务端把队列消息重排续跑时,客户端却显示已完成,后续消息丢气泡。
 /// 现在 abort 响应带 requeued:>0 保持运行态并对齐队列数
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   /// abort 回 requeued;带 [failStatus] 则回该状态码 + 'boom'(错误 body 不是 JSON)。
   /// 其余路径走 fixture 默认(SSE 401 立断、别的回 {})
   Future<FakeServer> stub(int requeued, {int? failStatus}) async {
-    final server = await FakeServer.start();
+    final server = await startFakeServer();
     server.routes['POST /api/sessions/s1/abort'] = (req, _) async {
       if (failStatus != null) {
         req.response.statusCode = failStatus;
@@ -32,7 +33,6 @@ void main() {
 
   test('stop:服务端 requeued=1 → 保持运行态并对齐队列数', () async {
     final server = await stub(1);
-    addTearDown(server.close);
     final c = ctrl(server);
     addTearDown(c.dispose);
 
@@ -46,7 +46,6 @@ void main() {
 
   test('stop:requeued=0 → 收敛运行态', () async {
     final server = await stub(0);
-    addTearDown(server.close);
     final c = ctrl(server);
     addTearDown(c.dispose);
 
@@ -58,7 +57,6 @@ void main() {
 
   test('stop:请求失败只报错,busy 不动', () async {
     final server = await stub(0, failStatus: 500);
-    addTearDown(server.close);
     final c = ctrl(server);
     addTearDown(c.dispose);
 

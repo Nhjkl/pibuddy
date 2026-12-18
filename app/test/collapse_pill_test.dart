@@ -5,7 +5,10 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/scroll_pin.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   testWidgets('有展开的折叠条即浮出收起胶囊(与滚动无关),点击折叠且条原位不动', (tester) async {
     final c = ChatController();
     final scroll = ScrollController();

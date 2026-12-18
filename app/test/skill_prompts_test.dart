@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/skill_prompts.dart';
 
+import 'support/fake_server.dart';
+
 // skill 修复提示词与 handoff:诊断原话进提示词;没有 onPrefill 时退化为可复制的对话框
 
 void main() {
+  tearDown(resetTestEnv);
   test('skillFixPrompt:带诊断原话与 frontmatter 硬约束', () {
     final f = skillFixPrompt('skills/b/SKILL.md: missing description');
     expect(f, contains('skills/b/SKILL.md: missing description'));

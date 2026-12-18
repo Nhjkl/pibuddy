@@ -4,9 +4,12 @@ import 'package:pibuddy_app/prefs.dart';
 import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/tokens.dart';
 
+import 'support/fake_server.dart';
+
 import 'support/prefs.dart';
 
 void main() {
+  tearDown(resetTestEnv);
   setUp(() {
     MemStore.install();
   });

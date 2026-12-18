@@ -16,6 +16,7 @@ import 'support/prefs.dart';
 // 选区引用:线格式往返、发送拼接、三条还原路径、草稿持久化、气泡渲染、
 // 代码块与外层选区互不干扰。服务端只当普通文本,这里全程不碰真实服务端。
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   group('线格式', () {
@@ -74,8 +75,7 @@ void main() {
   group('发送与还原', () {
     // 进程内 stub:只认懒创建 + 发消息 + SSE 立断(FakeServer 默认行为)
     test('发送:引用块序列化在正文前,气泡存原文,发完清 chip', () async {
-      final server = await FakeServer.start();
-      addTearDown(server.close);
+      final server = await startFakeServer();
       final c = ctrlFor(server);
       addTearDown(c.dispose);
       c.addQuote(Quote('a\nb', 'assistant'));
@@ -88,8 +88,7 @@ void main() {
     });
 
     test('发送:只有引用没有正文也放行,尾部不留空行', () async {
-      final server = await FakeServer.start();
-      addTearDown(server.close);
+      final server = await startFakeServer();
       final c = ctrlFor(server);
       addTearDown(c.dispose);
       c.addQuote(Quote('就这一段', 'assistant'));
@@ -115,8 +114,7 @@ void main() {
     });
 
     test('撤回排队:skill 前缀回 tag,引用块回 chip', () async {
-      final server = await FakeServer.start();
-      addTearDown(server.close);
+      final server = await startFakeServer();
       final c = ctrlFor(server);
       addTearDown(c.dispose);
       c.sessionId = 's1';

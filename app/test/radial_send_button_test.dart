@@ -7,6 +7,7 @@ import 'package:pibuddy_app/widgets/radial_send_button.dart';
 import 'support/fake_server.dart';
 
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   Future<void> pump(WidgetTester t, ChatController c) => t.pumpWidget(
@@ -24,22 +25,16 @@ void main() {
   );
 
   Future<(FakeServer, ChatController)> startBusy(WidgetTester t) async {
-    late FakeServer s;
+    final s = await startFakeServer(t);
     late ChatController c;
     await t.runAsync(() async {
-      s = await FakeServer.start();
       c = ctrlFor(s);
       await c.useSession('s1', 's1');
       await until(() => s.hits.contains('GET /api/sessions/s1/messages'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
       c.onEvent({'t': 'busy', 'v': true});
     });
-    addTearDown(
-      () async => t.runAsync(() async {
-        c.dispose();
-        await s.close();
-      }),
-    );
+    addTearDown(c.dispose);
     return (s, c);
   }
 

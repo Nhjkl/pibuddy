@@ -8,6 +8,8 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 // 主题切换即时生效:切深浅外观后,块缓存(_wCache)按"内容指纹+亮度"失效,
 // _MemoMarkdown 按 data+亮度+样式表三重判新旧,且 p/列表/表格色显式绑定 cs.onSurface
 // (不依赖 fromTheme 默认色),气泡立即重烘 palette,不再需要点伸缩按钮才变色。
@@ -19,6 +21,7 @@ RichText answerRich(WidgetTester tester) {
 }
 
 void main() {
+  tearDown(resetTestEnv);
   testWidgets('切换深浅主题:答案气泡文字颜色立即跟随,无需交互触发', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);

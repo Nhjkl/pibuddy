@@ -58,6 +58,7 @@ final pkgtool = sk(
 final proj = sk('proj', desc: '项目的', scope: 'project');
 
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   late FakeApi api;

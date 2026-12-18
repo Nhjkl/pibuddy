@@ -5,11 +5,14 @@ import 'package:pibuddy_app/server_registry.dart';
 import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/store.dart';
 
+import 'support/fake_server.dart';
+
 import 'support/prefs.dart';
 
 /// ServerRegistry 单一真源:幂等 load / upsert 按 id 替换 / remove 切启用项 /
 /// updateActive 只改传入字段 / ServerProfile 相等性按 id
 void main() {
+  tearDown(resetTestEnv);
   setUp(() {
     MemStore.install();
   });

@@ -4,10 +4,13 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 // B1:markdown 标题有分级样式(加粗/字号随级别递减),不再是正文同款;
 // 行内 code 不再与链接同色(青色),避免被误认为可点击。
 
 void main() {
+  tearDown(resetTestEnv);
   Future<ChatController> pumpAnswer(WidgetTester tester, String md) async {
     final c = ChatController();
     addTearDown(c.dispose);

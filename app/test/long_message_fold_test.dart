@@ -4,10 +4,13 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 // B3:超长用户消息折叠(>8 行),展开全文/收起互切;
 // 首部 <skill> 注入块渲染为技能胶囊(收起态不展示全文)。
 
 void main() {
+  tearDown(resetTestEnv);
   final long = List.generate(20, (i) => '第${i + 1}行内容测试文本').join('\n');
 
   Future<ChatController> pumpUser(WidgetTester tester, String text) async {

@@ -10,12 +10,12 @@ import 'support/fake_server.dart';
 /// _tryRevive 永远不触发;revive 的 HTTP 往返期间切会话会被清空;
 /// 首连晚于快照重试预算时 _open 不补拉 → 已连接却永久空 transcript
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   late FakeServer fake;
   setUp(() async {
-    ErrorLog.entries.clear();
-    fake = await FakeServer.start();
+    fake = await startFakeServer();
     fake.holdEvents = true;
     fake.newSessionId = 'n1'; // POST /api/sessions 后"会话回到内存"
     fake.sessions = [
@@ -31,7 +31,6 @@ void main() {
       'queued': 0,
     };
   });
-  tearDown(() => fake.close());
 
   ChatController mk() =>
       ctrlFor(fake)..reconnectBackoffMs = 20; // 阶梯 2/3/5/8…s → 40/60/100/160…ms

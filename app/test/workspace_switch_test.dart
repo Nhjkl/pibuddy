@@ -11,6 +11,7 @@ String _isoAgo(int seconds) =>
 
 /// switchWorkspace 数据链路:恢复上次会话 / 记录失效兜底 / 持久化 / applySettings 只改 cwd
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   /// GET /api/sessions?cwd= 按目录回列表;历史快照固定一条 old。
@@ -18,8 +19,7 @@ void main() {
   Future<FakeServer> stubServer(
     Map<String, List<Map<String, dynamic>>> sessionsByCwd,
   ) async {
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     // 关掉 fixture 的 /messages 故障注入:默认 0 = 首个 /events 命中前回 500,
     // 而 useSession 的 /events 与 /messages 并发在途,谁先到是竞态(旧桩无此依赖)
     server.msgFailUntilEventsHits = -1;

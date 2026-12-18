@@ -12,6 +12,8 @@ import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:pibuddy_app/widgets/history_skeleton.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_server.dart';
+
 /// 从新会话切到历史会话:快照回来之前 transcript 为空,原来停在新会话空态像是卡住;
 /// 现在用骨架屏占位,快照落位后撤下。空历史 / 减少动画 / 载入失败各有分支。
 class _FakeApi extends Api {
@@ -54,13 +56,16 @@ const _twoTurns = {
 };
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(resetTestEnv);
+  tearDown(resetTestEnv);
 
   Future<(ChatController, _FakeApi)> host(
     WidgetTester tester, {
     bool reduceMotion = false,
   }) async {
-    // 预置一台服务器:否则 load() 判定 needsSetup 并把设置页推到聊天页上面
+    // 预置一台服务器:否则 load() 判定 needsSetup 并把设置页推到聊天页上面。
+    // 用 setMockInitialValues 保留 flutter_test 的 HTTP 400 mock:启动链探测
+    // 请求拿 ApiException 干净收敛,不挂真 socket 等 10s 超时(pending timer)。
     SharedPreferences.setMockInitialValues({
       K.servers: jsonEncode([
         ServerProfile(

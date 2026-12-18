@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/sse_event.dart';
 
+import 'support/fake_server.dart';
+
 /// flutter_test 没有内置的 TypeError 匹配器(parse 宽容度约束依赖它)
 Matcher get throwsTypeError => throwsA(isA<TypeError>());
 
 void main() {
+  tearDown(resetTestEnv);
   group('SseEvent.parse:类型与字段', () {
     test('_open → OpenEv(无 seq)', () {
       final e = SseEvent.parse({'t': '_open'});

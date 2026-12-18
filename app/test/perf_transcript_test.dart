@@ -4,11 +4,14 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 /// 长历史性能基准(回归护栏,预算宽松防机器差异误报):
 /// 2000 条消息(1000 轮)下 TranscriptView 首帧与流式增量的重建成本。
 /// 块推导 _blocks() 应保持 O(N) 轻对象 + ListView 懒物化视口;
 /// 若未来退化(每条通知深拷贝文本/物化整表),这里会先爆。
 void main() {
+  tearDown(resetTestEnv);
   testWidgets('perf: 2000 条历史首帧与流式增量重建预算', (tester) async {
     final c = ChatController();
     addTearDown(c.dispose);

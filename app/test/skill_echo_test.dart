@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_server.dart';
 
@@ -17,15 +16,14 @@ const _expanded =
 
 void main() {
   initTestEnv();
+  tearDown(resetTestEnv);
 
   group('skill 回显对齐(真 socket stub)', () {
     late ChatController c;
     late FakeServer server;
 
     setUp(() async {
-      SharedPreferences.setMockInitialValues({});
-      server = await FakeServer.start();
-      addTearDown(server.close);
+      server = await startFakeServer();
       // SSE 立断、其余路径回 {}:FakeServer 默认行为
       server.skills = [
         {

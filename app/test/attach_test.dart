@@ -18,6 +18,7 @@ import 'support/fake_server.dart';
 const _pdf = '/tmp/pibuddy/abcdefghij1234-需求文档.pdf';
 
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   group('parseAttachments', () {
@@ -54,8 +55,7 @@ void main() {
   });
 
   test('发送:图片与文件各拼一行 `[附件] 路径` 跟在正文后,待发区清空', () async {
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     final c = ctrlFor(server);
     addTearDown(c.dispose);
     // 惰性视图:随到达的请求增长,不是快照
@@ -75,8 +75,7 @@ void main() {
   });
 
   test('发送失败:文件与图片一起还原到待发区,正文回输入框,不吞附件', () async {
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     server.messageCode = 500;
     final c = ctrlFor(server);
     addTearDown(c.dispose);

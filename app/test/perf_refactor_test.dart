@@ -2,11 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
+  tearDown(resetTestEnv);
 
   // 工具索引:toolResult 结果落到对应工具(findTool O(1),长历史装载不再 O(n²))
   test('loadHistory:toolResult 挂回对应工具,乱序也能对上', () {

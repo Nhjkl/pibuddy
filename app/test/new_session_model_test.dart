@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 void main() {
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-  });
+  setUp(initTestEnv);
+  tearDown(resetTestEnv);
 
   test('新开会话:curModel/curThink 暂存到 pending 并清空会话态', () async {
     final c = ChatController();

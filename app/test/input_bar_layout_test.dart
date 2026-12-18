@@ -4,15 +4,17 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 // C1/A10:输入卡紧凑化 — 思考档并入模型芯片("思:"前缀);
 // 手机上回车换行(不发消息),发送交给径向发送按钮。
 // C-v2:工作区 + 历史合并成树,入口是输入卡顶部路径条;底行只留模型/图片/发送。
 
 void main() {
+  setUp(initTestEnv);
+  tearDown(resetTestEnv);
   testWidgets('顶部路径条是工作区/历史唯一入口:底行不再有历史芯片', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.settings.cwd = '/home/u/proj-a';
@@ -33,7 +35,6 @@ void main() {
   });
 
   testWidgets('临时会话时路径条显示 ⚡ 标记而不是文件夹', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.temp = true;
@@ -49,7 +50,6 @@ void main() {
   });
 
   testWidgets('上下文用量:顶边条常显 + 路径条右端百分比', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.curModel = 'kimi/kimi-k2';
@@ -104,7 +104,6 @@ void main() {
   });
 
   testWidgets('无 usage 快照或窗口未知时用量条与百分比整块隐藏', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.thinkLevels = ['minimal', 'high'];
@@ -133,7 +132,6 @@ void main() {
   });
 
   testWidgets('模型芯片合并思考档:显示 思:低', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.input.text = '你好';
@@ -144,7 +142,6 @@ void main() {
   });
 
   testWidgets('手机回车 = 换行:onSubmitted 不发消息', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.input.text = '第一行';

@@ -5,7 +5,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/chat_controller.dart';
+import 'package:pibuddy_app/error_log.dart';
+import 'package:pibuddy_app/prefs.dart';
+import 'package:pibuddy_app/server_registry.dart';
+import 'package:pibuddy_app/skill_prefs.dart';
 import 'package:pibuddy_app/tokens.dart';
+import 'package:pibuddy_app/util.dart';
 
 import 'prefs.dart';
 
@@ -15,6 +20,37 @@ void initTestEnv([Map<String, Object> prefs = const {}]) {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
   MemStore.install(prefs);
+}
+
+/// 复位测试间会串态的全局单例,与 [initTestEnv] 配对放 tearDown:
+/// 注册表/外观/skill 偏好单例重建、错误日志清空、输入卡高度回默认。
+/// 不动 Store 与 HttpOverrides:不重装 Store 是为了让 initTestEnv 种下的
+/// MemStore 及其种子跨用例存活;不碰 HttpOverrides 是因为它由 initTestEnv
+/// 按需置空(需要 flutter_test 400 mock 的启动型 widget 测试不能在
+/// tearDown 里被反复卸载),且 flutter_test 无公开入口重装 mock、
+/// 每个测试文件又是独立进程,不存在跨文件串态。
+void resetTestEnv() {
+  ServerRegistry.reset();
+  Prefs.reset();
+  SkillPrefs.reset();
+  ErrorLog.entries.clear();
+  inputCardHeight.value = 120;
+}
+
+/// [FakeServer.start] 并把 close 登记进本用例的拆除链。
+/// [tester] 非 null(testWidgets)时起/关都走 runAsync:假时钟区里真 socket
+/// 不推进。调用点必须在测试自身内(fake_server_teardown_test.dart 测的就是
+/// close 顺序,仍手写 start/close,不走这里)。
+Future<FakeServer> startFakeServer([WidgetTester? tester]) async {
+  final FakeServer s;
+  if (tester == null) {
+    s = await FakeServer.start();
+    addTearDown(s.close);
+  } else {
+    s = (await tester.runAsync(FakeServer.start))!;
+    addTearDown(() => tester.runAsync(s.close));
+  }
+  return s;
 }
 
 /// 连到 [s] 的控制器(serverUrl/token/api 三件套)。

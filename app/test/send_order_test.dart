@@ -6,6 +6,7 @@ import 'package:pibuddy_app/models.dart';
 import 'support/fake_server.dart';
 
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   // 回归:懒创建期间连发第二条,原实现会再建一个会话(消息发散)。
@@ -14,8 +15,7 @@ void main() {
     final messagePosts = <Map<String, dynamic>>[];
     var createGate = Completer<void>(); // 拖住第一次懒创建,制造竞态窗口
 
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     server.routes['POST /api/sessions'] = (req, _) async {
       await createGate.future;
       await FakeServer.json(req, {'id': 's1'});
@@ -52,8 +52,7 @@ void main() {
   // 回归:发送失败原实现 error() 会 busy=false,把正跑的任务误标完成;
   // 现在只标记该条消息+还原草稿,不动会话运行态
   test('发送失败只标记该条:busy 不受牵连,草稿还原可重发', () async {
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     server.messageCode = 500;
     final c = ctrlFor(server);
     addTearDown(c.dispose);

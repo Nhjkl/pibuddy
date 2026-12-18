@@ -4,10 +4,13 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 // A1:用户气泡长按 → 自带上下文菜单(复制全文/编辑重发/全选),
 // 不再被 SelectableText 的系统英文菜单抢走;编辑重发把全文放回输入框。
 
 void main() {
+  tearDown(resetTestEnv);
   Future<ChatController> pumpChat(WidgetTester tester) async {
     final c = ChatController();
     addTearDown(c.dispose);

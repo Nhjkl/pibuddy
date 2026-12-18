@@ -5,12 +5,15 @@ import 'package:pibuddy_app/skill_info.dart';
 import 'package:pibuddy_app/skill_prefs.dart';
 import 'package:pibuddy_app/store.dart';
 
+import 'support/fake_server.dart';
+
 import 'support/prefs.dart';
 
 SkillInfo _sk(String name, [String desc = '']) =>
     SkillInfo(name: name, description: desc);
 
 void main() {
+  tearDown(resetTestEnv);
   test('togglePin / markUsed 持久化到 Store,load() 完整还原', () async {
     final mem = MemStore.install();
     var now = DateTime(2026, 6, 1, 12, 0);

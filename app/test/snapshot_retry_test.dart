@@ -8,11 +8,11 @@ import 'support/fake_server.dart';
 /// 把事件循环饿死 58s,两次快照尝试双双超时)。现在按退避定时重拉直到成功,
 /// 代际门保证旧尝试作废、重试窗口内的事件先暂存后按 seq 门统一应用。
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   test('快照失败退避重试:前两次 500,第三次成功 → 历史最终加载', () async {
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     server.holdEvents = true;
     server.sessionHello = (id) => {
       't': 'hello',

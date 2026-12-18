@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/load_gate.dart';
 
+import 'support/fake_server.dart';
+
 // 请求代际:交错的加载只让最新一次落状态;POST 结果 adopt 前先 invalidate,
 // 作废在途的旧 GET。这里只验代际语义本身,接入效果在个页面测试里。
 void main() {
+  tearDown(resetTestEnv);
   group('LoadGate', () {
     test('begin 递增:只有最新代际 isCurrent', () {
       final g = LoadGate();

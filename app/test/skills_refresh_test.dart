@@ -5,6 +5,7 @@ import 'support/fake_server.dart';
 
 /// / 联想列表只收启用且有效的 skill;skills_changed(管理页刚启停)作废 60s 缓存立即重拉
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   test(
@@ -55,9 +56,8 @@ void main() {
   );
 
   test('全局 SSE skills_changed → 联想列表重拉(不管 60s TTL)', () async {
-    final fake = await FakeServer.start();
+    final fake = await startFakeServer();
     fake.holdEvents = true;
-    addTearDown(fake.close);
     fake.skills = [
       {'name': 'a', 'description': '', 'enabled': true},
     ];

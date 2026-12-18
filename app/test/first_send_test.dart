@@ -9,13 +9,13 @@ import 'support/fake_server.dart';
 // 2) 新会话前选的模型必须真正 POST 给服务端(v1.1.7 回归:useSession 清 pending 后 send 才读)
 // 3) keepLocal 不回拉空历史(GET /messages 不应出现)
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   test('首发懒创建:气泡同一实例不闪、pendingModel 落到服务端、不拉历史', () async {
     final modelPosts = <Map<String, dynamic>>[];
     UserMsg? bubbleAtCreate; // POST /api/sessions 到达 stub 时本地已有的气泡
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     server.unknownStatus = 404; // 懒创建只允许这几条路径,别的都是 bug
     late final ChatController c;
     server.routes['POST /api/sessions'] = (req, _) async {
@@ -49,8 +49,7 @@ void main() {
 
   // 反向验证:普通进入已有会话(keepLocal=false)仍清 transcript 并拉历史
   test('useSession 默认路径仍清空并拉历史', () async {
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     server.snapshot = {
       'messages': [
         {'role': 'user', 'text': 'old', 'ts': 1},

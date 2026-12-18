@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/sse/sse_url.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   test('无 query 的 url:token 并入 query', () {
     final u = sseUri('http://127.0.0.1:8788/api/events', 'tk');
     expect(u.queryParameters['token'], 'tk');

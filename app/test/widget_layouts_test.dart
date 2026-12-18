@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fake_server.dart';
+
 // RemoteViews 只能膨胀带 @RemoteView 注解的类(下面这个白名单,以及 android.view./android.widget.
 // 前缀写法);普通 View/Space/自定义 View 会让桌面端 RemoteViews.apply 抛 ActionException,
 // 整个 update 失败,小组件只显示 initialLayout 空壳(白屏)。
@@ -45,6 +47,7 @@ List<File> _widgetLayouts() =>
       ..sort((a, b) => a.path.compareTo(b.path));
 
 void main() {
+  tearDown(resetTestEnv);
   test('layout 目录扫到至少 3 个 widget_*.xml(路径错会空集合假绿)', () {
     expect(
       _widgetLayouts().length,

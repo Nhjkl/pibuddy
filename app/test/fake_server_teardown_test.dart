@@ -14,6 +14,7 @@ import 'support/fake_server.dart';
 /// 测试 90s 超时(且仅并行全量跑可复现,单跑必过)。
 /// 现版 close() 先 force 关服再扫尾,本测试若回归会以 30s 框架超时变红。
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   test('握手中途消失的 SSE 客户端不卡死 fake.close', () async {

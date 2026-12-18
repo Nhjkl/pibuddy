@@ -10,13 +10,13 @@ import 'support/fake_server.dart';
 /// = 半开连接(手机休眠/NAT 超时,对端从未发 FIN/RST)。原生端原先永不超时:
 /// connected 停在 true,reconnectNow 也 no-op,用户看着"在线"却再收不到任何事件
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   // 不经 ChatController,直接订 fixture 的全局流 /api/events:
   // fixture 对它始终回 hello 并保持打开,之后不再主动发任何字节
   test('心跳静默超过 idleTimeout → 流报「SSE 心跳超时」(调用方走重连阶梯)', () async {
-    final server = await FakeServer.start(); // hello 之后既不发心跳也不关闭
-    addTearDown(server.close);
+    final server = await startFakeServer(); // hello 之后既不发心跳也不关闭
     final sse = connectSse(
       '${server.baseUrl}/api/events',
       't',
@@ -45,8 +45,7 @@ void main() {
 
   test('有字节就续命:服务端的「: hb」注释行算活跃;静默后才超时', () async {
     final sw = Stopwatch();
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     final sse = connectSse(
       '${server.baseUrl}/api/events',
       't',

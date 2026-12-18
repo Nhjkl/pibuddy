@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/util.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   test('isNewer semver 比较', () {
     expect(isNewer('0.19.0', '0.18.0'), true);
     expect(isNewer('1.2.10', '1.2.9'), true); // 非 字符串比较

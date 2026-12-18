@@ -11,6 +11,8 @@ import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_server.dart';
+
 dynamic _st(WidgetTester t) => t.state(find.byType(ChatScreen)) as dynamic;
 
 void _seed(dynamic c, {required List<double> heights}) {
@@ -25,6 +27,9 @@ void _seed(dynamic c, {required List<double> heights}) {
 
 Future<void> _pumpApp(WidgetTester t) async {
   // defToken 现为空串(仓库公开不内置 token):不种配置会弹设置页盖住聊天页,拖动打不到列表
+  // 用 setMockInitialValues 而非 initTestEnv:保留 flutter_test 的 HTTP 400 mock,
+  // 启动链的探测请求才会在假时钟区干净地拿到 ApiException,而不是挂真 socket
+  // 等 10s 超时定时器到拆树时报 pending timer。
   SharedPreferences.setMockInitialValues({
     K.serverUrl: 'http://127.0.0.1:9',
     K.token: 'test-token',
@@ -54,6 +59,8 @@ Future<void> _tapFab(WidgetTester t) async {
 }
 
 void main() {
+  setUp(resetTestEnv);
+  tearDown(resetTestEnv);
   testWidgets('处理中慢速拖动不再被逐帧拉回(问题2)', (tester) async {
     _useSurface(tester);
     await _pumpApp(tester);

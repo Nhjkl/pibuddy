@@ -8,11 +8,11 @@ import 'support/fake_server.dart';
 /// seq≤lastSeq 的重放/旧事件丢弃,seq>lastSeq 的续接;快照里正在流式的
 /// 半截消息标回 streaming,delta 续接不另起一条
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   test('快照+seq 门:旧事件丢弃、新事件续接、流式消息接得上', () async {
-    final server = await FakeServer.start();
-    addTearDown(server.close);
+    final server = await startFakeServer();
     server
       ..holdEvents = true
       ..snapshot = {

@@ -3,10 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/api.dart';
 import 'package:pibuddy_app/widgets/manage_common.dart';
 
+import 'support/fake_server.dart';
+
 // manage_common.dart 共享件的单元测试:错误文案提取、信任横幅 busy 态、
 // 作用域切换回调、空态三要素。
 
 void main() {
+  tearDown(resetTestEnv);
   group('describeApiError', () {
     test('ApiException 的 JSON body 带 error 字段:提取 error', () {
       final e = ApiException(400, '{"error":"没有权限修改这项"}');

@@ -10,6 +10,7 @@ import 'support/fake_server.dart';
 /// answerUi 乐观摘卡 + 410 静默 + 失败恢复;✕/自定义路径;全局流 bgAsks 警示点数据源。
 void main() {
   initTestEnv();
+  tearDown(resetTestEnv);
 
   late FakeServer fake; // 本用例的服务端(push/pushG 往它的流里写)
   final posts = <({String path, Map<String, dynamic> body})>[];
@@ -30,8 +31,11 @@ void main() {
     uiResponseStatus = 200;
   });
 
-  Future<FakeServer> startServer({Map<String, dynamic>? snapshot}) async {
-    final server = fake = await FakeServer.start();
+  Future<FakeServer> startServer({
+    Map<String, dynamic>? snapshot,
+    WidgetTester? tester,
+  }) async {
+    final server = fake = await startFakeServer(tester);
     server.holdEvents = true; // 会话流/全局流保持打开
     server
       ..snapshot =
@@ -79,26 +83,28 @@ void main() {
     // 走真实入口:applySettings 建 Api + 连全局流(/api/events),全局流测试才连得上
     await c.applySettings();
     await c.useSession('s9', '测试会话');
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    // 等会话流/全局流在服务端登记,后续 push 的事件必达(不登记则事件直接丢)
+    await until(() => server.streamsOf('s9').isNotEmpty);
+    await until(() => server.globalStreams.isNotEmpty);
     return c;
   }
 
   test('ui_request 出卡 → ui_resolve 摘卡;seq≤lastSeq 的重放丢弃', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
 
     await push({'t': 'ui_request', 'req': _req('r1'), 'seq': 8});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r1');
     expect(c.ask.req?.id, 'r1');
     expect(c.ask.req?.options, ['staging', 'production']);
 
     await push({'t': 'ui_resolve', 'id': 'r1'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req == null);
     expect(c.ask.req, isNull);
 
-    // 重放保护:seq 门内(≤lastSeq=5)的 ui_request 不出卡
+    // 重放保护:seq 门内(≤lastSeq=5)的 ui_request 不出卡。
+    // 负面断言宽限窗:没有可等的正向条件,睡一拍给「错不该发生的事」留机会
     await push({'t': 'ui_request', 'req': _req('r1'), 'seq': 5});
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(c.ask.req, isNull);
@@ -113,7 +119,6 @@ void main() {
       'pendingUi': [_req('r1')],
     };
     final server = await startServer(snapshot: snapshot);
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
     // attach 时 GET messages 带 pendingUi → 决策卡恢复
@@ -122,12 +127,11 @@ void main() {
 
   test('answerUi 乐观摘卡;410 静默;500 恢复卡片+提示', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
 
     await push({'t': 'ui_request', 'req': _req('r1'), 'seq': 8});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r1');
     await c.answerUi('  staging  ');
     expect(posts.single.body, {'id': 'r1', 'value': 'staging'}); // AC-08 trim
     expect(c.ask.req, isNull); // 乐观摘卡
@@ -135,7 +139,7 @@ void main() {
     // 500:卡片恢复 + 提示重试
     uiResponseStatus = 500;
     await push({'t': 'ui_request', 'req': _req('r2'), 'seq': 12});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r2');
     await c.answerUi('x');
     expect(c.ask.req?.id, 'r2'); // 恢复原卡
     expect(c.notice?.text, contains('HTTP 500'));
@@ -143,7 +147,7 @@ void main() {
     // 410:另一端已处理,静默
     uiResponseStatus = 410;
     await push({'t': 'ui_request', 'req': _req('r3'), 'seq': 16});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r3');
     await c.answerUi('y');
     expect(c.ask.req, isNull);
     expect(c.notice?.text, isNot(contains('HTTP 410')));
@@ -151,34 +155,31 @@ void main() {
 
   test('cancelUi:cancelled:true 路径,✕ 无二次确认', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
     await push({'t': 'ui_request', 'req': _req('r1'), 'seq': 8});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r1');
     await c.cancelUi();
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await until(() => posts.isNotEmpty);
     expect(posts.single.body, {'id': 'r1', 'cancelled': true});
     expect(c.ask.req, isNull);
   });
 
   test('切会话清卡:决策卡属于会话,不串台', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
     await push({'t': 'ui_request', 'req': _req('r1'), 'seq': 8});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req != null);
     expect(c.ask.req, isNotNull);
-    // 切到新会话(空快照)→ 决策卡不跟着走;切回旧会话由快照恢复
+    // 切到新会话(空快照)→ 决策卡不跟着走;切回旧会话由快照恢复。
+    // _clearTranscript 在 useSession 内同步清卡,await 返回即已清,无需等窗
     await c.useSession('s10', '另一个会话');
-    await Future<void>.delayed(const Duration(milliseconds: 120));
     expect(c.ask.req, isNull);
   });
 
   test('openAsk 通知回跳:按 cwd+path 重开会话并切换;本会话 payload 直接忽略', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
 
@@ -200,7 +201,6 @@ void main() {
 
   test('全局流:后台会话 ui_request 进 bgAsks,ui_resolve/task_done 摘除;本会话不进', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
 
@@ -212,7 +212,7 @@ void main() {
       'cwd': '/w',
       'path': '/w/.pi/sessions/other1.jsonl',
     });
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.bgAsks.containsKey('other1'));
     expect(c.bgAsks['other1'], '选哪个?');
     expect(c.bgAskMeta['other1'], {
       'reqId': 'q1',
@@ -220,14 +220,12 @@ void main() {
       'path': '/w/.pi/sessions/other1.jsonl',
     }); // 通知回跳凭据
 
-    // 当前会话的卡不进 bgAsks(自己正看着)
+    // 当前会话的卡不进 bgAsks(自己正看着)。负面断言借 SSE 有序性:
+    // 后推的可观测事件(ui_resolve other1)落地即证明 s9 那条已被消费且未入账
     await pushG({'t': 'ui_request', 'id': 's9', 'reqId': 'q2', 'title': '本会话'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(c.bgAsks.containsKey('s9'), isFalse);
-
     await pushG({'t': 'ui_resolve', 'id': 'other1', 'reqId': 'q1'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(c.bgAsks.containsKey('other1'), isFalse);
+    await until(() => !c.bgAsks.containsKey('other1'));
+    expect(c.bgAsks.containsKey('s9'), isFalse);
     expect(c.bgAskMeta.containsKey('other1'), isFalse); // 凭据同步摘除
 
     // task_done 兜底摘除
@@ -237,15 +235,13 @@ void main() {
       'reqId': 'q3',
       'title': 't',
     });
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.bgAsks.containsKey('other2'));
     await pushG({'t': 'task_done', 'id': 'other2', 'name': 'x'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(c.bgAsks.containsKey('other2'), isFalse);
+    await until(() => !c.bgAsks.containsKey('other2'));
   });
 
   test('决策卡提醒回跳:GET 列表 → POST {cwd,path} → 切到该会话', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
 
@@ -257,7 +253,7 @@ void main() {
       'reqId': 'q1',
       'title': '后台会话',
     });
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.bgAsks.containsKey('bg1'));
     expect(c.bgAsks.containsKey('bg1'), isTrue);
 
     await c.openSession(
@@ -281,15 +277,13 @@ void main() {
     Map<String, dynamic>? req,
     bool settle = true,
   }) async {
-    late FakeServer server;
+    final server = await startServer(tester: tester);
     late ChatController c;
     await tester.runAsync(() async {
-      server = await startServer();
       c = await attach(server);
       await push({'t': 'ui_request', 'req': req ?? _req(id), 'seq': seq});
-      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await until(() => c.ask.req?.id == id);
     });
-    addTearDown(() => tester.runAsync(() => server.close()));
     addTearDown(c.dispose);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: AskCard(c))));
     if (settle) {
@@ -310,7 +304,7 @@ void main() {
     await tester.runAsync(() async {
       await tester.tap(find.byIcon(Icons.close));
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await until(() => posts.isNotEmpty);
     });
     expect(c.ask.req, isNull);
     expect(posts.single.body, {'id': 'r1', 'cancelled': true});
@@ -338,7 +332,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await until(() => posts.isNotEmpty);
     });
     expect(c.ask.req, isNull);
     expect(posts.single.body, {'id': 'r1', 'value': '影子表灰度'}); // AC-08 trim
@@ -349,7 +343,7 @@ void main() {
     await tester.runAsync(() async {
       await tester.tap(find.text('staging'));
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await until(() => posts.isNotEmpty);
     });
     expect(c.ask.req, isNull);
     expect(posts.single.body, {'id': 'r1', 'value': 'staging'});
@@ -363,7 +357,8 @@ void main() {
     await tester.runAsync(() async {
       await tester.tap(find.text('staging'));
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      // 等到失败恢复完成:POST 到达≠卡已恢复,条件里带上恢复后的状态
+      await until(() => posts.length == 1 && c.ask.req?.id == 'r1');
       await tester.pump();
     });
     expect(c.ask.req?.id, 'r1'); // 失败恢复原卡
@@ -372,7 +367,7 @@ void main() {
     await tester.runAsync(() async {
       await tester.tap(find.text('staging'));
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await until(() => posts.length == 2 && c.ask.req?.id == 'r1');
       await tester.pump();
     });
     expect(posts.length, 2);
@@ -380,22 +375,22 @@ void main() {
 
   test('ui_resolve(auto) 延迟 450ms 摘卡(推荐行闪选中可见);ui_hold → ask.held', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
     await push({'t': 'ui_request', 'req': _autoReq('r1'), 'seq': 8});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r1');
     expect(c.ask.req?.id, 'r1');
     expect(c.ask.live, isTrue); // 现场到达:倒计时从满格起
     expect(c.ask.held, isFalse);
 
     // 另一端碰了卡:服务端撤倒计时 → 本机一起停表
     await push({'t': 'ui_hold', 'id': 'r1'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.held);
     expect(c.ask.held, isTrue);
     expect(c.ask.req, isNotNull); // 不摘卡,等用户
 
-    // 服务端到点自动应答:先停 450ms 让"选了哪个"看得见,再收
+    // 服务端到点自动应答:450ms 内卡仍在(闪选中窗),过后才收。
+    // 100ms 是真实时间语义的正面窗:窗内没有任何可等的条件(卡本来就在)
     await push({
       't': 'ui_resolve',
       'id': 'r1',
@@ -403,46 +398,44 @@ void main() {
       'auto': true,
     });
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(c.ask.req?.id, 'r1');
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(c.ask.req, isNull);
+    expect(c.ask.req?.id, 'r1'); // 闪选中窗内卡还在
+    await until(() => c.ask.req == null); // 450ms 到点摘卡
 
     // 非自动 resolve 立即摘,不等
     await push({'t': 'ui_request', 'req': _autoReq('r2'), 'seq': 10});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r2');
     await push({'t': 'ui_resolve', 'id': 'r2', 'value': 'production'});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req == null);
     expect(c.ask.req, isNull);
   });
 
   test('manualUi:POST {id,manual} 只发一次;410 静默;500 提示倒计时可能继续', () async {
     final server = await startServer();
-    addTearDown(server.close);
     final c = await attach(server);
     addTearDown(c.dispose);
     await push({'t': 'ui_request', 'req': _autoReq('r1'), 'seq': 8});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r1');
     await c.manualUi();
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await until(() => posts.isNotEmpty);
     expect(posts.single.body, {'id': 'r1', 'manual': true});
     expect(c.ask.held, isTrue);
     expect(c.ask.req, isNotNull);
     await c.manualUi(); // 已是手动:不重复发
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await Future<void>.delayed(const Duration(milliseconds: 80)); // 负面断言宽限窗
     expect(posts.length, 1);
 
     uiResponseStatus = 410; // 服务端已到期应答:静默,ui_resolve 马上到
     await push({'t': 'ui_request', 'req': _autoReq('r2'), 'seq': 10});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r2');
     await c.manualUi();
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await until(() => posts.length == 2);
     expect(c.notice?.text, isNot(contains('410')));
 
     uiResponseStatus = 500;
     await push({'t': 'ui_request', 'req': _autoReq('r3'), 'seq': 12});
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await until(() => c.ask.req?.id == 'r3');
     await c.manualUi();
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await until(() => posts.length == 3);
     expect(c.notice?.text, contains('HTTP 500'));
     expect(c.ask.req?.id, 'r3'); // 卡不动
   });
@@ -468,7 +461,7 @@ void main() {
       expect(c.ask.req?.id, 'r1');
       expect(posts, isEmpty); // 还在等服务端 ui_resolve
       // 1.5s 内 ui_resolve 仍没来(SSE 断了):客户端兜底 POST,带 auto 标记,乐观摘卡
-      await Future<void>.delayed(const Duration(milliseconds: 1700));
+      await until(() => posts.isNotEmpty);
     });
     expect(c.ask.req, isNull);
     expect(posts.single.body, {'id': 'r1', 'value': 'staging', 'auto': true});
@@ -481,7 +474,8 @@ void main() {
       req: _autoReq('r1'),
       settle: false,
     );
-    // C9:碰背景说明文字不再转手动,倒计时继续走
+    // C9:碰背景说明文字不再转手动,倒计时继续走。
+    // 负面断言宽限窗:给「不该发的 POST」留机会
     await tester.runAsync(() async {
       await tester.tap(find.text('背景说明'));
       await tester.pump();
@@ -493,7 +487,7 @@ void main() {
     await tester.runAsync(() async {
       await tester.tap(find.text('production'));
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await until(() => posts.isNotEmpty);
     });
     expect(posts.single.body, {'id': 'r1', 'value': 'production'});
     expect(c.ask.req, isNull);
@@ -509,7 +503,7 @@ void main() {
     await tester.runAsync(() async {
       await tester.tap(find.text('自定义回答'));
       await tester.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await until(() => posts.isNotEmpty);
     });
     expect(posts.single.body, {'id': 'r1', 'manual': true});
     expect(c.ask.held, isTrue);

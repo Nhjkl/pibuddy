@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/widgets/circle_icon_button.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   Widget host(Widget child) => MaterialApp(home: Scaffold(body: child));
 
   testWidgets('渲染图标与 tooltip 文案,触发模式默认 manual', (tester) async {

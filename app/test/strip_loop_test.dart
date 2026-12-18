@@ -4,6 +4,8 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 // 折叠条 agent loop 可视化(原型 strip-loop 方案 b):
 //  A. 活动胶囊:阶段前进在 chip 间滑动;下一轮回到 ☁(回绕)原位淡出 → 到 ☁ 淡入;
 //     run 收敛原位淡出;减少动画直接跳位。子项布局不动、无 ticker 残留。
@@ -21,6 +23,7 @@ class _RmWrapper extends StatelessWidget {
 }
 
 void main() {
+  tearDown(resetTestEnv);
   ChatController buildRun() {
     final c = ChatController();
     addTearDown(c.dispose);

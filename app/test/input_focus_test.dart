@@ -4,7 +4,8 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/ask_card.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 // 输入框只在用户点击时聚焦(去掉自动聚焦,页面不再乱跳):
 // 1) 主输入框被弹层/对话框盖住期间禁焦,路由 pop 后框架不会把焦点(软键盘)还回来——
@@ -12,8 +13,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 // 2) 决策卡展开「自定义回答」不再 autofocus,点进框才弹键盘。
 
 void main() {
+  setUp(initTestEnv);
+  tearDown(resetTestEnv);
   testWidgets('主输入框:点击才聚焦,关掉弹层后不自动回焦', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.thinkLevels = ['minimal', 'low'];
@@ -64,7 +66,6 @@ void main() {
   });
 
   testWidgets('决策卡:展开「自定义回答」不自动聚焦,点进框才聚焦', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final c = ChatController();
     addTearDown(c.dispose);
     c.ask.req = UiRequest.fromJson({

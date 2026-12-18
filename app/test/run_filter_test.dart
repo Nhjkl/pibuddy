@@ -6,7 +6,10 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/code_block.dart'; // CodeBlockView(独立库,bubbles.dart 未 re-export)
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   // 3 轮运行,类别全覆盖:思考/普通工具/子代理(children 非空)/失败(isError)/
   // 图片(imgs=1)/文本。子代理行同时属 tool+child,失败行同时属 tool+fail——
   // 筛选按集合包含判断,正好验证重叠类

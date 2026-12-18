@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/widgets/typing.dart';
 
+import 'support/fake_server.dart';
+
 // 历史恢复不重打:Typewriter 的 State 新建时文本就已存在
 // (快照重建/重连/冷启动/滑出视口后回来)→ 直接全文落位,
 // 只有 mount 之后新到的 delta 才逐字打出。
@@ -27,6 +29,7 @@ class _Probe extends StatelessWidget {
 }
 
 void main() {
+  tearDown(resetTestEnv);
   testWidgets('mount 时已有文本:首帧全文落位,不逐帧重打', (tester) async {
     const history = '这段是恢复历史会话时早就显示过的内容';
     final seen = <String>[];

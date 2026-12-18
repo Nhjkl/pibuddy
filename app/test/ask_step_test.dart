@@ -5,10 +5,13 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/scroll_pin.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 /// 决策步骤(ask_user)收进折叠状态:
 /// 折叠条独立 ❓ 分岔 chip(与工具分开计数,挂起中由它呼吸);
 /// 时间轴专属问答行(问题+选项胶囊选中高亮/自定义回答/取消灰态/挂起转圈)。
 void main() {
+  tearDown(resetTestEnv);
   ToolItem askTool({
     bool running = false,
     String result = '',

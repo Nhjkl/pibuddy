@@ -4,7 +4,10 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   // 两轮收敛运行:轮0 思考+2 普通工具+中间文本,轮1 思考+子代理工具+最终答案
   // (答案气泡展示轮)→ 抽屉时间轴行数 = 4+2 = 6;耗时 = 17000-1000 = 16s
   (ChatController, UserMsg) buildItems() {

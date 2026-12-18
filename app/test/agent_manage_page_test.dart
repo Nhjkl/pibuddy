@@ -47,6 +47,7 @@ Map<String, dynamic> pack(
 };
 
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   late FakeApi api;

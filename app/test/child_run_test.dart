@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/transcript.dart';
 
+import 'support/fake_server.dart';
+
 /// 子代理进度归约:child_begin/update/end 在工具行下挂运行记录并原地推进;
 /// 历史 toolResult.child.runs 按行合档(有/无先行胶囊两条路径)
 void main() {
+  tearDown(resetTestEnv);
   test('child_begin 建胶囊+运行记录,重复投递去重;update/end 原地推进并 bump childRev', () {
     final t = Transcript();
     // 先来 tool_begin(subagent 工具行),再 child_begin 挂运行

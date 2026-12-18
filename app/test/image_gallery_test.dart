@@ -11,14 +11,15 @@ import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/image_viewer.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 import 'package:pibuddy_app/widgets/remote_image.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 /// 会话图集:点会话里任意一张图(用户上传的 / 工具结果图)→ 从这张开始看整个会话的图,
 /// 左右滑切图;放大时翻页手势让给平移。缩略图与大图共用一份字节缓存。
 /// 字节走 Api 子类直接回(见 remote_image_test.dart 的说明:FakeAsync 区里不出 socket)
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
+  tearDown(resetTestEnv);
 
   final png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',

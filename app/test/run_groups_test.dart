@@ -2,9 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/run_groups.dart';
 
+import 'support/fake_server.dart';
+
 // 运行分组纯函数:折叠条(_blocks())/抽屉(run_sheet.dart)共用的切分与
 // 等接口判定。规则以这里为准,两处接入点不得再各自手写
 void main() {
+  tearDown(resetTestEnv);
   UserMsg u(String t) => UserMsg(t)..ts = 1;
   UserMsg steer(String t) => u(t)..steered = true;
   AssistantMsg done([String text = '']) => AssistantMsg(ts: 1)

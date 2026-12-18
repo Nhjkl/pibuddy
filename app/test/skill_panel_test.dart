@@ -50,6 +50,7 @@ FakeApi skillApi() => FakeApi()
       path == '/api/skills' ? {'skills': fakeSkills()} : <String, dynamic>{};
 
 void main() {
+  tearDown(resetTestEnv);
   initTestEnv();
 
   group('send 拼接与状态流转(真 socket stub)', () {
@@ -62,8 +63,7 @@ void main() {
     setUp(() async {
       MemStore.install();
       queueDeletes.clear();
-      server = await FakeServer.start();
-      addTearDown(server.close);
+      server = await startFakeServer();
       // SSE 立断、/messages 空快照、其余路径回 {}:FakeServer 默认行为
       server.skills = fakeSkills();
       server.routes['DELETE /api/sessions/s1/queue'] = (req, _) async {

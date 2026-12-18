@@ -5,7 +5,10 @@ import 'package:pibuddy_app/widgets/code_block.dart';
 import 'package:pibuddy_app/widgets/syntax.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   testWidgets('markdown ```dart 代码块:顶部显示语言标签', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

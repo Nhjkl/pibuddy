@@ -1,12 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_server.dart';
 
 // 历史装载的容错:服务端历史里一条形状不对的消息(ts 是字符串、usage 非 Map、
 // role 缺失等)只跳过该条并计数,不把整个 loadHistory/applySnapshot 炸成空会话
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  SharedPreferences.setMockInitialValues({});
+  initTestEnv();
+  tearDown(resetTestEnv);
 
   test('loadHistory:坏形状消息跳过不抛,好消息照常入列', () {
     final c = ChatController();

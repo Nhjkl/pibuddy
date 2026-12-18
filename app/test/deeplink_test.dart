@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/deeplink.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   group('Dispatch.parse', () {
     test('基础链接:仅 text', () {
       final d = Dispatch.parse('pibuddy://run?text=hello');

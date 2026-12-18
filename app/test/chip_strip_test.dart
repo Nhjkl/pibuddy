@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/widgets/chip_strip.dart';
 
+import 'support/fake_server.dart';
+
 // ChipStrip(横排 chip 区外壳)/ PendingChip(图标+内容+移除钮胶囊)纯组件测试
 
 Widget _wrap(Widget child) => MaterialApp(
@@ -13,6 +15,7 @@ Padding _stripPadding(WidgetTester tester) => tester.widget<Padding>(
 );
 
 void main() {
+  tearDown(resetTestEnv);
   group('ChipStrip', () {
     testWidgets('itemCount 0:空 ListView 正常渲染不报错,默认 padding (2,2,2,6)', (
       tester,

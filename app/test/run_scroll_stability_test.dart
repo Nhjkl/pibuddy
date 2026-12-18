@@ -9,6 +9,8 @@ import 'package:pibuddy_app/store.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_server.dart';
+
 dynamic _st(WidgetTester t) => t.state(find.byType(ChatScreen)) as dynamic;
 
 /// 一轮带思考+工具的收敛 run(折叠条+时间轴),前后垫普通问答把条推进列表中部
@@ -50,6 +52,8 @@ void _seed(dynamic c, {int before = 3, int tools = 2, int after = 3}) {
 
 Future<void> _pumpApp(WidgetTester t) async {
   // defToken 现为空串:不种配置会弹设置页盖住聊天页
+  // 用 setMockInitialValues 保留 flutter_test 的 HTTP 400 mock:启动链探测
+  // 请求拿 ApiException 干净收敛,不挂真 socket 等 10s 超时(pending timer)。
   SharedPreferences.setMockInitialValues({
     K.serverUrl: 'http://127.0.0.1:9',
     K.token: 'test-token',
@@ -162,6 +166,8 @@ Future<void> _tapChip(
 }
 
 void main() {
+  setUp(resetTestEnv);
+  tearDown(resetTestEnv);
   testWidgets('T1 流式中展开折叠条:暂停贴底,增量不拽底,手动回底恢复', (tester) async {
     _useSurface(tester);
     await _pumpApp(tester);

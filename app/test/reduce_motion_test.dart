@@ -5,6 +5,8 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/typing.dart';
 
+import 'support/fake_server.dart';
+
 // A8:系统「减少动画」(MediaQuery.disableAnimations)开启时,
 // 打字机直接全文落位、光标/呼吸点为静态,不跑任何动画。
 
@@ -21,6 +23,7 @@ class _RmWrapper extends StatelessWidget {
 }
 
 void main() {
+  tearDown(resetTestEnv);
   testWidgets('减少动画:Typewriter 流式中也立即全文落位', (tester) async {
     final shown = <String>[];
     await tester.pumpWidget(

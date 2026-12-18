@@ -5,7 +5,11 @@ import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 import 'package:pibuddy_app/widgets/input_bar.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
+
   /// 造一条已完成的问答轮:用户问 + AI 答
   Future<ChatController> pumpChat(
     WidgetTester tester, {

@@ -4,7 +4,10 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
 
+import 'support/fake_server.dart';
+
 void main() {
+  tearDown(resetTestEnv);
   Future<void> pumpItems(WidgetTester tester, List<ChatItem> items) async {
     final c = ChatController();
     addTearDown(c.dispose);
