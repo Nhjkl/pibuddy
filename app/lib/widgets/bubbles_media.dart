@@ -1,107 +1,72 @@
-// _TranscriptViewState 气泡构建:时间轴工具行(命令 / 结果 / 结果图)
+// _TranscriptViewState 气泡构建:时间轴工具行(行即入口 / 子代理行 / 结果图)
 part of 'bubbles.dart';
 
 extension on _TranscriptViewState {
-  /// 工具行:标签只用工具名(bash/read),展开才看完整命令+结果。
-  /// subagent 工具走 _childRow:点开是详情页,不展开行内结果
+  /// 工具行「行即入口」:点整行开详情底单,行内不再展开命令/结果/缩略图
+  /// (docs/plans/tool-row-entry.md)。subagent 工具走 _childRow:点开是详情页
   Widget _tlTool(BuildContext context, ToolItem t, {Widget? tag}) {
     final p = context.palette;
     if (t.children.isNotEmpty) return _childRow(context, t, tag: tag);
     final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
-    // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
-    final cmd = toolCommand(t);
-    final trailing = _StatusTrailing(running: t.running, failed: t.isError);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        tlToolHead(
-          context,
-          // 折叠态就带上目标(bash 的命令/读写的路径),不用展开才知道干了什么
-          text: toolHeadText(t, label),
-          isError: t.isError,
-          trailing: trailing,
-          // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不重复标)
-          badge: (t.imgs > 0 && !t.open)
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.photo_outlined, size: 13, color: p.violet),
-                    const SizedBox(width: 2),
-                    Text(
-                      '${t.imgs}',
-                      style: TextStyle(
-                        fontSize: T.fsLabel,
-                        fontWeight: FontWeight.w600,
-                        color: p.violet,
-                      ),
-                    ),
-                  ],
-                )
-              : null,
-          open: t.open,
-          onTap: () => c.toggleTool(t),
-          tag: tag,
-        ),
-        if (t.open) ...[
-          // 工具结果图:缩略图懒加载(64MiB 缓存),点开全屏;字节走 /api/toolimg 不随 messages 传输
-          if (t.imgs > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (var i = 0; i < t.imgs; i++)
-                    RemoteImage(
-                      c.api,
-                      '${c.sessionId}/${t.id}/$i',
-                      toolImg: true,
-                      key: ValueKey('${t.id}/$i'),
-                      onTap: () =>
-                          _openGallery(context, c, _toolImage(c, t, i)),
-                    ),
-                ],
+    // 有任一内容才可点(空壳工具不可点、无箭头)
+    final hasDetail =
+        t.title.isNotEmpty ||
+        t.preview.isNotEmpty ||
+        t.result.isNotEmpty ||
+        t.imgs > 0;
+    // 规模提示只在跑完时算;在跑时转圈,不显行数
+    final hint = t.running ? '' : toolResultHint(t);
+    return tlToolHead(
+      context,
+      text: toolHeadText(t, label),
+      isError: t.isError,
+      trailing: _StatusTrailing(running: t.running, failed: t.isError),
+      hint: hint.isEmpty
+          ? null
+          : Text(
+              hint,
+              style: TextStyle(
+                fontSize: T.fsMicroDecor,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
-          // preview 是完整命令/参数(不裁剪),title 只是单行标签;多行脚本也能完整展示
-          if (cmd.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: tlCmdBlock(label, cmd),
-            ),
-          if (t.result.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: tlResultBlock(
-                context,
-                label,
-                t.result,
-                isError: t.isError,
-              ),
-            ),
-          // 详情底单入口:有命令/结果/图任一才有得看;onTap 开底单,
-          // listenable 传控制器让运行中的工具输出到了自动刷出
-          if (cmd.isNotEmpty || t.result.isNotEmpty || t.imgs > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: ToolDetailEntry(
-                onTap: () => showToolDetailSheet(
-                  context,
-                  tool: t,
-                  label: label,
-                  listenable: c,
-                  imageBuilder: (i) => RemoteImage(
-                    c.api,
-                    '${c.sessionId}/${t.id}/$i',
-                    toolImg: true,
-                    key: ValueKey('sheet/${t.id}/$i'),
-                    onTap: () => _openGallery(context, c, _toolImage(c, t, i)),
+      // 图片徽标:imgs>0 就显(缩略图只在底单里)
+      badge: t.imgs > 0
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.photo_outlined, size: 13, color: p.violet),
+                const SizedBox(width: 2),
+                Text(
+                  '${t.imgs}',
+                  style: TextStyle(
+                    fontSize: T.fsLabel,
+                    fontWeight: FontWeight.w600,
+                    color: p.violet,
                   ),
                 ),
+              ],
+            )
+          : null,
+      // 进详情用 chevron_right(子代理行同款语义);空壳行无箭头
+      chevron: hasDetail,
+      navigate: hasDetail,
+      onTap: hasDetail
+          ? () => showToolDetailSheet(
+              context,
+              tool: t,
+              label: label,
+              listenable: c,
+              imageBuilder: (i) => RemoteImage(
+                c.api,
+                '${c.sessionId}/${t.id}/$i',
+                toolImg: true,
+                key: ValueKey('sheet/${t.id}/$i'),
+                onTap: () => _openGallery(context, c, _toolImage(c, t, i)),
               ),
-            ),
-        ],
-      ],
+            )
+          : null,
+      tag: tag,
     );
   }
 

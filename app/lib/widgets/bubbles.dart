@@ -146,7 +146,6 @@ int _toolsFp(List<ToolItem> tools) => tools.fold(
     t.running,
     t.isError,
     t.childRev, // 子代理进度事件不经 result/imgs 通道,单独入指纹
-    t.open,
   ),
 );
 

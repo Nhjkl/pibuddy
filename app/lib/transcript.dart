@@ -422,6 +422,7 @@ class Transcript {
         ToolItem(
           id: c['id'] as String,
           name: c['name'] as String,
+          title: (c['title'] ?? '') as String,
           preview: (c['preview'] ?? '') as String,
         ),
       );
@@ -455,8 +456,7 @@ class Transcript {
       ..result = (m['text'] ?? '') as String
       ..imgs = ((m['imgs'] ?? 0) as num).toInt()
       ..isError = m['isError'] == true
-      ..running = false
-      ..open = m['isError'] == true; // 失败不折叠:出错卡片自动展开
+      ..running = false;
     // 子代理合档:simplify 过的 toolResult.child.runs 按行合回对应运行记录(历史重建/快照)
     final child = m['child'];
     if (child is Map && child['runs'] is List) {

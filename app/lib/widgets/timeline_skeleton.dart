@@ -184,10 +184,12 @@ Widget tlToolHead(
   required String text,
   required bool isError,
   required Widget trailing,
+  Widget? hint,
   Widget? badge,
-  required bool open,
+  bool open = false,
   VoidCallback? onTap,
   bool chevron = true,
+  bool navigate = false,
   Widget? tag,
 }) {
   final cs = Theme.of(context).colorScheme;
@@ -216,14 +218,22 @@ Widget tlToolHead(
             tag,
             const SizedBox(width: 6),
           ],
+          // 行尾规模提示(行即入口):在状态尾件左侧,与徽标同样隔 6
+          if (hint != null) ...[
+            const SizedBox(width: 6),
+            hint,
+            const SizedBox(width: 6),
+          ],
           trailing,
-          // 徽标(如收起态图片数):与正文隔开一点,不挤标题
+          // 徽标(如图片数):与正文隔开一点,不挤标题
           if (badge != null) ...[const SizedBox(width: 6), badge],
           const SizedBox(width: 4),
           if (chevron)
             Icon(
-              open ? Icons.expand_less : Icons.expand_more,
-              size: 15,
+              navigate
+                  ? Icons.chevron_right
+                  : (open ? Icons.expand_less : Icons.expand_more),
+              size: navigate ? 16 : 15,
               color: cs.onSurfaceVariant,
             ),
         ],

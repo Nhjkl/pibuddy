@@ -10,9 +10,33 @@ import 'dialogs.dart';
 /// 命令/输出显示截断阈值(字素簇),对齐 server DETAIL_MAX_CHARS;复制不受它影响
 const int kToolDetailMaxChars = 20_000;
 
-/// 工具行行头文本:title 空或等于工具名时只显工具名。bubbles_media 行头与底单标题共用
-String toolHeadText(ToolItem t, String label) =>
-    (t.title.isNotEmpty && t.title != label) ? '$label · ${t.title}' : label;
+/// 工具行行头文本(行即入口):title 非空显「label · title」,title 以「label: 」开头
+/// 时去重,恰好等于 label 只显 label;title 空退到 preview 首行(JSON 参数不退,难读)。
+/// bubbles_media 行头与底单标题共用
+String toolHeadText(ToolItem t, String label) {
+  var title = t.title;
+  if (title.isEmpty) {
+    final p = t.preview.trim();
+    if (p.isEmpty || p.startsWith('{')) return label;
+    title = p.split('\n').first.trim();
+  }
+  if (title.startsWith('$label: ')) title = title.substring(label.length + 2);
+  return title.isEmpty || title == label ? label : '$label · $title';
+}
+
+/// 行尾输出规模提示(行即入口,只在 !running 时算):≥2 行显「N 行」(末尾空行
+/// 不计,中间空行算行);单行超 200 字显「N 字」(≥1000 一位小数「x.xk 字」);其余不显
+String toolResultHint(ToolItem t) {
+  if (t.result.trim().isEmpty) return '';
+  final lines = t.result.split('\n');
+  while (lines.isNotEmpty && lines.last.trim().isEmpty) {
+    lines.removeLast();
+  }
+  if (lines.length >= 2) return '${lines.length} 行';
+  final n = t.result.trim().runes.length;
+  if (n <= 200) return '';
+  return n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}k 字' : '$n 字';
+}
 
 /// 工具的完整命令/参数:preview 优先,退到单行 title;都没有 = ''
 String toolCommand(ToolItem t) => t.preview.isNotEmpty ? t.preview : t.title;
@@ -50,51 +74,7 @@ Future<void> showToolDetailSheet(
   },
 );
 
-/// 展开区末尾的入口行「查看详情 ›」,样式同 run_sheet 的 _DurEntry(最小热区 44×32)
-class ToolDetailEntry extends StatelessWidget {
-  const ToolDetailEntry({super.key, required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '查看工具详情',
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(T.rTiny),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 32),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 2, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '查看详情',
-                    style: TextStyle(
-                      fontSize: T.fsLabel,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 1),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 16,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// 展开区末尾的入口行已被「行即入口」取代(点整行开底单),见 docs/plans/tool-row-entry.md
 
 class _ToolDetailSheet extends StatelessWidget {
   const _ToolDetailSheet({

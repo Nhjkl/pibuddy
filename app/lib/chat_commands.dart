@@ -733,11 +733,6 @@ TextFormField(
     _notify();
   }
 
-  void toggleTool(ToolItem t) {
-    t.open = !t.open;
-    _notify();
-  }
-
   void removePendingImage(int i) {
     pendingImages.removeAt(i);
     _notify();

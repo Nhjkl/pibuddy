@@ -179,7 +179,7 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
   });
 
-  testWidgets('工具气泡结果图:imgs=2 展开时挂两张,按 sessionId/toolCallId/idx 拉', (
+  testWidgets('工具气泡结果图:行即入口后缩略图只在底单里,按 sessionId/toolCallId/idx 拉', (
     tester,
   ) async {
     final api = fakeApi('srv5');
@@ -193,8 +193,7 @@ void main() {
     a.tools.add(
       ToolItem(id: 't9', name: 'screenshot', title: '截图')
         ..running = false
-        ..imgs = 2
-        ..open = true,
+        ..imgs = 2,
     );
     c.items.add(
       UserMsg('截个图', ts: 1700000000000)..runOpen = true,
@@ -204,13 +203,24 @@ void main() {
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
 
-    expect(find.byType(RemoteImage), findsNWidgets(2));
+    // 行内没有缩略图,也不发请求
+    expect(find.byType(RemoteImage), findsNothing);
+    expect(api.toolCalls, isEmpty);
+    // 点行开底单:两张缩略图按每张一个 idx 拉
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.text('screenshot · 截图'),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
     await tester.pumpAndSettle();
+    expect(find.byType(RemoteImage), findsNWidgets(2));
     expect(api.toolCalls, ['s1/t9/0', 's1/t9/1']); // 每张图一个 idx
-    expect(find.byType(Image), findsNWidgets(2));
   });
 
-  testWidgets('图片徽标:工具行收起时行尾显示 📷N,点开变图本身且徽标消失', (tester) async {
+  testWidgets('图片徽标:行尾显示 📷N,点行开底单缩略图在底单里', (tester) async {
     final api = fakeApi('srv6');
     final c = ChatController();
     addTearDown(c.dispose);
@@ -230,16 +240,24 @@ void main() {
       MaterialApp(home: Scaffold(body: TranscriptView(c))),
     );
 
-    // 收起态:折叠条 chip + 行尾徽标都在(条不随展开消失),图未加载
+    // 行尾徽标 + 轮次条图片 chip(展开态也在)都在,图未加载、也没发请求
     expect(find.byIcon(Icons.photo_outlined), findsNWidgets(2));
-    expect(find.text('1'), findsOneWidget); // 行徽标数字(chip 在 imgs=1 时不带数)
+    expect(find.text('1'), findsOneWidget);
     expect(find.byType(RemoteImage), findsNothing);
+    expect(api.toolCalls, isEmpty);
 
-    // 点行展开:行徽标退场换图本身,折叠条 chip 保留
-    await tester.tap(find.text('1'));
+    // 点行开底单:徽标保留,缩略图在底单里加载
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.text('read · a.png'),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.photo_outlined), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.byIcon(Icons.photo_outlined), findsNWidgets(2));
+    expect(find.text('1'), findsOneWidget);
     expect(find.byType(RemoteImage), findsOneWidget);
     expect(api.toolCalls, ['s1/t1/0']);
   });

@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/widgets/bubbles.dart';
-import 'package:pibuddy_app/widgets/code_block.dart'; // CodeBlockView(独立库,bubbles.dart 未 re-export)
 
 import 'support/fake_server.dart';
 
@@ -369,7 +368,7 @@ void main() {
     expect(ro.debugSelected, isNull);
   });
 
-  testWidgets('T11 轮次胶囊在状态图标左侧、不占行宽:展开后代码块不被挤窄', (tester) async {
+  testWidgets('T11 轮次胶囊在状态图标左侧、不占行宽:点行开底单', (tester) async {
     final c = buildItems();
     final u = c.items.whereType<UserMsg>().first;
     await pump(tester, c);
@@ -382,9 +381,7 @@ void main() {
     // 胶囊在行头状态图标(✓)左侧,✓ 与箭头保持在行尾成对
     expect(tagRect.topRight.dx, lessThan(checkRect.topLeft.dx));
 
-    // 展开首个工具行:代码块右缘 ≥ 行内容右缘 − 4。
-    // tag 在 _tlToolHead 行头内部(Expanded 标题让位),不占行宽 ⇒ 代码块满宽
-    final b1 = c.items.whereType<AssistantMsg>().first.tools.first;
+    // 行即入口:点行开详情底单(行内不再展开代码块)
     await tester.tap(
       find
           .ancestor(
@@ -394,19 +391,7 @@ void main() {
           .first,
     );
     await tester.pumpAndSettle();
-    expect(b1.open, true);
-    final cb = tester.getRect(find.byType(CodeBlockView).first);
-    // 行内容右缘:✓ 所在行的 Padding 祖先(头部 Padding(vertical:3) 与内容
-    // Padding(bottom:16) 同宽,右缘一致)
-    final rowPad = tester.getRect(
-      find
-          .ancestor(
-            of: find.byIcon(Icons.check).first,
-            matching: find.byType(Padding),
-          )
-          .first,
-    );
-    expect(cb.right, greaterThanOrEqualTo(rowPad.right - 4));
+    expect(find.byType(BottomSheet), findsOneWidget);
   });
 
   // ---- ✋ 插话 chip:折叠条出 chip + 时间轴筛选(插话行/回答行) ----

@@ -41,8 +41,7 @@ void main() {
     a.tools.add(
       ToolItem(id: 't9', name: 'screenshot', title: '截图')
         ..running = false
-        ..imgs = 2
-        ..open = true,
+        ..imgs = 2,
     );
     c.items.add(a);
     return c;
@@ -114,7 +113,22 @@ void main() {
     );
     await tester.pumpAndSettle();
     await decodeThumbs(tester);
-    expect(find.byType(RawImage), findsNWidgets(4)); // 2 用户图 + 2 工具图
+    // 行即入口:工具缩略图在详情底单里,先点行开底单才看得到(2 用户图 + 2 工具图)
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.text('screenshot · 截图'),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsNWidgets(4));
+
+    // 底单挡住了时间轴(点击落 ModalBarrier),先关底单再点用户图(底单占屏 85%,点顶部露出的遮罩)
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsNWidgets(2));
 
     await tester.tap(find.byType(RawImage).at(1));
     await tester.pumpAndSettle();
@@ -133,7 +147,7 @@ void main() {
       findsOneWidget,
     );
 
-    // 关闭 → 再点第一张工具图:直接从它开始
+    // 关闭 → 再点第一张工具图:重开底单(缩略图只在底单里),从它开始
     await tester.tap(
       find.descendant(
         of: find.byType(Dialog),
@@ -142,6 +156,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(PageView), findsNothing);
+    await tester.tap(
+      find
+          .ancestor(
+            of: find.text('screenshot · 截图'),
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsNWidgets(4));
     await tester.tap(find.byType(RawImage).at(2));
     await tester.pumpAndSettle();
     expect(find.text('3 / 4'), findsOneWidget);
