@@ -9,7 +9,7 @@ extension on _TranscriptViewState {
     if (t.children.isNotEmpty) return _childRow(context, t, tag: tag);
     final label = prettyTool(t.name.isNotEmpty ? t.name : t.id);
     // preview 是完整参数(优先),title 是单行标题;都没有则无命令区
-    final cmd = t.preview.isNotEmpty ? t.preview : t.title;
+    final cmd = toolCommand(t);
     final trailing = _StatusTrailing(running: t.running, failed: t.isError);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -17,9 +17,7 @@ extension on _TranscriptViewState {
         tlToolHead(
           context,
           // 折叠态就带上目标(bash 的命令/读写的路径),不用展开才知道干了什么
-          text: (t.title.isNotEmpty && t.title != label)
-              ? '$label · ${t.title}'
-              : label,
+          text: toolHeadText(t, label),
           isError: t.isError,
           trailing: trailing,
           // 收起态图片徽标:结果图藏在行内,不点开完全看不见(展开后图本身可见,不重复标)
@@ -79,6 +77,28 @@ extension on _TranscriptViewState {
                 label,
                 t.result,
                 isError: t.isError,
+              ),
+            ),
+          // 详情底单入口:有命令/结果/图任一才有得看;onTap 开底单,
+          // listenable 传控制器让运行中的工具输出到了自动刷出
+          if (cmd.isNotEmpty || t.result.isNotEmpty || t.imgs > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: ToolDetailEntry(
+                onTap: () => showToolDetailSheet(
+                  context,
+                  tool: t,
+                  label: label,
+                  listenable: c,
+                  imageBuilder: (i) => RemoteImage(
+                    c.api,
+                    '${c.sessionId}/${t.id}/$i',
+                    toolImg: true,
+                    key: ValueKey('sheet/${t.id}/$i'),
+                    onTap: () =>
+                        _openGallery(context, c, _toolImage(c, t, i)),
+                  ),
+                ),
               ),
             ),
         ],
