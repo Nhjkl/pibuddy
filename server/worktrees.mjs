@@ -19,6 +19,7 @@ const INCLUDE_FILES = [".env", ".env.local", ".env.development", ".env.productio
 
 export function slugify(s) {
   const slug = String(s ?? "")
+    .toLowerCase() // 先转小写再过滤,中英混排任务名("Fix-Login")不会丢掉大写词
     .split("")
     .filter((c) => /[a-z0-9\-_]/.test(c))
     .join("")

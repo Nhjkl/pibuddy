@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, applyReply, steerDelivered, EVENT_TEXT_CAP, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText } from "../subagents.mjs";
+import { parseAgentMeta, listAgents, resetAgentCache, createSubagentRuntime, findHistoricalRun, toolEvent, assistantParts, applyReply, steerDelivered, EVENT_TEXT_CAP, EVENT_TOOL_CAP, STEER_CAP, RESULT_CAP, steerFrame, parentText, planWorktree, isPathBusy } from "../subagents.mjs";
+import { slugify } from "../worktrees.mjs";
 import { simplifyMessage, toolTitle } from "../messages.mjs";
 import { createSteerLedger } from "../steer_delivery.mjs";
 import { createSessionCore } from "../sessions.mjs";
@@ -527,4 +528,140 @@ test("装配: steer 参数校验——空文本 400、非字符串 400、超长 
   assert.equal(long.code, 400);
   assert.equal(JSON.parse(long.body).error, `text too long (max ${STEER_CAP})`);
   assert.equal(calls, 0);
+});
+
+// ---- worktree 派工(planWorktree / isPathBusy 纯逻辑 + execute 接线) ----
+test("planWorktree: 未启用直通", async () => {
+  let created = 0;
+  const worktrees = { create: async () => { created++; return { path: "/wt", rel: "" }; } };
+  const r = await planWorktree({ worktrees, enabled: false, task: "修 复-Login 登录", cwd: "/repo/sub" });
+  assert.deepEqual(r, { childCwd: "/repo/sub" }); // 无 wt 键,不调 create
+  assert.equal(created, 0);
+});
+
+test("planWorktree: 启用时建 worktree 并镜像子目录", async () => {
+  const calls = [];
+  const worktrees = {
+    create: async (arg) => {
+      calls.push(arg);
+      return { name: "fix-login", path: "/wt", branch: "pibuddy/fix-login", rel: "sub" };
+    },
+  };
+  const task = "Fix-Login 表单";
+  const r = await planWorktree({ worktrees, enabled: true, task, cwd: "/repo/sub" });
+  assert.equal(r.childCwd, "/wt/sub"); // rel 非空 → worktree 内同相对路径
+  assert.equal(r.wt.path, "/wt");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].repo, "/repo/sub");
+  assert.equal(calls[0].name, slugify(task));
+});
+
+test("planWorktree: 非 git cwd → error 文本", async () => {
+  const worktrees = { create: async () => { throw new Error("not a git repo"); } };
+  const r = await planWorktree({ worktrees, enabled: true, task: "x", cwd: "/no/git" });
+  assert.ok(r.error.includes("worktree 创建失败"));
+  assert.ok(r.error.includes("去掉 worktree 参数"));
+  assert.ok(r.error.includes("not a git repo")); // 带原因,父 agent 才能判断怎么降级
+  assert.equal(r.childCwd, undefined);
+});
+
+test("planWorktree: worktrees 未注入而 enabled → error 文本", async () => {
+  const r = await planWorktree({ worktrees: undefined, enabled: true, task: "x", cwd: "/repo" });
+  assert.ok(r.error.includes("worktree 创建失败"));
+  assert.ok(r.error.includes("去掉 worktree 参数"));
+});
+
+test("isPathBusy: 运行中命中/已完成不命中/子路径命中", () => {
+  const runs = new Map([
+    ["r1", { status: "running", cwd: "/wt/a" }],
+    ["r2", { status: "completed", cwd: "/wt/b" }],
+    ["r3", { status: "running", cwd: "/wt/a/deep/nested" }],
+  ]);
+  assert.equal(isPathBusy(runs, "/wt/a"), true, "运行中命中(自身)");
+  assert.equal(isPathBusy(runs, "/wt/a/deep"), true, "运行中命中(子路径 r3)");
+  assert.equal(isPathBusy(runs, "/wt/b"), false, "已完成不命中");
+  assert.equal(isPathBusy(runs, "/wt/ab"), false, "前缀非路径边界不算");
+  assert.equal(isPathBusy(runs, "/elsewhere"), false);
+});
+
+// execute 接线:fake worktrees(路径用真实存在的临时目录,子会话才能建;无模型走快速失败路径,与广播测试同)
+test("execute: worktree:true → child_begin 带 worktree,run 记录 cwd 镜像子目录,liteRun 含 worktree", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-agents");
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const wtDir = tmpDir(t, "pibuddy-wt-child");
+    fs.mkdirSync(path.join(wtDir, "sub"), { recursive: true });
+    const calls = [];
+    const worktrees = {
+      create: async (arg) => {
+        calls.push(arg);
+        return { name: "fix-login", path: wtDir, branch: "pibuddy/fix-login", top: wtDir, rel: "sub" };
+      },
+    };
+    const runtime = createSubagentRuntime({ getModelRuntime: () => null, worktrees });
+    const frames = [];
+    const ext = runtime.makeExtension({ broadcast: (f) => frames.push(f), getSessionId: () => "s1" });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const cwd = tmpDir(t, "pibuddy-cwd");
+    const ctx = { cwd, model: undefined, thinkingLevel: undefined };
+    const out = await captured.tool.execute("c1", { agent: "scout", task: "Fix-Login 表单", worktree: true }, undefined, null, ctx);
+    assert.deepEqual(calls[0], { repo: cwd, name: slugify("Fix-Login 表单") });
+    const begin = frames.find((f) => f.t === "child_begin");
+    assert.ok(begin, "child_begin 已广播");
+    assert.deepEqual(begin.worktree, { name: "fix-login", path: wtDir, branch: "pibuddy/fix-login" });
+    const runs = out.details.pibuddy.runs;
+    assert.deepEqual(runs[0].worktree, { name: "fix-login", path: wtDir, branch: "pibuddy/fix-login" });
+    assert.equal(runs[0].cwd, path.join(wtDir, "sub"), "child cwd 镜像到 worktree 内同相对路径");
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    resetAgentCache();
+  }
+});
+
+test("execute: worktree 创建失败逐 job 判定——失败 job 回错误文本不启动,其余照常", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-agents");
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const wtDir = tmpDir(t, "pibuddy-wt-child");
+    const worktrees = {
+      create: async ({ name }) => {
+        if (name === "boom") throw new Error("not a git repo");
+        return { name, path: wtDir, branch: `pibuddy/${name}`, top: wtDir, rel: "" };
+      },
+    };
+    const runtime = createSubagentRuntime({ getModelRuntime: () => null, worktrees });
+    const frames = [];
+    const ext = runtime.makeExtension({ broadcast: (f) => frames.push(f), getSessionId: () => "s1" });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const ctx = { cwd: tmpDir(t, "pibuddy-cwd"), model: undefined, thinkingLevel: undefined };
+    const out = await captured.tool.execute(
+      "c1",
+      { tasks: [{ agent: "scout", task: "正常任务一" }, { agent: "scout", task: "boom" }], worktree: true },
+      undefined, null, ctx,
+    );
+    assert.equal(frames.filter((f) => f.t === "child_begin").length, 1, "只有成功 job 广播 child_begin");
+    assert.ok(out.content[0].text.includes("worktree 创建失败"));
+    assert.ok(out.content[0].text.includes("去掉 worktree 参数"));
+    const runs = out.details.pibuddy.runs;
+    assert.equal(runs[0].status, "failed"); // 无模型快速失败,但 worktree 照建
+    assert.ok(runs[0].worktree, "正常 job 照常建 worktree");
+    assert.equal(runs[1].status, "failed");
+    assert.equal(runs[1].worktree, null);
+    assert.equal(runs[1].cwd, ctx.cwd, "未建成的 job 记父 cwd,不在任何 worktree 下");
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    resetAgentCache();
+  }
 });

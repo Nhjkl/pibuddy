@@ -83,6 +83,7 @@ test("slugify: 中文/符号/空串", () => {
   assert.ok(s.length > 0); // 非空
   assert.ok(s.length <= 24); // ≤24 字符
   assert.equal(slugify(""), "wt"); // 空串兜底
+  assert.ok(slugify("Fix-Login").includes("fix-login")); // 大写先转小写再过滤
 });
 
 test("create: 建 worktree+分支+include+信任继承", async (t) => {

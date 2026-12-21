@@ -15,6 +15,7 @@ import {
 import { Type } from "typebox";
 import { extractText, toolPreview, toolTitle, SUBAGENT_TASK_MAX } from "./messages.mjs";
 import { createSteerLedger } from "./steer_delivery.mjs";
+import { slugify } from "./worktrees.mjs";
 import { makeResourceEnv } from "./resource_env.mjs";
 import { isProjectTrusted } from "./trust.mjs";
 import { modelId } from "./sessions.mjs";
@@ -235,8 +236,35 @@ export function resetAgentCache() {
   listCache = { at: 0, key: "", list: [] };
 }
 
+// ---------- worktree 派工(纯函数,execute 与测试共用) ----------
+// 单个 job 的 worktree 规划:enabled=false 直通父 cwd(不建);enabled=true 在 cwd 建
+// 独立 worktree(名取 slugify(task)),父 cwd 是 repo 子目录时 childCwd 镜像到 worktree 内同相对路径。
+// create 抛错/worktrees 未注入 → 带 error 文本(给父模型读,可自行降级为不带 worktree 重试),不抛异常炸流程
+export async function planWorktree({ worktrees, enabled, task, cwd }) {
+  if (!enabled) return { childCwd: cwd };
+  try {
+    if (!worktrees) throw new Error("worktree 功能未启用");
+    const wt = await worktrees.create({ repo: cwd, name: slugify(task) });
+    return { wt, childCwd: wt.rel ? path.join(wt.path, wt.rel) : wt.path };
+  } catch (err) {
+    return { error: `subagent: worktree 创建失败：${String(err?.message || err)}。可去掉 worktree 参数重试。` };
+  }
+}
+
+// 路径占用判定(纯函数):任一运行中的 run 落在 p(或其子路径)下 → 占用,worktree 移除检查用。
+// runs 为运行注册表 Map(也兼容记录数组);只看 status==="running" 且带 cwd 的记录
+export function isPathBusy(runs, p) {
+  const prefix = p + path.sep;
+  const it = typeof runs?.values === "function" ? runs.values() : runs;
+  for (const r of it) {
+    if (r?.status !== "running" || typeof r.cwd !== "string" || !r.cwd) continue;
+    if (r.cwd === p || r.cwd.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
 // ---------- 运行时:注册表 + 工具扩展 ----------
-export function createSubagentRuntime({ getModelRuntime }) {
+export function createSubagentRuntime({ getModelRuntime, worktrees }) {
   const runs = new Map(); // runId -> run 记录(含运行中的 child 会话引用)
 
   function resolveModel(id) {
@@ -263,10 +291,11 @@ export function createSubagentRuntime({ getModelRuntime }) {
     return "";
   }
 
-  async function runChild({ meta, task, cwd, parentModel, parentThinking, signal, runId, callId, sessionId, broadcast }) {
+  async function runChild({ meta, task, cwd, worktree = null, parentModel, parentThinking, signal, runId, callId, sessionId, broadcast }) {
     const startedAt = Date.now();
     const run = {
       runId, callId: callId ?? null, sessionId, agent: meta.name, task, status: "running",
+      cwd, worktree: worktree ? { name: worktree.name, path: worktree.path, branch: worktree.branch } : null,
       steps: 0, elapsedMs: 0, startedAt, curTool: "", curTitle: "", lastText: "",
       result: "", error: "", events: [], notes: [], steerAnswerDue: false, steeringQueue: createSteerLedger(), session: null,
     };
@@ -398,6 +427,7 @@ export function createSubagentRuntime({ getModelRuntime }) {
                 { maxItems: MAX_PARALLEL, description: `Run several subagents in parallel (max ${MAX_PARALLEL}, ${MAX_CONCURRENCY} at a time).` },
               ),
             ),
+            worktree: Type.Optional(Type.Boolean({ description: "在新建的独立 git worktree 里运行本子代理（并行 tasks 时每个任务各自一个 worktree）。需要父会话 cwd 是 git 仓库。" })),
           }),
           executionMode: "sequential", // 一次一个调用:并行任务走 tasks 参数,由服务端限流
           async execute(toolCallId, params, signal, onUpdate, ctx) {
@@ -429,6 +459,8 @@ export function createSubagentRuntime({ getModelRuntime }) {
             }
             const results = new Array(jobs.length);
             let next = 0;
+            // worktree 派工开关:显式 worktree===true 且运行时已注入 worktrees 才启用;未注入时静默降级
+            const enabled = params.worktree === true && !!worktrees;
             await Promise.all(
               Array.from({ length: Math.min(MAX_CONCURRENCY, jobs.length) }, async () => {
                 while (next < jobs.length) {
@@ -440,9 +472,19 @@ export function createSubagentRuntime({ getModelRuntime }) {
                     results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "aborted", steps: 0, elapsedMs: 0, result: "", events: [] };
                     continue;
                   }
-                  broadcast({ t: "child_begin", callId: toolCallId, runId, agent: meta.name, task: cap(jobs[i].task, 2_000) });
+                  // worktree 逐 job 规划:失败的只废该 job(伪 failed 记录回错误文本),不影响其余并行 job
+                  const plan = await planWorktree({ worktrees, enabled, task: jobs[i].task, cwd });
+                  if (plan.error) {
+                    results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "failed", error: plan.error, steps: 0, elapsedMs: 0, result: "", events: [], notes: [], cwd, worktree: null };
+                    continue;
+                  }
+                  const wtInfo = plan.wt ? { name: plan.wt.name, path: plan.wt.path, branch: plan.wt.branch } : null;
+                  broadcast({
+                    t: "child_begin", callId: toolCallId, runId, agent: meta.name, task: cap(jobs[i].task, 2_000),
+                    ...(wtInfo ? { worktree: wtInfo } : {}),
+                  });
                   results[i] = await runChild({
-                    meta, task: jobs[i].task, cwd,
+                    meta, task: jobs[i].task, cwd: plan.childCwd, worktree: wtInfo,
                     parentModel: ctx.model, parentThinking: ctx.thinkingLevel,
                     signal, runId, callId: toolCallId, sessionId: getSessionId?.() ?? "", broadcast,
                   });
@@ -472,6 +514,8 @@ export function createSubagentRuntime({ getModelRuntime }) {
     return {
       runId: r.runId, agent: r.agent, task: r.task, status: r.status,
       steps: r.steps, elapsedMs: r.elapsedMs, result: r.result, events: r.events, notes: r.notes,
+      cwd: r.cwd,
+      worktree: r.worktree ?? null,
     };
   }
 
@@ -523,6 +567,10 @@ export function createSubagentRuntime({ getModelRuntime }) {
       };
     },
     steerRun,
+    // worktree 移除的占用检查:该路径上有进行中 worker → true(委托模块级纯函数,runs Map 闭包内)
+    isPathBusy(p) {
+      return isPathBusy(runs, p);
+    },
     abortRun(sessionId, runId) {
       const r = findRun(sessionId, runId);
       if (!r || r.status !== "running" || !r.session) return false;
