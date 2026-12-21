@@ -4,6 +4,8 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { send, readBody } from "./http.mjs";
 import { createTtlCache, createCmdLock } from "./concurrency.mjs";
@@ -18,6 +20,19 @@ const HIDDEN_MAX = 200; // hidden 记录上限:防偏好文件无限膨胀,超�
 // 目录可读可进(R_OK|X_OK):派生列表与 recent 补全都靠这个探测,探测失败即不展示
 async function dirReadable(real) {
   await fs.promises.access(real, fs.constants.R_OK | fs.constants.X_OK);
+}
+
+// git toplevel 解析(worktree 归属锚点):cwd 非 git/不存在/git 不在 PATH 等任何
+// 失败一律回 null,不抛。调用方是逐目录项调用,经 deriveWorkspaces 的 TTL 缓存限频
+const execFileP = promisify(execFile); // 裸 execFile 无回调时回 ChildProcess,不是 stdout/stderr
+
+export async function resolveRepoTop(cwd) {
+  try {
+    const { stdout } = await execFileP("git", ["rev-parse", "--show-toplevel"], { cwd, timeout: 5e3 });
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 export function createWorkspaces({ live, tempCwd }) {
@@ -111,6 +126,8 @@ export function createWorkspaces({ live, tempCwd }) {
     const items = [...byReal.values()];
     for (const item of items) item.running = runningByCwd.get(item.cwd) || 0;
     items.sort((a, b) => b.modified - a.modified);
+    // repo 逐项串行(目录级小列表);整段在 wsCache TTL 缓存内,30s 至多一轮,天然限频
+    for (const item of items) item.repo = await resolveRepoTop(item.cwd);
     return items;
     });
   }
@@ -158,6 +175,7 @@ export function createWorkspaces({ live, tempCwd }) {
           sessionCount: 0,
           running: 0,
           modified: 0,
+          repo: null, // recent 兜底只有目录本身,不探 git
           pinned: pinSet.has(real),
           fromRecent: true,
         });

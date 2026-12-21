@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { createWorkspaces } from "../workspaces.mjs";
+import { createWorkspaces, resolveRepoTop } from "../workspaces.mjs";
 import { tmpDir } from "./helpers.mjs";
 
 // /api/workspaces 的 hide 行为:agentDir 用 PI_CODING_AGENT_DIR 密封到临时目录,
@@ -193,6 +194,60 @@ test("workspaces: recent 兜底排除临时目录与 /tmp(realpath 归一,软链
     // scratch(直接路径)与 link(软链,realpath 后同 scratch)都被排除集挡下,
     // /tmp 整个被排除,只剩 other
     assert.deepEqual(jget(res).workspaces.map((w) => w.cwd), [fs.realpathSync(other)]);
+  } finally {
+    restore();
+  }
+});
+
+// 临时真 git repo:git init + 空提交(本地不依赖全局 user 配置)
+function initGitRepo(top) {
+  fs.mkdirSync(top, { recursive: true });
+  execFileSync("git", ["init"], { cwd: top });
+  execFileSync(
+    "git",
+    ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
+    { cwd: top },
+  );
+}
+
+test("resolveRepoTop: git 目录回 toplevel/非 git 回 null/目录不存在回 null", async (t) => {
+  const dir = tmpDir(t, "pibuddy-ws-repo");
+  const top = path.join(dir, "repo");
+  initGitRepo(top);
+  const plain = path.join(dir, "plain");
+  fs.mkdirSync(plain);
+  assert.equal(await resolveRepoTop(top), fs.realpathSync(top));
+  assert.equal(await resolveRepoTop(plain), null);
+  assert.equal(await resolveRepoTop(path.join(dir, "nope")), null);
+});
+
+test("workspaces GET: 派生项带 repo,fromRecent 项 repo null", async (t) => {
+  const dir = tmpDir(t, "pibuddy-ws");
+  const restore = seal(dir);
+  const repo = path.join(dir, "repo");
+  initGitRepo(repo);
+  const plain = path.join(dir, "plain");
+  fs.mkdirSync(plain);
+  const sessDir = path.join(dir, "sessions", "sess-repo");
+  fs.mkdirSync(sessDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(sessDir, "s1.jsonl"),
+    `${JSON.stringify({ type: "session", id: "s1", cwd: repo, timestamp: "2026-12-22T07:00:00.000Z" })}\n`,
+  );
+  try {
+    const ws = createWorkspaces({ live: new Map(), tempCwd: "/tmp" });
+    const recentQ = `?recent=${encodeURIComponent(JSON.stringify([plain]))}`;
+    const res = mockRes();
+    await ws.handle(mockReq(undefined, "GET"), res, new URL(`http://x/api/workspaces${recentQ}`));
+    assert.equal(res.code, 200);
+    const items = jget(res).workspaces;
+    const derived = items.find((w) => w.cwd === fs.realpathSync(repo));
+    assert.ok(derived, "派生项应在列表里");
+    assert.equal(derived.repo, fs.realpathSync(repo));
+    const fromRecent = items.find((w) => w.fromRecent === true);
+    assert.ok(fromRecent, "recent 兑底项应在列表里");
+    assert.equal(fromRecent.cwd, fs.realpathSync(plain));
+    assert.equal(fromRecent.repo, null);
   } finally {
     restore();
   }
