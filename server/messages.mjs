@@ -36,7 +36,8 @@ export function toolPreview(tc) {
 }
 
 function toolCallInfo(tc) {
-  return { id: tc.id, name: tc.name, preview: toolPreview(tc) };
+  // title 给客户端「行即入口」的行头用(工具名 · 目标),preview 仍是完整参数
+  return { id: tc.id, name: tc.name, title: toolTitle(tc), preview: toolPreview(tc) };
 }
 
 // SDK 消息 → 精简 JSON(发给手机端)。纯函数;createSimplifyCache 按消息对象同一性复用它的输出。

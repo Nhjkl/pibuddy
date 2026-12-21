@@ -110,6 +110,26 @@ test('inflight: 失败共享给并发调用者，且清除 key 可重试', async
 
 import { simplifyMessage, createSimplifyCache, pickToolImage } from '../messages.mjs';
 
+// ---- simplifyMessage: toolCallInfo 带 title(行即入口的行头,详见 docs/plans/tool-row-entry.md) ----
+
+test('simplifyMessage: toolCallInfo 带 title(command 取首行,read 带工具名前缀),preview 不变', () => {
+  const msg = {
+    role: 'assistant',
+    content: [
+      { type: 'thinking', thinking: '看下改动' },
+      { type: 'toolCall', id: 'c1', name: 'bash', arguments: { command: 'git diff a.py\n| head' } },
+      { type: 'toolCall', id: 'c2', name: 'read', arguments: { path: 'lib/a.dart' } },
+      { type: 'text', text: '改好了' },
+    ],
+    timestamp: 1,
+  };
+  const out = simplifyMessage(msg);
+  assert.deepStrictEqual(out.toolCalls, [
+    { id: 'c1', name: 'bash', title: 'git diff a.py', preview: 'git diff a.py\n| head' },
+    { id: 'c2', name: 'read', title: 'read: lib/a.dart', preview: 'lib/a.dart' },
+  ]);
+});
+
 const synth = (n) => {
   const msgs = [];
   for (let i = 0; i < n; i++) {
