@@ -14,6 +14,7 @@ class SkillInfo {
   final bool disableModelInvocation; // 仅 /skill: 强制触发,面板行加锁标
   final bool enabled; // 合并视图:真实会话能不能用到
   final bool inheritedEnabled; // 全局视图:忽略项目设置时的启停
+  final bool inheritedGlobal; // 全局开关轮得到它:合并视图是 user 级,或全局视图里本就有它
   final bool valid; // SKILL.md 可解析且有 description(无效项 SDK 不加载)
 
   const SkillInfo({
@@ -28,6 +29,7 @@ class SkillInfo {
     this.disableModelInvocation = false,
     this.enabled = true,
     this.inheritedEnabled = true,
+    this.inheritedGlobal = false,
     this.valid = true,
   });
 
@@ -47,6 +49,7 @@ class SkillInfo {
     disableModelInvocation: j['disableModelInvocation'] == true,
     enabled: j['enabled'] != false,
     inheritedEnabled: j['inheritedEnabled'] != false,
+    inheritedGlobal: j['inheritedGlobal'] == true,
     valid: j['valid'] != false,
   );
 }

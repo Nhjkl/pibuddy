@@ -158,7 +158,8 @@ class _SkillManagePageState extends State<SkillManagePage> {
 
   bool _isOn(SkillInfo s) => _project ? s.enabled : s.inheritedEnabled;
   bool _inherited(SkillInfo s) => _project && !s.isProject; // 项目视图里来自全局的项:三态
-  bool _readOnly(SkillInfo s) => !_project && s.isProject; // 全局视图里项目自己的项:只能看
+  // 只锁项目独有的项:被项目数组以路径引进的全局项(inheritedGlobal)不锁,放回全局组后照常切换
+  bool _readOnly(SkillInfo s) => !_project && s.isProject && !s.inheritedGlobal;
 
   List<SkillInfo> _pick(bool Function(SkillInfo) test) {
     final q = _query.trim().toLowerCase();
@@ -225,9 +226,14 @@ class _SkillManagePageState extends State<SkillManagePage> {
       }
       return const Center(child: CircularProgressIndicator());
     }
-    final project = _pick((s) => s.isProject);
-    final global = _pick((s) => !s.isProject && s.origin != 'package');
-    final pkgs = _pick((s) => !s.isProject && s.origin == 'package');
+    // 被项目数组引进的全局项(inheritedGlobal)不属于项目组,放回全局/包组才能在全局视图切换
+    final project = _pick((s) => s.isProject && !s.inheritedGlobal);
+    final global = _pick(
+      (s) => (!s.isProject || s.inheritedGlobal) && s.origin != 'package',
+    );
+    final pkgs = _pick(
+      (s) => (!s.isProject || s.inheritedGlobal) && s.origin == 'package',
+    );
     final groups = [
       if (_project) ('项目 · ${cat.cwd}', project),
       ('全局', global),

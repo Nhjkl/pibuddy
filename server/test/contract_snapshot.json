@@ -92,6 +92,7 @@
           "disableModelInvocation": "boolean",
           "enabled": "boolean",
           "inheritedEnabled": "boolean",
+          "inheritedGlobal": "boolean",
           "name": "string",
           "origin": "string",
           "path": "string",
@@ -107,7 +108,10 @@
   "GET /api/workspaces": {
     "status": 200,
     "shape": {
-      "hidden": "array",
+      "hidden": [
+        "array",
+        "string"
+      ],
       "home": "string",
       "pins": [
         "array",
@@ -202,7 +206,10 @@
   "POST /api/workspaces/hide (hidden:false → 200)": {
     "status": 200,
     "shape": {
-      "hidden": "array",
+      "hidden": [
+        "array",
+        "string"
+      ],
       "ok": "boolean"
     }
   },

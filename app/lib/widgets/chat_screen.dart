@@ -7,6 +7,8 @@ import 'package:flutter/scheduler.dart';
 import '../chat_controller.dart';
 import '../models.dart';
 import '../error_log.dart';
+import '../server_registry.dart';
+import '../settings.dart';
 import '../tokens.dart';
 import '../util.dart';
 import '../widget_sync.dart';

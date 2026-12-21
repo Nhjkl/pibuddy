@@ -369,4 +369,39 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('口径统一:scope=project 但 inheritedGlobal=true(项目数组引进的全局项)进全局组可切换', (
+    t,
+  ) async {
+    skills = [
+      {
+        ...sk('shared', desc: '被项目数组引进的全局项', scope: 'project'),
+        'inheritedGlobal': true,
+      },
+    ];
+    await pump(t);
+    // 全局视图:进「全局」组带 Switch,不进「项目 · 只读」组不带锁
+    expect(find.text('全局 · 1'), findsOneWidget);
+    expect(find.text('项目 · 只读 · 1'), findsNothing);
+    expect(
+      find.descendant(
+        of: rowOf('shared'),
+        matching: find.byIcon(Icons.lock_outline),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: rowOf('shared'), matching: find.byType(Switch)),
+      findsOneWidget,
+    );
+    await t.tap(
+      find.descendant(of: rowOf('shared'), matching: find.byType(Switch)),
+    );
+    await t.pumpAndSettle();
+    expect(posts.last, {
+      'path': '/h/shared/SKILL.md',
+      'scope': 'user',
+      'enabled': false,
+    });
+  });
 }

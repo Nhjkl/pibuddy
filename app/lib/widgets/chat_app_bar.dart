@@ -3,7 +3,7 @@ part of 'chat_screen.dart';
 // ---------------- 顶栏 ----------------
 
 /// 聊天页顶栏:左标题(点开工作区/历史树),右警示铃铛(仅后台会话有待答决策卡时出现,
-/// 点按直达该会话的卡)+ 设置(带更新角标)。
+/// 点按直达该会话的卡)+ 服务器快捷切换(≥2 台才出现)+ 设置(带更新角标)。
 class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final ChatController c;
   final VoidCallback onOpenTree;
@@ -33,6 +33,7 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
             tooltip: '$n 条待选择',
             onPressed: onOpenAsk,
           ),
+        _ServerSwitchButton(c: c),
         IconButton(
           icon: Stack(
             clipBehavior: Clip.none,
@@ -60,6 +61,84 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         const SizedBox(width: 4),
       ],
     );
+  }
+}
+
+/// 顶栏服务器快捷切换:弹层菜单点选即切(命令侧复用 applySettings 一条链)。
+/// ≥2 台才出现(单台/未配置没有切换可言,不占位);自订阅注册表单例,
+/// 增删服务器、切换启用项即时显隐与移动对勾。
+class _ServerSwitchButton extends StatelessWidget {
+  final ChatController c;
+  const _ServerSwitchButton({required this.c});
+
+  /// 弹层项文案:name 优先,没起名的服务器落回地址
+  static String _label(ServerProfile s) =>
+      s.name.isNotEmpty ? s.name : s.serverUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ServerRegistry.instance,
+      builder: (context, _) {
+        final reg = ServerRegistry.instance;
+        final profiles = reg.profiles;
+        if (profiles.length < 2) return const SizedBox.shrink();
+        return PopupMenuButton<String>(
+          icon: const Icon(Icons.dns_outlined),
+          tooltip: '切换服务器',
+          onSelected: (id) => _pick(context, id),
+          itemBuilder: (_) => [
+            for (final s in profiles)
+              PopupMenuItem<String>(
+                value: s.id,
+                child: Row(
+                  children: [
+                    // 对勾列定宽占位:未选中项也留同宽空位,文字左缘对齐
+                    SizedBox(
+                      width: 24,
+                      child: s.id == reg.activeId
+                          ? Icon(
+                              Icons.check,
+                              size: 18,
+                              color: context.palette.accent,
+                            )
+                          : null,
+                    ),
+                    Expanded(
+                      child: Text(
+                        _label(s),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsBody,
+                          fontWeight: s.id == reg.activeId
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: s.id == reg.activeId
+                              ? context.palette.accent
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// 点选即切:失败 controller 已 commandError 报错(气泡+日志),这里只在
+  /// 真的换了启用项时轻提示成功(启用项前后比对,switchServer 返回 void)
+  Future<void> _pick(BuildContext context, String id) async {
+    final reg = ServerRegistry.instance;
+    final was = reg.activeId;
+    Haptics.send();
+    await c.switchServer(id);
+    if (!context.mounted || reg.activeId == was) return;
+    final s = reg[id];
+    if (s != null) toast(context, '已切换到「${_label(s)}」');
   }
 }
 

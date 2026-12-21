@@ -155,6 +155,8 @@ test("GET /api/skills:全量含 scope/origin/package/valid + 诊断 + trusted;de
     assert.equal(s.c.source, "project");
     assert.equal(s.p.origin, "package");
     assert.equal(s.p.package, pkg);
+    assert.equal(s.a.inheritedGlobal, true); // 全局原生项:全局开关轮得到
+    assert.equal(s.c.inheritedGlobal, false); // 项目独有项:全局视图锁住
     assert.equal(s.broken.valid, false); // 缺 description:SDK 不会加载
     assert.ok(body.diagnostics.some((d) => d.path?.endsWith("broken/SKILL.md")));
 
@@ -199,7 +201,68 @@ test("toggle 用户视图:写 settings.json 的 -/+ 模式,真实会话视角同
     assert.equal((await toggle({ path: a.path, scope: "user" })).res.code, 400); // 缺 enabled
     assert.equal((await toggle({ path: "/nope/SKILL.md", scope: "user", enabled: true })).res.code, 404);
     const c = byName((await list()).body.skills).c;
-    assert.equal((await toggle({ path: c.path, scope: "user", enabled: false })).res.code, 400); // 项目项只能在项目视图切
+    assert.equal((await toggle({ path: c.path, scope: "user", enabled: false })).res.code, 400); // 纯项目项:全局视图不能切
+  });
+});
+
+test("全局视图连续切换:项目 skills 键不污染全局文件,条目累积不互顶,真实会话同步排除", async (t) => {
+  await sealed(t, async ({ agentDir, cwd, list, listFresh, toggle, loaderNames }) => {
+    const s = byName((await list()).body.skills);
+    // 项目 settings.json 用裸路径引用全局 skill b(只引用、不切它);要切的是 a 和新造的 a2,
+    // 这样「真实会话排除被切的两项」与「项目显式引用仍然加载 b」可以同时验证
+    const projSettings = path.join(cwd, ".pi", "settings.json");
+    write(projSettings, JSON.stringify({ skills: [s.b.path] }));
+    const projBefore = fs.readFileSync(projSettings, "utf8");
+    write(path.join(agentDir, "skills", "a2", "SKILL.md"), skillMd("a2", "A2"));
+
+    const ra = await toggle({ path: s.a.path, scope: "user", enabled: false });
+    assert.equal(ra.res.code, 200, JSON.stringify(ra.body));
+    const s2 = byName((await listFresh()).body.skills); // 刷新缓存后才有 a2 的行
+    const rb = await toggle({ path: s2.a2.path, scope: "user", enabled: false });
+    assert.equal(rb.res.code, 200, JSON.stringify(rb.body));
+
+    // 全局文件:两条 rel 条目都还在(不从合并视图出发就不会互顶),也没混进项目数组
+    assert.deepEqual(readJson(path.join(agentDir, "settings.json")).skills, ["-skills/a/SKILL.md", "-skills/a2/SKILL.md"]);
+    assert.equal(fs.readFileSync(projSettings, "utf8"), projBefore); // 项目文件原样
+
+    const rows = byName(rb.body.skills);
+    assert.equal(rows.a.inheritedEnabled, false);
+    assert.equal(rows.a2.inheritedEnabled, false);
+    // inheritedGlobal:全局原生项与被项目数组引进的全局项都算轮得到;项目独有的 c 不算
+    assert.equal(rows.a.inheritedGlobal, true);
+    assert.equal(rows.a2.inheritedGlobal, true);
+    assert.equal(rows.b.inheritedGlobal, true);
+    assert.equal(rows.c.inheritedGlobal, false);
+    assert.equal(rows.p.inheritedGlobal, true);
+    assert.ok(!(await loaderNames()).includes("a"));
+    assert.ok(!(await loaderNames()).includes("a2"));
+    // 项目裸路径引用显式加载 b,赢过全局禁用条目(SDK last-hit-wins);全局开关只保证继承视图/无项目时生效
+    assert.ok((await loaderNames()).includes("b"));
+    assert.ok((await loaderNames()).includes("c"));
+  });
+});
+
+test("全局视图切换被项目数组引进的全局项:不再误判为项目只读,写全局 rel 条目,项目文件不动", async (t) => {
+  await sealed(t, async ({ agentDir, cwd, list, toggle, loaderNames }) => {
+    const s = byName((await list()).body.skills);
+    const projSettings = path.join(cwd, ".pi", "settings.json");
+    // 裸路径 + 带号绝对路径同时引用同一个全局 skill:合并视图把它标成 project,老代码在这会 400
+    write(projSettings, JSON.stringify({ skills: [s.b.path, `+${s.b.path}`] }));
+    const projBefore = fs.readFileSync(projSettings, "utf8");
+
+    const r = await toggle({ path: s.b.path, scope: "user", enabled: false });
+    assert.equal(r.res.code, 200, JSON.stringify(r.body));
+    assert.deepEqual(readJson(path.join(agentDir, "settings.json")).skills, ["-skills/b/SKILL.md"]);
+    assert.equal(fs.readFileSync(projSettings, "utf8"), projBefore);
+    const rows = byName(r.body.skills);
+    // 合并视图里项目显式引用(±abs)赢过全局禁用条目(SDK last-hit-wins),行仍 enabled;
+    // 修复点在「继承视图已关」与「全局文件落盘」,客户端靠 inheritedGlobal 把它放回全局组
+    assert.equal(rows.b.enabled, true);
+    assert.equal(rows.b.inheritedEnabled, false); // 继承视图里也关了
+    assert.equal(rows.b.inheritedGlobal, true);
+    // 真实会话:项目显式引用仍然加载 b(项目赢过全局禁用),a 不受影响
+    assert.ok((await loaderNames()).includes("b"));
+    assert.ok((await loaderNames()).includes("a"));
   });
 });
 
@@ -242,16 +305,21 @@ test("toggle 项目视图:全局项三态写绝对路径 + 裸路径;项目项�
   });
 });
 
-test("toggle 用户视图包内 skill:packages[i] 字符串 → 对象,skills 记 -pat;真实会话视角同步", async (t) => {
-  await sealed(t, async ({ agentDir, pkg, list, toggle, loaderNames }) => {
+test("toggle 用户视图包内 skill:packages[i] 字符串 → 对象,skills 记 -pat;原有条目与项目文件不动;真实会话视角同步", async (t) => {
+  await sealed(t, async ({ home, agentDir, cwd, pkg, list, toggle, loaderNames }) => {
+    const pkg2 = path.join(home, "pkg2");
+    write(path.join(pkg2, "package.json"), JSON.stringify({ name: "pkg2", version: "1.0.0" }));
+    write(path.join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg, pkg2] }));
     const p = byName((await list()).body.skills).p;
     const r = await toggle({ path: p.path, scope: "user", enabled: false });
     assert.equal(r.res.code, 200, JSON.stringify(r.body));
-    assert.deepEqual(readJson(path.join(agentDir, "settings.json")).packages, [{ source: pkg, skills: ["-skills/p/SKILL.md"] }]);
+    assert.deepEqual(readJson(path.join(agentDir, "settings.json")).packages, [{ source: pkg, skills: ["-skills/p/SKILL.md"] }, pkg2]);
     assert.equal(byName(r.body.skills).p.enabled, false);
     assert.ok(!(await loaderNames()).includes("p"));
+    // 项目没定义 packages 键:全局包开关不该给项目凭空建 settings.json
+    assert.equal(fs.existsSync(path.join(cwd, ".pi", "settings.json")), false);
     const back = await toggle({ path: p.path, scope: "user", enabled: true });
-    assert.deepEqual(readJson(path.join(agentDir, "settings.json")).packages, [{ source: pkg, skills: ["+skills/p/SKILL.md"] }]);
+    assert.deepEqual(readJson(path.join(agentDir, "settings.json")).packages, [{ source: pkg, skills: ["+skills/p/SKILL.md"] }, pkg2]);
     assert.ok((await loaderNames()).includes("p"));
   });
 });

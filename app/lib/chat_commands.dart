@@ -218,6 +218,28 @@ extension ChatCommands on ChatController {
     unawaited(prefetchWorkspaces()); // 预热服务端派生缓存,首次开工作区弹层更快
   }
 
+  /// 顶栏服务器快捷切换:registry 换启用项,目标档案镜像进运行时值后复用
+  /// applySettings 一条链(abort 旧忙任务/newSession/重建 Api/小组件同步),
+  /// 不另写切换链路;recentCwds/lastSession 与 load() 同口径镜像,否则切过去
+  /// 后工作区弹层还按旧服务器的目录排序。compact 是全局值,不随服务器走
+  Future<void> switchServer(String id) async {
+    final reg = ServerRegistry.instance;
+    final target = reg[id];
+    if (target == null || id == reg.activeId) return;
+    try {
+      await reg.setActive(id);
+      settings
+        ..serverUrl = target.serverUrl
+        ..token = target.token
+        ..cwd = target.cwd;
+      recentCwds = ChatController.sanitizeRecentCwds(target.recentCwds);
+      lastSession = Map.of(target.lastSession);
+      await applySettings();
+    } catch (e) {
+      commandError('切换服务器失败: $e'); // 报错但不打断:registry 已换,重试即达
+    }
+  }
+
   Future<void> loadModels() async {
     if (api == null) return;
     try {

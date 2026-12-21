@@ -214,6 +214,8 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
         enabled: r.enabled,
         // 项目层没写这条时,继承态就是它自己的 enabled;写了才算得出真实继承值
         inheritedEnabled: inheritedByKey.has(safeReal(r.path)) ? inheritedByKey.get(safeReal(r.path)) : r.enabled,
+        // 合并视图是 user 级,或全局视图里本就有它:全局开关轮得到它(客户端把被项目数组引进的全局项放回全局组)
+        inheritedGlobal: scope === "user" || inheritedByKey.has(safeReal(r.path)),
         projectState: md.origin === "top-level"
           ? overrideState(project.skills ?? [], topLevelTargets(md, r.path, "project", cwd, agentDir))
           : packageProjectState(md, r.path, project, cwd, agentDir),
@@ -259,6 +261,7 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
       source: s.sourceInfo?.scope === "project" ? "project" : "global",
       scope: s.sourceInfo?.scope === "project" ? "project" : "user",
       origin: "top-level",
+      inheritedGlobal: s.sourceInfo?.scope !== "project",
       enabled: true,
       inheritedEnabled: true,
       projectState: "inherit",
@@ -315,13 +318,18 @@ export function createSkills({ defaultCwd, gSend = () => {}, onSkillsChanged = (
     let write;
     if (scope === "user") {
       if (typeof body?.enabled !== "boolean") return { code: 400, error: "enabled (boolean) required" };
-      if (itemScope(md) !== "user") return { code: 400, error: "project skill 只能在项目视图切换" };
+      // 纯项目 skill(全局视图里没有)不能在全局视图切换
+      if (!inheritedGlobal) return { code: 400, error: "项目 skill 不能在全局视图切换" };
+      // 全局开关只读写原始全局数组:getSkillPaths()/getPackages() 是合并视图,项目定义 skills/packages 键时会把项目数组拷进全局文件
+      // pattern/source 取继承视图的 metadata:项目裸路径引进的全局项,合并视图的 baseDir/source 在项目层,pattern 与包标识都会算错
+      const inh = inherited.skills.find((r) => safeReal(r.path) === safeReal(p));
+      const g = settingsManager.getGlobalSettings();
       const bak = backup(settingsFile);
       if (md.origin === "top-level") {
-        const pattern = patternFor(md, hit.path, "user", cwd, agentDir);
-        settingsManager.setSkillPaths(applyTopLevelToggle(settingsManager.getSkillPaths(), pattern, body.enabled));
+        const pattern = patternFor(inh?.metadata ?? md, hit.path, "user", cwd, agentDir);
+        settingsManager.setSkillPaths(applyTopLevelToggle(g.skills ?? [], pattern, body.enabled));
       } else {
-        const next = applyPackageToggle(settingsManager.getPackages(), md.source, packagePattern(md, hit.path), body.enabled);
+        const next = applyPackageToggle(g.packages ?? [], inh?.metadata?.source ?? md.source, packagePattern(inh?.metadata ?? md, hit.path), body.enabled);
         if (!next) return { code: 409, error: "package source not in settings" };
         settingsManager.setPackages(next);
       }
