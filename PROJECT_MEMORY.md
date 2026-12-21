@@ -1,6 +1,6 @@
 # PiBuddy 项目记忆(供新 session 快速接手)
 
-> 最后更新: 2026-12-21, 当前版本 v1.2.175。本文只写两样东西:看代码不易看出的机制,和变更史。定位/运行/API 表在 README.md,工作约定在 CLAUDE.md。
+> 最后更新: 2026-12-22, 当前版本 v1.2.176。本文只写两样东西:看代码不易看出的机制,和变更史。定位/运行/API 表在 README.md,工作约定在 CLAUDE.md。
 
 ## 是什么
 Flutter(Android+web)手机客户端 ↔ Node HTTP+SSE 服务 ↔ 本机 Pi SDK 的 AI 编程助手。
