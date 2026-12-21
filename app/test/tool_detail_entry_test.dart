@@ -14,7 +14,9 @@ void main() {
   ChatController buildItems(ToolItem tool) {
     final c = ChatController();
     addTearDown(c.dispose);
-    final u = UserMsg('run')..ts = 1000..runOpen = true;
+    final u = UserMsg('run')
+      ..ts = 1000
+      ..runOpen = true;
     c.items.add(u);
     final a = AssistantMsg()
       ..streaming = false
@@ -68,17 +70,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('命令'),
-      ),
+      find.descendant(of: find.byType(BottomSheet), matching: find.text('命令')),
       findsOneWidget,
     );
     expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('输出'),
-      ),
+      find.descendant(of: find.byType(BottomSheet), matching: find.text('输出')),
       findsOneWidget,
     );
     expect(

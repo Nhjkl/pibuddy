@@ -10,6 +10,7 @@ import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/server_registry.dart';
 import 'package:pibuddy_app/settings.dart';
 import 'package:pibuddy_app/store.dart';
+import 'package:pibuddy_app/tokens.dart';
 import 'package:pibuddy_app/widgets/chat_screen.dart';
 
 import 'support/fake_server.dart';
@@ -57,6 +58,41 @@ void main() {
     }
     await tester.pumpAndSettle();
   }
+
+  /// 弹层探测收敛:轮询泵到两个状态点都从「检测中」转圈变为结果圆点。
+  /// 不能用 pumpAndSettle 收尾——探测中的 CircularProgressIndicator 永远
+  /// 在调度帧,会一直泵到超时。每轮 pump 带真实时长推进假时钟:不可达项
+  /// 的失败重试(300ms 假时钟 delayed)与 3s 探测兑底超时都在假时钟区,
+  /// 零时长 pump 永远推不动它们
+  Future<void> settleProbe(WidgetTester tester) async {
+    bool resolved(String id) => find
+        .descendant(
+          of: find.byKey(ValueKey('srv-status-$id')),
+          matching: find.byType(Container),
+        )
+        .evaluate()
+        .isNotEmpty;
+    for (var i = 0; i < 100 && !(resolved('a') && resolved('b')); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pump();
+  }
+
+  /// 状态点圆点的颜色(keyed 框内唯一的 Container;只有探测结束后才有)
+  Color dotColor(WidgetTester tester, String id) =>
+      (tester
+                  .widget<Container>(
+                    find.descendant(
+                      of: find.byKey(ValueKey('srv-status-$id')),
+                      matching: find.byType(Container),
+                    ),
+                  )
+                  .decoration
+              as BoxDecoration)
+          .color!;
 
   test('switchServer:换启用项并落盘、镜像目标档案、重建 Api、重置会话', () async {
     final a = await startFakeServer();
@@ -152,5 +188,58 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
     await settleAsync(tester);
     expect(find.byTooltip('切换服务器'), findsNothing);
+  });
+
+  /// 弹层状态点转圈→圆点都局限在 keyed 框内找,避免混入页面其他加载圈
+  bool probing(WidgetTester tester, String id) => find
+      .descendant(
+        of: find.byKey(ValueKey('srv-status-$id')),
+        matching: find.byType(CircularProgressIndicator),
+      )
+      .evaluate()
+      .isNotEmpty;
+
+  testWidgets('弹层状态点:打开即探测,两台可达都亮绿', (tester) async {
+    final a = await startFakeServer(tester);
+    final b = await startFakeServer(tester);
+    await seed([
+      prof('a', a, name: '甲', cwd: '/a'),
+      prof('b', b, name: '乙', cwd: '/b'),
+    ], 'a');
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settleAsync(tester);
+
+    await tester.tap(find.byTooltip('切换服务器'));
+    await tester.pump(); // 菜单入场,itemBuilder 建 tile 即发探测
+    // 假时钟区里真 socket 不推进:首帧必在探测中
+    expect(probing(tester, 'a'), isTrue);
+    expect(probing(tester, 'b'), isTrue);
+
+    await settleProbe(tester);
+    final p = tester.element(find.byType(ChatScreen)).palette;
+    expect(dotColor(tester, 'a'), p.success);
+    expect(dotColor(tester, 'b'), p.success);
+  });
+
+  testWidgets('弹层状态点:不可达亮红,可达仍绿', (tester) async {
+    final a = await startFakeServer(tester);
+    await seed([
+      prof('a', a, name: '甲', cwd: '/a'),
+      ServerProfile(
+        id: 'b',
+        name: '乙',
+        serverUrl: 'http://127.0.0.1:1', // 连接拒绝,失败很快
+        token: 't-b',
+        cwd: '/b',
+      ),
+    ], 'a');
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settleAsync(tester);
+
+    await tester.tap(find.byTooltip('切换服务器'));
+    await settleProbe(tester);
+    final p = tester.element(find.byType(ChatScreen)).palette;
+    expect(dotColor(tester, 'a'), p.success);
+    expect(dotColor(tester, 'b'), p.danger);
   });
 }

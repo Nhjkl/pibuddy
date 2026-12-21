@@ -95,8 +95,7 @@ extension on _TranscriptViewState {
                     '${c.sessionId}/${t.id}/$i',
                     toolImg: true,
                     key: ValueKey('sheet/${t.id}/$i'),
-                    onTap: () =>
-                        _openGallery(context, c, _toolImage(c, t, i)),
+                    onTap: () => _openGallery(context, c, _toolImage(c, t, i)),
                   ),
                 ),
               ),

@@ -91,37 +91,7 @@ class _ServerSwitchButton extends StatelessWidget {
             for (final s in profiles)
               PopupMenuItem<String>(
                 value: s.id,
-                child: Row(
-                  children: [
-                    // 对勾列定宽占位:未选中项也留同宽空位,文字左缘对齐
-                    SizedBox(
-                      width: 24,
-                      child: s.id == reg.activeId
-                          ? Icon(
-                              Icons.check,
-                              size: 18,
-                              color: context.palette.accent,
-                            )
-                          : null,
-                    ),
-                    Expanded(
-                      child: Text(
-                        _label(s),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: T.fsBody,
-                          fontWeight: s.id == reg.activeId
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: s.id == reg.activeId
-                              ? context.palette.accent
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                child: _ServerProbeTile(s: s, checked: s.id == reg.activeId),
               ),
           ],
         );
@@ -139,6 +109,109 @@ class _ServerSwitchButton extends StatelessWidget {
     if (!context.mounted || reg.activeId == was) return;
     final s = reg[id];
     if (s != null) toast(context, '已切换到「${_label(s)}」');
+  }
+}
+
+/// 弹层单个菜单项:对勾列 + 名称 + 行尾连接状态点。展开弹层时对该服务器
+/// 实时探测可达性(GET /api/version):收到任何 HTTP 响应(含 401/5xx 的
+/// ApiException)都算可达——连接本身通,认证/路径层问题归设置页「测试连接」;
+/// 只有连接层失败/超时才算不可达。
+///
+/// 探测 per-item 独立:结果到了本项自己 setState,不牵动弹层整体刷新;
+/// 每次打开弹层都重新探测(itemBuilder 重建即新 State)——用户主动打开才
+/// 发请求,频次低,不做缓存/TTL。
+class _ServerProbeTile extends StatefulWidget {
+  final ServerProfile s;
+  final bool checked;
+  const _ServerProbeTile({required this.s, required this.checked});
+
+  @override
+  State<_ServerProbeTile> createState() => _ServerProbeTileState();
+}
+
+class _ServerProbeTileState extends State<_ServerProbeTile> {
+  /// null = 探测中,true = 可达,false = 不可达
+  bool? _probe;
+
+  @override
+  void initState() {
+    super.initState();
+    _probeServer();
+  }
+
+  Future<void> _probeServer() async {
+    bool ok;
+    try {
+      // 外层 3s 兜底:Api.get 自带的重试会让最坏情况翻倍,超时后内部请求
+      // 自行收尾,不阻塞弹层
+      await Api(
+        widget.s.serverUrl,
+        widget.s.token,
+      ).get('/api/version').timeout(const Duration(seconds: 3));
+      ok = true;
+    } on ApiException {
+      ok = true; // 非 2xx 也有响应:服务在,只是认证/路径层问题
+    } catch (_) {
+      ok = false; // 连接层异常/超时:不可达
+    }
+    if (!mounted) return;
+    setState(() => _probe = ok);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget dot8(Color color) => Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+    );
+    final (String sem, Widget dot) = switch (_probe) {
+      null => (
+        '检测中…',
+        const SizedBox(
+          width: 10,
+          height: 10,
+          child: CircularProgressIndicator(strokeWidth: 1.5),
+        ),
+      ),
+      true => ('已连接', dot8(p.success)),
+      false => ('无法连接', dot8(p.danger)),
+    };
+    return Row(
+      children: [
+        // 对勾列定宽占位:未选中项也留同宽空位,文字左缘对齐
+        SizedBox(
+          width: 24,
+          child: widget.checked
+              ? Icon(Icons.check, size: 18, color: p.accent)
+              : null,
+        ),
+        Expanded(
+          child: Text(
+            _ServerSwitchButton._label(widget.s),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: T.fsBody,
+              fontWeight: widget.checked ? FontWeight.w600 : FontWeight.w400,
+              color: widget.checked ? p.accent : null,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // 状态点固定框占位:检测中/可达/不可达框同尺寸,结果到达时行不跳动
+        Semantics(
+          label: sem,
+          child: SizedBox(
+            key: ValueKey('srv-status-${widget.s.id}'),
+            width: 10,
+            height: 10,
+            child: Center(child: dot),
+          ),
+        ),
+      ],
+    );
   }
 }
 

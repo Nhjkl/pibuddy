@@ -33,7 +33,11 @@ Future<void> showToolDetailSheet(
     // builder 内每次新建实例:返回同一实例时 Flutter 会跳过子树重建,
     // 工具状态变化(listenable 通知)就不会反映到界面上
     if (listenable == null) {
-      return _ToolDetailSheet(tool: tool, label: label, imageBuilder: imageBuilder);
+      return _ToolDetailSheet(
+        tool: tool,
+        label: label,
+        imageBuilder: imageBuilder,
+      );
     }
     return ListenableBuilder(
       listenable: listenable,
@@ -71,10 +75,17 @@ class ToolDetailEntry extends StatelessWidget {
                 children: [
                   Text(
                     '查看详情',
-                    style: TextStyle(fontSize: T.fsLabel, color: cs.onSurfaceVariant),
+                    style: TextStyle(
+                      fontSize: T.fsLabel,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(width: 1),
-                  Icon(Icons.chevron_right, size: 16, color: cs.onSurfaceVariant),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: cs.onSurfaceVariant,
+                  ),
                 ],
               ),
             ),
@@ -204,7 +215,11 @@ class _ToolDetailSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  tool.running ? '运行中…' : tool.isError ? '出错' : '完成',
+                  tool.running
+                      ? '运行中…'
+                      : tool.isError
+                      ? '出错'
+                      : '完成',
                   style: TextStyle(
                     fontSize: T.fsMicro,
                     color: (!tool.running && tool.isError)
