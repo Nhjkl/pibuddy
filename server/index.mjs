@@ -16,6 +16,7 @@ import { createSkills, syncSkillsToSessions, flushDirtySkills } from "./skills.m
 import { createAgentDefs } from "./agent_defs.mjs";
 import { createExtensions } from "./extensions.mjs";
 import { createWorkspaces } from "./workspaces.mjs";
+import { createWorktrees } from "./worktrees.mjs";
 import { createSessionRoutes } from "./session_routes.mjs";
 import { createSessionCore } from "./sessions.mjs";
 import { createSubagentRuntime } from "./subagents.mjs";
@@ -39,7 +40,9 @@ const hooks = {
     }
   },
 };
-const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks, subagents: createSubagentRuntime({ getModelRuntime: () => modelRuntime }) });
+// git worktree 工作区(建/列/删):getLive/occupied 闭包晚绑定,core 声明在后、请求期才求值
+const worktrees = createWorktrees({ getLive: () => core.live, occupied: (p) => core.subagents.isPathBusy(p) });
+const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks, subagents: createSubagentRuntime({ getModelRuntime: () => modelRuntime, worktrees }) });
 // /api/status 运行态快照(小组件轮询)与 /api/toolimg 工具图片:实现在 status.mjs
 const statusApi = createStatusApi({ live: core.live });
 wsStore = createWorkspaces({ live: core.live, tempCwd: config.tempCwd });
@@ -135,6 +138,9 @@ async function route(req, res) {
 
   // 工作区列表/置顶/隐藏/清空会话:实现在 workspaces.mjs
   if (await wsStore.handle(req, res, url)) return;
+
+  // git worktree 工作区(建/列/删):实现在 worktrees.mjs
+  if (await worktrees.handle(req, res, url)) return;
 
   // /api/sessions 域全部路由:实现在 session_routes.mjs(core.live 表/锁/broadcast 经 deps 注入);
   // 抛错统一交给 createServer 的外层 catch(EBADJSON → 400,其余 500)

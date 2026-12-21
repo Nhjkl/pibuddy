@@ -459,8 +459,9 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
             }
             const results = new Array(jobs.length);
             let next = 0;
-            // worktree 派工开关:显式 worktree===true 且运行时已注入 worktrees 才启用;未注入时静默降级
-            const enabled = params.worktree === true && !!worktrees;
+            // worktree 派工开关:只看显式 worktree===true;worktrees 未注入时 planWorktree 回错误文本
+            // (fail-loud:静默降级到父 cwd 会让 agent 以为已隔离,实际与父会话同目录)
+            const enabled = params.worktree === true;
             await Promise.all(
               Array.from({ length: Math.min(MAX_CONCURRENCY, jobs.length) }, async () => {
                 while (next < jobs.length) {

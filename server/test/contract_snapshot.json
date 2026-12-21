@@ -120,13 +120,28 @@
       "workspaces": [
         "array",
         {
-          "cwd": "string",
-          "modified": "number",
-          "name": "string",
-          "parent": "string",
-          "pinned": "boolean",
-          "running": "number",
-          "sessionCount": "number"
+          "oneOf": [
+            {
+              "cwd": "string",
+              "modified": "number",
+              "name": "string",
+              "parent": "string",
+              "pinned": "boolean",
+              "repo": "null",
+              "running": "number",
+              "sessionCount": "number"
+            },
+            {
+              "cwd": "string",
+              "modified": "number",
+              "name": "string",
+              "parent": "string",
+              "pinned": "boolean",
+              "repo": "string",
+              "running": "number",
+              "sessionCount": "number"
+            }
+          ]
         }
       ]
     }
@@ -210,6 +225,28 @@
         "array",
         "string"
       ],
+      "ok": "boolean"
+    }
+  },
+  "GET /api/worktrees": {
+    "status": 200,
+    "shape": {
+      "worktrees": "array"
+    }
+  },
+  "POST /api/worktrees": {
+    "status": 200,
+    "shape": {
+      "branch": "string",
+      "name": "string",
+      "path": "string",
+      "rel": "string",
+      "top": "string"
+    }
+  },
+  "POST /api/worktrees/remove": {
+    "status": 200,
+    "shape": {
       "ok": "boolean"
     }
   },

@@ -624,6 +624,31 @@ test("execute: worktree:true → child_begin 带 worktree,run 记录 cwd 镜像�
   }
 });
 
+test("execute: worktrees 未注入而 worktree:true → 错误文本(fail-loud,不静默降级)", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-agents");
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const runtime = createSubagentRuntime({ getModelRuntime: () => null }); // 未注入 worktrees
+    const ext = runtime.makeExtension({ broadcast: () => {}, getSessionId: () => "s1" });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const ctx = { cwd: tmpDir(t, "pibuddy-cwd"), model: undefined, thinkingLevel: undefined };
+    const out = await captured.tool.execute("c1", { agent: "scout", task: "隔离任务", worktree: true }, undefined, null, ctx);
+    assert.ok(out.content[0].text.includes("worktree 创建失败"), "回错误文本而非静默降级到父 cwd");
+    assert.ok(out.content[0].text.includes("去掉 worktree 参数"));
+    assert.equal(out.details.pibuddy.runs[0].status, "failed");
+    assert.equal(out.details.pibuddy.runs[0].worktree, null);
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    resetAgentCache();
+  }
+});
+
 test("execute: worktree 创建失败逐 job 判定——失败 job 回错误文本不启动,其余照常", async (t) => {
   const agentDir = tmpDir(t, "pibuddy-agents");
   fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });

@@ -5,7 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // 契约形状测试:对各接口响应采集「形状」(键集合 + 值类型,剔除具体值),与 test/contract_snapshot.json
@@ -176,6 +176,11 @@ const PROBES = [
   // 探测用 pinned:false 摘除不存在的目录 → 无副作用地拿到同一响应形状
   { name: 'POST /api/workspaces/pin (pinned:false → 200)', method: 'POST', path: '/api/workspaces/pin', body: { cwd: '/tmp/__contract_probe_nope__', pinned: false } },
   { name: 'POST /api/workspaces/hide (hidden:false → 200)', method: 'POST', path: '/api/workspaces/hide', body: { cwd: '/tmp/__contract_probe_nope__', hidden: false } },
+  // worktree 三连:repo 指向 test 体内现建的临时 git repo(模块级无法预知路径,测试里回填);
+  // POST create 真建一个 worktree、remove 探针再删掉,全程不碰真实仓库
+  { name: 'GET /api/worktrees', method: 'GET', path: '' },
+  { name: 'POST /api/worktrees', method: 'POST', path: '/api/worktrees', body: {} },
+  { name: 'POST /api/worktrees/remove', method: 'POST', path: '/api/worktrees/remove', body: {} },
   { name: 'POST /api/upload', method: 'POST', path: '/api/upload?name=contract-probe.txt', raw: 'pibuddy contract probe' },
   { name: 'GET /api/file (白名单外 → 404)', method: 'GET', path: '/api/file?path=/etc/hostname' },
   { name: 'GET /api/toolimg (未加载会话 → 404)', method: 'GET', path: '/api/toolimg/__contract_nope__/x' },
@@ -208,9 +213,26 @@ test('contract: 接口响应形状与快照一致(默认对自起临时实例校
   BASE = base;
   TOKEN = token;
   let uploadPath = ''; // /api/upload 落在临时目录的探测文件路径(响应里有才清理)
+  let wtRepo = ''; // worktree 探针的临时 git repo(try 内赋值,finally 清理用)
+  let wtRoot = ''; // 临时 repo 的 -wt 目录(worktree 落点,一并清理)
   try {
+    // worktree 探针的临时 git repo:现建现删,三条探针的路径/body 在此回填
+    wtRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-wt-'));
+    wtRoot = wtRepo + '-wt';
+    execFileSync('git', ['init', '-q'], { cwd: wtRepo });
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-m', 'init'], { cwd: wtRepo });
+    PROBES.find((p) => p.name === 'GET /api/worktrees').path = `/api/worktrees?repo=${encodeURIComponent(wtRepo)}`;
+    PROBES.find((p) => p.name === 'POST /api/worktrees').body = { repo: wtRepo };
+    const wtRemoveProbe = PROBES.find((p) => p.name === 'POST /api/worktrees/remove');
+
     const results = {}; // 全量结果(json 只供清理用,不进快照/比对)
-    for (const p of PROBES) results[p.name] = await probe(p);
+    for (const p of PROBES) {
+      results[p.name] = await probe(p);
+      // remove 探针的 name 取自 create 响应(创建名带随机后缀,静态列表写不了)
+      if (p.name === 'POST /api/worktrees' && typeof results[p.name].json?.name === 'string') {
+        wtRemoveProbe.body = { repo: wtRepo, name: results[p.name].json.name };
+      }
+    }
     const got = {};
     for (const name of Object.keys(results)) got[name] = { status: results[name].status, shape: results[name].shape };
 
@@ -241,5 +263,8 @@ test('contract: 接口响应形状与快照一致(默认对自起临时实例校
   } finally {
     await stopTemp(child);
     if (uploadPath) await fs.promises.rm(uploadPath, { force: true }).catch(() => {});
+    // worktree 探针现场:临时 repo 与它的 -wt 目录一并清掳(remove 探针已删 worktree 本体;分支在临时 repo 的 .git 里,随目录一起消失)
+    if (wtRoot) fs.rmSync(wtRoot, { recursive: true, force: true });
+    if (wtRepo) fs.rmSync(wtRepo, { recursive: true, force: true });
   }
 });
