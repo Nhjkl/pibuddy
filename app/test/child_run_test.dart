@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pibuddy_app/models.dart';
 import 'package:pibuddy_app/transcript.dart';
+import 'package:pibuddy_app/util.dart';
 
 import 'support/fake_server.dart';
 
 /// 子代理进度归约:child_begin/update/end 在工具行下挂运行记录并原地推进;
-/// 历史 toolResult.child.runs 按行合档(有/无先行胶囊两条路径)
+/// 历史 toolResult.child.runs 按行合档(有/无先行胶囊两条路径);
+/// 占位运行记录(~pending/,preparing)盖住 tool_begin→child_begin 与快照重建盲窗
 void main() {
   tearDown(resetTestEnv);
   test('child_begin 建胶囊+运行记录,重复投递去重;update/end 原地推进并 bump childRev', () {
@@ -310,5 +313,206 @@ void main() {
     expect(run.steps, 4);
     expect(run.elapsedMs, 900);
     expect(tool.childRev, greaterThan(rev0));
+  });
+
+  test('live 链路:tool_begin 挂占位 → child_begin(preparing) → update 带 worktree 转 running → end 终态,全程无重复', () {
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', 'coder', '', now: 1000);
+    final tool = t.findTool('c1')!;
+    // tool_begin 即挂 preparing 占位:盖住 tool_begin→child_begin 盲窗
+    expect(tool.children, hasLength(1));
+    expect(tool.children.single.runId, '~pending/c1');
+    expect(tool.children.single.status, 'preparing');
+    expect(tool.children.single.agent, 'coder');
+
+    // child_begin(phase preparing):占位被清、真实记录 preparing,不 ×2
+    t.onChildEvent({
+      't': 'child_begin',
+      'callId': 'c1',
+      'runId': 'r1',
+      'agent': 'coder',
+      'task': '修一下',
+      'phase': 'preparing',
+    }, now: 1001);
+    expect(tool.children, hasLength(1));
+    expect(tool.children.single.runId, 'r1');
+    expect(tool.children.single.status, 'preparing');
+
+    // update 带 worktree:preparing 转 running,worktree 整条替换
+    t.onChildEvent({
+      't': 'child_update',
+      'runId': 'r1',
+      'steps': 2,
+      'curTool': 'edit',
+      'worktree': {
+        'name': 'fix',
+        'path': '/repo-wt/fix',
+        'branch': 'pibuddy/fix',
+      },
+    }, now: 1002);
+    expect(tool.children, hasLength(1));
+    var run = tool.children.single;
+    expect(run.status, 'running');
+    expect(run.steps, 2);
+    expect(run.worktree?['branch'], 'pibuddy/fix');
+
+    // 不带 worktree 的 update:原地推进,worktree 保留
+    t.onChildEvent({
+      't': 'child_update',
+      'runId': 'r1',
+      'steps': 3,
+      'curTool': 'grep',
+    }, now: 1003);
+    expect(tool.children.single.steps, 3);
+    expect(tool.children.single.worktree?['branch'], 'pibuddy/fix');
+
+    // child_end 终态:记录仍只有一条
+    t.onChildEvent({
+      't': 'child_end',
+      'runId': 'r1',
+      'status': 'completed',
+      'steps': 5,
+      'elapsedMs': 900,
+    }, now: 1004);
+    expect(tool.children, hasLength(1));
+    run = tool.children.single;
+    expect(run.status, 'completed');
+    expect(run.steps, 5);
+    expect(run.worktree?['branch'], 'pibuddy/fix');
+  });
+
+  test(
+    '快照重建盲窗:running:true + 无 toolResult 的 subagent 工具 → 占位存在,真实 update 替换不 ×2',
+    () {
+      final t = Transcript();
+      t.applySnapshot([
+        {'role': 'user', 'text': '跑', 'ts': 100},
+        {
+          'role': 'assistant',
+          'text': '',
+          'ts': 200,
+          'toolCalls': [
+            {'id': 'c1', 'name': 'subagent', 'title': 'scout', 'preview': ''},
+          ],
+        },
+      ], running: true);
+      final tool = t.findTool('c1')!;
+      expect(tool.running, true);
+      final host = t.items.last as AssistantMsg;
+      expect(host.streaming, true);
+      // 占位已挂:preparing、agent 取 title
+      expect(tool.children, hasLength(1));
+      expect(tool.children.single.runId, '~pending/c1');
+      expect(tool.children.single.status, 'preparing');
+      expect(tool.children.single.agent, 'scout');
+
+      // 真实 child_update 到达:清占位、补真实记录,不 ×2
+      t.onChildEvent({
+        't': 'child_update',
+        'runId': 'r1',
+        'callId': 'c1',
+        'agent': 'scout',
+        'task': '查一下',
+        'steps': 2,
+        'curTool': 'grep',
+      }, now: 300);
+      expect(tool.children, hasLength(1));
+      final run = tool.children.single;
+      expect(run.runId, 'r1');
+      expect(run.status, 'running');
+      expect(run.agent, 'scout');
+      expect(run.task, '查一下');
+    },
+  );
+
+  test('toolResult 无 child.runs:占位被清(live 与快照重建两条路径)', () {
+    // live:tool_begin 挂占位后直接收错误结果
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', 'scout', '', now: 1000);
+    expect(t.findTool('c1')!.children, hasLength(1));
+    t.onToolResult({
+      'role': 'toolResult',
+      'toolCallId': 'c1',
+      'toolName': 'subagent',
+      'text': '炸了',
+      'isError': true,
+    });
+    final tool = t.findTool('c1')!;
+    expect(tool.running, false);
+    expect(tool.isError, true);
+    expect(tool.children, isEmpty);
+
+    // 快照重建占位 + 随后到达的 toolResult:同样清掉
+    final t2 = Transcript();
+    t2.applySnapshot([
+      {
+        'role': 'assistant',
+        'text': '',
+        'toolCalls': [
+          {'id': 'c2', 'name': 'subagent', 'title': 'scout', 'preview': ''},
+        ],
+      },
+    ], running: true);
+    expect(t2.findTool('c2')!.children.single.status, 'preparing');
+    t2.onToolResult({
+      'role': 'toolResult',
+      'toolCallId': 'c2',
+      'toolName': 'subagent',
+      'text': '结果',
+      'isError': false,
+    });
+    expect(t2.findTool('c2')!.children, isEmpty);
+    expect(t2.findTool('c2')!.running, false);
+  });
+
+  test('prettyTool 中文兑底:subagent/ask_user,其余不受影响', () {
+    expect(prettyTool('subagent'), '子代理');
+    expect(prettyTool('ask_user'), '决策');
+    expect(prettyTool('bash'), 'bash');
+    expect(prettyTool('mcp__git__status'), 'git · status');
+  });
+
+  test('settleTurn 异常收尾:无 child_begin、无 toolResult,占位被清;已完成工具不受影响', () {
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', 'scout', '', now: 1000);
+    // 同轮里另一个 subagent 工具已正常完成(真实记录,非占位)
+    t.onToolBegin('c2', 'subagent', 'planner', '', now: 1001);
+    t.onChildEvent({
+      't': 'child_begin',
+      'callId': 'c2',
+      'runId': 'r2',
+      'agent': 'planner',
+      'task': '规划',
+    }, now: 1002);
+    t.onChildEvent({
+      't': 'child_end',
+      'runId': 'r2',
+      'status': 'completed',
+      'steps': 2,
+      'elapsedMs': 100,
+    }, now: 1003);
+
+    final c1 = t.findTool('c1')!;
+    final c2 = t.findTool('c2')!;
+    expect(c1.children.single.runId, '~pending/c1');
+    final rev1 = c1.childRev;
+    final rev2 = c2.childRev;
+
+    // 回合异常收尾(中止/崩溃):toolResult 永不到达,占位在此清掉
+    t.settleTurn();
+    expect(c1.running, false);
+    expect(c1.children, isEmpty);
+    expect(c1.childRev, greaterThan(rev1));
+    // 已完成工具的真实记录与 childRev 不动
+    expect(c2.running, false);
+    expect(c2.children.single.runId, 'r2');
+    expect(c2.children.single.status, 'completed');
+    expect(c2.childRev, rev2);
+
+    // 幂等:再收一次无占位可清,childRev 不再 bump
+    final revAfterFirst = c1.childRev;
+    t.settleTurn();
+    expect(c1.children, isEmpty);
+    expect(c1.childRev, revAfterFirst);
   });
 }

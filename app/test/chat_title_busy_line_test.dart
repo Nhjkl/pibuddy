@@ -78,4 +78,31 @@ void main() {
 
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('子代理工具(盲窗占位 children 非空)显「子代理 · agent」,不出英文工具名', (t) async {
+    await _pumpApp(t);
+    final c = (t.state(find.byType(ChatScreen)) as dynamic).c;
+    c.items.add(UserMsg('问', ts: 1700000000000));
+    c.busy = true;
+    final turn = AssistantMsg()
+      ..streaming = true
+      ..ts = DateTime.now().millisecondsSinceEpoch;
+    final tool = ToolItem(id: 's1', name: 'subagent', title: 'reviewer');
+    tool.children.add(
+      ChildRun(
+        runId: '~pending/s1',
+        agent: 'reviewer',
+        task: '',
+        status: 'preparing',
+      ),
+    );
+    turn.tools.add(tool);
+    c.items.add(turn);
+    c.notifyListeners();
+    await t.pump();
+    expect(_title('子代理 · reviewer'), findsOneWidget);
+    expect(_title('subagent · reviewer'), findsNothing);
+
+    await t.pumpWidget(const SizedBox());
+  });
 }

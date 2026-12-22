@@ -252,8 +252,10 @@ _runChips(
   final tools = turns.expand((a) => a.tools).toList();
   final asks = tools.where((t) => t.name == 'ask_user').toList();
   final childs = tools.where((t) => t.children.isNotEmpty).toList();
+  // preparing(占位/预备帧)也算运行中:胶囊呼吸到 👥
   final childRunning = childs.any(
-    (t) => t.children.any((r) => r.status == 'running'),
+    (t) =>
+        t.children.any((r) => r.status == 'running' || r.status == 'preparing'),
   );
   final plain = tools
       .where((t) => t.name != 'ask_user' && t.children.isEmpty)

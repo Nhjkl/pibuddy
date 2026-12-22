@@ -195,7 +195,9 @@ class ChildRun {
   final String runId;
   final String agent;
   final String task;
-  String status; // running | completed | failed | aborted
+  // running | preparing | completed | failed | aborted;preparing = 占位/child_begin
+  // phase 预备态:真实进度(首条 child_update)未到,UI 按运行中转圈
+  String status;
   int steps; // 已完成的工具调用数
   int elapsedMs;
   String curTool; // 正在跑的工具名(live);历史重建为空

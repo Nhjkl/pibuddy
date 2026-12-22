@@ -316,6 +316,11 @@ class _ChatTitle extends StatelessWidget {
       orElse: () => ToolItem(id: '', name: ''),
     );
     if (running.id.isNotEmpty) {
+      // 子代理工具(含盲窗占位)children 非空:显示「子代理 · agent」,不出英文工具名
+      if (running.children.isNotEmpty) {
+        final agent = running.children.first.agent;
+        return agent.isEmpty ? '子代理' : '子代理 · $agent';
+      }
       final label = prettyTool(
         running.name.isNotEmpty ? running.name : running.id,
       );

@@ -74,7 +74,10 @@ extension on _TranscriptViewState {
   Widget _childRow(BuildContext context, ToolItem t, {Widget? tag}) {
     final cs = Theme.of(context).colorScheme;
     final runs = t.children;
-    final running = runs.any((r) => r.status == 'running');
+    // preparing(占位/预备帧)也算运行中:转圈不停,盲窗里行不塌成静态
+    final running = runs.any(
+      (r) => r.status == 'running' || r.status == 'preparing',
+    );
     final failed = runs.any(
       (r) => r.status == 'failed' || r.status == 'aborted',
     );
@@ -88,6 +91,8 @@ extension on _TranscriptViewState {
     final steps = runs.fold<int>(0, (acc, r) => acc + r.steps);
     final elapsed = runs.fold<int>(0, (acc, r) => acc + r.elapsedMs);
     final steers = runs.fold<int>(0, (acc, r) => acc + r.steers);
+    // 全部还在 preparing:无步数/耗时可言,显示「准备中」
+    final preparing = runs.every((r) => r.status == 'preparing');
     return InkWell(
       borderRadius: BorderRadius.circular(T.rTiny),
       onTap: () => _openChildDetail(t),
@@ -109,7 +114,7 @@ extension on _TranscriptViewState {
               ),
             ),
             Text(
-              '· $steps 步 · ${fmtDur(elapsed)}',
+              preparing ? '· 准备中' : '· $steps 步 · ${fmtDur(elapsed)}',
               style: TextStyle(
                 fontSize: T.fsMicro,
                 height: 1.2,

@@ -129,6 +129,49 @@ test("runChild 广播:child_update/child_end 帧带非空 agent/task", async (t)
   }
 });
 
+test("abort 落在预检与 planWorktree 之间:结果标 aborted 而非 failed", async (t) => {
+  // child_begin 广播正落在预检通过之后、planWorktree 之前,在其回调里 abort 即复现该窗口:
+  // 后续 runChild 以已中止 signal 进入,终态必须是 aborted(哪怕 prompt 同时报错)
+  const agentDir = tmpDir(t, "pibuddy-agents");
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const runtime = createSubagentRuntime({ getModelRuntime: () => null });
+    const ctrl = new AbortController();
+    const frames = [];
+    const ext = runtime.makeExtension({
+      broadcast: (f) => {
+        frames.push(f);
+        if (f.t === "child_begin") ctrl.abort();
+      },
+      getSessionId: () => "s1",
+    });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const ctx = { cwd: os.tmpdir(), model: undefined, thinkingLevel: undefined };
+    const out = await captured.tool.execute("c1", { agent: "scout", task: "找线索" }, ctrl.signal, null, ctx);
+    assert.ok(frames.some((f) => f.t === "child_begin"), "中止发生在 child_begin 广播之后(窗口内)");
+    const run = out.details.pibuddy.runs[0];
+    assert.equal(run.status, "aborted");
+    const end = frames.find((f) => f.t === "child_end");
+    assert.ok(end, "child_end 已广播");
+    assert.equal(end.status, "aborted");
+    // error 字段透出:liteRun 与 runSnapshot 都带(失败记录才有值,其余空串)
+    assert.ok("error" in run && typeof run.error === "string", "liteRun 透出 error");
+    const rec = runtime.findRun("s1", run.runId);
+    assert.ok(rec, "注册表里有该 run");
+    const snap = runtime.runSnapshot(rec);
+    assert.ok("error" in snap && typeof snap.error === "string", "runSnapshot 透出 error");
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    resetAgentCache();
+  }
+});
+
 test("runtime.parentText 就是模块导出的 parentText(execute 终稿汇总无闭包遮蔽)", () => {
   const rt = createSubagentRuntime({ getModelRuntime: () => null });
   assert.equal(rt.parentText, parentText);
@@ -628,7 +671,7 @@ test("isPathBusy: 运行中命中/已完成不命中/子路径命中", () => {
 });
 
 // execute 接线:fake worktrees(路径用真实存在的临时目录,子会话才能建;无模型走快速失败路径,与广播测试同)
-test("execute: worktree:true → child_begin 带 worktree,run 记录 cwd 镜像子目录,liteRun 含 worktree", async (t) => {
+test("execute: worktree:true → child_begin 带 preparing 无 worktree,首帧 update 带 worktree,liteRun 含 worktree", async (t) => {
   const agentDir = tmpDir(t, "pibuddy-agents");
   fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
   fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
@@ -655,8 +698,12 @@ test("execute: worktree:true → child_begin 带 worktree,run 记录 cwd 镜像�
     const out = await captured.tool.execute("c1", { agent: "scout", task: "Fix-Login 表单", worktree: true }, undefined, null, ctx);
     assert.deepEqual(calls[0], { repo: cwd, name: slugify("Fix-Login 表单") });
     const begin = frames.find((f) => f.t === "child_begin");
-    assert.ok(begin, "child_begin 已广播");
-    assert.deepEqual(begin.worktree, { name: "fix-login", path: wtDir, branch: "pibuddy/fix-login" });
+    assert.ok(begin, "child_begin 已广播(worktree 规划前)");
+    assert.equal(begin.phase, "preparing");
+    assert.equal("worktree" in begin, false, "预备态 begin 不带 worktree");
+    const up = frames.find((f) => f.t === "child_update");
+    assert.ok(up, "首帧 child_update 已广播");
+    assert.deepEqual(up.worktree, { name: "fix-login", path: wtDir, branch: "pibuddy/fix-login" });
     const runs = out.details.pibuddy.runs;
     assert.deepEqual(runs[0].worktree, { name: "fix-login", path: wtDir, branch: "pibuddy/fix-login" });
     assert.equal(runs[0].cwd, path.join(wtDir, "sub"), "child cwd 镜像到 worktree 内同相对路径");
@@ -718,7 +765,13 @@ test("execute: worktree 创建失败逐 job 判定——失败 job 回错误文�
       { tasks: [{ agent: "scout", task: "正常任务一" }, { agent: "scout", task: "boom" }], worktree: true },
       undefined, null, ctx,
     );
-    assert.equal(frames.filter((f) => f.t === "child_begin").length, 1, "只有成功 job 广播 child_begin");
+    const begins = frames.filter((f) => f.t === "child_begin");
+    assert.equal(begins.length, 2, "失败 job 也先广播 child_begin(preparing)");
+    assert.ok(begins.every((b) => b.phase === "preparing"));
+    const updated = new Set(frames.filter((f) => f.t === "child_update").map((f) => f.runId));
+    const wtFailed = frames.filter((f) => f.t === "child_end" && f.status === "failed").find((f) => !updated.has(f.runId));
+    assert.ok(wtFailed, "worktree 失败 job:begin→child_end failed 直落,全程无 child_update");
+    assert.equal(wtFailed.steps, 0);
     assert.ok(out.content[0].text.includes("worktree 创建失败"));
     assert.ok(out.content[0].text.includes("去掉 worktree 参数"));
     const runs = out.details.pibuddy.runs;
@@ -727,6 +780,53 @@ test("execute: worktree 创建失败逐 job 判定——失败 job 回错误文�
     assert.equal(runs[1].status, "failed");
     assert.equal(runs[1].worktree, null);
     assert.equal(runs[1].cwd, ctx.cwd, "未建成的 job 记父 cwd,不在任何 worktree 下");
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    resetAgentCache();
+  }
+});
+
+test("execute: preparing 预备态——planWorktree 失败回 child_end failed;非 worktree 任务先 preparing 后由首帧 update 隐式转 running", async (t) => {
+  const agentDir = tmpDir(t, "pibuddy-agents");
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const runtime = createSubagentRuntime({
+      getModelRuntime: () => null,
+      worktrees: { create: async () => { throw new Error("not a git repo"); } },
+    });
+    const frames = [];
+    const ext = runtime.makeExtension({ broadcast: (f) => frames.push(f), getSessionId: () => "s1" });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const ctx = { cwd: tmpDir(t, "pibuddy-cwd"), model: undefined, thinkingLevel: undefined };
+    const out = await captured.tool.execute("c1", { agent: "scout", task: "隔离任务", worktree: true }, undefined, null, ctx);
+    assert.equal(frames[0].t, "child_begin");
+    assert.equal(frames[0].phase, "preparing");
+    assert.equal("worktree" in frames[0], false);
+    assert.equal(frames.some((f) => f.t === "child_update"), false, "worktree 失败全程无 child_update");
+    const end = frames.find((f) => f.t === "child_end");
+    assert.ok(end, "planWorktree 失败也收束到 child_end");
+    assert.equal(end.runId, frames[0].runId);
+    assert.equal(end.status, "failed");
+    assert.equal(end.steps, 0);
+    assert.equal(typeof end.elapsedMs, "number");
+    assert.ok(out.content[0].text.includes("worktree 创建失败"));
+    assert.equal(out.details.pibuddy.runs[0].status, "failed");
+
+    // 非 worktree 任务:同样先 preparing begin,随后首帧 update 隐式转 running(无 worktree 键)
+    frames.length = 0;
+    await captured.tool.execute("c2", { agent: "scout", task: "普通任务" }, undefined, null, ctx);
+    assert.equal(frames[0].t, "child_begin");
+    assert.equal(frames[0].phase, "preparing");
+    const up = frames.find((f) => f.t === "child_update");
+    assert.ok(up, "首帧 child_update 已广播");
+    assert.equal(up.runId, frames[0].runId);
+    assert.equal("worktree" in up, false, "非 worktree 任务 update 不带 worktree 键");
   } finally {
     if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = savedEnv;

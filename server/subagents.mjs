@@ -2,7 +2,7 @@
 // 只踩 SDK 稳定面:registerTool / createAgentSession / SessionManager.inMemory。
 // 子会话不装任何扩展工厂(无 ask_user/codemode/MCP/子代理自身):防止递归放大与子代理里弹决策卡;
 // 工具白名单取 agent frontmatter 的 tools(默认只读四件套),模型/思考等级可由 frontmatter 指定。
-// 进度协议:child_begin/child_update/child_end 走父会话 SSE(update 节流 1s);
+// 进度协议:child_begin(phase:"preparing",worktree 规划前广播)/child_update/child_end 走父会话 SSE(update 节流 1s);
 // 终稿与轨迹随父会话 toolResult 消息的 details.pibuddy 落盘(jsonl),详情路由 live 查注册表、历史查消息。
 // 插话交付按 frame 里的插话 id 判定(steer_delivery.mjs 账本),不按全文比对:正文被改也认得住。
 import fs from "node:fs";
@@ -326,6 +326,7 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
         t: "child_update", runId, callId: run.callId, steps: run.steps, curTool: run.curTool,
         steers: run.notes.length, agent: run.agent, task: cap(run.task, 2_000),
         ...(run.lastText ? { lastText: run.lastText.slice(-120) } : {}),
+        ...(run.worktree ? { worktree: run.worktree } : {}),
       });
     };
     run.ping = () => sendUpdate(true); // 插话后绕过节流立即推;steerRun 经 run.ping 调用
@@ -486,15 +487,31 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
                     results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "aborted", steps: 0, elapsedMs: 0, result: "", events: [], cwd, worktree: null, notes: [] };
                     continue;
                   }
+                  // 预备态:planWorktree 可能耗时数秒,先登记 stub 并广播 child_begin(preparing),
+                  // 客户端立即有子代理行可显;worktree 字段留空,由 runChild 前的首帧 child_update 补齐
+                  const startedAt = Date.now();
+                  const stub = {
+                    runId, callId: toolCallId, sessionId: getSessionId?.() ?? "", agent: meta.name, task: jobs[i].task,
+                    status: "preparing", cwd, worktree: null, steps: 0, elapsedMs: 0, startedAt,
+                    curTool: "", curTitle: "", lastText: "", result: "", error: "", events: [], notes: [],
+                    steerAnswerDue: false, steeringQueue: createSteerLedger(), session: null,
+                  };
+                  runs.set(runId, stub);
+                  broadcast({ t: "child_begin", callId: toolCallId, runId, agent: meta.name, task: cap(jobs[i].task, 2_000), phase: "preparing" });
                   // worktree 逐 job 规划:失败的只废该 job(伪 failed 记录回错误文本),不影响其余并行 job
                   const plan = await planWorktree({ worktrees, enabled, task: jobs[i].task, cwd });
                   if (plan.error) {
-                    results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "failed", error: plan.error, steps: 0, elapsedMs: 0, result: "", events: [], notes: [], cwd, worktree: null };
+                    const elapsedMs = Date.now() - startedAt;
+                    Object.assign(stub, { status: "failed", error: plan.error, elapsedMs });
+                    broadcast({ t: "child_end", runId, callId: toolCallId, status: "failed", steps: 0, elapsedMs, agent: meta.name, task: cap(jobs[i].task, 2_000) });
+                    results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "failed", error: plan.error, steps: 0, elapsedMs, result: "", events: [], notes: [], cwd, worktree: null };
                     continue;
                   }
                   const wtInfo = plan.wt ? { name: plan.wt.name, path: plan.wt.path, branch: plan.wt.branch } : null;
+                  // 强制一帧 update:客户端 preparing→running,并在此拿到 worktree(begin 不带)
                   broadcast({
-                    t: "child_begin", callId: toolCallId, runId, agent: meta.name, task: cap(jobs[i].task, 2_000),
+                    t: "child_update", runId, callId: toolCallId, steps: 0, curTool: "", steers: 0,
+                    agent: meta.name, task: cap(jobs[i].task, 2_000),
                     ...(wtInfo ? { worktree: wtInfo } : {}),
                   });
                   results[i] = await runChild({
@@ -528,6 +545,8 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
     return {
       runId: r.runId, agent: r.agent, task: r.task, status: r.status,
       steps: r.steps, elapsedMs: r.elapsedMs, result: r.result, events: r.events, notes: r.notes,
+      // 失败记录才有值,其余恒空串(详情页错误占位直接读它)
+      error: r.error ?? "",
       cwd: r.cwd,
       worktree: r.worktree ?? null,
     };
@@ -577,6 +596,8 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
         elapsedMs: r.status === "running" ? Date.now() - r.startedAt : r.elapsedMs,
         curTool: r.curTool, curTitle: r.curTitle,
         result: r.result, events: r.events,
+        // 失败记录才有值,其余恒空串(详情页错误占位直接读它)
+        error: r.error ?? "",
         notes: r.notes, pending: r.session?.pendingMessageCount ?? 0,
         // 重连后详情快照也带分支标识(与历史 findHistoricalRun 回传的 jsonl 原始记录一致)
         worktree: r.worktree ?? null,

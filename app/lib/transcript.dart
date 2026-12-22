@@ -70,11 +70,40 @@ class Transcript {
     required int now,
   }) {
     final a = streamMsg(now: now)..thinkOpen = false;
-    _addTool(a, ToolItem(id: id, name: name, title: title, preview: preview));
+    final t = ToolItem(id: id, name: name, title: title, preview: preview);
+    // subagent 工具先挂 preparing 占位:盖住 tool_begin→child_begin 窗口,行渲染
+    // 提前走子代理路径(👥 计数/胶囊/顶栏 agent 名);真实 child 事件到达即替换
+    if (name == 'subagent') _attachPending(t);
+    _addTool(a, t);
   }
 
   void onToolEnd(String id) {
     findTool(id)?.running = false;
+  }
+
+  /// 占位运行记录 runId 前缀:tool_begin→child_begin 窗口与快照重建盲窗里的
+  /// 预备记录;首个真实 child 事件或 toolResult 到达时按前缀移除,防 ×2 重复
+  static const _pendingPrefix = '~pending/';
+
+  /// 给 subagent 工具挂 preparing 占位运行记录(agent 取工具行 title,真实
+  /// agent/task 随后续 child 帧回填):盲窗兜底,让行渲染/👥 计数/胶囊立即生效
+  void _attachPending(ToolItem t) {
+    t.children.add(
+      ChildRun(
+        runId: '$_pendingPrefix${t.id}',
+        agent: t.title,
+        task: '',
+        status: 'preparing',
+      ),
+    );
+    t.childRev++;
+  }
+
+  /// 移除工具行上的占位运行记录(按 runId 前缀识别);有移除才 bump childRev
+  void _dropPending(ToolItem tool) {
+    final n0 = tool.children.length;
+    tool.children.removeWhere((r) => r.runId.startsWith(_pendingPrefix));
+    if (tool.children.length != n0) tool.childRev++;
   }
 
   /// 子代理进度:child_begin 在工具行下挂运行记录;update/end 按 runId 原地改状态。
@@ -94,12 +123,17 @@ class Transcript {
         _addTool(streamMsg(now: now)..thinkOpen = false, tool);
       }
       final runId = ev['runId'] as String;
+      _dropPending(tool); // 真实记录到达:先清同工具上的占位,防 ×2 重复
       if (tool.children.every((r) => r.runId != runId)) {
         tool.children.add(
           ChildRun(
             runId: runId,
             agent: (ev['agent'] ?? '') as String,
             task: (ev['task'] ?? '') as String,
+            // 新协议 child_begin 提前广播:phase=='preparing' 时真实进度未到
+            status: (ev['phase'] ?? '') as String == 'preparing'
+                ? 'preparing'
+                : 'running',
             worktree: _parseWorktree(ev['worktree']),
           ),
         );
@@ -147,6 +181,9 @@ class Transcript {
       owner = tool;
     }
     if (r == null || owner == null) return;
+    // update/end 任一路径遇到真实 runId:先清该工具占位(只挂占位、无 child_begin
+    // 重放的断线场景在此收敛),有移除才 bump(_dropPending 自判)
+    _dropPending(owner);
     // 回填:重连快照重建的工具行没有 children(快照不重放 child_begin),靠 update/end 补挂;
     // 补挂时若帧缺 agent/task 会建出空名字空任务的记录,字段到了就补(ChildRun 字段为 final,整条替换)
     String? na = ev['agent'] as String?;
@@ -170,10 +207,29 @@ class Transcript {
       r = nr;
     }
     if (kind == 'child_update') {
-      r
-        ..steps = ((ev['steps'] ?? 0) as num).toInt()
-        ..curTool = (ev['curTool'] ?? '') as String
-        ..steers = ((ev['steers'] ?? 0) as num).toInt();
+      if (r.status == 'preparing') r.status = 'running';
+      // 帧带 worktree 时整条替换(字段 final):除 worktree 外照抄旧值,增量照落
+      final wt = _parseWorktree(ev['worktree']);
+      if (wt != null) {
+        final nr = ChildRun(
+          runId: r.runId,
+          agent: r.agent,
+          task: r.task,
+          status: r.status,
+          steps: ((ev['steps'] ?? 0) as num).toInt(),
+          elapsedMs: r.elapsedMs,
+          curTool: (ev['curTool'] ?? '') as String,
+          steers: ((ev['steers'] ?? 0) as num).toInt(),
+          worktree: wt,
+        );
+        owner.children[owner.children.indexWhere((x) => identical(x, r))] = nr;
+        r = nr;
+      } else {
+        r
+          ..steps = ((ev['steps'] ?? 0) as num).toInt()
+          ..curTool = (ev['curTool'] ?? '') as String
+          ..steers = ((ev['steers'] ?? 0) as num).toInt();
+      }
     } else if (kind == 'child_end') {
       r
         ..status = (ev['status'] ?? 'completed') as String
@@ -242,6 +298,10 @@ class Transcript {
     for (final it in items) {
       if (it is AssistantMsg) {
         for (final t2 in it.tools) {
+          // 异常收尾(中止/崩溃)时 toolResult 永不到达:running 的 subagent
+          // 工具在此清 '~pending/' 占位,否则占位记录永远转圈;_dropPending
+          // 无占位自判不动,已完成工具不受影响
+          if (t2.running && t2.name == 'subagent') _dropPending(t2);
           t2.running = false;
         }
         if (it.streaming) {
@@ -327,6 +387,14 @@ class Transcript {
       for (final it in items.reversed) {
         if (it is AssistantMsg) {
           it.streaming = true; // 快照含当前轮半截消息:标回流式,delta 续接
+          // 盲窗占位:正在跑的 subagent 工具无 toolResult、children 空(重放不含
+          // child_begin),要等下一个 child_update 才有记录。挂 preparing 占位,
+          // 行渲染/👥 计数/胶囊立即生效;真实 child 事件/toolResult 到达即替换
+          for (final t in it.tools) {
+            if (t.name == 'subagent' && t.running && t.children.isEmpty) {
+              _attachPending(t);
+            }
+          }
           break;
         }
       }
@@ -470,6 +538,9 @@ class Transcript {
       ..imgs = ((m['imgs'] ?? 0) as num).toInt()
       ..isError = m['isError'] == true
       ..running = false;
+    // 占位收尾:错误结果/无 child.runs 合档时占位换不来真实记录,直接清掉,
+    // 不至于永远转圈
+    _dropPending(tool);
     // 子代理合档:simplify 过的 toolResult.child.runs 按行合回对应运行记录(历史重建/快照)
     final child = m['child'];
     if (child is Map && child['runs'] is List) {

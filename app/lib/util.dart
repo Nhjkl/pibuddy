@@ -67,9 +67,14 @@ bool isNewer(String a, String b) {
   return false;
 }
 
-// MCP 工具名 mcp__server__tool → 「server · tool」,内置工具原名返回(时间轴/折叠条显示用)
+/// 内置工具名中文兑底(子代理占位行/残留态等读原名的地方也出中文)
+const _toolZh = {'subagent': '子代理', 'ask_user': '决策'};
+
+// 工具名显示:中文兑底优先;MCP 工具名 mcp__server__tool → 「server · tool」,
+// 其余内置工具原名返回(时间轴/折叠条显示用)
 String prettyTool(String n) =>
-    n.startsWith('mcp__') ? n.substring(5).replaceAll('__', ' · ') : n;
+    _toolZh[n] ??
+    (n.startsWith('mcp__') ? n.substring(5).replaceAll('__', ' · ') : n);
 
 String fmtDur(int ms) {
   final s = (ms / 1000).round();
