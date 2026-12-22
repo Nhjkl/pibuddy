@@ -1,8 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/chat_controller.dart';
 import 'package:pibuddy_app/server_registry.dart';
+import 'package:pibuddy_app/settings.dart';
+import 'package:pibuddy_app/store.dart';
+import 'package:pibuddy_app/widgets/chat_screen.dart';
 
 import 'support/fake_server.dart';
+import 'support/prefs.dart';
 
 /// switchWorkspace 占用哨兵:persist:true 且目标目录 running>0 → 挂占用卡
 /// (「<name> 里已有 N 个会话在干活」)不切,由三动作裁决;persist:false 永不查;
@@ -171,5 +179,146 @@ void main() {
     expect(c.wsOccupied?.running, 1);
     expect(c.wsOccupied?.name, 'pibuddy-x');
     expect(c.settings.cwd, '/a');
+  });
+
+  // ---- UI 接线:wsOccupied 置位 → ChatScreen 控制器直弹占用卡 ----
+
+  ServerProfile uiProf(FakeServer s) => ServerProfile(
+    id: 'a',
+    name: '甲',
+    serverUrl: s.baseUrl,
+    token: 't',
+    cwd: '/a',
+  );
+
+  /// 预置启用服务器到 MemStore:ServerRegistry.load 从这里读(不 seed 会
+  /// needsSetup 顶 SettingsScreen)
+  Future<void> seedUi(FakeServer s) async {
+    final mem = Store.instance as MemStore;
+    await mem.setString(K.servers, jsonEncode([uiProf(s).toJson()]));
+    await mem.setString(K.activeServerId, 'a');
+  }
+
+  /// 真服务端在途请求靠 runAsync 窗口推进,泵若干轮收敛后 settle
+  Future<void> settleUi(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  ChatController chatOf(WidgetTester tester) =>
+      (tester.state(find.byType(ChatScreen)) as dynamic).c as ChatController;
+
+  /// UI 版 stub:真 socket 推进(带 tester),路由与纯用例 stubServer 同款。
+  /// 会话行不复用 rowB 的 running:true——切换完成后输入栏常驻 busy 动画,
+  /// pumpAndSettle 永不收敛;哨兵占用看的是 /api/workspaces 的 running,与此无关
+  Future<FakeServer> stubUiServer(
+    WidgetTester tester, {
+    List<Map<String, dynamic>> workspaces = const [],
+  }) async {
+    final server = await startFakeServer(tester);
+    final rowU = {...rowB, 'running': false};
+    server.msgFailUntilEventsHits = -1;
+    server.routes['GET /api/sessions'] = (req, _) async {
+      final cwd = req.uri.queryParameters['cwd'] ?? '';
+      await FakeServer.json(req, {'sessions': cwd == '/b' ? [rowU] : []});
+    };
+    server.routes['GET /api/workspaces'] = (req, _) async =>
+        FakeServer.json(req, {'workspaces': workspaces, 'home': '/home/u'});
+    return server;
+  }
+
+  testWidgets('占用卡 UI:哨兵置位即弹层(名字+N+三动作),遮罩关掉不重弹', (tester) async {
+    final server = await stubUiServer(tester, workspaces: occupied);
+    await seedUi(server);
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settleUi(tester);
+    final c = chatOf(tester);
+    expect(c.wsOccupied, isNull);
+
+    unawaited(c.switchWorkspace('/b')); // 真 socket 链在 runAsync 窗口推进
+    await settleUi(tester);
+
+    expect(c.wsOccupied?.name, 'B'); // 卡已置位
+    expect(c.wsOccupied?.running, 2);
+    expect(find.text('B 里已有 2 个会话在干活'), findsOneWidget);
+    expect(find.text('开隔离 worktree 并切过去'), findsOneWidget); // repo 非 null
+    expect(find.text('仍要打开'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+
+    // 置位期间只弹一次:遮罩关掉只是层关,卡未清,不重弹
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('仍要打开'), findsNothing);
+    expect(c.wsOccupied, isNotNull);
+    await settleUi(tester);
+    expect(find.text('仍要打开'), findsNothing);
+  });
+
+  testWidgets('占用卡 UI:「仍要打开」→ 层关并切换完成', (tester) async {
+    final server = await stubUiServer(tester, workspaces: occupied);
+    await seedUi(server);
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settleUi(tester);
+    final c = chatOf(tester);
+
+    unawaited(c.switchWorkspace('/b'));
+    await settleUi(tester);
+    await tester.tap(find.text('仍要打开'));
+    await settleUi(tester); // occupyProceed 全链(真 socket)
+
+    expect(find.text('仍要打开'), findsNothing); // 层已关
+    expect(c.settings.cwd, '/b');
+    expect(c.sessionId, 'sB');
+  });
+
+  testWidgets('占用卡 UI:「取消」→ 不切,清卡', (tester) async {
+    final server = await stubUiServer(tester, workspaces: occupied);
+    await seedUi(server);
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settleUi(tester);
+    final c = chatOf(tester);
+
+    unawaited(c.switchWorkspace('/b'));
+    await settleUi(tester);
+    await tester.tap(find.text('取消'));
+    await settleUi(tester);
+
+    expect(c.wsOccupied, isNull); // 清卡
+    expect(c.settings.cwd, '/a'); // 原地不动
+    expect(c.sessionId, isNull);
+  });
+
+  testWidgets('占用卡 UI:「开隔离 worktree 并切过去」→ POST create 命中并切到 wt.path', (
+    tester,
+  ) async {
+    final server = await stubUiServer(tester, workspaces: occupied);
+    server.routes['POST /api/worktrees/create'] = (req, body) async =>
+        FakeServer.json(req, {
+          'name': 'pibuddy-x',
+          'path': '/b/.wt/pibuddy-x',
+          'branch': 'pibuddy/x',
+          'top': '/b',
+          'rel': '.wt/pibuddy-x',
+        });
+    await seedUi(server);
+    await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
+    await settleUi(tester);
+    final c = chatOf(tester);
+
+    unawaited(c.switchWorkspace('/b'));
+    await settleUi(tester);
+    await tester.tap(find.text('开隔离 worktree 并切过去'));
+    await settleUi(tester); // create + 切换全链(真 socket)
+
+    expect(server.bodiesFor('/api/worktrees/create'), [
+      containsPair('repo', '/b'),
+    ]);
+    expect(c.settings.cwd, '/b/.wt/pibuddy-x'); // 新 wt 无会话,不会二次弹
+    expect(c.wsOccupied, isNull);
   });
 }

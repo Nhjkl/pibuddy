@@ -244,6 +244,15 @@
       "top": "string"
     }
   },
+  "POST /api/worktrees/merge": {
+    "status": 200,
+    "shape": {
+      "branch": "string",
+      "detail": "string",
+      "merged": "boolean",
+      "upToDate": "boolean"
+    }
+  },
   "POST /api/worktrees/remove": {
     "status": 200,
     "shape": {

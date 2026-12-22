@@ -176,10 +176,12 @@ const PROBES = [
   // 探测用 pinned:false 摘除不存在的目录 → 无副作用地拿到同一响应形状
   { name: 'POST /api/workspaces/pin (pinned:false → 200)', method: 'POST', path: '/api/workspaces/pin', body: { cwd: '/tmp/__contract_probe_nope__', pinned: false } },
   { name: 'POST /api/workspaces/hide (hidden:false → 200)', method: 'POST', path: '/api/workspaces/hide', body: { cwd: '/tmp/__contract_probe_nope__', hidden: false } },
-  // worktree 三连:repo 指向 test 体内现建的临时 git repo(模块级无法预知路径,测试里回填);
-  // POST create 真建一个 worktree、remove 探针再删掉,全程不碰真实仓库
+  // worktree 四连:repo 指向 test 体内现建的临时 git repo(模块级无法预知路径,测试里回填);
+  // POST create 真建一个 worktree、merge 探针合并回主检出(新 wt 无新提交 → Already up to date)、
+  // remove 探针再删掉,全程不碰真实仓库
   { name: 'GET /api/worktrees', method: 'GET', path: '' },
   { name: 'POST /api/worktrees', method: 'POST', path: '/api/worktrees', body: {} },
+  { name: 'POST /api/worktrees/merge', method: 'POST', path: '/api/worktrees/merge', body: {} },
   { name: 'POST /api/worktrees/remove', method: 'POST', path: '/api/worktrees/remove', body: {} },
   { name: 'POST /api/upload', method: 'POST', path: '/api/upload?name=contract-probe.txt', raw: 'pibuddy contract probe' },
   { name: 'GET /api/file (白名单外 → 404)', method: 'GET', path: '/api/file?path=/etc/hostname' },
@@ -223,13 +225,15 @@ test('contract: 接口响应形状与快照一致(默认对自起临时实例校
     execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--allow-empty', '-m', 'init'], { cwd: wtRepo });
     PROBES.find((p) => p.name === 'GET /api/worktrees').path = `/api/worktrees?repo=${encodeURIComponent(wtRepo)}`;
     PROBES.find((p) => p.name === 'POST /api/worktrees').body = { repo: wtRepo };
+    const wtMergeProbe = PROBES.find((p) => p.name === 'POST /api/worktrees/merge');
     const wtRemoveProbe = PROBES.find((p) => p.name === 'POST /api/worktrees/remove');
 
     const results = {}; // 全量结果(json 只供清理用,不进快照/比对)
     for (const p of PROBES) {
       results[p.name] = await probe(p);
-      // remove 探针的 name 取自 create 响应(创建名带随机后缀,静态列表写不了)
+      // merge/remove 探针的 name 取自 create 响应(创建名带随机后缀,静态列表写不了)
       if (p.name === 'POST /api/worktrees' && typeof results[p.name].json?.name === 'string') {
+        wtMergeProbe.body = { repo: wtRepo, name: results[p.name].json.name };
         wtRemoveProbe.body = { repo: wtRepo, name: results[p.name].json.name };
       }
     }

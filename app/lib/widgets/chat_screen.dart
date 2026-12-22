@@ -16,6 +16,7 @@ import '../widget_sync.dart';
 import 'bubbles.dart';
 import 'history_skeleton.dart';
 import 'input_bar.dart';
+import 'occupied_card.dart';
 import 'run_anchor.dart';
 import 'workspace_tree_sheet.dart';
 import 'settings_screen.dart';
@@ -41,6 +42,7 @@ class _ChatScreenState extends State<ChatScreen>
   String? _lastSid; // 上次会话 id:切会话时重置贴底(stick 被历史浏览置 false 后,旧偏移会落在半空)
   String _lastSig = ''; // 结构签名:离散状态变化才整页重建,流式增量只驱动各自的监听者
   bool _dragging = false;
+  bool _occupiedShown = false; // 占用卡置位期间只弹一次:遮罩关掉不重弹,清卡后重置
   bool _chaseJumping =
       false; // 追逐自己的 jumpTo 期间抑制 stick 重算(旧估算 max 会误判) // 用户手指拖动中:期间暂停一切程序化贴底
   Ticker? _chase; // 置底逐帧追逐:目标每帧重读并夹住,永不越过真实内容
@@ -67,8 +69,21 @@ class _ChatScreenState extends State<ChatScreen>
     if (mounted && c.needsSetup) _openSettings();
   }
 
+  /// 占用卡:switchWorkspace 哨兵置位 wsOccupied 时由控制器直弹(不挂工作区树,
+  /// cwd_picker 等所有切换入口都覆盖);置位期间只弹一次,清卡后重置
+  void _maybeOccupiedSheet() {
+    if (c.wsOccupied != null) {
+      if (_occupiedShown) return;
+      _occupiedShown = true;
+      unawaited(showOccupiedSheet(context, c));
+    } else {
+      _occupiedShown = false;
+    }
+  }
+
   void _onData() {
     if (!mounted) return;
+    _maybeOccupiedSheet();
     // 切会话(含恢复/新建):无论之前滚到哪,都从底部开始看
     if (c.sessionId != _lastSid) {
       _lastSid = c.sessionId;
