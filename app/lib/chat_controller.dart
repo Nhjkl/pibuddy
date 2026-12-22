@@ -174,6 +174,13 @@ class ChatController extends ChangeNotifier {
   /// 进工作区时优先跟过去,而不是落回客户端上次打开的旧记录
   static const int kActiveSessionMs = 60 * 1000;
 
+  // ---- 工作区占用哨兵 ----
+  /// persist:true 切到「有会话正在跑」的目录时挂起(switchWorkspace 只置卡不切):
+  /// UI 渲染占用卡「<name> 里已有 N 个会话在干活」;null = 无卡。
+  /// 检查与切换体在 ChatCommands;三动作入口留类本体(与 pickModel 同款,
+  /// 弹层直调的入口不进 extension)
+  WorkspaceInfo? wsOccupied;
+
   Future<void> _persistChain = Future.value(); // 持久化串行链,防并发写互相覆盖
 
   ChatController() {
@@ -614,6 +621,42 @@ class ChatController extends ChangeNotifier {
     } catch (e) {
       commandError('切换失败: $e'); // 失败保持原档位,只报错不打断任务
     }
+  }
+
+  // ---- 工作区占用哨兵 ----
+
+  /// 占用卡「仍要打开」:清卡后照常切(persist 落档案,不再回头查占用)
+  Future<void> occupyProceed() async {
+    final card = wsOccupied;
+    if (card == null) return;
+    wsOccupied = null;
+    _notify();
+    await _doSwitch(card.cwd);
+  }
+
+  /// 占用卡「开隔离 worktree 并切过去」:POST /api/worktrees/create {repo} 后
+  /// 切返回的 wt.path(新 wt 无会话,经 switchWorkspace 不会二次弹);
+  /// repo 为 null 的占用卡没有此动作,视同取消;失败报错留在原工作区
+  Future<void> occupyToWorktree() async {
+    final card = wsOccupied;
+    if (card == null) return;
+    wsOccupied = null;
+    _notify();
+    final repo = card.repo;
+    if (repo == null || api == null) return;
+    try {
+      final r = await api!.post('/api/worktrees/create', {'repo': repo});
+      await switchWorkspace((r['path'] ?? '') as String);
+    } catch (e) {
+      commandError('开隔离 worktree 失败: $e'); // 只报错不打断:留在当前工作区
+    }
+  }
+
+  /// 占用卡「取消」:清卡,留在当前工作区
+  void occupyCancel() {
+    if (wsOccupied == null) return;
+    wsOccupied = null;
+    _notify();
   }
 
   // ---- usage helpers ----
