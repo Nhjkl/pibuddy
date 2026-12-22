@@ -113,9 +113,7 @@ void main() {
     await tester.tapAt(const Offset(10, 10)); // 点遮罩关菜单
   }
 
-  testWidgets('长按 worktree 行出菜单:含「合并回主检出」,不再直接移除;普通工作区行没有', (
-    tester,
-  ) async {
+  testWidgets('长按 worktree 行出菜单:含「合并回主检出」,不再直接移除;普通工作区行没有', (tester) async {
     final s = await startFakeServer(tester);
     setupRoutes(s);
     await pump(tester, s);
@@ -126,7 +124,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('合并回主检出'), findsOneWidget);
     expect(find.text('移除 worktree'), findsOneWidget);
-    expect(s.hitsOf('POST', '/api/worktrees/remove'), 0, reason: '长按先出菜单,不再直接移除');
+    expect(
+      s.hitsOf('POST', '/api/worktrees/remove'),
+      0,
+      reason: '长按先出菜单,不再直接移除',
+    );
     await closeMenu(tester);
     await tester.pumpAndSettle();
 
@@ -138,7 +140,9 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('确认层:显示 branch → repo 与预检提示;确认后才 POST {repo, name}', (tester) async {
+  testWidgets('确认层:显示 branch → repo 与预检提示;确认后才 POST {repo, name}', (
+    tester,
+  ) async {
     final s = await startFakeServer(tester);
     setupRoutes(s);
     await pump(tester, s);
@@ -148,7 +152,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('合并回主检出'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('→'), findsOneWidget, reason: '确认层显示 branch → repo');
+    expect(
+      find.textContaining('→'),
+      findsOneWidget,
+      reason: '确认层显示 branch → repo',
+    );
     expect(find.textContaining('预检'), findsOneWidget, reason: '确认层提示预检规则');
     expect(s.hitsOf('POST', '/api/worktrees/merge'), 0, reason: '未确认不发请求');
 
@@ -191,10 +199,12 @@ void main() {
   testWidgets('200 成功:强刷 worktree 列表,toast 提示分支保留,行仍在', (tester) async {
     final s = await startFakeServer(tester);
     setupRoutes(s);
-    s.routes['POST /api/worktrees/merge'] = (req, body) async => FakeServer.json(
-      req,
-      {'merged': true, 'branch': 'pibuddy/fix-login', 'detail': 'Fast-forward'},
-    );
+    s.routes['POST /api/worktrees/merge'] = (req, body) async =>
+        FakeServer.json(req, {
+          'merged': true,
+          'branch': 'pibuddy/fix-login',
+          'detail': 'Fast-forward',
+        });
     await pump(tester, s);
     await expandRepo(tester);
     expect(s.hitsOf('GET', '/api/worktrees'), 1); // 展开拉过一次

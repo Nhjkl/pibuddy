@@ -220,7 +220,8 @@ extension _TreeActions on _TreeSheetState {
     final ok = await confirmDialog(
       context,
       title: '合并回主检出',
-      content: '「${wt.branch}」→ ${shortHome(repoTop, store.home)}\n'
+      content:
+          '「${wt.branch}」→ ${shortHome(repoTop, store.home)}\n'
           '合并前预检:两边都无未提交改动、目录无会话在干活;有冲突会自动回滚并提示。',
       action: '合并',
       destructive: false,
@@ -238,9 +239,7 @@ extension _TreeActions on _TreeSheetState {
       if (mounted) {
         toast(
           context,
-          r['upToDate'] == true
-              ? '本就同步,无需合并(分支保留)'
-              : '已合并(分支 ${wt.branch} 保留)',
+          r['upToDate'] == true ? '本就同步,无需合并(分支保留)' : '已合并(分支 ${wt.branch} 保留)',
           small: true,
         );
       }

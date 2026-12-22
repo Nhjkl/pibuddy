@@ -123,9 +123,7 @@ void main() {
     await c.switchWorkspace('/b');
     await c.occupyToWorktree();
 
-    expect(server.bodiesFor('/api/worktrees'), [
-      containsPair('repo', '/b'),
-    ]);
+    expect(server.bodiesFor('/api/worktrees'), [containsPair('repo', '/b')]);
     expect(c.wsOccupied, isNull);
     expect(c.settings.cwd, '/b/.wt/pibuddy-x'); // 新 wt 无会话,不会二次弹
   });
@@ -225,7 +223,9 @@ void main() {
     server.msgFailUntilEventsHits = -1;
     server.routes['GET /api/sessions'] = (req, _) async {
       final cwd = req.uri.queryParameters['cwd'] ?? '';
-      await FakeServer.json(req, {'sessions': cwd == '/b' ? [rowU] : []});
+      await FakeServer.json(req, {
+        'sessions': cwd == '/b' ? [rowU] : [],
+      });
     };
     server.routes['GET /api/workspaces'] = (req, _) async =>
         FakeServer.json(req, {'workspaces': workspaces, 'home': '/home/u'});
@@ -329,9 +329,7 @@ void main() {
     await tester.tap(find.text('开隔离 worktree 并切过去'));
     await settleUi(tester); // create + 切换全链(真 socket)
 
-    expect(server.bodiesFor('/api/worktrees'), [
-      containsPair('repo', '/b'),
-    ]);
+    expect(server.bodiesFor('/api/worktrees'), [containsPair('repo', '/b')]);
     expect(c.settings.cwd, '/b/.wt/pibuddy-x'); // 新 wt 无会话,不会二次弹
     expect(c.wsOccupied, isNull);
   });

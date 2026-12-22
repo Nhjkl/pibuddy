@@ -196,33 +196,34 @@ void main() {
     expect(find.text('pibuddy/fix-login'), findsNothing); // 行已摘
   });
 
-  testWidgets('dirty worktree 移除:菜单点「移除 worktree」先出确认框,确认后带 force;行上画 dirty 圆点', (
-    tester,
-  ) async {
-    final s = await startFakeServer(tester);
-    setupRoutes(s, dirty: true);
-    await pump(tester, s);
-    await expandRepo(tester);
-    expect(find.byIcon(Icons.circle), findsOneWidget); // dirty 圆点
+  testWidgets(
+    'dirty worktree 移除:菜单点「移除 worktree」先出确认框,确认后带 force;行上画 dirty 圆点',
+    (tester) async {
+      final s = await startFakeServer(tester);
+      setupRoutes(s, dirty: true);
+      await pump(tester, s);
+      await expandRepo(tester);
+      expect(find.byIcon(Icons.circle), findsOneWidget); // dirty 圆点
 
-    await tester.longPress(find.text('pibuddy/fix-login'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('移除 worktree'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('未提交改动'), findsOneWidget); // 确认框先出
-    expect(s.hitsOf('POST', '/api/worktrees/remove'), 0, reason: '未确认不发请求');
+      await tester.longPress(find.text('pibuddy/fix-login'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('移除 worktree'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('未提交改动'), findsOneWidget); // 确认框先出
+      expect(s.hitsOf('POST', '/api/worktrees/remove'), 0, reason: '未确认不发请求');
 
-    await tester.tap(find.text('移除')); // 确认键(action 文案)
-    await settleConfirm(tester);
-    await settleAsync(tester);
-    expect(s.hitsOf('POST', '/api/worktrees/remove'), 1);
-    expect(s.bodiesFor('/api/worktrees/remove').single, {
-      'repo': repoTop,
-      'name': 'fix-login',
-      'force': true,
-    });
-    expect(find.text('pibuddy/fix-login'), findsNothing);
-  });
+      await tester.tap(find.text('移除')); // 确认键(action 文案)
+      await settleConfirm(tester);
+      await settleAsync(tester);
+      expect(s.hitsOf('POST', '/api/worktrees/remove'), 1);
+      expect(s.bodiesFor('/api/worktrees/remove').single, {
+        'repo': repoTop,
+        'name': 'fix-login',
+        'force': true,
+      });
+      expect(find.text('pibuddy/fix-login'), findsNothing);
+    },
+  );
 
   testWidgets('已有缓存 worktrees 时重拉失败:照常渲染缓存行,不顶成错误行', (tester) async {
     final s = await startFakeServer(tester);
