@@ -227,12 +227,18 @@ test("remove: clean 成功/dirty 拒绝/force 放行", async (t) => {
   sealedAgent(t);
   const { top } = await initRepo(t);
 
-  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  let invalidated = 0;
+  const wt = createWorktrees({
+    getLive: () => new Map(),
+    occupied: () => false,
+    invalidateWs: () => invalidated++, // 计数桩:remove 落盘成功才作废工作区派生缓存
+  });
 
   // ① clean 移除成功,目录消失
   const a = await wt.create({ repo: top, name: "clean-one" });
   assert.deepEqual(await wt.remove(top, a.name), { ok: true });
   assert.ok(!fs.existsSync(a.path));
+  assert.equal(invalidated, 1, "remove 成功后 invalidateWs 恰被调一次");
 
   // ② dirty 拒绝(409),目录仍在
   const b = await wt.create({ repo: top, name: "dirty-one" });
@@ -245,6 +251,7 @@ test("remove: clean 成功/dirty 拒绝/force 放行", async (t) => {
   );
   assert.equal(res.code, 409);
   assert.ok(fs.existsSync(b.path));
+  assert.equal(invalidated, 1, "dirty 拒绝不作废");
 
   // ③ force 放行:目录消失,分支一律保留
   res = mockRes();
@@ -255,6 +262,8 @@ test("remove: clean 成功/dirty 拒绝/force 放行", async (t) => {
   );
   assert.equal(res.code, 200);
   assert.ok(!fs.existsSync(b.path));
+  assert.equal(invalidated, 2, "force 放行同样作废");
+  assert.ok(!fs.existsSync(wtRootOf(top)), "末树移除后空的 -wt 根目录不落盘");
   const heads = await git(top, "branch", "--list", b.branch);
   assert.ok(heads.trim().length > 0, "分支应保留");
 });

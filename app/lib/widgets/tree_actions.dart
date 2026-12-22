@@ -376,6 +376,14 @@ extension _TreeActions on _TreeSheetState {
             .toList();
         store.notify();
       }
+      // 乐观摘工作区行:只摘 cwd 精确等于 wt.path 的行;树内子路径的派生行不动,
+      // 由服务端 remove 落盘后的派生缓存失效负责,下次拉取自消。失败不回滚,
+      // 与上方摘 worktrees 行的乐观粒度一致(弹层重开即重拉)
+      store.items = store.items.where((x) => x.cwd != wt.path).toList();
+      store.expandedWt.remove(wt.path);
+      store.sessions.remove(wt.path);
+      store.rerank();
+      store.notify();
       if (mounted) toast(context, '已移除「${wt.name}」', small: true);
     } on ApiException catch (e) {
       if (mounted) toast(context, _srvErrMsg(e), error: true, small: true);

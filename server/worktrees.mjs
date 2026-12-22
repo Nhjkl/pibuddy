@@ -202,6 +202,10 @@ export function createWorktrees({
   // async () => Map<cwd,{count,running}>:worktree 会话计数,与工作区派生同源(装配方注入);
   // 缺省 null(独立装配/测试未注入)→ list 条目计数一律 0
   sessionStats = null,
+  // () => void(可 async):remove/rename 落盘成功后作废工作区派生缓存(装配方注入
+  // wsStore.invalidate),否则 30s TTL 内已删/已改名路径的派生行残影;
+  // 缺省 null(独立装配/测试未注入)→ 不作废
+  invalidateWs = null,
 } = {}) {
   const reflinkOk = new Map(); // wtRoot → boolean(一个根只探一次)
   let tplJob = null; // 最近一次后台模板构建 promise(仅供测试 await;生产无人等)
@@ -418,10 +422,17 @@ export function createWorktrees({
       if (remaining.length === 0) {
         await fs.promises.rm(templateDirOf(root), { recursive: true, force: true }).catch(() => {});
         await git(top, "worktree", "prune").catch(() => {}); // 清掉模板登记
+        // 空根不落盘:末树清完模板后 <top>-wt/ 已空就顺势摘掉;rmdir 只吃空目录,
+        // 根里还剩别的树/没清干净的文件(ENOTEMPTY)或已缺失(ENOENT)都吞掉不强删
+        try {
+          fs.rmdirSync(root);
+        } catch {}
       }
     } catch (e) {
       console.warn("worktree 模板清扫失败(忽略):", e?.message ?? e);
     }
+    // 派生缓存作废:目录已删,30s TTL 内的派生行不能挂着
+    invalidateWs?.();
     // 分支 pibuddy/<name> 一律保留:提交是劳动成果,由用户自行 git branch -d
     return { ok: true };
   }
@@ -600,6 +611,8 @@ export function createWorktrees({
     } catch (e) {
       console.warn("worktree 重命名信任迁移失败(忽略):", e?.message ?? e);
     }
+    // 派生缓存作废:旧路径的工作区派生行随改名失效(30s TTL 内不残影)
+    invalidateWs?.();
     return { renamed: true, name: target, branch: newBranch };
   }
 

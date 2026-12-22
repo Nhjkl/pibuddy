@@ -43,10 +43,12 @@ const hooks = {
 };
 // git worktree 工作区(建/列/删/合):闭包晚绑定,core 声明在后、请求期才求值;
 // occupiedSession 与 workspaces 派生 running 同口径(在跑 prompt 的活会话),realpath 归一后判 cwd 包含;
-// sessionStats 同样晚绑定(wsStore 在下方才赋值),取工作区派生的会话计数供 list 折叠组显示
+// sessionStats/invalidateWs 同样晚绑定(wsStore 在下方才赋值):前者取工作区派生的会话计数供
+// list 折叠组显示,后者在 remove/rename 落盘后作废工作区派生缓存
 const worktrees = createWorktrees({
   getLive: () => core.live,
   sessionStats: () => wsStore.stats(),
+  invalidateWs: () => wsStore.invalidate(),
   occupied: (p) => core.subagents.isPathBusy(p),
   occupiedSession: async (cwd) => {
     let base;

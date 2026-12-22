@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pibuddy_app/util.dart';
 import 'package:pibuddy_app/widgets/workspace_tree_sheet.dart';
+import 'package:pibuddy_app/workspace_tree_store.dart';
 
 import 'support/fake_server.dart';
 
@@ -203,6 +204,36 @@ void main() {
     });
     expect(find.text('fix-login'), findsNothing); // 行已摘
   });
+
+  testWidgets(
+    '移除成功后乐观摘工作区行:items 里 cwd==wt.path 的行消失,expandedWt/sessions 一并清',
+    (tester) async {
+      final s = await startFakeServer(tester);
+      // 树目录派生的工作区行(cwd==wt.path)在场:移除成功后要被乐观摘掉
+      setupRoutes(s, extraWs: [ws(wtPath)]);
+      await pump(tester, s);
+      await expandRepo(tester);
+      // 观察者 store:与弹层 store 共享静态 TreeCache(同 serverUrl),直接断言缓存状态
+      final observer = WorkspaceTreeStore(ctrlFor(s));
+      expect(observer.items.any((w) => w.cwd == wtPath), isTrue);
+
+      await tester.tap(
+        find.text('fix-login'),
+      ); // 展开折叠组,让 expandedWt/sessions 落上 wt.path
+      await settleAsync(tester);
+      expect(observer.expandedWt.contains(wtPath), isTrue);
+
+      await tester.longPress(find.text('fix-login'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('移除 worktree'));
+      await settleAsync(tester);
+      expect(s.hitsOf('POST', '/api/worktrees/remove'), 1);
+      expect(observer.items.any((w) => w.cwd == wtPath), isFalse);
+      expect(observer.expandedWt.contains(wtPath), isFalse);
+      expect(observer.sessions.containsKey(wtPath), isFalse);
+      expect(find.text('fix-login'), findsNothing);
+    },
+  );
 
   testWidgets(
     'dirty worktree 移除:菜单点「移除 worktree」先出确认框,确认后带 force;行上画 dirty 圆点',
