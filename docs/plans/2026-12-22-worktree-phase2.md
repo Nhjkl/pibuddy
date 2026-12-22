@@ -72,7 +72,7 @@
 - Test: Create `app/test/workspace_sentinel_test.dart`
 
 **Interfaces:**
-- Consumes: GET /api/workspaces → `WorkspaceInfo{cwd,name,running:int,repo:String?}`(`models_session.dart:140`);POST /api/worktrees/create {repo}(阶段一已有,弹层「开隔离 worktree」动作复用其返回 `{path}` 后切 `switchWorkspace(wtPath)`)。
+- Consumes: GET /api/workspaces → `WorkspaceInfo{cwd,name,running:int,repo:String?}`(`models_session.dart:140`);POST /api/worktrees {repo}(阶段一已有,真实路由无 /create 后缀;弹层「开隔离 worktree」动作复用其返回 `{path}` 后切 `switchWorkspace(wtPath)`;FakeServer 路由键必须与服务端真实路由表一致,防自说自话)。
 - Produces: `switchWorkspace` 行为契约——`persist:true` 且目标 cwd `running>0` 时先弹占用卡(文案「<name> 里已有 N 个会话在干活」,动作:开隔离 worktree 并切过去/仍要打开/取消);`persist:false` 永不弹;`running==0` 直接切。
 
 - [ ] **Step 1: 写失败测试**:①目标 cwd 造一条 running>0 的工作区(fake server 返回),切过去断言弹层出现且默认不切换;②「仍要打开」后切换完成(openSession 发出);③「开隔离 worktree」断言 create 请求命中且最终切到返回的 wt.path;④目标 cwd `running==0` 时无弹层直接切;⑤`persist:false`(模拟启动恢复路径)无弹层;⑥目标 cwd 带尾随 `/` 仍命中弹层(Review Focus 1);⑦目标为 worktree 路径(派生列表里 cwd=wt path)同样弹(Review Focus 4)。

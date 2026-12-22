@@ -33,7 +33,7 @@
 - 触发: `switchWorkspace(cwd)` 且 `persist:true`(用户主动:树点击/选择器;`chat_commands.dart:204` 启动恢复传 persist:false 不查)。
 - 检查: GET /api/workspaces → 找 cwd(trim 归一)相等的 `WorkspaceInfo`,`running > 0` 即占用。
 - 占位弹层: 「<name> 里已有 N 个会话在干活」 + 动作:
-  - **开隔离 worktree 并切过去**(仅 `item.repo != null` 时出现): POST /api/worktrees/create {repo} → switchWorkspace(wt.path)。新 wt 无会话,不会二次弹。
+  - **开隔离 worktree 并切过去**(仅 `item.repo != null` 时出现): POST /api/worktrees {repo}(阶段一真实路由,勿写 /create)→ switchWorkspace(wt.path)。新 wt 无会话,不会二次弹。
   - **仍要打开**: 照常切换。
   - **取消**: 中止。
 - 实现落点: `chat_commands.dart` 的 ChatCommands(`switchWorkspace` 在 extension;若弹层需要类本体入口,helper 放类本体、extension 调用,参考 pickModel 模式)。
