@@ -302,3 +302,152 @@ test("remove: name 路径穿越 404,外部目录原封不动", async (t) => {
   assert.equal(res.code, 404);
   assert.ok(fs.existsSync(path.join(escapeDir, "keep.txt")));
 });
+
+// ---------- merge: POST /api/worktrees/merge {repo, name} ----------
+
+const callMerge = async (wt, body) => {
+  const res = mockRes();
+  await wt.handle(mockReq(body, "POST"), res, new URL("http://x/api/worktrees/merge"));
+  return res;
+};
+
+const commitFile = async (cwd, file, content, msg) => {
+  fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+  fs.writeFileSync(path.join(cwd, file), content);
+  await git(cwd, "add", "-A");
+  await git(cwd, "commit", "-m", msg);
+};
+
+test("merge: fast-forward 成功 200+branch,主检出收到 wt 提交", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "ff-one" });
+  await commitFile(r.path, "feat.txt", "from wt\n", "wt commit");
+
+  const res = await callMerge(wt, { repo: top, name: r.name });
+  assert.equal(res.code, 200);
+  const j = jget(res);
+  assert.equal(j.merged, true);
+  assert.equal(j.branch, r.branch);
+  assert.equal(j.upToDate, undefined);
+  assert.ok(typeof j.detail === "string" && j.detail.length > 0);
+  assert.equal(fs.readFileSync(path.join(top, "feat.txt"), "utf8"), "from wt\n");
+  assert.equal(
+    (await git(top, "rev-parse", "HEAD")).trim(),
+    (await git(top, "rev-parse", r.branch)).trim(),
+  );
+});
+
+test("merge: 已合并(无新提交)upToDate:true", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "up-to-date" });
+  await commitFile(r.path, "a.txt", "1\n", "wt commit");
+  assert.equal((await callMerge(wt, { repo: top, name: r.name })).code, 200);
+
+  const res = await callMerge(wt, { repo: top, name: r.name });
+  assert.equal(res.code, 200);
+  assert.equal(jget(res).merged, true);
+  assert.equal(jget(res).upToDate, true);
+});
+
+test("merge: 冲突 409 merge-conflict 带 files,abort 后两边回干净", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+  await commitFile(top, "shared.txt", "base\n", "base");
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "conf-one" });
+  await commitFile(r.path, "shared.txt", "from wt\n", "wt side");
+  await commitFile(top, "shared.txt", "from main\n", "main side");
+
+  const res = await callMerge(wt, { repo: top, name: r.name });
+  assert.equal(res.code, 409);
+  const j = jget(res);
+  assert.equal(j.error, "merge-conflict");
+  assert.deepEqual(j.files, ["shared.txt"]);
+  // abort 成功:主检出不剩 MERGE_HEAD,两边 porcelain 均空
+  await assert.rejects(() => git(top, "rev-parse", "-q", "--verify", "MERGE_HEAD"));
+  assert.equal((await git(top, "status", "--porcelain")).trim(), "");
+  assert.equal((await git(r.path, "status", "--porcelain")).trim(), "");
+});
+
+test("merge: wt 有未提交改动 409 worktree-dirty", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "wt-dirty" });
+  fs.writeFileSync(path.join(r.path, "wip.txt"), "wip\n");
+
+  const res = await callMerge(wt, { repo: top, name: r.name });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "worktree-dirty");
+});
+
+test("merge: 主检出有未提交改动 409 main-dirty", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "main-dirty" });
+  fs.writeFileSync(path.join(top, "wip.txt"), "wip\n");
+
+  const res = await callMerge(wt, { repo: top, name: r.name });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "main-dirty");
+});
+
+test("merge: 占用(wt 或主检出有活会话)409 occupied 带 cwds", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({
+    getLive: () => new Map(),
+    occupied: () => false,
+    occupiedSession: () => true,
+  });
+  const r = await wt.create({ repo: top, name: "occ-one" });
+  let res = await callMerge(wt, { repo: top, name: r.name });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "occupied");
+  assert.ok(Array.isArray(jget(res).cwds));
+
+  // live 表里 cwd 落在主检出的会话同样命中,cwds 报出该 cwd
+  const liveWt = createWorktrees({
+    getLive: () => new Map([["s1", { cwd: top }]]),
+    occupied: () => false,
+  });
+  res = await callMerge(liveWt, { repo: top, name: r.name });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "occupied");
+  assert.deepEqual(jget(res).cwds, [top]);
+});
+
+test("merge: 未知 name 与 ../ 穿越 404(先于占用检查),缺 name 400", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  // occupiedSession 恒真:穿越/未知都必须先 404,不能落到 409 occupied
+  const wt = createWorktrees({
+    getLive: () => new Map(),
+    occupied: () => false,
+    occupiedSession: () => true,
+  });
+  await wt.create({ repo: top, name: "known" });
+
+  let res = await callMerge(wt, { repo: top, name: "no-such-wt" });
+  assert.equal(res.code, 404);
+  assert.equal(jget(res).error, "not-found");
+
+  res = await callMerge(wt, { repo: top, name: "../escape" });
+  assert.equal(res.code, 404);
+  assert.equal(jget(res).error, "not-found");
+
+  res = await callMerge(wt, { repo: top });
+  assert.equal(res.code, 400);
+});

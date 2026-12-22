@@ -4,6 +4,8 @@
 // 分支 pibuddy/<name>,移除时分支一律保留;git 全部走 execFile,零 npm 依赖。
 // 占用检查优先于一切:worktree 内有活会话(getLive)或进行中 worker(occupied)时
 // remove 一律 409,force 只放宽 dirty 检查;信任只继承不放大:仅当源 top 已信才 trustProject。
+// merge 成果回主检出:预检(存在→wt clean→main clean→occupied)→ git merge,冲突
+// 先 merge --abort 回滚再报冲突清单;分支与 worktree 目录一律保留(清理走 remove)。
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -100,7 +102,11 @@ async function isOccupied(wtPath, getLive, occupied) {
   return false;
 }
 
-export function createWorktrees({ getLive = () => new Map(), occupied = () => false } = {}) {
+export function createWorktrees({
+  getLive = () => new Map(),
+  occupied = () => false,
+  occupiedSession = null, // cwd(含子路径)下有在跑 prompt 的活会话时为真;哨兵同源口径,由装配方注入
+} = {}) {
   // include 复制:普通文件才复制(软链跳过防指错目标,目录跳过防递归覆盖);
   // COPYFILE_EXCL:目标已存在则跳过
   async function copyIncludes(top, wtPath) {
@@ -216,6 +222,135 @@ export function createWorktrees({ getLive = () => new Map(), occupied = () => fa
     return { ok: true };
   }
 
+  // merge 预检的占用报单:收集 live 会话里 cwd 落在 dirs(含子路径)下的条目(realpath 归一),
+  // 只作 409 cwds 报单;是否算占用由 occupiedSession(懂入口形态/在跑与否)判定
+  async function liveCwdsUnder(dirs) {
+    const bases = [];
+    for (const d of dirs) {
+      const real = await fs.promises.realpath(d).catch(() => null);
+      if (real) bases.push(real);
+    }
+    const out = [];
+    const seen = new Set();
+    for (const e of getLive().values()) {
+      if (typeof e?.cwd !== "string" || !e.cwd) continue;
+      const real = await fs.promises.realpath(e.cwd).catch(() => null);
+      if (!real || seen.has(real)) continue;
+      if (bases.some((b) => real === b || real.startsWith(b + path.sep))) {
+        seen.add(real);
+        out.push(e.cwd);
+      }
+    }
+    return out;
+  }
+
+  // 把 worktree 分支合回主检出。预检顺序:包含性断言(先于占用,同 remove)→ 存在 →
+  // wt clean → main clean → occupied → merge;err.error 是机器码(客户端文案映射),
+  // message 留人读细节
+  async function merge({ repo, name } = {}) {
+    const top = await resolveTop(repo);
+    if (typeof name !== "string" || !name) {
+      const err = new Error("name required");
+      err.status = 400;
+      throw err;
+    }
+    const wtPath = wtPathOf(top, name);
+    // 包含性断言:name 被原样 join,可携带 ../ 逃出 -wt 根,语义同 remove,先于占用检查
+    const root = wtRootOf(top);
+    const r = path.resolve(wtPath);
+    if (r !== root && !r.startsWith(root + path.sep)) {
+      const err = new Error(`worktree not found: ${wtPath}`);
+      err.status = 404;
+      err.error = "not-found";
+      throw err;
+    }
+    // 分支取自 worktree 登记项:必须是登记在案的 pibuddy 自管 worktree,detached 无可合
+    const entry = parseWorktreeList(await git(top, "worktree", "list", "--porcelain")).find(
+      (w) => path.resolve(w.path) === r,
+    );
+    if (!fs.existsSync(wtPath) || !entry) {
+      const err = new Error(`worktree not found: ${wtPath}`);
+      err.status = 404;
+      err.error = "not-found";
+      throw err;
+    }
+    const branch = entry.branch;
+    if (!branch) {
+      const err = new Error(`worktree is detached, nothing to merge: ${wtPath}`);
+      err.status = 400;
+      throw err;
+    }
+    if (await isDirty(wtPath)) {
+      const err = new Error("worktree has uncommitted changes");
+      err.status = 409;
+      err.error = "worktree-dirty";
+      throw err;
+    }
+    if (await isDirty(top)) {
+      const err = new Error("main checkout has uncommitted changes");
+      err.status = 409;
+      err.error = "main-dirty";
+      throw err;
+    }
+    const cwds = await liveCwdsUnder([wtPath, top]);
+    if (
+      cwds.length > 0 ||
+      (typeof occupiedSession === "function" &&
+        ((await occupiedSession(wtPath)) || (await occupiedSession(top))))
+    ) {
+      const err = new Error(`occupied by live sessions: ${[...new Set([wtPath, top])].join(", ")}`);
+      err.status = 409;
+      err.error = "occupied";
+      err.cwds = cwds;
+      throw err;
+    }
+    let out;
+    try {
+      out = await git(top, "merge", branch);
+    } catch (e) {
+      const all = `${e.stdout || ""}\n${e.stderr || ""}`;
+      if (/^CONFLICT \(/m.test(all)) {
+        const files = [
+          ...new Set(
+            [...all.matchAll(/^CONFLICT \([^)]*\): Merge conflict in (.+)$/gm)].map((m) => m[1].trim()),
+          ),
+        ];
+        // 冲突回滚:先确认处于冲突态(MERGE_HEAD)再 abort,不误 reset 非冲突态;
+        // abort 失败仓库卡冲突态,交终端处理,不静默吞
+        const conflicted = await git(top, "rev-parse", "-q", "--verify", "MERGE_HEAD").then(
+          () => true,
+          () => false,
+        );
+        if (conflicted) {
+          try {
+            await git(top, "merge", "--abort");
+          } catch (ae) {
+            const err = new Error(`merge --abort failed: ${ae.stderr?.trim() || ae.message}`);
+            err.status = 409;
+            err.error = "abort-failed";
+            err.files = files;
+            throw err;
+          }
+        }
+        const err = new Error(`merge conflict in ${files.length} file(s)`);
+        err.status = 409;
+        err.error = "merge-conflict";
+        err.files = files;
+        throw err;
+      }
+      const err = new Error(`git merge failed: ${e.stderr?.trim() || e.message}`);
+      err.status = 500;
+      throw err;
+    }
+    const detail = out.trim();
+    return {
+      merged: true,
+      branch,
+      ...(/Already up[- ]to[- ]date/i.test(detail) ? { upToDate: true } : {}),
+      detail,
+    };
+  }
+
   async function handle(req, res, url) {
     if (url.pathname === "/api/worktrees" && req.method === "GET") {
       try {
@@ -234,6 +369,16 @@ export function createWorktrees({ getLive = () => new Map(), occupied = () => fa
       }
       return true;
     }
+    if (url.pathname === "/api/worktrees/merge" && req.method === "POST") {
+      const body = await readBody(req);
+      try {
+        send(res, 200, await merge(body));
+      } catch (e) {
+        // cwds/files 仅 occupied/merge-conflict 携带,undefined 字段 JSON 序列化时自然省略
+        send(res, e.status || 500, { error: e.error || e.message, cwds: e.cwds, files: e.files });
+      }
+      return true;
+    }
     if (url.pathname === "/api/worktrees/remove" && req.method === "POST") {
       const body = await readBody(req);
       try {
@@ -246,5 +391,5 @@ export function createWorktrees({ getLive = () => new Map(), occupied = () => fa
     return false;
   }
 
-  return { handle, create, list, remove };
+  return { handle, create, list, remove, merge };
 }

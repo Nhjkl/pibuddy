@@ -137,6 +137,7 @@ web 版(可选):`flutter build web`,把 `app/build/web` 交给任意静态服务
 | GET | `/api/worktrees?repo=<abs>` | 列出 pibuddy 自管 git worktree(repo 入参归一到 toplevel,只列 `<top>-wt/` 目录下条目,外部手工 worktree 不列出),返回 `{worktrees:[{name,path,branch,dirty}]}`;非 git repo 400 |
 | POST | `/api/worktrees` `{repo,name?}` | 新建独立 git worktree:目录 `<top>-wt/<name>/`,分支 `pibuddy/<name>`(name 缺省自动 `wt-<随机>`,CJK/符号 slug 成 `[a-z0-9-_]`);`.env*` 五件套存在才复制,信任只继承不放大;非 git 400、重名 409。返回 `{name,path,branch,top,rel}`(rel=入参相对 toplevel 路径,子目录镜像用) |
 | POST | `/api/worktrees/remove` `{repo,name,force?}` | 移除 worktree:占用检查优先于一切(worktree 内有活会话/进行中 worker 一律 409,`force:true` 不豁免),dirty 需 `force:true`;分支一律保留(成果由用户自行删)。返回 `{ok:true}` |
+| POST | `/api/worktrees/merge` `{repo,name}` | 把 worktree 分支 `pibuddy/<name>` 合回主检出:预检(存在→wt/主检出 clean→占用)→ `git merge`;冲突先 `merge --abort` 回滚再报清单。200 `{merged:true,branch,upToDate?,detail}`;404 `not-found`(未知/`../` 穿越 name,先于占用检查);409 `worktree-dirty`/`main-dirty`/`occupied`(带 `cwds`)/`merge-conflict`(带 `files`)/`abort-failed`(交终端处理)。分支与 worktree 目录一律保留 |
 
 </details>
 

@@ -5,6 +5,7 @@
  * API 表在 README.md,机制在 PROJECT_MEMORY.md。所有 /api/* 要 `Authorization: Bearer <token>`。
  */
 import http from "node:http";
+import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -40,8 +41,26 @@ const hooks = {
     }
   },
 };
-// git worktree 工作区(建/列/删):getLive/occupied 闭包晚绑定,core 声明在后、请求期才求值
-const worktrees = createWorktrees({ getLive: () => core.live, occupied: (p) => core.subagents.isPathBusy(p) });
+// git worktree 工作区(建/列/删/合):闭包晚绑定,core 声明在后、请求期才求值;
+// occupiedSession 与 workspaces 派生 running 同口径(在跑 prompt 的活会话),realpath 归一后判 cwd 包含
+const worktrees = createWorktrees({
+  getLive: () => core.live,
+  occupied: (p) => core.subagents.isPathBusy(p),
+  occupiedSession: async (cwd) => {
+    let base;
+    try {
+      base = await fs.promises.realpath(cwd);
+    } catch {
+      return false;
+    }
+    for (const e of core.live.values()) {
+      if (!e?.s?.isStreaming || typeof e?.cwd !== "string" || !e.cwd) continue;
+      const real = await fs.promises.realpath(e.cwd).catch(() => null);
+      if (real && (real === base || real.startsWith(base + path.sep))) return true;
+    }
+    return false;
+  },
+});
 const core = createSessionCore({ config, getModelRuntime: () => modelRuntime, hooks, subagents: createSubagentRuntime({ getModelRuntime: () => modelRuntime, worktrees }) });
 // /api/status 运行态快照(小组件轮询)与 /api/toolimg 工具图片:实现在 status.mjs
 const statusApi = createStatusApi({ live: core.live });
