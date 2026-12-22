@@ -7,7 +7,12 @@
 // merge 成果回主检出:预检(存在→wt clean→main clean→occupied)→ git merge,冲突
 // 先 merge --abort 回滚再报冲突清单;分支与 worktree 目录一律保留(清理走 remove)。
 // rename/自动定名:附着会话的工具绑定构造时 cwd,脚下目录不可移动 → 仅无占用无附着可改名;
-// 空名建树得 wt-tmp-<4hex>(待定名),子代理全跑完由 maybeAutoRename 按首个任务定名。
+// 空名建树得 wt-tmp-<4hex>(待定名),子代理全跑完由 maybeAutoRename 按首个任务定名;
+// rename 成功后信任随树迁移(旧路径已信才写新路径,只继承不放大)。
+// CoW 快路径:reflink 探测通过且 <top>-wt/.template(仓库 detached HEAD 的登记检出)与当前
+// HEAD 一致时,--no-checkout 建树后 reflink 复制模板内容秒开;任一步失败清场回退普通路径
+// (恒可用,无半态)。无 reflink(ext4/tmpfs):探测 false 整体禁用,不建模板零开销;
+// 最后一棵自管树移除时清扫模板,点目录永不进 list。
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -22,6 +27,10 @@ const TMP_PREFIX = "wt-tmp-";
 // include 复制表:创建后把源 top 里存在的新 worktree 也补一份(未跟踪也复制);
 // 阶段 1 固定默认表,配置化是阶段 2 的事
 const INCLUDE_FILES = [".env", ".env.local", ".env.development", ".env.production", ".env.test"];
+// CoW 模板目录:<root>/.template,仓库当前 HEAD 的 detached 检出(git worktree 登记);
+// 点目录身份使它天然被 list() 排除
+const TEMPLATE_NAME = ".template";
+const templateDirOf = (root) => path.join(root, TEMPLATE_NAME);
 
 export function slugify(s) {
   const slug = String(s ?? "")
@@ -42,9 +51,9 @@ export function taskSlug(s) {
   return m ? m[0] : null;
 }
 
-const git = (cwd, ...args) =>
+const run = (cmd, cwd, args) =>
   new Promise((resolve, reject) => {
-    execFile("git", args, { cwd }, (e, stdout, stderr) => {
+    execFile(cmd, args, { cwd }, (e, stdout, stderr) => {
       if (e) {
         e.stdout = String(stdout);
         e.stderr = String(stderr);
@@ -52,6 +61,62 @@ const git = (cwd, ...args) =>
       } else resolve(String(stdout));
     });
   });
+
+const git = (cwd, ...args) => run("git", cwd, args);
+
+// dir 的 HEAD sha;不可得(非 git/模板缺失损坏)→ null
+async function headSha(dir) {
+  try {
+    return (await git(dir, "rev-parse", "HEAD")).trim();
+  } catch {
+    return null;
+  }
+}
+
+// reflink 真探测:在 root 里写一对小文件跑 cp --reflink=always,内核/FS 任一环不支持
+// 都非零退出 → false。ext4/tmpfs 判 false 后 CoW 整体禁用(不建模板、不走快路径)
+async function realReflinkProbe(root) {
+  const src = path.join(root, ".reflink-probe-a");
+  const dst = path.join(root, ".reflink-probe-b");
+  try {
+    await fs.promises.mkdir(root, { recursive: true });
+    await fs.promises.writeFile(src, "pibuddy reflink probe");
+    await run("cp", root, ["--reflink=always", src, dst]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await fs.promises.rm(src, { force: true }).catch(() => {});
+    await fs.promises.rm(dst, { force: true }).catch(() => {});
+  }
+}
+
+// 构建/刷新模板到 sha(detached):缺失 → worktree add --detach;在场(过期/损坏)→
+// checkout --force,连 checkout 都失败(目录损坏)就清掉整树重建。任何错误 console.warn
+// 吞掉返回 null,绝不向上抛(fire-and-forget 契约:模板构建永不影响 create 返回)。
+// 导出供测试直接驱动,不必真 sleep 等后台
+export async function buildTemplate(top, root, sha) {
+  const tpl = templateDirOf(root);
+  try {
+    await fs.promises.mkdir(root, { recursive: true });
+    await git(top, "worktree", "prune").catch(() => {}); // 先清僵尸登记再动模板
+    if (fs.existsSync(tpl)) {
+      try {
+        await git(tpl, "checkout", "--force", sha);
+      } catch {
+        await fs.promises.rm(tpl, { recursive: true, force: true }).catch(() => {});
+        await git(top, "worktree", "prune").catch(() => {});
+        await git(top, "worktree", "add", "--detach", tpl, sha);
+      }
+    } else {
+      await git(top, "worktree", "add", "--detach", tpl, sha);
+    }
+    return tpl;
+  } catch (e) {
+    console.warn("worktree 模板构建失败(忽略):", e?.stderr?.trim() || e?.message || String(e));
+    return null;
+  }
+}
 
 // repo 入参归一:非绝对路径/非 git 工作树 → status 400;返回 toplevel 绝对路径
 async function resolveTop(repo) {
@@ -119,7 +184,10 @@ export function createWorktrees({
   getLive = () => new Map(),
   occupied = () => false,
   occupiedSession = null, // cwd(含子路径)下有在跑 prompt 的活会话时为真;哨兵同源口径,由装配方注入
+  reflinkProbe = realReflinkProbe, // 注入点:测试用假探测;默认真探测,结果按 root 缓存
 } = {}) {
+  const reflinkOk = new Map(); // wtRoot → boolean(一个根只探一次)
+  let tplJob = null; // 最近一次后台模板构建 promise(仅供测试 await;生产无人等)
   // include 复制:普通文件才复制(软链跳过防指错目标,目录跳过防递归覆盖);
   // COPYFILE_EXCL:目标已存在则跳过
   async function copyIncludes(top, wtPath) {
@@ -138,6 +206,36 @@ export function createWorktrees({
     }
   }
 
+  // CoW 快路径建树(前置:探测通过、模板 HEAD==当前 HEAD、分支无遗留占用):
+  // --no-checkout 建分支(不落文件)→ 存 .git 指针 → reflink 复制模板全部内容 →
+  // 还原 .git 指针(cp 会拿模板的覆盖)→ read-tree 从 HEAD 装 index(--no-checkout
+  // 不写 index;read-tree 只动 index 不动文件)→ update-index --refresh(内容比对回填
+  // stat,不改文件)→ copyIncludes(以主检出为准,防模板 env 陈旧)。任一步失败:
+  // rm -rf + prune + 删本路径刚建的分支,返回 false 交调用方走普通路径,绝无半态
+  async function fastPathCreate(top, wtPath, tpl, finalName) {
+    const branch = BRANCH_PREFIX + finalName;
+    let treeAdded = false;
+    try {
+      await git(top, "worktree", "add", "--no-checkout", "--no-track", "-b", branch, wtPath);
+      treeAdded = true;
+      const dotGitPath = path.join(wtPath, ".git");
+      const dotGit = await fs.promises.readFile(dotGitPath, "utf8");
+      await run("cp", top, ["-a", "--reflink=auto", tpl + path.sep + ".", wtPath + path.sep]);
+      await fs.promises.writeFile(dotGitPath, dotGit);
+      await git(wtPath, "read-tree", "HEAD");
+      await git(wtPath, "update-index", "--refresh");
+      await copyIncludes(top, wtPath);
+      return true;
+    } catch (e) {
+      console.warn("worktree CoW 快路径失败,回退普通路径:", e?.stderr?.trim() || e?.message || String(e));
+      await fs.promises.rm(wtPath, { recursive: true, force: true }).catch(() => {});
+      await git(top, "worktree", "prune").catch(() => {});
+      // 分支是本路径刚建的(前置断言过无遗留)才删,绝不误删 remove 保留的劳动成果
+      if (treeAdded) await git(top, "branch", "-D", branch).catch(() => {});
+      return false;
+    }
+  }
+
   async function create({ repo, name } = {}) {
     const top = await resolveTop(repo);
     const named = typeof name === "string" && !!name;
@@ -151,19 +249,44 @@ export function createWorktrees({
       err.status = 409;
       throw err;
     }
-    await fs.promises.mkdir(wtRootOf(top), { recursive: true });
-    try {
-      // --no-track:分支基于 toplevel HEAD,不跟随远程跟踪配置(Orca 教训)
-      await git(top, "worktree", "add", "--no-track", "-b", BRANCH_PREFIX + finalName, wtPath);
-    } catch (e) {
-      // 失败回滚:清半建目录,不留僵尸登记
-      await git(top, "worktree", "prune").catch(() => {});
-      await fs.promises.rm(wtPath, { recursive: true, force: true }).catch(() => {});
-      const err = new Error(`git worktree add failed: ${e.stderr?.trim() || e.message}`);
-      err.status = /already exists/i.test(e.stderr || "") ? 409 : 500;
-      throw err;
+    const root = wtRootOf(top);
+    await fs.promises.mkdir(root, { recursive: true });
+    // CoW 快路径门槛:探测通过 + 模板 HEAD 与当前一致 + 分支无遗留占用(pibuddy/ 分支被
+    // remove 保留过时,同名重建交给普通路径按现状报 409)。模板缺失/过期不挡建树:
+    // 本树普通路径,成功返回后后台补建,下次起快
+    const tpl = templateDirOf(root);
+    const cow = await cowEnabled(root);
+    const sha = cow ? await headSha(top) : null;
+    let fast = false;
+    if (sha) {
+      const branchFree = await git(
+        top,
+        "rev-parse",
+        "-q",
+        "--verify",
+        `refs/heads/${BRANCH_PREFIX}${finalName}`,
+      ).then(
+        () => false,
+        () => true,
+      );
+      if (branchFree && (await headSha(tpl)) === sha) {
+        fast = await fastPathCreate(top, wtPath, tpl, finalName);
+      }
     }
-    await copyIncludes(top, wtPath);
+    if (!fast) {
+      try {
+        // --no-track:分支基于 toplevel HEAD,不跟随远程跟踪配置(Orca 教训)
+        await git(top, "worktree", "add", "--no-track", "-b", BRANCH_PREFIX + finalName, wtPath);
+      } catch (e) {
+        // 失败回滚:清半建目录,不留僵尸登记
+        await git(top, "worktree", "prune").catch(() => {});
+        await fs.promises.rm(wtPath, { recursive: true, force: true }).catch(() => {});
+        const err = new Error(`git worktree add failed: ${e.stderr?.trim() || e.message}`);
+        err.status = /already exists/i.test(e.stderr || "") ? 409 : 500;
+        throw err;
+      }
+      await copyIncludes(top, wtPath);
+    }
     // 信任继承:仅当源 top 已信(或无需信)才信任新 worktree,绝不放大
     const agentDir = getAgentDir();
     if (isProjectTrusted(top, agentDir)) trustProject(wtPath, agentDir);
@@ -175,15 +298,29 @@ export function createWorktrees({
     } catch {
       rel = path.relative(top, path.resolve(repo));
     }
+    // 后台补建/刷新模板(fire-and-forget,仅探测通过时):模板缺失或 HEAD 落后就在
+    // 返回后补,绝不阻塞/影响本次返回;错误由 buildTemplate 内部吞掉
+    if (sha && (await headSha(tpl)) !== sha) {
+      tplJob = buildTemplate(top, root, sha);
+    }
     return { name: finalName, path: wtPath, branch: BRANCH_PREFIX + finalName, top, rel };
+  }
+
+  async function cowEnabled(root) {
+    if (!reflinkOk.has(root)) {
+      reflinkOk.set(root, await Promise.resolve(reflinkProbe(root)).catch(() => false));
+    }
+    return reflinkOk.get(root);
   }
 
   async function list(repo) {
     const top = await resolveTop(repo);
     const root = wtRootOf(top);
     const items = parseWorktreeList(await git(top, "worktree", "list", "--porcelain"))
-      // 只列 pibuddy 自管目录下的条目:外部手工 worktree 不列出也不管理
-      .filter((w) => w.path.startsWith(root + path.sep));
+      // 只列 pibuddy 自管目录下的条目:外部手工 worktree 不列出也不管理;
+      // 点目录(.template 模板等)不是用户树,永不进列表
+      .filter((w) => w.path.startsWith(root + path.sep))
+      .filter((w) => !path.basename(w.path).startsWith("."));
     for (const w of items) {
       w.name = path.basename(w.path);
       w.dirty = await isDirty(w.path);
@@ -233,6 +370,20 @@ export function createWorktrees({
     }
     await git(top, "worktree", "remove", ...(force ? ["--force"] : []), wtPath);
     await git(top, "worktree", "prune").catch(() => {});
+    // 最后一棵自管树(排除点目录)移除后清扫模板,省手机空间。先等在跑的后台模板构建,
+    // 防止清扫后又被补回来;探测关闭的根无模板,rm force 是空操作
+    try {
+      if (tplJob) await tplJob.catch(() => {});
+      const remaining = parseWorktreeList(await git(top, "worktree", "list", "--porcelain")).filter(
+        (w) => w.path.startsWith(root + path.sep) && !path.basename(w.path).startsWith("."),
+      );
+      if (remaining.length === 0) {
+        await fs.promises.rm(templateDirOf(root), { recursive: true, force: true }).catch(() => {});
+        await git(top, "worktree", "prune").catch(() => {}); // 清掉模板登记
+      }
+    } catch (e) {
+      console.warn("worktree 模板清扫失败(忽略):", e?.message ?? e);
+    }
     // 分支 pibuddy/<name> 一律保留:提交是劳动成果,由用户自行 git branch -d
     return { ok: true };
   }
@@ -378,6 +529,17 @@ export function createWorktrees({
       err.error = "exists";
       throw err;
     }
+    // 信任迁移:旧路径已信才写新路径(只继承不放大)。判定必须在 move 之前——
+    // move 后旧目录已不存在,资源检查落空会误判"默认可信",造成未信→信的放大;
+    // 同步 API,失败只 warn,不影响改名结果(手动 rename 与自动定名两条路都过这里)
+    let wasTrusted = false;
+    let agentDir = null;
+    try {
+      agentDir = getAgentDir();
+      wasTrusted = isProjectTrusted(oldPath, agentDir);
+    } catch (e) {
+      console.warn("worktree 重命名信任迁移判定失败(忽略):", e?.message ?? e);
+    }
     try {
       await git(top, "worktree", "move", oldPath, newPath);
     } catch (e) {
@@ -394,6 +556,11 @@ export function createWorktrees({
       err.status = 409;
       err.error = "exists";
       throw err;
+    }
+    try {
+      if (wasTrusted && agentDir) trustProject(newPath, agentDir);
+    } catch (e) {
+      console.warn("worktree 重命名信任迁移失败(忽略):", e?.message ?? e);
     }
     return { renamed: true, name: target, branch: newBranch };
   }
@@ -532,5 +699,5 @@ export function createWorktrees({
     return false;
   }
 
-  return { handle, create, list, remove, merge, rename, maybeAutoRename };
+  return { handle, create, list, remove, merge, rename, maybeAutoRename, _tplJob: () => tplJob };
 }

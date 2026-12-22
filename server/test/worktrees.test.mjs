@@ -668,3 +668,186 @@ test("maybeAutoRename: 形状不全/异常静默返 null 不抛", async (t) => {
   assert.equal(await wt.maybeAutoRename({ name: "wt-tmp-aa" }, "修复"), null); // 缺 top/path
   assert.equal(await wt.maybeAutoRename({ name: "wt-tmp-aa", path: "/no/such/dir", top: "/no/such" }, "修复"), null);
 });
+
+// ---------- CoW 快路径(W2):注入假 reflinkProbe,不依赖宿主 FS 是否支持 reflink ----------
+
+const probeOk = async () => true;
+const probeNo = async () => false;
+const tplOf = (top) => path.join(wtRootOf(top), ".template");
+
+test("cow: probe=false 整体禁用=无模板+普通路径,探测按根缓存", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+  await commitFile(top, ".gitignore", ".env\n", "gitignore"); // include 类文件保持未跟踪但不脏 status
+  fs.writeFileSync(path.join(top, ".env"), "SECRET=1\n");
+
+  let calls = 0;
+  const wt = createWorktrees({
+    getLive: () => new Map(),
+    occupied: () => false,
+    reflinkProbe: async () => {
+      calls++;
+      return false;
+    },
+  });
+  const a = await wt.create({ repo: top, name: "off-one" });
+  await wt.create({ repo: top, name: "off-two" });
+  assert.equal(calls, 1, "同一根只探一次(按根缓存)");
+  assert.ok(!fs.existsSync(tplOf(top)), "CoW 关闭不建模板");
+  // 普通路径产物完好:include 已复制、状态干净、分支正确
+  assert.equal(fs.readFileSync(path.join(a.path, ".env"), "utf8"), "SECRET=1\n");
+  assert.equal((await git(a.path, "status", "--porcelain")).trim(), "");
+  assert.ok((await git(top, "branch", "--list", a.branch)).trim().length > 0);
+});
+
+test("cow: 快路径成功=干净/分支对/includes/.git 完好,与普通路径等价;模板不进 list", async (t) => {
+  const agent = sealedAgent(t);
+  const { top } = await initRepo(t);
+  await commitFile(top, ".gitignore", ".env\n", "gitignore");
+  await commitFile(top, "src/app.txt", "v1\n", "tracked");
+  fs.writeFileSync(path.join(top, ".env"), "SECRET=1\n");
+  trustProject(top, agent);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false, reflinkProbe: probeOk });
+  // 第一棵:模板未建 → 普通路径 + 后台 fire-and-forget 补建(句柄 await,不真 sleep)
+  const slow = await wt.create({ repo: top, name: "slow-one" });
+  assert.equal((await git(slow.path, "status", "--porcelain")).trim(), "");
+  await wt._tplJob();
+  assert.ok(fs.existsSync(tplOf(top)), "后台已建模板");
+  assert.equal((await git(tplOf(top), "rev-parse", "HEAD")).trim(), (await git(top, "rev-parse", "HEAD")).trim());
+
+  // 第二棵:模板新鲜 → 快路径
+  const fast = await wt.create({ repo: top, name: "fast-one" });
+  assert.equal((await git(fast.path, "status", "--porcelain")).trim(), "", "快路径 git status 干净");
+  assert.equal(fs.readFileSync(path.join(fast.path, "src/app.txt"), "utf8"), "v1\n");
+  assert.equal(fs.readFileSync(path.join(fast.path, ".env"), "utf8"), "SECRET=1\n", "includes 以主检出为准");
+  assert.equal(fast.branch, "pibuddy/fast-one");
+  assert.ok((await git(top, "branch", "--list", "pibuddy/fast-one")).trim().length > 0);
+  assert.ok((await git(fast.path, "symbolic-ref", "HEAD")).trim().endsWith("pibuddy/fast-one"));
+  // .git 指针指向本树自己的 gitdir,未被模板的覆盖
+  const dotGit = fs.readFileSync(path.join(fast.path, ".git"), "utf8");
+  assert.equal(dotGit.trim(), `gitdir: ${path.join(top, ".git", "worktrees", "fast-one")}`);
+
+  // 与普通路径等价:另起 probe=false 实例建参照树,比对 HEAD/index/干净度/.git 形状
+  const plain = createWorktrees({ getLive: () => new Map(), occupied: () => false, reflinkProbe: probeNo });
+  const ref = await plain.create({ repo: top, name: "plain-one" });
+  assert.equal(await git(fast.path, "rev-parse", "HEAD"), await git(ref.path, "rev-parse", "HEAD"));
+  assert.deepEqual(
+    (await git(fast.path, "ls-files")).split("\n").sort(),
+    (await git(ref.path, "ls-files")).split("\n").sort(),
+  );
+  assert.equal((await git(ref.path, "status", "--porcelain")).trim(), "");
+  assert.equal(
+    fs.readFileSync(path.join(ref.path, ".git"), "utf8").trim(),
+    `gitdir: ${path.join(top, ".git", "worktrees", "plain-one")}`,
+  );
+
+  // 模板是登记在案的 worktree,但点目录不进 list():恰为两棵用户树
+  const raw = await git(top, "worktree", "list", "--porcelain");
+  assert.ok(raw.includes(tplOf(top)), "模板确在 git worktree list 中(排除有对象可排)");
+  const items = await wt.list(top);
+  assert.deepEqual(items.map((i) => i.name).sort(), ["fast-one", "plain-one", "slow-one"]);
+});
+
+test("cow: 快路径中途失败清场回退,无半态无僵尸登记", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+  await commitFile(top, "src/app.txt", "v1\n", "tracked");
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false, reflinkProbe: probeOk });
+  const seed = await wt.create({ repo: top, name: "seed" });
+  await wt._tplJob();
+  // seed 留在场(若 remove 会触发模板清扫);弄坏模板内一个 tracked 文件的读权限:
+  // headSha(tpl) 仍可读(门槛过),快路径 cp 中途失败
+  const broken = path.join(tplOf(top), "src", "app.txt");
+  fs.chmodSync(broken, 0o000);
+  let r;
+  try {
+    r = await wt.create({ repo: top, name: "fallback" });
+    await wt._tplJob();
+  } finally {
+    fs.chmodSync(broken, 0o644);
+  }
+  // 回退成功:树完好、干净、分支正确重建(快路径的临时分支已清)、.git 完好
+  assert.equal((await git(r.path, "status", "--porcelain")).trim(), "");
+  assert.equal(fs.readFileSync(path.join(r.path, "src/app.txt"), "utf8"), "v1\n");
+  assert.equal(r.branch, "pibuddy/fallback");
+  assert.equal(fs.readFileSync(path.join(r.path, ".git"), "utf8").trim(), `gitdir: ${path.join(top, ".git", "worktrees", "fallback")}`);
+  // 无僵尸:根下登记恰为 模板 + seed + fallback,无残留半建目录
+  const raw = await git(top, "worktree", "list", "--porcelain");
+  const underRoot = raw
+    .split("\n")
+    .filter((l) => l.startsWith("worktree "))
+    .map((l) => l.slice("worktree ".length))
+    .filter((p) => p.startsWith(wtRootOf(top) + path.sep));
+  assert.deepEqual(
+    underRoot.sort(),
+    [tplOf(top), path.join(wtRootOf(top), "seed"), path.join(wtRootOf(top), "fallback")].sort(),
+  );
+  assert.deepEqual((await wt.list(top)).map((i) => i.name).sort(), ["fallback", "seed"]);
+});
+
+test("cow: 最后一棵自管树移除清扫模板", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false, reflinkProbe: probeOk });
+  const r = await wt.create({ repo: top, name: "solo" });
+  await wt._tplJob();
+  assert.ok(fs.existsSync(tplOf(top)), "前置:模板已在");
+
+  await wt.remove(top, r.name);
+  assert.ok(!fs.existsSync(tplOf(top)), "模板已清扫");
+  const raw = await git(top, "worktree", "list", "--porcelain");
+  assert.ok(!raw.includes(".template"), "模板登记一并清掉");
+});
+
+test("cow: HEAD 前进→本树普通路径+后台刷新,再建走快路径拿到新内容", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+  await commitFile(top, "f.txt", "v1\n", "v1");
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false, reflinkProbe: probeOk });
+  const a = await wt.create({ repo: top, name: "adv-a" });
+  await wt._tplJob(); // 模板建在 v1
+  assert.equal(fs.readFileSync(path.join(tplOf(top), "f.txt"), "utf8"), "v1\n");
+
+  await commitFile(top, "f.txt", "v2\n", "v2"); // HEAD 前进
+  const b = await wt.create({ repo: top, name: "adv-b" }); // 模板过期 → 普通路径 + 后台刷新
+  assert.equal((await git(b.path, "status", "--porcelain")).trim(), "");
+  await wt._tplJob();
+  assert.equal((await git(tplOf(top), "rev-parse", "HEAD")).trim(), (await git(top, "rev-parse", "HEAD")).trim());
+  assert.equal(fs.readFileSync(path.join(tplOf(top), "f.txt"), "utf8"), "v2\n", "模板已刷新");
+
+  const c = await wt.create({ repo: top, name: "adv-c" }); // 模板新鲜 → 快路径
+  assert.equal(fs.readFileSync(path.join(c.path, "f.txt"), "utf8"), "v2\n", "快路径内容来自刷新后的模板");
+  assert.equal((await git(c.path, "status", "--porcelain")).trim(), "");
+});
+
+test("rename: 信任迁移=旧可信→新可信,旧未信不放大", async (t) => {
+  const agent = sealedAgent(t);
+  const { top } = await initRepo(t);
+  // repo 带 .pi/settings.json(需信任资源)→ 一切路径默认未信,只有显式写入才可信,
+  // 使「新路径可信」只能来自迁移而非默认判定
+  fs.mkdirSync(path.join(top, ".pi"), { recursive: true });
+  fs.writeFileSync(path.join(top, ".pi", "settings.json"), "{}\n");
+  await git(top, "add", "-A");
+  await git(top, "commit", "-m", "pi");
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+
+  // 旧可信 → 新可信
+  const a = await wt.create({ repo: top, name: "mig-a" });
+  assert.equal(isProjectTrusted(a.path, agent), false); // 前置:建树未继承(源未信)
+  trustProject(a.path, agent); // 模拟 phase-1 建树继承/手动信任
+  const res = await callRename(wt, { repo: top, name: a.name, newName: "mig-b" });
+  assert.equal(res.code, 200);
+  assert.equal(isProjectTrusted(path.join(wtRootOf(top), "mig-b"), agent), true, "信任随树迁移");
+
+  // 旧未信 → 新也未信(不放大,不写 trust.json)
+  const c = await wt.create({ repo: top, name: "mig-c" });
+  assert.equal(isProjectTrusted(c.path, agent), false);
+  const res2 = await callRename(wt, { repo: top, name: c.name, newName: "mig-d" });
+  assert.equal(res2.code, 200);
+  assert.equal(isProjectTrusted(path.join(wtRootOf(top), "mig-d"), agent), false, "未信不放大");
+});
