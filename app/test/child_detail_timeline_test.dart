@@ -394,6 +394,41 @@ void main() {
     await unmount(t);
   });
 
+  testWidgets('历史 run 无 worktree:从详情快照回退取分支标识', (t) async {
+    // 历史重建的 run 不带 worktree,服务端详情快照(findHistoricalRun 回传 jsonl 原始记录)有
+    final snap = snapOf(result: 'ok')
+      ..['worktree'] = {
+        'name': 'fix-bug',
+        'path': '/repo-wt/fix-bug',
+        'branch': 'pibuddy/fix-bug',
+      };
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snap;
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool.children.add(runOf('completed')); // run 本身无 worktree
+    await mount(t, c, tool);
+
+    expect(find.text('pibuddy/fix-bug'), findsOneWidget);
+    expect(find.byIcon(Icons.call_split_rounded), findsOneWidget);
+    await unmount(t);
+
+    // 快照的 worktree 形状不对(branch 非 String)不炸:整行不渲染
+    final snapBad = snapOf(result: 'ok')
+      ..['worktree'] = <String, dynamic>{'name': 'x', 'branch': 42};
+    final c2 = ChatController()..sessionId = 's1';
+    addTearDown(c2.dispose);
+    c2.api = FakeApi()..onGet = (_) => snapBad;
+    final tool2 = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool2.children.add(runOf('completed'));
+    await mount(t, c2, tool2);
+
+    expect(find.byIcon(Icons.call_split_rounded), findsNothing);
+    await unmount(t);
+  });
+
   testWidgets('user 插话行:全文展示 + 计入行数 + 完成页无「等送达」', (t) async {
     final snap = snapOf(
       result: 'ok',

@@ -178,6 +178,15 @@ export function createWorktrees({ getLive = () => new Map(), occupied = () => fa
       throw err;
     }
     const wtPath = wtPathOf(top, name);
+    // 包含性断言(先于占用检查):name 被原样 join,可携带 ../ 把解析结果逃出 -wt 根,
+    // 误把外部手工 worktree 甚至任意目录当移除目标;resolve 归一后必须落在 -wt 根内
+    const root = wtRootOf(top);
+    const r = path.resolve(wtPath);
+    if (r !== root && !r.startsWith(root + path.sep)) {
+      const err = new Error(`worktree not found: ${wtPath}`);
+      err.status = 404;
+      throw err;
+    }
     // 占用检查优先于一切:活会话/进行中 worker 脚下绝不抽目录,force 不豁免
     if (await isOccupied(wtPath, getLive, occupied)) {
       const err = new Error(`worktree occupied by a live session: ${wtPath}`);

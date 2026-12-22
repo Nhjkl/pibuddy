@@ -214,4 +214,39 @@ void main() {
     });
     expect(find.text('pibuddy/fix-login'), findsNothing);
   });
+
+  testWidgets('已有缓存 worktrees 时重拉失败:照常渲染缓存行,不顶成错误行', (tester) async {
+    final s = await startFakeServer(tester);
+    setupRoutes(s);
+    // 覆写:首次拉真数据,之后 500(与 sessions 区块一致:失败只记 wtErr 不清缓存)
+    // 注意 FakeServer 在调 handler 前已记 hits,这里用本地计数器避免首次误判为重拉
+    var wtCalls = 0;
+    s.routes['GET /api/worktrees'] = (req, body) async {
+      final n = wtCalls++;
+      if (n == 0) {
+        return await FakeServer.json(req, {
+          'worktrees': [
+            {
+              'name': 'fix-login',
+              'path': wtPath,
+              'branch': 'pibuddy/fix-login',
+              'dirty': false,
+            },
+          ],
+        });
+      }
+      return await FakeServer.json(req, {'error': 'boom'}, status: 500);
+    };
+    await pump(tester, s);
+    await expandRepo(tester);
+    expect(find.text('pibuddy/fix-login'), findsOneWidget); // 缓存已落
+
+    // 手动刷新:重拉失败 → 修复后缓存行照常渲染,错误行不出现
+    await tester.tap(find.byIcon(Icons.refresh_rounded));
+    await settleAsync(tester);
+    expect(s.hitsOf('GET', '/api/worktrees'), 2);
+    expect(find.text('fix-login'), findsOneWidget);
+    expect(find.text('pibuddy/fix-login'), findsOneWidget);
+    expect(find.text('worktree 加载失败,点此重试'), findsNothing);
+  });
 }

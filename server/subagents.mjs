@@ -242,11 +242,24 @@ export function resetAgentCache() {
 // create 抛错/worktrees 未注入 → 带 error 文本(给父模型读,可自行降级为不带 worktree 重试),不抛异常炸流程
 export async function planWorktree({ worktrees, enabled, task, cwd }) {
   if (!enabled) return { childCwd: cwd };
+  const create = async (name) => {
+    // 不传 name 时服务端生成自动名 wt-<4hex>(唯一后缀),传 name 时用 slug
+    const wt = await worktrees.create({ repo: cwd, ...(name ? { name } : {}) });
+    return { wt, childCwd: wt.rel ? path.join(wt.path, wt.rel) : wt.path };
+  };
   try {
     if (!worktrees) throw new Error("worktree 功能未启用");
-    const wt = await worktrees.create({ repo: cwd, name: slugify(task) });
-    return { wt, childCwd: wt.rel ? path.join(wt.path, wt.rel) : wt.path };
+    return await create(slugify(task));
   } catch (err) {
+    // CJK 任务 slugify 后极易同名:409/already exists 时换服务端自动名(不传 name)重试一次,
+    // 重试再失败才回错误文本(非碰撞错误不重试,如实回传)
+    if (err?.status === 409 || /already exists/i.test(String(err?.message ?? err))) {
+      try {
+        return await create(undefined);
+      } catch (retryErr) {
+        return { error: `subagent: worktree 创建失败：${String(retryErr?.message || retryErr)}。可去掉 worktree 参数重试。` };
+      }
+    }
     return { error: `subagent: worktree 创建失败：${String(err?.message || err)}。可去掉 worktree 参数重试。` };
   }
 }
@@ -470,7 +483,7 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
                   const runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${i}-${Math.random().toString(36).slice(2)}`;
                   // 预检:父已中止时排队任务不再建子会话/广播(否则空转构建 + UI 闪出幽灵胶囊)
                   if (signal?.aborted) {
-                    results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "aborted", steps: 0, elapsedMs: 0, result: "", events: [] };
+                    results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "aborted", steps: 0, elapsedMs: 0, result: "", events: [], cwd, worktree: null, notes: [] };
                     continue;
                   }
                   // worktree 逐 job 规划:失败的只废该 job(伪 failed 记录回错误文本),不影响其余并行 job
@@ -565,6 +578,8 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
         curTool: r.curTool, curTitle: r.curTitle,
         result: r.result, events: r.events,
         notes: r.notes, pending: r.session?.pendingMessageCount ?? 0,
+        // 重连后详情快照也带分支标识(与历史 findHistoricalRun 回传的 jsonl 原始记录一致)
+        worktree: r.worktree ?? null,
       };
     },
     steerRun,

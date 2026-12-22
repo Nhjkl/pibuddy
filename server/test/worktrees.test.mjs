@@ -261,3 +261,44 @@ test("remove: occupied 409 即便 force", async (t) => {
   assert.equal(res.code, 409);
   assert.ok(fs.existsSync(r.path));
 });
+
+test("remove: name 路径穿越 404,外部目录原封不动", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+
+  // ../escape 经 join+resolve 归一后落在 -wt 根之外(<top 同级>/escape):
+  // 先建该外部目录(模拟外部手工 worktree),断言 404 且内容原封不动
+  const escapeDir = path.resolve(wtRootOf(top), "..", "escape");
+  fs.mkdirSync(escapeDir, { recursive: true });
+  fs.writeFileSync(path.join(escapeDir, "keep.txt"), "keep\n");
+  let res = mockRes();
+  await wt.handle(
+    mockReq({ repo: top, name: "../escape" }, "POST"),
+    res,
+    new URL("http://x/api/worktrees/remove"),
+  );
+  assert.equal(res.code, 404);
+  assert.equal(jget(res).error.includes("not found"), true);
+  assert.ok(fs.existsSync(path.join(escapeDir, "keep.txt")), "根外目录不被误删");
+
+  // 多级穿越同样 404
+  res = mockRes();
+  await wt.handle(
+    mockReq({ repo: top, name: "../../outside" }, "POST"),
+    res,
+    new URL("http://x/api/worktrees/remove"),
+  );
+  assert.equal(res.code, 404);
+
+  // 正当名不受影响:仍按既有流程走(不存在 → 404 not found 且不误删根外目录)
+  res = mockRes();
+  await wt.handle(
+    mockReq({ repo: top, name: "no-such-wt" }, "POST"),
+    res,
+    new URL("http://x/api/worktrees/remove"),
+  );
+  assert.equal(res.code, 404);
+  assert.ok(fs.existsSync(path.join(escapeDir, "keep.txt")));
+});

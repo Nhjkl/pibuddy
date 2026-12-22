@@ -571,6 +571,49 @@ test("planWorktree: worktrees 未注入而 enabled → error 文本", async () =
   assert.ok(r.error.includes("去掉 worktree 参数"));
 });
 
+test("planWorktree: slug 碰攬 409 → 自动名重试一次(不带 name),重试再失败才回错误", async () => {
+  // CJK 任务 slugify 后极易同名:首次 create 409,重试换服务端自动名应成功
+  const calls = [];
+  let first = true;
+  const worktrees = {
+    create: async (arg) => {
+      calls.push(arg);
+      if (first) {
+        first = false;
+        throw Object.assign(new Error("worktree already exists: /wt/fix"), { status: 409 });
+      }
+      return { name: "wt-a1b2", path: "/wt/wt-a1b2", branch: "pibuddy/wt-a1b2", rel: "" };
+    },
+  };
+  const r = await planWorktree({ worktrees, enabled: true, task: "修复登录表单", cwd: "/repo" });
+  assert.equal(r.childCwd, "/wt/wt-a1b2"); // 重试成功
+  assert.equal(r.wt.name, "wt-a1b2");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].name, slugify("修复登录表单")); // 首次仍带 slug 名
+  assert.equal("name" in calls[1], false); // 重试不带 name → 服务端生成 wt-<4hex>
+
+  // 重试也失败:回错误文本(带重试失败原因),不抛异常炸流程
+  const failBoth = {
+    create: async () => { throw Object.assign(new Error("worktree already exists"), { status: 409 }); },
+  };
+  const r2 = await planWorktree({ worktrees: failBoth, enabled: true, task: "x", cwd: "/repo" });
+  assert.ok(r2.error.includes("worktree 创建失败"));
+  assert.ok(r2.error.includes("already exists"));
+});
+
+test("runSnapshot: 带 worktree(重连后详情快照不丢分支标识);无 worktree 为 null", () => {
+  const rt = createSubagentRuntime({ getModelRuntime: () => null });
+  const base = {
+    runId: "r1", agent: "scout", task: "t", status: "completed", steps: 1, elapsedMs: 5,
+    startedAt: Date.now(), curTool: "", curTitle: "", result: "R", events: [], notes: [],
+  };
+  const wt = { name: "fix", path: "/wt/fix", branch: "pibuddy/fix" };
+  const withWt = rt.runSnapshot({ ...base, worktree: wt });
+  assert.deepEqual(withWt.worktree, wt); // 快照带 worktree,app 历史回退取分支用
+  const noWt = rt.runSnapshot({ ...base });
+  assert.equal(noWt.worktree, null); // 无 worktree 显式 null,不缺键
+});
+
 test("isPathBusy: 运行中命中/已完成不命中/子路径命中", () => {
   const runs = new Map([
     ["r1", { status: "running", cwd: "/wt/a" }],

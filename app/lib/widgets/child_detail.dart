@@ -300,9 +300,23 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     );
   }
 
+  /// 分支标识:live run 记录优先;历史/重连后 run 是重建对象不带 worktree,
+  /// 回退详情快照 _snap(服务端 findHistoricalRun/runSnapshot 都带 worktree);
+  /// 快照里非 String/为空视为无,整体仍空则分支行不渲染(保持既有行为)
+  String get _branchLabel {
+    final b = _run.worktree?['branch'];
+    if (b != null && b.isNotEmpty) return b;
+    final wt = _snap?['worktree'];
+    if (wt is Map) {
+      final sb = wt['branch'];
+      if (sb is String && sb.isNotEmpty) return sb;
+    }
+    return '';
+  }
+
   /// 任务原文卡(引用卡样式;只读)。worktree 派工的 run 在 header 行下加分支标识
   Widget _taskCard(ColorScheme cs) {
-    final branch = _run.worktree?['branch'] ?? '';
+    final branch = _branchLabel;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
