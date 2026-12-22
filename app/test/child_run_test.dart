@@ -186,6 +186,97 @@ void main() {
     expect(tool.childRev, greaterThan(0));
   });
 
+  test('child_begin 带 worktree:解析出字段;update/end 推进后保留', () {
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', 'coder', '', now: 5000);
+    t.onChildEvent({
+      't': 'child_begin',
+      'callId': 'c1',
+      'runId': 'r1',
+      'agent': 'coder',
+      'task': '修一下',
+      'worktree': {
+        'name': 'fix-bug',
+        'path': '/repo-wt/fix-bug',
+        'branch': 'pibuddy/fix-bug',
+      },
+    }, now: 5001);
+    final run = t.findTool('c1')!.children.single;
+    expect(run.worktree, {
+      'name': 'fix-bug',
+      'path': '/repo-wt/fix-bug',
+      'branch': 'pibuddy/fix-bug',
+    });
+    // update 原地推进 / end 终态:不动 worktree
+    t.onChildEvent({
+      't': 'child_update',
+      'runId': 'r1',
+      'steps': 1,
+      'curTool': 'grep',
+    }, now: 5002);
+    expect(run.worktree, isNotNull);
+    t.onChildEvent({
+      't': 'child_end',
+      'runId': 'r1',
+      'status': 'completed',
+      'steps': 2,
+      'elapsedMs': 100,
+    }, now: 5003);
+    expect(
+      t.findTool('c1')!.children.single.worktree?['branch'],
+      'pibuddy/fix-bug',
+    );
+  });
+
+  test('worktree 缺失/非 Map:run.worktree 为 null(与现有行为一致)', () {
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', 'scout', '', now: 5100);
+    t.onChildEvent({
+      't': 'child_begin',
+      'callId': 'c1',
+      'runId': 'r1',
+      'agent': 'scout',
+      'task': '查一下',
+    }, now: 5101);
+    expect(t.findTool('c1')!.children.single.worktree, isNull);
+    t.onChildEvent({
+      't': 'child_begin',
+      'callId': 'c1',
+      'runId': 'r2',
+      'agent': 'scout',
+      'task': '再查',
+      'worktree': '不是Map',
+    }, now: 5102);
+    expect(t.findTool('c1')!.children.last.worktree, isNull);
+  });
+
+  test('回填整条替换时透传 worktree', () {
+    final t = Transcript();
+    t.onToolBegin('c1', 'subagent', '', '', now: 5200);
+    // child_begin 只带 worktree、agent/task 为空:建出带 worktree 的空名记录
+    t.onChildEvent({
+      't': 'child_begin',
+      'callId': 'c1',
+      'runId': 'r1',
+      'agent': '',
+      'task': '',
+      'worktree': {'name': 'w', 'path': '/repo-wt/w', 'branch': 'pibuddy/w'},
+    }, now: 5201);
+    expect(t.findTool('c1')!.children.single.worktree, isNotNull);
+    // update 带字段 → 回填整条替换:worktree 不得丢
+    t.onChildEvent({
+      't': 'child_update',
+      'runId': 'r1',
+      'callId': 'c1',
+      'agent': 'scout',
+      'task': '查一下',
+      'steps': 1,
+    }, now: 5202);
+    final run = t.findTool('c1')!.children.single;
+    expect(run.agent, 'scout');
+    expect(run.worktree?['branch'], 'pibuddy/w');
+  });
+
   test('空记录回填:旧服务端 update 建出空记录,end 带字段补齐 agent/task 并推进状态', () {
     final t = Transcript();
     t.onToolBegin('c1', 'subagent', '', '', now: 4100);

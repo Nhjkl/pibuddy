@@ -355,6 +355,45 @@ void main() {
     await unmount(t);
   });
 
+  testWidgets('worktree run:任务卡 header 显示分支标识;无 worktree 不显示', (t) async {
+    final c = ChatController()..sessionId = 's1';
+    addTearDown(c.dispose);
+    c.api = FakeApi()..onGet = (_) => snapOf(result: 'ok');
+    final tool = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool.children.add(
+      ChildRun(
+        runId: 'r1',
+        agent: 'scout',
+        task: '侦察目标目录',
+        status: 'completed',
+        worktree: {
+          'name': 'fix-bug',
+          'path': '/repo-wt/fix-bug',
+          'branch': 'pibuddy/fix-bug',
+        },
+      ),
+    );
+    await mount(t, c, tool);
+
+    expect(find.text('pibuddy/fix-bug'), findsOneWidget);
+    expect(find.byIcon(Icons.call_split_rounded), findsOneWidget);
+    await unmount(t);
+
+    // 回归保护:无 worktree 的 run 与现在完全一致(不渲染分支行)
+    final c2 = ChatController()..sessionId = 's1';
+    addTearDown(c2.dispose);
+    c2.api = FakeApi()..onGet = (_) => snapOf(result: 'ok');
+    final tool2 = ToolItem(id: 't1', title: '侦察', name: 'subagent')
+      ..running = false;
+    tool2.children.add(runOf('completed'));
+    await mount(t, c2, tool2);
+
+    expect(find.byIcon(Icons.call_split_rounded), findsNothing);
+    expect(find.text('pibuddy/fix-bug'), findsNothing);
+    await unmount(t);
+  });
+
   testWidgets('user 插话行:全文展示 + 计入行数 + 完成页无「等送达」', (t) async {
     final snap = snapOf(
       result: 'ok',

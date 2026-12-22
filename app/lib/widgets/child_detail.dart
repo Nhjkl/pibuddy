@@ -300,8 +300,9 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
     );
   }
 
-  /// 任务原文卡(引用卡样式;只读)
+  /// 任务原文卡(引用卡样式;只读)。worktree 派工的 run 在 header 行下加分支标识
   Widget _taskCard(ColorScheme cs) {
+    final branch = _run.worktree?['branch'] ?? '';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -320,6 +321,24 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
               color: cs.onSurfaceVariant,
             ),
           ),
+          // worktree 派工的 run:分支标识行(同 header 行样式,分支过长截断)
+          if (branch.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(Icons.call_split_rounded, size: 13, color: cs.onSurfaceVariant),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    branch,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 4),
           SelectableText(
             _run.task,

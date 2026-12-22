@@ -100,6 +100,7 @@ class Transcript {
             runId: runId,
             agent: (ev['agent'] ?? '') as String,
             task: (ev['task'] ?? '') as String,
+            worktree: _parseWorktree(ev['worktree']),
           ),
         );
         tool.childRev++;
@@ -163,6 +164,7 @@ class Transcript {
         elapsedMs: r.elapsedMs,
         curTool: r.curTool,
         steers: r.steers,
+        worktree: r.worktree,
       );
       owner.children[foundIdx] = nr;
       r = nr;
@@ -373,6 +375,17 @@ class Transcript {
   }
 
   // ---- 内部 ----
+
+  /// child_begin 帧的 worktree 字段 → ChildRun.worktree:旧服务端/异常帧无该 key
+  /// 或非 Map 时返回 null(与无 worktree 派工同形);值非 String 的键丢弃
+  static Map<String, String>? _parseWorktree(dynamic raw) {
+    if (raw is! Map) return null;
+    return {
+      for (final e in raw.entries)
+        if (e.key is String && e.value is String)
+          e.key as String: e.value as String,
+    };
+  }
 
   /// 填 assistant 消息体(收尾事件与历史加载共用):正文/思考/停止说明/工具胶囊;
   /// 返回是否值得保留(四项全空 false)
