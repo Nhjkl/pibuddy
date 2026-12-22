@@ -311,6 +311,24 @@ void main() {
     expect(s.hitsOf('GET', '/api/worktrees'), 1, reason: '失败不重拉');
   });
 
+  testWidgets('重命名 name-required 400:toast 提示名字不能为空,不重拉列表', (tester) async {
+    final s = await startFakeServer(tester);
+    setupRoutes(s);
+    s.routes['POST /api/worktrees/rename'] = (req, body) async =>
+        FakeServer.json(req, {'error': 'name-required'}, status: 400);
+    await pump(tester, s);
+    await expandRepo(tester);
+    await tester.longPress(find.text('pibuddy/fix-login'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名')); // 预填名直接提交即可触发服务端错误
+    await settleAsync(tester);
+    expect(s.hitsOf('POST', '/api/worktrees/rename'), 1);
+    expect(find.text('名字不能为空'), findsOneWidget);
+    expect(s.hitsOf('GET', '/api/worktrees'), 1, reason: '失败不重拉');
+  });
+
   testWidgets('worktree 名 wt-tmp- 开头:名字旁挂「待定名」小标;普通名没有', (tester) async {
     final s = await startFakeServer(tester);
     setupRoutes(s);

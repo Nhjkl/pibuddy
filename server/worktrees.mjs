@@ -154,6 +154,20 @@ function parseWorktreeList(out) {
   return items;
 }
 
+// 已登记 worktree 的绝对路径集合(path.resolve 归一,与 merge/rename 的登记比对同口径)。
+// 导出供测试直测;git 不可得(repo 非 git 等)返回空集,调用方按「未登记」语义走原路。
+// 用途:并发同名 create 的清场竞态——败者 catch 里若 wtPath 已被胜者登记,rm 会误删
+// 胜者刚登记的树,必须跳过
+export async function registeredPaths(top) {
+  try {
+    return new Set(
+      parseWorktreeList(await git(top, "worktree", "list", "--porcelain")).map((w) => path.resolve(w.path)),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 async function isDirty(wtPath) {
   try {
     return (await git(wtPath, "status", "--porcelain")).length > 0;
@@ -228,7 +242,12 @@ export function createWorktrees({
       return true;
     } catch (e) {
       console.warn("worktree CoW 快路径失败,回退普通路径:", e?.stderr?.trim() || e?.message || String(e));
-      await fs.promises.rm(wtPath, { recursive: true, force: true }).catch(() => {});
+      // 清场竞态:add 失败(treeAdded=false)时 wtPath 可能已被并发同名 create 的胜者
+      // 登记在案,rm 会误删胜者的树 → 已登记则跳过 rm(prune 保留,branch -D 仍按
+      // treeAdded 条件;treeAdded=true 时登记必是本路径自己刚建的,短路跳过查询照常清)
+      if (treeAdded || !(await registeredPaths(top)).has(path.resolve(wtPath))) {
+        await fs.promises.rm(wtPath, { recursive: true, force: true }).catch(() => {});
+      }
       await git(top, "worktree", "prune").catch(() => {});
       // 分支是本路径刚建的(前置断言过无遗留)才删,绝不误删 remove 保留的劳动成果
       if (treeAdded) await git(top, "branch", "-D", branch).catch(() => {});
@@ -278,9 +297,12 @@ export function createWorktrees({
         // --no-track:分支基于 toplevel HEAD,不跟随远程跟踪配置(Orca 教训)
         await git(top, "worktree", "add", "--no-track", "-b", BRANCH_PREFIX + finalName, wtPath);
       } catch (e) {
-        // 失败回滚:清半建目录,不留僵尸登记
+        // 失败回滚:清半建目录,不留僵尸登记;清场竞态:并发同名 create 的胜者可能已把
+        // wtPath 登记在案(本路径 add 失败即败者),rm 会误删胜者的树 → 已登记则跳过 rm
         await git(top, "worktree", "prune").catch(() => {});
-        await fs.promises.rm(wtPath, { recursive: true, force: true }).catch(() => {});
+        if (!(await registeredPaths(top)).has(path.resolve(wtPath))) {
+          await fs.promises.rm(wtPath, { recursive: true, force: true }).catch(() => {});
+        }
         const err = new Error(`git worktree add failed: ${e.stderr?.trim() || e.message}`);
         err.status = /already exists/i.test(e.stderr || "") ? 409 : 500;
         throw err;

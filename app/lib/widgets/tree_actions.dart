@@ -435,6 +435,8 @@ String _renameErrMsg(ApiException e) {
         return '有会话在跑,稍后再试';
       case 'bad-name':
         return '名字限16字内';
+      case 'name-required':
+        return '名字不能为空';
       case 'not-found':
         return 'worktree 不存在或已移除';
     }

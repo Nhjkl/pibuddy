@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { createWorktrees, slugify, taskSlug } from "../worktrees.mjs";
+import { createWorktrees, slugify, taskSlug, registeredPaths } from "../worktrees.mjs";
 import { isProjectTrusted, trustProject } from "../trust.mjs";
 import { tmpDir } from "./helpers.mjs";
 
@@ -668,6 +668,32 @@ test("maybeAutoRename: 形状不全/异常静默返 null 不抛", async (t) => {
   assert.equal(await wt.maybeAutoRename({ name: "wt-tmp-aa" }, "修复"), null); // 缺 top/path
   assert.equal(await wt.maybeAutoRename({ name: "wt-tmp-aa", path: "/no/such/dir", top: "/no/such" }, "修复"), null);
 });
+
+// ---------- 清场竞态防护:registeredPaths(porcelain 登记解析,供 catch 清场前查登记) ----------
+
+test("registeredPaths: 建树后包含其路径与主检出,移除后退出;非 git 目录得空集", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "reg-one" });
+
+  const paths = await registeredPaths(top);
+  assert.ok(paths instanceof Set);
+  assert.ok(paths.has(path.resolve(top)), "主检出登记在案");
+  assert.ok(paths.has(path.resolve(r.path)), "新建树登记在案:清场时已登记路径不被 rm");
+  assert.ok(!paths.has(path.join(wtRootOf(top), "no-such")), "未登记路径不在集合");
+
+  await wt.remove(top, r.name);
+  assert.ok(!(await registeredPaths(top)).has(path.resolve(r.path)), "移除后退出登记集");
+
+  // git 不可得(非 git 目录)→ 空集不抛,调用方按未登记语义走原路
+  const nogit = tmpDir(t, "pibuddy-wt-noreg");
+  assert.deepEqual(await registeredPaths(nogit), new Set());
+});
+
+// fastPathCreate 中途失败回退后的登记恰为期望集合,已由
+// "cow: 快路径中途失败清场回退,无半态无僵尸登记" 覆盖,不重复
 
 // ---------- CoW 快路径(W2):注入假 reflinkProbe,不依赖宿主 FS 是否支持 reflink ----------
 
