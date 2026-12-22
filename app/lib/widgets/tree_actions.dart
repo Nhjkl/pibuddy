@@ -181,7 +181,7 @@ extension _TreeActions on _TreeSheetState {
 
   // ---------------- worktree 动作 ----------------
 
-  /// worktree 行菜单:合并回主检出 / 移除(动作码弹层,与 _wsActions 同款样板)
+  /// worktree 行菜单:重命名 / 合并回主检出 / 移除(动作码弹层,与 _wsActions 同款样板)
   void _wtActions(WorktreeInfo wt, WorkspaceInfo w) {
     Haptics.light();
     showModalBottomSheet<String>(
@@ -191,6 +191,11 @@ extension _TreeActions on _TreeSheetState {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: const Icon(Icons.edit_rounded),
+              title: const Text('重命名'),
+              onTap: () => Navigator.pop(sheetCtx, 'renamewt'),
+            ),
             ListTile(
               leading: const Icon(Icons.merge_type_rounded),
               title: const Text('合并回主检出'),
@@ -206,12 +211,56 @@ extension _TreeActions on _TreeSheetState {
       ),
     ).then((v) {
       if (v == null || !mounted) return;
-      if (v == 'mergewt') {
+      if (v == 'renamewt') {
+        _renameWorktree(wt, w);
+      } else if (v == 'mergewt') {
         _mergeWorktree(wt, w.repo!);
       } else if (v == 'removewt') {
         _removeWorktree(wt, w.repo!);
       }
     });
+  }
+
+  /// 重命名 worktree:输入弹层预填现名 → POST rename → 成功强刷 worktree
+  /// 缓存(服务端连目录与分支一起改名,行名字/分支/路径都换新)
+  Future<void> _renameWorktree(WorktreeInfo wt, WorkspaceInfo w) async {
+    final repo = w.repo;
+    if (repo == null || !mounted) return;
+    final newName = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetCtx) => Padding(
+        // 键盘顶起输入弹层,别盖住输入框
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+        ),
+        child: _WorktreeNameSheet(
+          wsName: w.name,
+          title: '重命名 worktree',
+          submitLabel: '重命名',
+          initialValue: wt.name,
+          helper: '「${w.name}」下的 worktree;目录与分支一起改名',
+        ),
+      ),
+    );
+    if (newName == null || !mounted) return; // 取消
+    try {
+      await c.api!.post('/api/worktrees/rename', {
+        'repo': repo,
+        'name': wt.name,
+        'newName': newName,
+      });
+      // 与 merge 同款刷新:行名字/分支/缓存路径都可能变,强拉 + 作废工作区列表
+      await store.loadWorktrees(repo, force: true);
+      store.reloadGate.invalidate();
+      store.notify();
+      if (mounted) toast(context, '已重命名为「$newName」', small: true);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _renameErrMsg(e), error: true, small: true);
+    } catch (e) {
+      if (mounted) toast(context, '重命名失败: $e', error: true, small: true);
+    }
   }
 
   /// 合并回主检出:确认层(branch → repo + 预检提示)→ POST merge →
@@ -373,6 +422,26 @@ String _mergeErrMsg(ApiException e) {
   return _srvErrMsg(e);
 }
 
+/// rename 结果码 → 人话;其余回退服务端原文
+String _renameErrMsg(ApiException e) {
+  try {
+    final m = (jsonDecode(e.body) as Map).cast<String, dynamic>();
+    switch (m['error']) {
+      case 'exists':
+        return '同名 worktree 已存在';
+      case 'attached':
+        return '先把会话切走再改名';
+      case 'occupied':
+        return '有会话在跑,稍后再试';
+      case 'bad-name':
+        return '名字限16字内';
+      case 'not-found':
+        return 'worktree 不存在或已移除';
+    }
+  } catch (_) {}
+  return _srvErrMsg(e);
+}
+
 /// 服务端错误体是 JSON 字符串,解析取 error 文案;解析失败回退 toString
 String _srvErrMsg(ApiException e) {
   try {
@@ -384,17 +453,29 @@ String _srvErrMsg(ApiException e) {
   return '$e';
 }
 
-/// 新建 worktree 输入弹层:空名提交 = 服务端自动名;回车/创建返回名字,null = 取消
+/// 新建/重命名 worktree 输入弹层:新建空名提交 = 服务端自动名;
+/// 重命名预填现名。回车/提交返回名字,null = 取消
 class _WorktreeNameSheet extends StatefulWidget {
   final String wsName; // 提示用:哪个工作区
-  const _WorktreeNameSheet({required this.wsName});
+  final String title; // 弹层标题
+  final String submitLabel; // 提交键文案
+  final String? initialValue; // 预填(重命名传现名)
+  final String? helper; // 标题下的提示行;null = 新建流默认文案
+  const _WorktreeNameSheet({
+    required this.wsName,
+    this.title = '新建 worktree',
+    this.submitLabel = '创建',
+    this.initialValue,
+    this.helper,
+  });
 
   @override
   State<_WorktreeNameSheet> createState() => _WorktreeNameSheetState();
 }
 
 class _WorktreeNameSheetState extends State<_WorktreeNameSheet> {
-  final _ctrl = TextEditingController();
+  // 首次访问时才取 widget.initialValue(late),预填重命名现名
+  late final _ctrl = TextEditingController(text: widget.initialValue);
 
   @override
   void dispose() {
@@ -407,6 +488,7 @@ class _WorktreeNameSheetState extends State<_WorktreeNameSheet> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final helper = widget.helper ?? '「${widget.wsName}」下创建;留空自动建,首次干活后自动定名';
     return SafeArea(
       top: false,
       child: Padding(
@@ -416,14 +498,14 @@ class _WorktreeNameSheetState extends State<_WorktreeNameSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '新建 worktree',
+              widget.title,
               style: t.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: _kChildGap),
             Text(
-              '「${widget.wsName}」下创建;留空则自动命名',
+              helper,
               style: t.textTheme.bodySmall?.copyWith(
                 color: t.colorScheme.onSurfaceVariant,
               ),
@@ -436,7 +518,7 @@ class _WorktreeNameSheetState extends State<_WorktreeNameSheet> {
               onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: _kChildGap),
-            FilledButton(onPressed: _submit, child: const Text('创建')),
+            FilledButton(onPressed: _submit, child: Text(widget.submitLabel)),
           ],
         ),
       ),

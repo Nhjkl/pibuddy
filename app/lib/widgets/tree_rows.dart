@@ -103,16 +103,29 @@ extension _TreeRows on _TreeSheetState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        wt.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: T.fsLabel,
-                          height: 1.3,
-                          fontWeight: FontWeight.w500,
-                          color: cs.onSurface,
-                        ),
+                      // 名字旁的小标要贴着名字而不是靠右:Flexible 让名字短时
+                      // tag 跟在文字后面,名字长时才被压缩换 ellipsis
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              wt.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: T.fsLabel,
+                                height: 1.3,
+                                fontWeight: FontWeight.w500,
+                                color: cs.onSurface,
+                              ),
+                            ),
+                          ),
+                          // 延迟命名:wt-tmp- 前缀 = 自动名还没定,长按可重命名
+                          if (wt.name.startsWith('wt-tmp-')) ...[
+                            const SizedBox(width: 6),
+                            _tag(context, '待定名', muted: true),
+                          ],
+                        ],
                       ),
                       Text(
                         wt.branch,
@@ -274,12 +287,14 @@ extension _TreeRows on _TreeSheetState {
     );
   }
 
-  Widget _tag(BuildContext context, String text) {
+  /// 小胶囊标签;muted = 灰调(状态提示,如「待定名」),默认主色(如「当前」)
+  Widget _tag(BuildContext context, String text, {bool muted = false}) {
     final cs = Theme.of(context).colorScheme;
+    final fg = muted ? cs.onSurfaceVariant : cs.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: cs.primary.withValues(alpha: 0.14),
+        color: fg.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(T.rInner),
       ),
       child: Text(
@@ -287,7 +302,7 @@ extension _TreeRows on _TreeSheetState {
         style: TextStyle(
           fontSize: T.fsMicro,
           fontWeight: FontWeight.w600,
-          color: cs.primary,
+          color: fg,
         ),
       ),
     );

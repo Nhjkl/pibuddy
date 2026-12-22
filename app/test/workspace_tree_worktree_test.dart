@@ -259,4 +259,96 @@ void main() {
     expect(find.text('pibuddy/fix-login'), findsOneWidget);
     expect(find.text('worktree 加载失败,点此重试'), findsNothing);
   });
+
+  testWidgets(
+    '长按 worktree → 重命名:sheet 预填现名,提交 POST rename(repo/name/newName)并重拉列表',
+    (tester) async {
+      final s = await startFakeServer(tester);
+      setupRoutes(s);
+      await pump(tester, s);
+      await expandRepo(tester);
+      expect(s.hitsOf('GET', '/api/worktrees'), 1);
+
+      await tester.longPress(find.text('pibuddy/fix-login'));
+      await tester.pumpAndSettle();
+      expect(find.text('重命名'), findsOneWidget); // 菜单先出
+      await tester.tap(find.text('重命名'));
+      await tester.pumpAndSettle();
+      // sheet 预填现名;提交键文案同为「重命名」(菜单已关,不冲突)
+      final ctrl = tester.widget<TextField>(find.byType(TextField)).controller!;
+      expect(ctrl.text, 'fix-login');
+      expect(find.textContaining('目录与分支一起改名'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'fix-theme');
+      await tester.tap(find.text('重命名'));
+      await settleAsync(tester);
+      expect(s.hitsOf('POST', '/api/worktrees/rename'), 1);
+      expect(s.bodiesFor('/api/worktrees/rename').single, {
+        'repo': repoTop,
+        'name': 'fix-login',
+        'newName': 'fix-theme',
+      });
+      expect(s.hitsOf('GET', '/api/worktrees'), 2, reason: '重命名成功后重拉列表');
+      expect(find.textContaining('已重命名为'), findsOneWidget);
+    },
+  );
+
+  testWidgets('重命名 attached 409:toast 引导先把会话切走,不重拉列表', (tester) async {
+    final s = await startFakeServer(tester);
+    setupRoutes(s);
+    s.routes['POST /api/worktrees/rename'] = (req, body) async =>
+        FakeServer.json(req, {'error': 'attached'}, status: 409);
+    await pump(tester, s);
+    await expandRepo(tester);
+    await tester.longPress(find.text('pibuddy/fix-login'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名')); // 预填名直接提交即可触发服务端错误
+    await settleAsync(tester);
+    expect(s.hitsOf('POST', '/api/worktrees/rename'), 1);
+    expect(find.text('先把会话切走再改名'), findsOneWidget);
+    expect(s.hitsOf('GET', '/api/worktrees'), 1, reason: '失败不重拉');
+  });
+
+  testWidgets('worktree 名 wt-tmp- 开头:名字旁挂「待定名」小标;普通名没有', (tester) async {
+    final s = await startFakeServer(tester);
+    setupRoutes(s);
+    s.routes['GET /api/worktrees'] = (req, body) async => FakeServer.json(req, {
+      'worktrees': [
+        {
+          'name': 'wt-tmp-a1b2',
+          'path': '/home/u/proj-a-wt/wt-tmp-a1b2',
+          'branch': 'pibuddy/wt-tmp-a1b2',
+          'dirty': false,
+        },
+        {
+          'name': 'fix-login',
+          'path': wtPath,
+          'branch': 'pibuddy/fix-login',
+          'dirty': false,
+        },
+      ],
+    });
+    await pump(tester, s);
+    await expandRepo(tester);
+    expect(find.text('wt-tmp-a1b2'), findsOneWidget);
+    expect(find.text('待定名'), findsOneWidget); // 两条里只有 tmp 行有 tag
+  });
+
+  testWidgets('新建 worktree sheet 空名 helper:提示自动建 + 首次干活后自动定名', (tester) async {
+    final s = await startFakeServer(tester);
+    setupRoutes(s);
+    await pump(tester, s);
+    await expandRepo(tester);
+    await tester.longPress(find.text('proj-a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建 worktree'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('留空自动建'), findsOneWidget);
+    expect(find.textContaining('首次干活后自动定名'), findsOneWidget);
+    expect(find.textContaining('留空则自动命名'), findsNothing); // 旧文案不残留
+    await tester.tapAt(const Offset(10, 10)); // 点遮罩关弹层
+    await tester.pumpAndSettle();
+  });
 }
