@@ -174,11 +174,17 @@ class WorkspaceInfo {
 class WorktreeInfo {
   final String name, path, branch;
   final bool dirty; // 有未提交改动:移除需确认 + force
+
+  /// 树名下会话数/在跑数(服务端从工作区派生缓存取,旧服务端缺 key 兜 0;
+  /// 客户端已拉过 sessions[wt.path] 时以缓存长度为准)
+  final int sessionCount, running;
   const WorktreeInfo({
     required this.name,
     required this.path,
     required this.branch,
     this.dirty = false,
+    this.sessionCount = 0,
+    this.running = 0,
   });
 
   factory WorktreeInfo.fromJson(Map<String, dynamic> j) => WorktreeInfo(
@@ -186,6 +192,8 @@ class WorktreeInfo {
     path: (j['path'] ?? '') as String,
     branch: (j['branch'] ?? '') as String,
     dirty: j['dirty'] == true,
+    sessionCount: ((j['sessionCount'] ?? 0) as num).toInt(),
+    running: ((j['running'] ?? 0) as num).toInt(),
   );
 }
 

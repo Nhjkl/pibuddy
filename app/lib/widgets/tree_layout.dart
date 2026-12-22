@@ -119,7 +119,10 @@ extension _TreeLayout on _TreeSheetState {
     // 组与组之间隔 _kGroupGap;组内父卡与首个子行之间由 _wsNodes 留 _kChildGap
     final groups = <List<Widget>>[
       if (c.temp && showTemp) _wsNodes(temp),
-      for (final w in store.ordered) _wsNodes(w),
+      // 落在自管树里的工作区行不渲染:由对应树的折叠组承载(树列表没拉到时
+      // hiddenByWorktree 回 false,回退平铺,不丢当前会话入口)
+      for (final w in store.ordered)
+        if (!store.hiddenByWorktree(w.cwd)) _wsNodes(w),
       if (!c.temp && showTemp) _wsNodes(temp),
     ];
     final children = <Widget>[];

@@ -136,6 +136,14 @@ export function createWorkspaces({ live, tempCwd }) {
     wsCache.clear(); // 会话文件增删后调用:派生缓存失效
   }
 
+  // worktree 折叠组的会话计数:cwd → {count, running}。直接复用 deriveWorkspaces
+  // 的派生项(sessionCount/running 已算好),与之共享同一份 30s TTL 缓存,零额外扫描;
+  // 键是 realpath 归一后的 cwd,调用方须用同口径路径精确查(查不到按 0 处理)
+  async function stats() {
+    const items = await deriveWorkspaces();
+    return new Map(items.map((w) => [w.cwd, { count: w.sessionCount, running: w.running }]));
+  }
+
   // 处理 GET /api/workspaces、POST /api/workspaces/pin、POST /api/workspaces/hide。命中并回包返回 true。
   async function handle(req, res, url) {
     // 工作区列表:服务端派生 + 客户端 recent 兜底(切过但还没会话的目录);排序客户端做。
@@ -237,5 +245,5 @@ export function createWorkspaces({ live, tempCwd }) {
     return false;
   }
 
-  return { invalidate, handle }; // 派生/偏好读写是内部步骤,不对外
+  return { invalidate, handle, stats }; // 派生/偏好读写是内部步骤,不对外
 }

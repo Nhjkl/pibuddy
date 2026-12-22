@@ -40,7 +40,7 @@ extension _TreeRows on _TreeSheetState {
     return nodes;
   }
 
-  /// worktree 区块:小节头 + 行(或加载/出错占位);未拉到数据不出空块
+  /// worktree 区块:小节头 + 折叠组行(或列表加载/出错占位);未拉到数据不出空块
   void _appendWorktreeNodes(List<Widget> nodes, WorkspaceInfo w) {
     final repo = w.repo!;
     final wts = store.worktrees[repo];
@@ -73,39 +73,51 @@ extension _TreeRows on _TreeSheetState {
     ),
   );
 
-  /// worktree 行:tap 切到该目录,long-press 移除(dirty 时先确认带 force)
+  /// worktree 折叠分组头:tap 切换展开(首拉树内会话),long-press 出菜单。
+  /// 头行不再是切目录入口;行内合并按钮仅干净树显示(dirty 树走长按菜单合并)
   Widget _wtRow(WorkspaceInfo w, WorktreeInfo wt) {
     final cs = Theme.of(context).colorScheme;
+    final p = context.palette;
+    final open = store.expandedWt.contains(wt.path);
+    // 已拉过树内会话时以缓存长度为准,否则用 list 带的计数(旧服务端兑 0)
+    final count = store.sessions[wt.path]?.length ?? wt.sessionCount;
     final radius = BorderRadius.circular(T.rCard);
     return _treeChild(
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: radius,
-        child: InkWell(
-          borderRadius: radius,
-          onTap: () {
-            Navigator.pop(context);
-            c.switchWorkspace(wt.path);
-          },
-          // long-press 出菜单:合并回主检出 / 移除
-          onLongPress: () => _wtActions(wt, w),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, _kSessPadV, 10, _kSessPadV),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.call_split_rounded,
-                  size: 15,
-                  color: cs.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 名字旁的小标要贴着名字而不是靠右:Flexible 让名字短时
-                      // tag 跟在文字后面,名字长时才被压缩换 ellipsis
-                      Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: p.fillSubtle,
+            borderRadius: radius,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: () => _toggleWt(wt),
+              // long-press 出菜单:切换/合并/重命名/移除
+              onLongPress: () => _wtActions(wt, w),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, _kWsPadV, 6, _kWsPadV),
+                child: Row(
+                  children: [
+                    AnimatedRotation(
+                      turns: open ? 0.25 : 0,
+                      duration: T.durBase,
+                      curve: T.curve,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    Icon(
+                      Icons.call_split_rounded,
+                      size: 15,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      // 名字旁的小标要贴着名字:Flexible 让名字短时 tag 跟在
+                      // 文字后,名字长时才被压缩换 ellipsis
+                      child: Row(
                         children: [
                           Flexible(
                             child: Text(
@@ -127,24 +139,125 @@ extension _TreeRows on _TreeSheetState {
                           ],
                         ],
                       ),
-                      Text(
-                        wt.branch,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: T.fsMicro,
-                          color: cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$count 会话',
+                      style: TextStyle(
+                        fontSize: T.fsMicro,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // 状态点常显:绿=干净可合,橙=有未提交改动
+                    Icon(
+                      Icons.circle,
+                      size: 8,
+                      color: wt.dirty ? p.warn : p.success,
+                    ),
+                    // 行内合并捷径只给干净树;内层 InkWell 包住,不触发外层 tap
+                    if (!wt.dirty)
+                      SizedBox(
+                        width: 30,
+                        height: 30,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(T.rInner),
+                          onTap: () => _mergeWorktree(wt, w.repo!),
+                          child: Icon(
+                            Icons.merge_rounded,
+                            size: 18,
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
-                if (wt.dirty) ...[
-                  const SizedBox(width: 8),
-                  Icon(Icons.circle, size: 8, color: cs.error),
-                ],
-              ],
+              ),
             ),
+          ),
+          if (open) ..._wtSessArea(wt),
+        ],
+      ),
+    );
+  }
+
+  /// 树内行的第三层缩进(工作区→树→会话;_sessRow 自带第一层)
+  Widget _wtChild({required Widget child}) => Padding(
+    padding: const EdgeInsets.only(left: _kWtSessIndent),
+    child: child,
+  );
+
+  /// 树折叠组的子区:该树名下的会话行,或加载/出错/空占位
+  List<Widget> _wtSessArea(WorktreeInfo wt) {
+    final cs = Theme.of(context).colorScheme;
+    final list = store.sessions[wt.path];
+    final nodes = <Widget>[const SizedBox(height: _kChildGap)];
+    if (list == null) {
+      // 拉取失败文案由 loadSessions 写在 wsErr[path],与工作区同一张错误表
+      nodes.add(
+        store.wsErr.containsKey(wt.path)
+            ? _wtSessErrRow(wt)
+            : _wtSessLoadingRow(),
+      );
+    } else if (list.isEmpty) {
+      nodes.add(
+        _wtChild(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+            child: Text(
+              '还没有会话 · 长按切换过去',
+              style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+            ),
+          ),
+        ),
+      );
+    } else {
+      for (final s in list) {
+        nodes.add(_wtChild(child: _sessRow(s)));
+      }
+    }
+    return nodes;
+  }
+
+  Widget _wtSessLoadingRow() => _wtChild(
+    child: const Padding(
+      padding: EdgeInsets.fromLTRB(8, 14, 8, 14),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          SizedBox(width: 10),
+          Text('加载会话…', style: TextStyle(fontSize: T.fsMicro)),
+        ],
+      ),
+    ),
+  );
+
+  /// 树内会话拉取失败的占位行(样式同 _errRow,重试只重拉该树)
+  Widget _wtSessErrRow(WorktreeInfo wt) {
+    final cs = Theme.of(context).colorScheme;
+    return _wtChild(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(T.rInner),
+        onTap: () {
+          store.wsErr.remove(wt.path);
+          store.notify();
+          store.loadSessions(wt.path);
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+          child: Row(
+            children: [
+              Icon(Icons.error_outline_rounded, size: 16, color: cs.error),
+              const SizedBox(width: 8),
+              Text(
+                '会话加载失败,点此重试',
+                style: TextStyle(fontSize: T.fsMicro, color: cs.error),
+              ),
+            ],
           ),
         ),
       ),

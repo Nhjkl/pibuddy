@@ -17,6 +17,15 @@ extension _TreeActions on _TreeSheetState {
     }
   }
 
+  /// worktree 折叠组头 tap:切换展开;展开时首拉该树名下会话(已缓存时内部早退)。
+  /// 头行不再切目录:切换走长按菜单的「切换过去」或树内会话行
+  void _toggleWt(WorktreeInfo wt) {
+    Haptics.light();
+    if (!store.expandedWt.remove(wt.path)) store.expandedWt.add(wt.path);
+    store.notify();
+    if (store.expandedWt.contains(wt.path)) store.loadSessions(wt.path);
+  }
+
   void _switchTo(WorkspaceInfo w) {
     Navigator.pop(context);
     if (w.cwd == _cur) return;
@@ -181,7 +190,7 @@ extension _TreeActions on _TreeSheetState {
 
   // ---------------- worktree 动作 ----------------
 
-  /// worktree 行菜单:重命名 / 合并回主检出 / 移除(动作码弹层,与 _wsActions 同款样板)
+  /// worktree 行菜单:切换过去 / 重命名 / 合并回主检出 / 移除(动作码弹层,与 _wsActions 同款样板)
   void _wtActions(WorktreeInfo wt, WorkspaceInfo w) {
     Haptics.light();
     showModalBottomSheet<String>(
@@ -191,6 +200,11 @@ extension _TreeActions on _TreeSheetState {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: const Icon(Icons.arrow_forward_rounded),
+              title: const Text('切换过去'),
+              onTap: () => Navigator.pop(sheetCtx, 'switchwt'),
+            ),
             ListTile(
               leading: const Icon(Icons.edit_rounded),
               title: const Text('重命名'),
@@ -211,7 +225,10 @@ extension _TreeActions on _TreeSheetState {
       ),
     ).then((v) {
       if (v == null || !mounted) return;
-      if (v == 'renamewt') {
+      if (v == 'switchwt') {
+        Navigator.pop(context);
+        if (wt.path != _cur) c.switchWorkspace(wt.path);
+      } else if (v == 'renamewt') {
         _renameWorktree(wt, w);
       } else if (v == 'mergewt') {
         _mergeWorktree(wt, w.repo!);

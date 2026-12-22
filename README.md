@@ -134,7 +134,7 @@ web 版(可选):`flutter build web`,把 `app/build/web` 交给任意静态服务
 | GET | `/api/workspaces` | 工作区列表(置顶 + 扫 `~/.pi/agent/sessions` 按 cwd 聚合 + 最近;临时目录与 `/tmp` 不算工作区,派生与 `recent` 兜底都排除),返回 `{home,pins,hidden,workspaces:[{cwd,name,parent,sessionCount,running,modified,pinned,fromRecent}]}` |
 | POST | `/api/workspaces/pin` `{cwd,pinned}` | 置顶/取消置顶(存 `~/.pi/agent/pibuddy-workspaces.json`) |
 | POST | `/api/workspaces/hide` `{cwd,hidden}` | 从列表移除/恢复(hidden:false),只记偏好不删文件;存同一偏好文件 |
-| GET | `/api/worktrees?repo=<abs>` | 列出 pibuddy 自管 git worktree(repo 入参归一到 toplevel,只列 `<top>-wt/` 目录下条目,外部手工 worktree 不列出),返回 `{worktrees:[{name,path,branch,dirty}]}`;非 git repo 400 |
+| GET | `/api/worktrees?repo=<abs>` | 列出 pibuddy 自管 git worktree(repo 入参归一到 toplevel,只列 `<top>-wt/` 目录下条目,外部手工 worktree 不列出),返回 `{worktrees:[{name,path,branch,dirty,sessionCount,running}]}`(sessionCount/running=该树名下会话数/在跑数,与工作区派生同源共享 30s TTL 缓存,查不到 0);非 git repo 400 |
 | POST | `/api/worktrees` `{repo,name?}` | 新建独立 git worktree:目录 `<top>-wt/<name>/`,分支 `pibuddy/<name>`(name 缺省自动 `wt-tmp-<随机>` 待定名,CJK/符号 slug 成 `[a-z0-9-_]`);`.env*` 五件套存在才复制,信任只继承不放大;非 git 400、重名 409。返回 `{name,path,branch,top,rel}`(rel=入参相对 toplevel 路径,子目录镜像用) |
 | POST | `/api/worktrees/rename` `{repo,name,newName}` | 重命名 worktree(newName 同 taskSlug 规则:空白折叠为 `-`,CJK 可,≤16):目录 `<top>-wt/<name>` 与分支 `pibuddy/<name>` 一起改(`git worktree move` + `git branch -m`)。200 `{renamed:true,name,branch}`;400 `name-required`/`bad-name`;404 `not-found`(未知/`../` 穿越,先于占用检查);409 `exists`(目标已存在含遗留同名分支)/`occupied`(带 `cwds`)/`attached`(带 `cwds`,附着会话先切走) |
 | POST | `/api/worktrees/remove` `{repo,name,force?}` | 移除 worktree:占用检查优先于一切(worktree 内有活会话/进行中 worker 一律 409,`force:true` 不豁免),dirty 需 `force:true`;分支一律保留(成果由用户自行删)。返回 `{ok:true}` |

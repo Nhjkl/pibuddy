@@ -199,6 +199,9 @@ export function createWorktrees({
   occupied = () => false,
   occupiedSession = null, // cwd(含子路径)下有在跑 prompt 的活会话时为真;哨兵同源口径,由装配方注入
   reflinkProbe = realReflinkProbe, // 注入点:测试用假探测;默认真探测,结果按 root 缓存
+  // async () => Map<cwd,{count,running}>:worktree 会话计数,与工作区派生同源(装配方注入);
+  // 缺省 null(独立装配/测试未注入)→ list 条目计数一律 0
+  sessionStats = null,
 } = {}) {
   const reflinkOk = new Map(); // wtRoot → boolean(一个根只探一次)
   let tplJob = null; // 最近一次后台模板构建 promise(仅供测试 await;生产无人等)
@@ -347,7 +350,20 @@ export function createWorktrees({
       w.name = path.basename(w.path);
       w.dirty = await isDirty(w.path);
     }
-    return items.map(({ name, path: p, branch, dirty }) => ({ name, path: p, branch, dirty }));
+    // 会话计数:按 wt.path 精确查 stats map(键是 realpath 口径,树目录不在软链下时两者一致);
+    // stats 未注入/派生失败/查不到 → 0。stats 与工作区派生共享 30s TTL 缓存,不新增扫描
+    let stats = null;
+    if (typeof sessionStats === "function") {
+      stats = await sessionStats().catch(() => null);
+    }
+    return items.map(({ name, path: p, branch, dirty }) => ({
+      name,
+      path: p,
+      branch,
+      dirty,
+      sessionCount: stats?.get(p)?.count ?? 0,
+      running: stats?.get(p)?.running ?? 0,
+    }));
   }
 
   async function remove(repo, name, force = false) {

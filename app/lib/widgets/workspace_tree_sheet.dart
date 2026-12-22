@@ -28,6 +28,7 @@ const double _kChildGap = 4; // 父工作区与首个子行间的缝,避免双�
 const double _kWsPadV = 4;
 const double _kSessPadV = 5;
 const double _kSessIndent = 40; // 只有工作区 → 会话两层,不画树线
+const double _kWtSessIndent = 16; // 树折叠组内会话行的追加缩进(工作区→树→会话第三层)
 
 /// 工作区 + 历史会话合并为一棵树(输入卡顶部路径条 / AppBar 标题的唯一入口):
 /// - 工作区 = 父节点:点行展开/收起;长按 → 置顶(或临时节点新建临时会话);

@@ -194,6 +194,35 @@ test("list: 只列 -wt 下,含 dirty/branch", async (t) => {
   assert.equal(items[0].path, r.path);
 });
 
+test("list: sessionStats 注入 → 条目带 sessionCount/running,未注入/查不到一律 0", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const statsMap = new Map();
+  const wt = createWorktrees({
+    getLive: () => new Map(),
+    occupied: () => false,
+    sessionStats: async () => statsMap, // 桩:与 workspaces.stats 同形状 Map<cwd,{count,running}>
+  });
+  const a = await wt.create({ repo: top, name: "counted" });
+  await wt.create({ repo: top, name: "uncounted" });
+  statsMap.set(a.path, { count: 2, running: 1 });
+
+  const items = await wt.list(top);
+  const by = Object.fromEntries(items.map((i) => [i.name, i]));
+  assert.deepEqual(
+    { count: by.counted.sessionCount, running: by.counted.running },
+    { count: 2, running: 1 },
+  );
+  assert.equal(by.uncounted.sessionCount, 0);
+  assert.equal(by.uncounted.running, 0);
+
+  // 未注入 sessionStats 的实例:计数一律 0,不报错
+  const bare = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const bareItems = await bare.list(top);
+  assert.ok(bareItems.every((i) => i.sessionCount === 0 && i.running === 0));
+});
+
 test("remove: clean 成功/dirty 拒绝/force 放行", async (t) => {
   sealedAgent(t);
   const { top } = await initRepo(t);

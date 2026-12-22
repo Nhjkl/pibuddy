@@ -100,7 +100,7 @@ void main() {
 
   /// 走完整合并流:长按 worktree 行 → 菜单「合并回主检出」→ 确认层点「合并」
   Future<void> mergeViaMenu(WidgetTester tester) async {
-    await tester.longPress(find.text('pibuddy/fix-login'));
+    await tester.longPress(find.text('fix-login'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('合并回主检出'));
     await tester.pumpAndSettle();
@@ -118,9 +118,9 @@ void main() {
     setupRoutes(s);
     await pump(tester, s);
     await expandRepo(tester);
-    expect(find.text('pibuddy/fix-login'), findsOneWidget);
+    expect(find.text('fix-login'), findsOneWidget);
 
-    await tester.longPress(find.text('pibuddy/fix-login'));
+    await tester.longPress(find.text('fix-login'));
     await tester.pumpAndSettle();
     expect(find.text('合并回主检出'), findsOneWidget);
     expect(find.text('移除 worktree'), findsOneWidget);
@@ -148,7 +148,7 @@ void main() {
     await pump(tester, s);
     await expandRepo(tester);
 
-    await tester.longPress(find.text('pibuddy/fix-login'));
+    await tester.longPress(find.text('fix-login'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('合并回主检出'));
     await tester.pumpAndSettle();
@@ -212,6 +212,6 @@ void main() {
     await mergeViaMenu(tester);
     expect(s.hitsOf('GET', '/api/worktrees'), 2, reason: '成功后强刷 worktree 缓存');
     expect(find.textContaining('已合并'), findsOneWidget);
-    expect(find.text('pibuddy/fix-login'), findsOneWidget, reason: '分支保留,行仍在');
+    expect(find.text('fix-login'), findsOneWidget, reason: '行仍在');
   });
 }

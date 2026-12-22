@@ -24,6 +24,10 @@ class TreeCache {
   /// worktree 拉取失败文案,key = repoTop(行内可重试)
   final Map<String, String> wtErr = {};
   final Set<String> expanded = {};
+
+  /// 已展开的 worktree 折叠组,key = wt.path(树行 tap 切换;reload 自动展开当前
+  /// 所在树时也写这里)
+  final Set<String> expandedWt = {};
   TreeCache({required this.apiIdent});
 }
 
@@ -56,6 +60,7 @@ class WorkspaceTreeStore extends ChangeNotifier {
   Map<String, List<WorktreeInfo>> get worktrees => _c.worktrees;
   Map<String, String> get wtErr => _c.wtErr;
   Set<String> get expanded => _c.expanded;
+  Set<String> get expandedWt => _c.expandedWt;
 
   // ---- 加载状态(单轮生命周期,随 store 新建) ----
   bool loading = true;
@@ -72,6 +77,25 @@ class WorkspaceTreeStore extends ChangeNotifier {
   String get cur => c.cwdPath;
 
   static bool isTemp(String cwd) => cwd == ChatController.tempCwd;
+
+  /// cwd 落在某棵自管树里时的 repoTop:依赖服务端命名约定——自管树一律在
+  /// `<repoTop>-wt/<name>/`(worktrees.mjs 的 wtRootOf 保证),取 '-wt/' 前
+  /// 的那段即 repoTop;非树路径(主检出/普通目录)回 null
+  static String? repoTopOfWt(String p) =>
+      p.contains('-wt/') ? p.substring(0, p.indexOf('-wt/')) : null;
+
+  /// cwd 命中已拉到列表的某棵自管树(含其子路径)→ 工作区行不渲染,由该树的
+  /// 折叠组承载。树列表没拉到(未展开 repo/拉取失败/断网)一律 false:回退平铺
+  /// 显示,不丢当前会话入口
+  bool hiddenByWorktree(String cwd) {
+    if (!cwd.contains('-wt/')) return false;
+    for (final wts in worktrees.values) {
+      for (final wt in wts) {
+        if (wt.path == cwd || cwd.startsWith('${wt.path}/')) return true;
+      }
+    }
+    return false;
+  }
 
   static List<String> strs(Map r, String k) =>
       ((r[k] as List?) ?? const []).cast<String>();
@@ -103,6 +127,10 @@ class WorkspaceTreeStore extends ChangeNotifier {
     if (warm) {
       for (final cwd in expanded.toList()) {
         if (!isTemp(cwd)) loadSessions(cwd, force: true);
+      }
+      // 上次展开过的 worktree 折叠组同样重拉会话(树列表本身由下面的 worktrees 循环重拉)
+      for (final p in expandedWt.toList()) {
+        loadSessions(p, force: true);
       }
       // 已拉过的 worktree 列表同样后台重拉(展开态的节点渲染缓存数据)
       for (final repo in worktrees.keys.toList()) {
@@ -158,6 +186,10 @@ class WorkspaceTreeStore extends ChangeNotifier {
       expanded.add(cur);
       loading = false;
       notify();
+      // 当前目录落在某棵自管树里:重拉该 repo 的树列表,命中树经 _autoExpandCurIn
+      // 自动展开并首拉会话;expanded.add(cur) 保留(列表拉不到时回退平铺仍要用)
+      final wtTop = WorkspaceTreeStore.repoTopOfWt(cur);
+      if (wtTop != null) loadWorktrees(wtTop);
       if (!isTemp(cur)) loadSessions(cur);
     } catch (e) {
       if (!reloadGate.isCurrent(g)) {
@@ -194,10 +226,26 @@ class WorkspaceTreeStore extends ChangeNotifier {
     }
   }
 
+  /// cur 落在本 repo 的某棵自管树里 → 展开该树并首拉它的会话(折叠组直接呈现
+  /// 当前所在位置)。列表已缓存时也要补(cur 换树后重开弹层的场景),
+  /// 故拉取成功与缓存早退两条路都调它
+  void _autoExpandCurIn(String repoTop) {
+    final cur = this.cur;
+    for (final wt in worktrees[repoTop] ?? const <WorktreeInfo>[]) {
+      if (wt.path == cur || cur.startsWith('${wt.path}/')) {
+        expandedWt.add(wt.path);
+        loadSessions(wt.path); // 已缓存时内部早退,不重复发请求
+      }
+    }
+  }
+
   /// 拉单个 repo 的 worktree 列表;失败写 [wtErr](行内可重试),不清缓存。
   /// [force] = 已有缓存也重拉(新建成功后刷新)
   Future<void> loadWorktrees(String repoTop, {bool force = false}) async {
-    if (!force && worktrees.containsKey(repoTop)) return;
+    if (!force && worktrees.containsKey(repoTop)) {
+      _autoExpandCurIn(repoTop);
+      return;
+    }
     final g = sessionsGate.begin('wt:$repoTop');
     try {
       final r = await c.api!.get('/api/worktrees', {'repo': repoTop});
@@ -207,6 +255,7 @@ class WorkspaceTreeStore extends ChangeNotifier {
           WorktreeInfo.fromJson((j as Map).cast<String, dynamic>()),
       ];
       wtErr.remove(repoTop);
+      _autoExpandCurIn(repoTop);
       notify();
     } catch (e) {
       if (!sessionsGate.isCurrent('wt:$repoTop', g)) return;
