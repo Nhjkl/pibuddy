@@ -10,7 +10,11 @@ extension _TreeActions on _TreeSheetState {
     Haptics.light();
     if (!store.expanded.remove(w.cwd)) store.expanded.add(w.cwd);
     store.notify();
-    if (store.expanded.contains(w.cwd)) store.loadSessions(w.cwd);
+    if (store.expanded.contains(w.cwd)) {
+      store.loadSessions(w.cwd);
+      // repo 工作区:worktree 列表随展开一起拉
+      if (w.repo != null) store.loadWorktrees(w.repo!);
+    }
   }
 
   void _switchTo(WorkspaceInfo w) {
@@ -112,6 +116,13 @@ extension _TreeActions on _TreeSheetState {
                 title: Text(pinned ? '取消置顶' : '置顶'),
                 onTap: () => Navigator.pop(sheetCtx, 'pin'),
               ),
+            // git 工作区才有 worktree 入口(repo 为 null 的不出现)
+            if (w.repo != null)
+              ListTile(
+                leading: const Icon(Icons.call_split_rounded),
+                title: const Text('新建 worktree'),
+                onTap: () => Navigator.pop(sheetCtx, 'newwt'),
+              ),
             // 当前工作区不提供移除:列表会为当前目录补占位节点,移了也会被补回来
             if (!cur && !temp)
               ListTile(
@@ -130,6 +141,8 @@ extension _TreeActions on _TreeSheetState {
         _hideWs(w);
       } else if (v == 'pin') {
         _togglePinWs(w);
+      } else if (v == 'newwt') {
+        _newWorktree(w);
       }
     });
   }
@@ -166,6 +179,71 @@ extension _TreeActions on _TreeSheetState {
     await c.switchWorkspace(target);
   }
 
+  // ---------------- worktree 动作 ----------------
+
+  /// 新建 worktree:输入弹层(可空 = 服务端自动名)→ POST → 展开该工作区并重拉列表
+  Future<void> _newWorktree(WorkspaceInfo w) async {
+    final repo = w.repo;
+    if (repo == null || !mounted) return;
+    final name = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetCtx) => Padding(
+        // 键盘顶起输入弹层,别盖住输入框
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom),
+        child: _WorktreeNameSheet(wsName: w.name),
+      ),
+    );
+    if (name == null || !mounted) return; // 取消
+    try {
+      await c.api!.post('/api/worktrees', {
+        'repo': repo,
+        if (name.isNotEmpty) 'name': name,
+      });
+      store.expanded.add(w.cwd);
+      await store.loadWorktrees(repo, force: true);
+      store.notify();
+      if (mounted) toast(context, 'worktree 已创建', small: true);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _srvErrMsg(e), error: true, small: true);
+    } catch (e) {
+      if (mounted) toast(context, '创建 worktree 失败: $e', error: true, small: true);
+    }
+  }
+
+  /// 移除 worktree:dirty 先确认(确认后带 force);成功乐观摘行;
+  /// 409(占用)/400 toast 服务端 error 文案
+  Future<void> _removeWorktree(WorktreeInfo wt, String repoTop) async {
+    Haptics.light();
+    if (wt.dirty) {
+      final ok = await confirmDialog(
+        context,
+        title: '移除 worktree',
+        content: '「${wt.name}」有未提交改动,移除后目录将删除(分支保留)。仍要移除?',
+        action: '移除',
+      );
+      if (ok != true || !mounted) return;
+    }
+    try {
+      await c.api!.post('/api/worktrees/remove', {
+        'repo': repoTop,
+        'name': wt.name,
+        if (wt.dirty) 'force': true,
+      });
+      final list = store.worktrees[repoTop];
+      if (list != null) {
+        store.worktrees[repoTop] = list.where((x) => x.name != wt.name).toList();
+        store.notify();
+      }
+      if (mounted) toast(context, '已移除「${wt.name}」', small: true);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _srvErrMsg(e), error: true, small: true);
+    } catch (e) {
+      if (mounted) toast(context, '移除 worktree 失败: $e', error: true, small: true);
+    }
+  }
+
   // ---------------- 会话动作 ----------------
 
   Future<void> _deleteOne(SessionInfo s) async {
@@ -196,5 +274,76 @@ extension _TreeActions on _TreeSheetState {
   void _resume(SessionInfo s) {
     Navigator.pop(context);
     unawaited(c.resumeSession(s));
+  }
+}
+
+/// 服务端错误体是 JSON 字符串,解析取 error 文案;解析失败回退 toString
+String _srvErrMsg(ApiException e) {
+  try {
+    final m = (jsonDecode(e.body) as Map).cast<String, dynamic>();
+    if (m['error'] is String && (m['error'] as String).isNotEmpty) {
+      return m['error'] as String;
+    }
+  } catch (_) {}
+  return '$e';
+}
+
+/// 新建 worktree 输入弹层:空名提交 = 服务端自动名;回车/创建返回名字,null = 取消
+class _WorktreeNameSheet extends StatefulWidget {
+  final String wsName; // 提示用:哪个工作区
+  const _WorktreeNameSheet({required this.wsName});
+
+  @override
+  State<_WorktreeNameSheet> createState() => _WorktreeNameSheetState();
+}
+
+class _WorktreeNameSheetState extends State<_WorktreeNameSheet> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _ctrl.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '新建 worktree',
+              style: t.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: _kChildGap),
+            Text(
+              '「${widget.wsName}」下创建;留空则自动命名',
+              style: t.textTheme.bodySmall?.copyWith(
+                color: t.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: _kChildGap),
+            TextField(
+              controller: _ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'worktree 名称'),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: _kChildGap),
+            FilledButton(onPressed: _submit, child: const Text('创建')),
+          ],
+        ),
+      ),
+    );
   }
 }

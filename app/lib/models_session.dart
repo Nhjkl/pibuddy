@@ -142,6 +142,9 @@ class WorkspaceInfo {
   final int sessionCount, running;
   final int modified; // 最新会话时间 ms;0 = 还没有会话
   final bool pinned, fromRecent;
+
+  /// git toplevel 绝对路径;非 git 工作区为 null(worktree 入口只对非 null 开放)
+  final String? repo;
   const WorkspaceInfo({
     required this.cwd,
     required this.name,
@@ -151,6 +154,7 @@ class WorkspaceInfo {
     this.modified = 0,
     this.pinned = false,
     this.fromRecent = false,
+    this.repo,
   });
 
   factory WorkspaceInfo.fromJson(Map<String, dynamic> j) => WorkspaceInfo(
@@ -162,6 +166,26 @@ class WorkspaceInfo {
     modified: ((j['modified'] ?? 0) as num).toInt(),
     pinned: j['pinned'] == true,
     fromRecent: j['fromRecent'] == true,
+    repo: j['repo'] is String ? j['repo'] as String : null,
+  );
+}
+
+/// git worktree 一行(GET /api/worktrees?repo= 的 worktrees[] 项)
+class WorktreeInfo {
+  final String name, path, branch;
+  final bool dirty; // 有未提交改动:移除需确认 + force
+  const WorktreeInfo({
+    required this.name,
+    required this.path,
+    required this.branch,
+    this.dirty = false,
+  });
+
+  factory WorktreeInfo.fromJson(Map<String, dynamic> j) => WorktreeInfo(
+    name: (j['name'] ?? '') as String,
+    path: (j['path'] ?? '') as String,
+    branch: (j['branch'] ?? '') as String,
+    dirty: j['dirty'] == true,
   );
 }
 

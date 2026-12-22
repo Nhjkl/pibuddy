@@ -35,7 +35,142 @@ extension _TreeRows on _TreeSheetState {
         nodes.add(_sessRow(list[i]));
       }
     }
+    // git 工作区:会话行之后追加 worktree 区块(拉取失败/未就绪也不吞会话列表)
+    if (w.repo != null) _appendWorktreeNodes(nodes, w);
     return nodes;
+  }
+
+  /// worktree 区块:小节头 + 行(或加载/出错占位);未拉到数据不出空块
+  void _appendWorktreeNodes(List<Widget> nodes, WorkspaceInfo w) {
+    final repo = w.repo!;
+    final wts = store.worktrees[repo];
+    if (wts != null && wts.isEmpty) return; // 没有 worktree:不出块
+    nodes.add(_wtHeader());
+    if (store.wtErr.containsKey(repo)) {
+      nodes.add(_wtErrRow(w));
+    } else if (wts == null) {
+      nodes.add(_wtLoadingRow());
+    } else {
+      for (final wt in wts) {
+        nodes.add(_wtRow(w, wt));
+      }
+    }
+  }
+
+  Widget _wtHeader() => Padding(
+    padding: const EdgeInsets.fromLTRB(_kSessIndent + 8, 2, 8, 2),
+    child: Text(
+      'worktree',
+      style: TextStyle(
+        fontSize: T.fsMicro,
+        fontWeight: FontWeight.w600,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+
+  /// worktree 行:tap 切到该目录,long-press 移除(dirty 时先确认带 force)
+  Widget _wtRow(WorkspaceInfo w, WorktreeInfo wt) {
+    final cs = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(T.rCard);
+    return _treeChild(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () {
+            Navigator.pop(context);
+            c.switchWorkspace(wt.path);
+          },
+          onLongPress: () => _removeWorktree(wt, w.repo!),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, _kSessPadV, 10, _kSessPadV),
+            child: Row(
+              children: [
+                Icon(Icons.call_split_rounded, size: 15, color: cs.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        wt.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsLabel,
+                          height: 1.3,
+                          fontWeight: FontWeight.w500,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      Text(
+                        wt.branch,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: T.fsMicro,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (wt.dirty) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.circle, size: 8, color: cs.error),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _wtLoadingRow() => _treeChild(
+    child: const Padding(
+      padding: EdgeInsets.fromLTRB(8, 14, 8, 14),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          SizedBox(width: 10),
+          Text('加载 worktree…', style: TextStyle(fontSize: T.fsMicro)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _wtErrRow(WorkspaceInfo w) {
+    final cs = Theme.of(context).colorScheme;
+    return _treeChild(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(T.rInner),
+        onTap: () {
+          store.wtErr.remove(w.repo);
+          store.notify();
+          store.loadWorktrees(w.repo!);
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+          child: Row(
+            children: [
+              Icon(Icons.error_outline_rounded, size: 16, color: cs.error),
+              const SizedBox(width: 8),
+              Text(
+                'worktree 加载失败,点此重试',
+                style: TextStyle(fontSize: T.fsMicro, color: cs.error),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _wsRow(WorkspaceInfo w, bool open) {

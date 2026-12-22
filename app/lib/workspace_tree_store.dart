@@ -17,6 +17,12 @@ class TreeCache {
   List<String> pins = [];
   final Map<String, List<SessionInfo>> sessions = {};
   final Map<String, String> wsErr = {};
+
+  /// worktree 列表,key = repoTop(GET /api/worktrees?repo=);仅 repo 工作区拉
+  final Map<String, List<WorktreeInfo>> worktrees = {};
+
+  /// worktree 拉取失败文案,key = repoTop(行内可重试)
+  final Map<String, String> wtErr = {};
   final Set<String> expanded = {};
   TreeCache({required this.apiIdent});
 }
@@ -47,6 +53,8 @@ class WorkspaceTreeStore extends ChangeNotifier {
   set pins(List<String> v) => _c.pins = v;
   Map<String, List<SessionInfo>> get sessions => _c.sessions;
   Map<String, String> get wsErr => _c.wsErr;
+  Map<String, List<WorktreeInfo>> get worktrees => _c.worktrees;
+  Map<String, String> get wtErr => _c.wtErr;
   Set<String> get expanded => _c.expanded;
 
   // ---- 加载状态(单轮生命周期,随 store 新建) ----
@@ -95,6 +103,10 @@ class WorkspaceTreeStore extends ChangeNotifier {
     if (warm) {
       for (final cwd in expanded.toList()) {
         if (!isTemp(cwd)) loadSessions(cwd, force: true);
+      }
+      // 已拉过的 worktree 列表同样后台重拉(展开态的节点渲染缓存数据)
+      for (final repo in worktrees.keys.toList()) {
+        loadWorktrees(repo, force: true);
       }
     }
   }
@@ -182,6 +194,27 @@ class WorkspaceTreeStore extends ChangeNotifier {
     }
   }
 
+  /// 拉单个 repo 的 worktree 列表;失败写 [wtErr](行内可重试),不清缓存。
+  /// [force] = 已有缓存也重拉(新建成功后刷新)
+  Future<void> loadWorktrees(String repoTop, {bool force = false}) async {
+    if (!force && worktrees.containsKey(repoTop)) return;
+    final g = sessionsGate.begin('wt:$repoTop');
+    try {
+      final r = await c.api!.get('/api/worktrees', {'repo': repoTop});
+      if (!sessionsGate.isCurrent('wt:$repoTop', g)) return;
+      worktrees[repoTop] = [
+        for (final j in ((r['worktrees'] as List?) ?? const []))
+          WorktreeInfo.fromJson((j as Map).cast<String, dynamic>()),
+      ];
+      wtErr.remove(repoTop);
+      notify();
+    } catch (e) {
+      if (!sessionsGate.isCurrent('wt:$repoTop', g)) return;
+      wtErr[repoTop] = '$e';
+      notify();
+    }
+  }
+
   /// 临时会话 = tempCwd 下的 + 早期直接落在 /tmp 的,合并按时间倒序。
   /// 任一请求失败都算失败:保留旧列表,只写 [wsErr] 交错误行重试(吞成空列表
   /// 会让节点显示「还没有临时会话」,断网时是误导)
@@ -228,6 +261,7 @@ class WorkspaceTreeStore extends ChangeNotifier {
     await Future.wait<void>([
       reload(silent: true),
       for (final cwd in cwds) loadSessions(cwd, force: true),
+      for (final repo in worktrees.keys.toList()) loadWorktrees(repo, force: true),
       loadTemp(),
     ]);
     refreshing = false;
