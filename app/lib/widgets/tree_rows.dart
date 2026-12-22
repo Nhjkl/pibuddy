@@ -87,7 +87,8 @@ extension _TreeRows on _TreeSheetState {
             Navigator.pop(context);
             c.switchWorkspace(wt.path);
           },
-          onLongPress: () => _removeWorktree(wt, w.repo!),
+          // long-press 出菜单:合并回主检出 / 移除
+          onLongPress: () => _wtActions(wt, w),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, _kSessPadV, 10, _kSessPadV),
             child: Row(
