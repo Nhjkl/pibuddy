@@ -538,11 +538,28 @@ TextFormField(
 
   /// 切换工作目录:记录最近 → 恢复该目录最近活跃会话(没有则新会话)。
   /// 正在跑的任务不中止:服务端继续执行,完成时全局通知照常
-  /// (切服务器才 abort——那是因为旧服务器不可达,语义不同)
+  /// (切服务器才 abort——那是因为旧服务器不可达,语义不同)。
+  /// 占用哨兵:persist:true(用户主动切换)且目标目录有会话正在跑时先挂
+  /// 占用卡等裁决(occupyProceed/occupyToWorktree/occupyCancel);
+  /// persist:false(启动恢复/设置改目录)不查——那不是此刻的切换意图
   Future<void> switchWorkspace(String cwd, {bool persist = true}) async {
     if (api == null) return;
-    cwd = cwd.trim();
+    cwd = _normCwd(cwd);
     if (cwd.isEmpty) return;
+    if (persist) {
+      final hit = await _occupiedTarget(cwd);
+      if (hit != null) {
+        wsOccupied = hit; // 占用卡由 UI 渲染;动作入口在类本体(pickModel 同款)
+        _notify();
+        return;
+      }
+    }
+    await _doSwitch(cwd, persist: persist);
+  }
+
+  /// switchWorkspace 的切换体:已过占用哨兵(或占用卡「仍要打开」确认)后走这里,
+  /// 不再回头查占用
+  Future<void> _doSwitch(String cwd, {bool persist = true}) async {
     // 目标已是当前会话所属目录(含点「当前」行):不重置会话;
     // 跨目录场景(设置目录≠会话目录)则把设置同步过去
     if (cwd == _cwd) {
@@ -566,6 +583,32 @@ TextFormField(
     _notify();
     if (persist) unawaited(_persistProfile());
     await _restoreLastSession(cwd);
+  }
+
+  // ---- 工作区占用哨兵 ----
+
+  /// 占用比较与切换目标的归一形态:去首尾空白 + 去尾随 '/'(根 '/' 保留)
+  String _normCwd(String p) {
+    var s = p.trim();
+    while (s.length > 1 && s.endsWith('/')) {
+      s = s.substring(0, s.length - 1);
+    }
+    return s;
+  }
+
+  /// 目标 cwd 的派生工作区行(GET /api/workspaces,含 worktree 的 cwd);
+  /// 行存在且 running>0 才算占用,否则 null。列表拉取失败按不占用放行:
+  /// 哨兵是提示不是锁,不因网络抖动挡切换
+  Future<WorkspaceInfo?> _occupiedTarget(String cwd) async {
+    try {
+      final r = await api!.get('/api/workspaces');
+      for (final j in ((r['workspaces'] ?? []) as List)) {
+        if (j is! Map || _normCwd((j['cwd'] ?? '') as String) != cwd) continue;
+        final w = WorkspaceInfo.fromJson(j.cast<String, dynamic>());
+        return w.running > 0 ? w : null;
+      }
+    } catch (_) {}
+    return null;
   }
 
   void _touchCwd(String cwd) {
