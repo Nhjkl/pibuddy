@@ -244,6 +244,14 @@
       "top": "string"
     }
   },
+  "POST /api/worktrees/rename": {
+    "status": 200,
+    "shape": {
+      "branch": "string",
+      "name": "string",
+      "renamed": "boolean"
+    }
+  },
   "POST /api/worktrees/merge": {
     "status": 200,
     "shape": {

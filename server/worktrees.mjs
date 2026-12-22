@@ -6,6 +6,8 @@
 // remove 一律 409,force 只放宽 dirty 检查;信任只继承不放大:仅当源 top 已信才 trustProject。
 // merge 成果回主检出:预检(存在→wt clean→main clean→occupied)→ git merge,冲突
 // 先 merge --abort 回滚再报冲突清单;分支与 worktree 目录一律保留(清理走 remove)。
+// rename/自动定名:附着会话的工具绑定构造时 cwd,脚下目录不可移动 → 仅无占用无附着可改名;
+// 空名建树得 wt-tmp-<4hex>(待定名),子代理全跑完由 maybeAutoRename 按首个任务定名。
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -15,6 +17,8 @@ import { send, readBody } from "./http.mjs";
 import { isProjectTrusted, trustProject } from "./trust.mjs";
 
 const BRANCH_PREFIX = "pibuddy/";
+// 待定名前缀:空名建树用它标记「尚未定名」,子代理跑完后 maybeAutoRename 按首个任务改名
+const TMP_PREFIX = "wt-tmp-";
 // include 复制表:创建后把源 top 里存在的新 worktree 也补一份(未跟踪也复制);
 // 阶段 1 固定默认表,配置化是阶段 2 的事
 const INCLUDE_FILES = [".env", ".env.local", ".env.development", ".env.production", ".env.test"];
@@ -27,6 +31,15 @@ export function slugify(s) {
     .join("")
     .slice(0, 24);
   return slug || "wt";
+}
+
+// 任务 slug(自动定名/rename newName 共用同一规则):trim → 空白折叠为 '-' → 取首个合法段
+// /[\p{L}\p{N}][\p{L}\p{N}_-]{0,15}/u(CJK 可,≤16 字符);无可取(全符号/空)→ null。
+// 结果不可能含 / 与 ..,故 rename 的 newName 走它即天然免疫穿越
+export function taskSlug(s) {
+  const t = String(s ?? "").trim().replace(/\s+/g, "-");
+  const m = /[\p{L}\p{N}][\p{L}\p{N}_-]{0,15}/u.exec(t);
+  return m ? m[0] : null;
 }
 
 const git = (cwd, ...args) =>
@@ -127,9 +140,11 @@ export function createWorktrees({
 
   async function create({ repo, name } = {}) {
     const top = await resolveTop(repo);
-    const slug = typeof name === "string" && name ? slugify(name) : slugify("wt");
-    const finalName =
-      typeof name === "string" && name ? slug : `${slug}-${crypto.randomBytes(2).toString("hex")}`;
+    const named = typeof name === "string" && !!name;
+    // 显式名 slugify(≤24)不变;空名 = 待定名 wt-tmp-<4hex>,子代理跑完自动定名
+    const finalName = named
+      ? slugify(name)
+      : `${TMP_PREFIX}${crypto.randomBytes(2).toString("hex")}`;
     const wtPath = wtPathOf(top, finalName);
     if (fs.existsSync(wtPath)) {
       const err = new Error(`worktree already exists: ${wtPath}`);
@@ -351,6 +366,122 @@ export function createWorktrees({
     };
   }
 
+  // rename 核心(手动端点与自动定名共用):目标目录已存在 → 409 exists;move 成功后
+  // branch -m 失败(remove 保留分支的遗留同名)→ 目录 move 回滚再报 exists(不留半改名态);
+  // 成功返回 {renamed:true,name,branch}。占用/附着检查在调用方(手动报错,自动静默跳过)
+  async function renameWt(top, name, target) {
+    const oldPath = wtPathOf(top, name);
+    const newPath = wtPathOf(top, target);
+    if (fs.existsSync(newPath)) {
+      const err = new Error(`worktree already exists: ${newPath}`);
+      err.status = 409;
+      err.error = "exists";
+      throw err;
+    }
+    try {
+      await git(top, "worktree", "move", oldPath, newPath);
+    } catch (e) {
+      const err = new Error(`git worktree move failed: ${e.stderr?.trim() || e.message}`);
+      err.status = 500;
+      throw err;
+    }
+    const newBranch = BRANCH_PREFIX + target;
+    try {
+      await git(top, "branch", "-m", BRANCH_PREFIX + name, newBranch);
+    } catch (e) {
+      await git(top, "worktree", "move", newPath, oldPath).catch(() => {}); // 回滚目录
+      const err = new Error(`branch already exists: ${newBranch} (${e.stderr?.trim() || e.message})`);
+      err.status = 409;
+      err.error = "exists";
+      throw err;
+    }
+    return { renamed: true, name: target, branch: newBranch };
+  }
+
+  // 手动重命名。校验序(设计契约):缺失 → 包含性断言(同 remove,防穿越,先于占用检查)→
+  // 存在且登记在案(同 merge)→ newName 合法(taskSlug 规则,非法 400 bad-name)→
+  // 目标不存在(409 exists)→ 在跑占用(occupied 回调命中,无 force 豁免,409 occupied)→
+  // 活会话附着(liveCwdsUnder 含子路径含空闲,409 attached:先切走会话)→ move+branch -m
+  async function rename({ repo, name, newName } = {}) {
+    const top = await resolveTop(repo);
+    if (typeof name !== "string" || !name || typeof newName !== "string" || !newName) {
+      const err = new Error("name and newName required");
+      err.status = 400;
+      err.error = "name-required";
+      throw err;
+    }
+    const wtPath = wtPathOf(top, name);
+    const root = wtRootOf(top);
+    const r = path.resolve(wtPath);
+    if (r !== root && !r.startsWith(root + path.sep)) {
+      const err = new Error(`worktree not found: ${wtPath}`);
+      err.status = 404;
+      err.error = "not-found";
+      throw err;
+    }
+    const entry = parseWorktreeList(await git(top, "worktree", "list", "--porcelain")).find(
+      (w) => path.resolve(w.path) === r,
+    );
+    if (!fs.existsSync(wtPath) || !entry) {
+      const err = new Error(`worktree not found: ${wtPath}`);
+      err.status = 404;
+      err.error = "not-found";
+      throw err;
+    }
+    // newName 必须本身合法(fold 后逐字等于 taskSlug 结果):空/全非法返 null,超 16 截断、
+    // 夹带非法尾段则 folded≠target,都报 bad-name(hint 路径才允许截断,人给的名要拒绝)
+    const folded = newName.trim().replace(/\s+/g, "-");
+    const target = taskSlug(newName);
+    if (!target || folded !== target) {
+      const err = new Error(`bad worktree name: ${newName}`);
+      err.status = 400;
+      err.error = "bad-name";
+      throw err;
+    }
+    if (fs.existsSync(wtPathOf(top, target))) {
+      const err = new Error(`worktree already exists: ${wtPathOf(top, target)}`);
+      err.status = 409;
+      err.error = "exists";
+      throw err;
+    }
+    // 在跑占用优先于附着(occupied 回调=进行中 worker 哨兵口径);活会话附着归 attached,
+    // 不复用 isOccupied 的 live 循环,保证空闲附着报 attached 而非 occupied
+    if (occupied?.(wtPath)) {
+      const err = new Error(`worktree occupied by a running worker: ${wtPath}`);
+      err.status = 409;
+      err.error = "occupied";
+      throw err;
+    }
+    const cwds = await liveCwdsUnder([wtPath]);
+    if (cwds.length > 0) {
+      const err = new Error(`worktree has attached sessions, switch them away first: ${cwds.join(", ")}`);
+      err.status = 409;
+      err.error = "attached";
+      err.cwds = cwds;
+      throw err;
+    }
+    return renameWt(top, name, target);
+  }
+
+  // 自动定名(子代理全跑完后由 subagents fire-and-forget 调):仅 wt-tmp- 前缀、任务名
+  // 可生成、无在跑占用、无活会话附着才动;任何一步失败都静默保留 tmp 名(返回 null),
+  // console.warn 记日志,绝不阻塞调用方。用 wtInfo 自带 top/path/name,免 resolveTop
+  async function maybeAutoRename(wtInfo, hintText) {
+    try {
+      if (!wtInfo || typeof wtInfo.name !== "string" || !wtInfo.name.startsWith(TMP_PREFIX)) return null;
+      if (typeof wtInfo.top !== "string" || !wtInfo.top || typeof wtInfo.path !== "string" || !wtInfo.path) return null;
+      const target = taskSlug(hintText);
+      if (!target) return null;
+      if (occupied?.(wtInfo.path)) return null;
+      if ((await liveCwdsUnder([wtInfo.path])).length > 0) return null;
+      await renameWt(wtInfo.top, wtInfo.name, target);
+      return target;
+    } catch (e) {
+      console.warn("worktree 自动定名失败:", e?.message ?? e);
+      return null;
+    }
+  }
+
   async function handle(req, res, url) {
     if (url.pathname === "/api/worktrees" && req.method === "GET") {
       try {
@@ -379,6 +510,16 @@ export function createWorktrees({
       }
       return true;
     }
+    if (url.pathname === "/api/worktrees/rename" && req.method === "POST") {
+      const body = await readBody(req);
+      try {
+        send(res, 200, await rename(body));
+      } catch (e) {
+        // cwds 仅 attached 携带,undefined 字段 JSON 序列化时自然省略(样板同 merge)
+        send(res, e.status || 500, { error: e.error || e.message, cwds: e.cwds, files: e.files });
+      }
+      return true;
+    }
     if (url.pathname === "/api/worktrees/remove" && req.method === "POST") {
       const body = await readBody(req);
       try {
@@ -391,5 +532,5 @@ export function createWorktrees({
     return false;
   }
 
-  return { handle, create, list, remove, merge };
+  return { handle, create, list, remove, merge, rename, maybeAutoRename };
 }

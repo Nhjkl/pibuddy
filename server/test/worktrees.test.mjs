@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { createWorktrees, slugify } from "../worktrees.mjs";
+import { createWorktrees, slugify, taskSlug } from "../worktrees.mjs";
 import { isProjectTrusted, trustProject } from "../trust.mjs";
 import { tmpDir } from "./helpers.mjs";
 
@@ -95,8 +95,8 @@ test("create: 建 worktree+分支+include+信任继承", async (t) => {
   const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
   const r = await wt.create({ repo: top });
 
-  // 自动名 = slug("wt") + 4 位 hex 随机后缀
-  assert.match(r.name, /^wt-[0-9a-f]{4}$/);
+  // 自动名 = 待定名前缀 + 4 位 hex 随机后缀
+  assert.match(r.name, /^wt-tmp-[0-9a-f]{4}$/);
   // 目录在 <top父>/<top名>-wt/<name>/ 下
   assert.equal(r.path, path.join(wtRootOf(top), r.name));
   assert.ok(fs.existsSync(r.path));
@@ -450,4 +450,221 @@ test("merge: 未知 name 与 ../ 穿越 404(先于占用检查),缺 name 400", a
 
   res = await callMerge(wt, { repo: top });
   assert.equal(res.code, 400);
+});
+
+// ---------- rename: POST /api/worktrees/rename {repo, name, newName} ----------
+
+test("taskSlug: CJK/空白折叠/截断/空", () => {
+  assert.equal(taskSlug("修复登录表单"), "修复登录表单"); // CJK 直通
+  assert.equal(taskSlug("  Fix login !!  "), "Fix-login-"); // trim + 空白折叠 + 非法段截断
+  assert.equal(taskSlug("一二三四五六七八九十一二三四五六七八九十超长"), "一二三四五六七八九十一二三四五六"); // >16 截前 16 字
+  assert.equal(taskSlug("Fix login!!"), "Fix-login"); // 非法尾段丢弃(hint 允许截断,newName 不允许)
+  assert.equal(taskSlug("!!!"), null); // 全非法 → null
+  assert.equal(taskSlug("..."), null);
+  assert.equal(taskSlug(""), null);
+  assert.equal(taskSlug(undefined), null);
+});
+
+const callRename = async (wt, body) => {
+  const res = mockRes();
+  await wt.handle(mockReq(body, "POST"), res, new URL("http://x/api/worktrees/rename"));
+  return res;
+};
+
+test("rename: 成功改目录与分支,旧路径消失", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "old-one" });
+  const res = await callRename(wt, { repo: top, name: r.name, newName: "新 名" });
+  assert.equal(res.code, 200);
+  assert.deepEqual(jget(res), { renamed: true, name: "新-名", branch: "pibuddy/新-名" }); // 空白折叠进合法名
+  assert.ok(!fs.existsSync(r.path), "旧目录应不存在");
+  assert.ok(fs.existsSync(path.join(wtRootOf(top), "新-名")), "新目录应存在");
+  assert.ok((await git(top, "branch", "--list", "pibuddy/新-名")).trim().length > 0, "新分支应存在");
+  assert.equal((await git(top, "branch", "--list", r.branch)).trim(), "", "旧分支应已改");
+  // list 按新名可见
+  const items = await wt.list(top);
+  assert.deepEqual(items.map((i) => i.name), ["新-名"]);
+});
+
+test("rename: 穿越与未知 name 404(先于占用),缺失 400 name-required", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  // occupied 恒真:穿越/未知必须先 404,不能落 409 occupied
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => true });
+  await wt.create({ repo: top, name: "known" });
+
+  let res = await callRename(wt, { repo: top, name: "../escape", newName: "x" });
+  assert.equal(res.code, 404);
+  assert.equal(jget(res).error, "not-found");
+
+  res = await callRename(wt, { repo: top, name: "no-such-wt", newName: "x" });
+  assert.equal(res.code, 404);
+  assert.equal(jget(res).error, "not-found");
+
+  res = await callRename(wt, { repo: top, name: "known" });
+  assert.equal(res.code, 400);
+  assert.equal(jget(res).error, "name-required");
+
+  res = await callRename(wt, { repo: top, name: "known", newName: "" });
+  assert.equal(res.code, 400);
+  assert.equal(jget(res).error, "name-required");
+});
+
+test("rename: newName 不合法 400 bad-name(空/超 16/全非法),目录不动", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "bn-one" });
+
+  for (const bad of ["!!!", "a".repeat(17), "...", "abc def!!!"]) {
+    // 超长(截断后 folded≠target)与夹带非法尾段同样 400
+    const res = await callRename(wt, { repo: top, name: r.name, newName: bad });
+    assert.equal(res.code, 400, bad);
+    assert.equal(jget(res).error, "bad-name");
+  }
+  assert.ok(fs.existsSync(r.path), "目录不动");
+});
+
+test("rename: 目标已存在 409 exists", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  await wt.create({ repo: top, name: "alpha" });
+  const b = await wt.create({ repo: top, name: "beta" });
+
+  const res = await callRename(wt, { repo: top, name: b.name, newName: "alpha" });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "exists");
+  assert.ok(fs.existsSync(b.path), "目录不动");
+});
+
+test("rename: 遗留同名分支也 409 exists,目录 move 回滚不留半改名态", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const b = await wt.create({ repo: top, name: "beta" });
+  await wt.remove(top, b.name); // remove 保留分支 pibuddy/beta
+  const c = await wt.create({ repo: top, name: "gamma" });
+
+  // 目标目录不存在但分支 pibuddy/beta 还在:move 成功后 branch -m 撞名 → 回滚目录再报 exists
+  const res = await callRename(wt, { repo: top, name: c.name, newName: "beta" });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "exists");
+  assert.ok(fs.existsSync(c.path), "目录应回滚回原名");
+  assert.ok((await git(top, "branch", "--list", c.branch)).trim().length > 0, "分支应原样保留");
+  assert.equal((await git(top, "branch", "--list", "pibuddy/beta")).trim().length > 0, true);
+});
+
+test("rename: occupied 409(在跑占用,无 force 豁免)", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => true });
+  const r = await wt.create({ repo: top, name: "occ-r" });
+
+  const res = await callRename(wt, { repo: top, name: r.name, newName: "occ-r2" });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "occupied");
+  assert.ok(fs.existsSync(r.path), "目录不动");
+});
+
+test("rename: attached 409(getLive 注入旧路径/子路径假条目,空闲也命中)带 cwds", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top, name: "att-one" });
+
+  // 空闲附着在旧路径:也报 attached(不是 occupied)
+  const liveWt = createWorktrees({
+    getLive: () => new Map([["s1", { cwd: r.path }]]),
+    occupied: () => false,
+  });
+  let res = await callRename(liveWt, { repo: top, name: r.name, newName: "att-two" });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "attached");
+  assert.deepEqual(jget(res).cwds, [r.path]);
+  assert.ok(fs.existsSync(r.path), "目录不动");
+
+  // 子路径下的会话同样命中(含子路径口径;liveCwdsUnder 会 realpath,live cwd 必须真存在)
+  const subDir = path.join(r.path, "sub");
+  fs.mkdirSync(subDir, { recursive: true });
+  const liveSub = createWorktrees({
+    getLive: () => new Map([["s2", { cwd: subDir }]]),
+    occupied: () => false,
+  });
+  res = await callRename(liveSub, { repo: top, name: r.name, newName: "att-three" });
+  assert.equal(res.code, 409);
+  assert.equal(jget(res).error, "attached");
+});
+
+// ---------- maybeAutoRename:子代理全跑完后的自动定名 ----------
+
+test("maybeAutoRename: wt-tmp- 树按首个任务改名,CJK 任务得 CJK 名", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const r = await wt.create({ repo: top }); // 空名 → wt-tmp-<hex>
+  assert.ok(r.name.startsWith("wt-tmp-"));
+
+  const newName = await wt.maybeAutoRename(
+    { name: r.name, path: r.path, branch: r.branch, top },
+    "修复登录表单,先补测试",
+  );
+  assert.equal(newName, "修复登录表单"); // 逗号后非法段截掉
+  assert.ok(!fs.existsSync(r.path), "旧目录应不存在");
+  assert.ok(fs.existsSync(path.join(wtRootOf(top), "修复登录表单")), "新目录应存在");
+  assert.ok((await git(top, "branch", "--list", "pibuddy/修复登录表单")).trim().length > 0);
+});
+
+test("maybeAutoRename: 非 tmp 名/hint 无可取名/占用/附着 均静默跳过", async (t) => {
+  sealedAgent(t);
+  const { top } = await initRepo(t);
+
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  const a = await wt.create({ repo: top, name: "plain" });
+
+  // 非 wt-tmp- 前缀 → null,目录不动
+  assert.equal(await wt.maybeAutoRename({ name: a.name, path: a.path, branch: a.branch, top }, "修复"), null);
+  assert.ok(fs.existsSync(a.path));
+
+  const r = await wt.create({ repo: top });
+  const info = { name: r.name, path: r.path, branch: r.branch, top };
+
+  // hint 生成不出合法名(全符号)→ null
+  assert.equal(await wt.maybeAutoRename(info, "!!! ???"), null);
+  assert.ok(fs.existsSync(r.path));
+
+  // 在跑占用 → null
+  const occWt = createWorktrees({ getLive: () => new Map(), occupied: () => true });
+  assert.equal(await occWt.maybeAutoRename(info, "修复"), null);
+  assert.ok(fs.existsSync(r.path));
+
+  // 活会话附着(含空闲)→ null
+  const liveWt = createWorktrees({
+    getLive: () => new Map([["s1", { cwd: r.path }]]),
+    occupied: () => false,
+  });
+  assert.equal(await liveWt.maybeAutoRename(info, "修复"), null);
+  assert.ok(fs.existsSync(r.path));
+
+  // 跳过项都不动树;可改名场景空白折叠成 '-' 名
+  const newName = await wt.maybeAutoRename(info, "写 中文 文档");
+  assert.equal(newName, "写-中文-文档");
+});
+
+test("maybeAutoRename: 形状不全/异常静默返 null 不抛", async (t) => {
+  sealedAgent(t);
+  const wt = createWorktrees({ getLive: () => new Map(), occupied: () => false });
+  assert.equal(await wt.maybeAutoRename(null, "修复"), null);
+  assert.equal(await wt.maybeAutoRename({ name: "wt-tmp-aa" }, "修复"), null); // 缺 top/path
+  assert.equal(await wt.maybeAutoRename({ name: "wt-tmp-aa", path: "/no/such/dir", top: "/no/such" }, "修复"), null);
 });

@@ -833,3 +833,55 @@ test("execute: preparing 预备态——planWorktree 失败回 child_end failed;
     resetAgentCache();
   }
 });
+
+test("worktree 自动定名接线:共享 tmp 树计数收敛,failed 不触发改名,worktree 帧不泄漏 top", async (t) => {
+  // 无模型环境 runChild 必走 failed:completed 触发改名的分支由 worktrees.test.mjs 直测
+  // maybeAutoRename 覆盖;这里验证接线本身——计数收敛、failed 不 fire、广播/落盘形状不带 top
+  const agentDir = tmpDir(t, "pibuddy-agents");
+  fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "agents", "scout.md"), "---\nname: scout\ndescription: 侦察\n---");
+  const savedEnv = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  resetAgentCache();
+  try {
+    const wtPath = tmpDir(t, "pibuddy-wt");
+    const wtInfo = { name: "wt-tmp-ab12", path: wtPath, branch: "pibuddy/wt-tmp-ab12", top: wtPath };
+    const renames = [];
+    const stubWorktrees = {
+      create: async () => ({ ...wtInfo }), // 两个 run 拿同一棵 tmp 树(计数合并场景)
+      maybeAutoRename: async (info, hint) => {
+        renames.push([info.name, hint]);
+        return "renamed";
+      },
+    };
+    const runtime = createSubagentRuntime({ getModelRuntime: () => null, worktrees: stubWorktrees });
+    const frames = [];
+    const ext = runtime.makeExtension({ broadcast: (f) => frames.push(f), getSessionId: () => "s1" });
+    const { pi, captured } = fakePi();
+    ext.factory(pi);
+    const ctx = { cwd: tmpDir(t, "pibuddy-cwd"), model: undefined, thinkingLevel: undefined };
+
+    const [o1, o2] = await Promise.all([
+      captured.tool.execute("c1", { agent: "scout", task: "修复登录", worktree: true }, undefined, null, ctx),
+      captured.tool.execute("c2", { agent: "scout", task: "写文档", worktree: true }, undefined, null, ctx),
+    ]);
+    assert.equal(o1.details.pibuddy.runs[0].status, "failed");
+    assert.equal(o2.details.pibuddy.runs[0].status, "failed");
+    assert.deepEqual(renames, [], "failed 的 run 不得触发自动定名");
+
+    // 落盘/广播形状:worktree 只投影 name/path/branch,不泄漏仓库绝对路径 top
+    for (const o of [o1, o2]) {
+      assert.deepEqual(o.details.pibuddy.runs[0].worktree, { name: wtInfo.name, path: wtInfo.path, branch: wtInfo.branch });
+    }
+    const ups = frames.filter((f) => f.t === "child_update" && f.worktree);
+    assert.ok(ups.length >= 2, "两 run 各至少一帧带 worktree 的 update");
+    for (const f of ups) {
+      assert.deepEqual(f.worktree, { name: wtInfo.name, path: wtInfo.path, branch: wtInfo.branch });
+      assert.equal("top" in f.worktree, false);
+    }
+  } finally {
+    if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedEnv;
+    resetAgentCache();
+  }
+});

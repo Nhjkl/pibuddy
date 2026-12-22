@@ -243,7 +243,7 @@ export function resetAgentCache() {
 export async function planWorktree({ worktrees, enabled, task, cwd }) {
   if (!enabled) return { childCwd: cwd };
   const create = async (name) => {
-    // 不传 name 时服务端生成自动名 wt-<4hex>(唯一后缀),传 name 时用 slug
+    // 不传 name 时服务端生成自动名 wt-tmp-<4hex>(待定名,跑完自动定名),传 name 时用 slug
     const wt = await worktrees.create({ repo: cwd, ...(name ? { name } : {}) });
     return { wt, childCwd: wt.rel ? path.join(wt.path, wt.rel) : wt.path };
   };
@@ -279,6 +279,9 @@ export function isPathBusy(runs, p) {
 // ---------- 运行时:注册表 + 工具扩展 ----------
 export function createSubagentRuntime({ getModelRuntime, worktrees }) {
   const runs = new Map(); // runId -> run 记录(含运行中的 child 会话引用)
+  // worktree 派工计数(路径 → {count,hint}):共享同树的并行子代理全归零才自动定名,
+  // hint 记首个进场的 task(多任务同树时取第一笔,不取最后一笔)
+  const wtRuns = new Map();
 
   function resolveModel(id) {
     const rt = getModelRuntime();
@@ -304,6 +307,21 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
     return "";
   }
 
+  // worktree 计数收敛(runChild 退出路径统一走,finally 保证不泄漏):count--;
+  // 归零时删槽位,且终态 completed 才 fire-and-forget 自动定名(不 await、异常吞:
+  // 定名失败静默保留 tmp 名,绝不影响子代理收尾)
+  function finishWtRun(worktree, run) {
+    if (!worktree) return;
+    const slot = wtRuns.get(worktree.path);
+    if (!slot) return;
+    slot.count -= 1;
+    if (slot.count > 0) return;
+    wtRuns.delete(worktree.path);
+    if (run.status === "completed" && typeof worktrees?.maybeAutoRename === "function") {
+      Promise.resolve(worktrees.maybeAutoRename(worktree, slot.hint)).catch(() => {});
+    }
+  }
+
   async function runChild({ meta, task, cwd, worktree = null, parentModel, parentThinking, signal, runId, callId, sessionId, broadcast }) {
     const startedAt = Date.now();
     const run = {
@@ -313,6 +331,12 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
       result: "", error: "", events: [], notes: [], steerAnswerDue: false, steeringQueue: createSteerLedger(), session: null,
     };
     runs.set(runId, run);
+    // 共享同树的并行子代理计数:入口 count++,首个 task 记为定名 hint(归零才改,中途不改名)
+    if (worktree) {
+      const slot = wtRuns.get(worktree.path);
+      if (slot) slot.count += 1;
+      else wtRuns.set(worktree.path, { count: 1, hint: task });
+    }
     const argsById = new Map(); // toolCallId -> start 事件的 args(end 事件没有,记 preview 时补回)
     let settledAborted = false;
     let lastSent = 0;
@@ -401,19 +425,23 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
     } catch (err) {
       run.error = String(err?.message || err);
     }
-    run.status = signal?.aborted || settledAborted ? "aborted" : run.error ? "failed" : "completed";
-    run.result = cap(finalText(run.session) || "", 20_000);
-    run.elapsedMs = Date.now() - startedAt;
-    sendUpdate(true);
-    broadcast({ t: "child_end", runId, callId: run.callId, status: run.status, steps: run.steps, elapsedMs: run.elapsedMs, agent: run.agent, task: cap(run.task, 2_000) });
     try {
-      await run.session?.dispose();
-    } catch (err) {
-      // dispose 失败=子会话资源泄漏;轨迹/终稿已落,只补记日志
-      console.warn("子会话 dispose 失败:", err?.message ?? err);
+      run.status = signal?.aborted || settledAborted ? "aborted" : run.error ? "failed" : "completed";
+      run.result = cap(finalText(run.session) || "", 20_000);
+      run.elapsedMs = Date.now() - startedAt;
+      sendUpdate(true);
+      broadcast({ t: "child_end", runId, callId: run.callId, status: run.status, steps: run.steps, elapsedMs: run.elapsedMs, agent: run.agent, task: cap(run.task, 2_000) });
+      try {
+        await run.session?.dispose();
+      } catch (err) {
+        // dispose 失败=子会话资源泄漏;轨迹/终稿已落,只补记日志
+        console.warn("子会话 dispose 失败:", err?.message ?? err);
+      }
+      run.session = null; // 释放子会话;轨迹/终稿已在 events/result
+      run.steeringQueue.clear(); // 收尾/中止后队列作废,残留文本不再被后续 user 消息误匹配
+    } finally {
+      finishWtRun(worktree, run); // 所有退出路径都要收敛计数(含 broadcast 报错这类中途抛出)
     }
-    run.session = null; // 释放子会话;轨迹/终稿已在 events/result
-    run.steeringQueue.clear(); // 收尾/中止后队列作废,残留文本不再被后续 user 消息误匹配
     sweep();
     return run;
   }
@@ -507,12 +535,14 @@ export function createSubagentRuntime({ getModelRuntime, worktrees }) {
                     results[i] = { runId, agent: meta.name, task: jobs[i].task, status: "failed", error: plan.error, steps: 0, elapsedMs, result: "", events: [], notes: [], cwd, worktree: null };
                     continue;
                   }
-                  const wtInfo = plan.wt ? { name: plan.wt.name, path: plan.wt.path, branch: plan.wt.branch } : null;
+                  // top 仅供自动定名(maybeAutoRename 免 resolveTop)随 runChild 走;
+                  // 广播帧仍投影 name/path/branch(客户端形状不变,勿泄漏仓库绝对路径)
+                  const wtInfo = plan.wt ? { name: plan.wt.name, path: plan.wt.path, branch: plan.wt.branch, top: plan.wt.top } : null;
                   // 强制一帧 update:客户端 preparing→running,并在此拿到 worktree(begin 不带)
                   broadcast({
                     t: "child_update", runId, callId: toolCallId, steps: 0, curTool: "", steers: 0,
                     agent: meta.name, task: cap(jobs[i].task, 2_000),
-                    ...(wtInfo ? { worktree: wtInfo } : {}),
+                    ...(wtInfo ? { worktree: { name: wtInfo.name, path: wtInfo.path, branch: wtInfo.branch } } : {}),
                   });
                   results[i] = await runChild({
                     meta, task: jobs[i].task, cwd: plan.childCwd, worktree: wtInfo,
