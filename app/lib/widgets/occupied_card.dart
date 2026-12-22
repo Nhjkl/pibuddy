@@ -59,4 +59,7 @@ Future<void> showOccupiedSheet(BuildContext context, ChatController c) async {
       ],
     ),
   );
+  // 层关了卡还在 = 遮罩/滑下关闭,视同取消:不清卡则哨兵复位条件
+  // (chat_screen._occupiedShown 只看 wsOccupied==null)永不满足,之后占用永久哑火
+  if (c.wsOccupied != null) c.occupyCancel();
 }

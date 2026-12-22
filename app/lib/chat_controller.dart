@@ -634,7 +634,7 @@ class ChatController extends ChangeNotifier {
     await _doSwitch(card.cwd);
   }
 
-  /// 占用卡「开隔离 worktree 并切过去」:POST /api/worktrees/create {repo} 后
+  /// 占用卡「开隔离 worktree 并切过去」:POST /api/worktrees {repo} 后
   /// 切返回的 wt.path(新 wt 无会话,经 switchWorkspace 不会二次弹);
   /// repo 为 null 的占用卡没有此动作,视同取消;失败报错留在原工作区
   Future<void> occupyToWorktree() async {
@@ -645,7 +645,7 @@ class ChatController extends ChangeNotifier {
     final repo = card.repo;
     if (repo == null || api == null) return;
     try {
-      final r = await api!.post('/api/worktrees/create', {'repo': repo});
+      final r = await api!.post('/api/worktrees', {'repo': repo});
       await switchWorkspace((r['path'] ?? '') as String);
     } catch (e) {
       commandError('开隔离 worktree 失败: $e'); // 只报错不打断:留在当前工作区

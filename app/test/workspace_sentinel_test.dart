@@ -108,9 +108,9 @@ void main() {
     expect(server.hitsOf('GET', '/api/workspaces'), 1);
   });
 
-  test('占用卡「开隔离 worktree」:create 命中后切到返回的 wt.path', () async {
+  test('占用卡「开隔离 worktree」:POST /api/worktrees 命中后切到返回的 wt.path', () async {
     final server = await stubServer(workspaces: occupied);
-    server.routes['POST /api/worktrees/create'] = (req, body) async =>
+    server.routes['POST /api/worktrees'] = (req, body) async =>
         FakeServer.json(req, {
           'name': 'pibuddy-x',
           'path': '/b/.wt/pibuddy-x',
@@ -123,7 +123,7 @@ void main() {
     await c.switchWorkspace('/b');
     await c.occupyToWorktree();
 
-    expect(server.bodiesFor('/api/worktrees/create'), [
+    expect(server.bodiesFor('/api/worktrees'), [
       containsPair('repo', '/b'),
     ]);
     expect(c.wsOccupied, isNull);
@@ -232,7 +232,7 @@ void main() {
     return server;
   }
 
-  testWidgets('占用卡 UI:哨兵置位即弹层(名字+N+三动作),遮罩关掉不重弹', (tester) async {
+  testWidgets('占用卡 UI:哨兵置位即弹层(名字+N+三动作);层开着不重弹,遮罩关掉=取消', (tester) async {
     final server = await stubUiServer(tester, workspaces: occupied);
     await seedUi(server);
     await tester.pumpWidget(const MaterialApp(home: ChatScreen()));
@@ -250,13 +250,27 @@ void main() {
     expect(find.text('仍要打开'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
 
-    // 置位期间只弹一次:遮罩关掉只是层关,卡未清,不重弹
+    // 层开着期间哨兵再命中也不重弹(_occupiedShown 门闩只挡重弹)
+    unawaited(c.switchWorkspace('/b'));
+    await settleUi(tester);
+    expect(find.text('仍要打开'), findsOneWidget); // 仍只有一层
+
+    // 遮罩关掉视同取消:卡清掉、_occupiedShown 复位
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.text('仍要打开'), findsNothing);
-    expect(c.wsOccupied, isNotNull);
+    expect(c.wsOccupied, isNull);
     await settleUi(tester);
     expect(find.text('仍要打开'), findsNothing);
+
+    // 复位后下次切同一行:重新弹层
+    unawaited(c.switchWorkspace('/b'));
+    await settleUi(tester);
+    expect(c.wsOccupied?.name, 'B');
+    expect(find.text('仍要打开'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await settleUi(tester);
+    expect(c.wsOccupied, isNull);
   });
 
   testWidgets('占用卡 UI:「仍要打开」→ 层关并切换完成', (tester) async {
@@ -293,11 +307,11 @@ void main() {
     expect(c.sessionId, isNull);
   });
 
-  testWidgets('占用卡 UI:「开隔离 worktree 并切过去」→ POST create 命中并切到 wt.path', (
+  testWidgets('占用卡 UI:「开隔离 worktree 并切过去」→ POST /api/worktrees 命中并切到 wt.path', (
     tester,
   ) async {
     final server = await stubUiServer(tester, workspaces: occupied);
-    server.routes['POST /api/worktrees/create'] = (req, body) async =>
+    server.routes['POST /api/worktrees'] = (req, body) async =>
         FakeServer.json(req, {
           'name': 'pibuddy-x',
           'path': '/b/.wt/pibuddy-x',
@@ -315,7 +329,7 @@ void main() {
     await tester.tap(find.text('开隔离 worktree 并切过去'));
     await settleUi(tester); // create + 切换全链(真 socket)
 
-    expect(server.bodiesFor('/api/worktrees/create'), [
+    expect(server.bodiesFor('/api/worktrees'), [
       containsPair('repo', '/b'),
     ]);
     expect(c.settings.cwd, '/b/.wt/pibuddy-x'); // 新 wt 无会话,不会二次弹
