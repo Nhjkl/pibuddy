@@ -191,7 +191,9 @@ extension _TreeActions on _TreeSheetState {
       isScrollControlled: true,
       builder: (sheetCtx) => Padding(
         // 键盘顶起输入弹层,别盖住输入框
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+        ),
         child: _WorktreeNameSheet(wsName: w.name),
       ),
     );
@@ -208,7 +210,8 @@ extension _TreeActions on _TreeSheetState {
     } on ApiException catch (e) {
       if (mounted) toast(context, _srvErrMsg(e), error: true, small: true);
     } catch (e) {
-      if (mounted) toast(context, '创建 worktree 失败: $e', error: true, small: true);
+      if (mounted)
+        toast(context, '创建 worktree 失败: $e', error: true, small: true);
     }
   }
 
@@ -233,14 +236,17 @@ extension _TreeActions on _TreeSheetState {
       });
       final list = store.worktrees[repoTop];
       if (list != null) {
-        store.worktrees[repoTop] = list.where((x) => x.name != wt.name).toList();
+        store.worktrees[repoTop] = list
+            .where((x) => x.name != wt.name)
+            .toList();
         store.notify();
       }
       if (mounted) toast(context, '已移除「${wt.name}」', small: true);
     } on ApiException catch (e) {
       if (mounted) toast(context, _srvErrMsg(e), error: true, small: true);
     } catch (e) {
-      if (mounted) toast(context, '移除 worktree 失败: $e', error: true, small: true);
+      if (mounted)
+        toast(context, '移除 worktree 失败: $e', error: true, small: true);
     }
   }
 

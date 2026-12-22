@@ -47,7 +47,8 @@ extension _TreeRows on _TreeSheetState {
     final hasRows = wts != null && wts.isNotEmpty;
     // 与 sessions 区块优先级一致:有缓存行照常渲染,一次瞬时失败不把整个区块顶成错误行;
     // 仅当无行可画(wts 为 null/空)且 wtErr 有值时才显错误行(tap 重拉)
-    if (wts != null && wts.isEmpty && !store.wtErr.containsKey(repo)) return; // 没有 worktree:不出块
+    if (wts != null && wts.isEmpty && !store.wtErr.containsKey(repo))
+      return; // 没有 worktree:不出块
     nodes.add(_wtHeader());
     if (hasRows) {
       for (final wt in wts) {
@@ -91,7 +92,11 @@ extension _TreeRows on _TreeSheetState {
             padding: const EdgeInsets.fromLTRB(8, _kSessPadV, 10, _kSessPadV),
             child: Row(
               children: [
-                Icon(Icons.call_split_rounded, size: 15, color: cs.onSurfaceVariant),
+                Icon(
+                  Icons.call_split_rounded,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(

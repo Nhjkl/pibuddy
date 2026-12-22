@@ -200,7 +200,8 @@ class ChildRun {
   int elapsedMs;
   String curTool; // 正在跑的工具名(live);历史重建为空
   int steers; // 用户中途插话数
-  final Map<String, String>? worktree; // 运行所在 git worktree{name,path,branch};worktree 派工才有,否则 null
+  final Map<String, String>?
+  worktree; // 运行所在 git worktree{name,path,branch};worktree 派工才有,否则 null
   ChildRun({
     required this.runId,
     required this.agent,

@@ -340,14 +340,21 @@ class _ChildDetailPageState extends State<ChildDetailPage> {
             const SizedBox(height: 4),
             Row(
               children: [
-                Icon(Icons.call_split_rounded, size: 13, color: cs.onSurfaceVariant),
+                Icon(
+                  Icons.call_split_rounded,
+                  size: 13,
+                  color: cs.onSurfaceVariant,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     branch,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: T.fsMicro, color: cs.onSurfaceVariant),
+                    style: TextStyle(
+                      fontSize: T.fsMicro,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],

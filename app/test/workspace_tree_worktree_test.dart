@@ -29,17 +29,15 @@ void main() {
   /// GET /api/workspaces:plain 无 repo(当前目录),proj-a 带 repo;
   /// GET /api/worktrees:恰 1 条假 worktree
   void setupRoutes(FakeServer s, {bool dirty = false}) {
-    s.routes['GET /api/workspaces'] = (req, body) async => FakeServer.json(
-      req,
-      {
-        'home': '/home/u',
-        'pins': <String>[],
-        'workspaces': [
-          ws('/home/u/plain', modified: 2),
-          ws(repoTop, repo: repoTop),
-        ],
-      },
-    );
+    s.routes['GET /api/workspaces'] = (req, body) async =>
+        FakeServer.json(req, {
+          'home': '/home/u',
+          'pins': <String>[],
+          'workspaces': [
+            ws('/home/u/plain', modified: 2),
+            ws(repoTop, repo: repoTop),
+          ],
+        });
     s.routes['GET /api/worktrees'] = (req, body) async => FakeServer.json(req, {
       'worktrees': [
         {
@@ -191,7 +189,9 @@ void main() {
     expect(find.text('pibuddy/fix-login'), findsNothing); // 行已摘
   });
 
-  testWidgets('dirty worktree 移除:先出确认框,确认后带 force;行上画 dirty 圆点', (tester) async {
+  testWidgets('dirty worktree 移除:先出确认框,确认后带 force;行上画 dirty 圆点', (
+    tester,
+  ) async {
     final s = await startFakeServer(tester);
     setupRoutes(s, dirty: true);
     await pump(tester, s);

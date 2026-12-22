@@ -261,7 +261,8 @@ class WorkspaceTreeStore extends ChangeNotifier {
     await Future.wait<void>([
       reload(silent: true),
       for (final cwd in cwds) loadSessions(cwd, force: true),
-      for (final repo in worktrees.keys.toList()) loadWorktrees(repo, force: true),
+      for (final repo in worktrees.keys.toList())
+        loadWorktrees(repo, force: true),
       loadTemp(),
     ]);
     refreshing = false;
