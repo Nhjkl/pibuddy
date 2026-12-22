@@ -181,6 +181,76 @@ extension _TreeActions on _TreeSheetState {
 
   // ---------------- worktree 动作 ----------------
 
+  /// worktree 行菜单:合并回主检出 / 移除(动作码弹层,与 _wsActions 同款样板)
+  void _wtActions(WorktreeInfo wt, WorkspaceInfo w) {
+    Haptics.light();
+    showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.merge_type_rounded),
+              title: const Text('合并回主检出'),
+              onTap: () => Navigator.pop(sheetCtx, 'mergewt'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_off_rounded),
+              title: const Text('移除 worktree'),
+              onTap: () => Navigator.pop(sheetCtx, 'removewt'),
+            ),
+          ],
+        ),
+      ),
+    ).then((v) {
+      if (v == null || !mounted) return;
+      if (v == 'mergewt') {
+        _mergeWorktree(wt, w.repo!);
+      } else if (v == 'removewt') {
+        _removeWorktree(wt, w.repo!);
+      }
+    });
+  }
+
+  /// 合并回主检出:确认层(branch → repo + 预检提示)→ POST merge →
+  /// 结果文案映射;成功强刷 worktree 缓存并作废工作区列表(分支永不自动删)
+  Future<void> _mergeWorktree(WorktreeInfo wt, String repoTop) async {
+    final ok = await confirmDialog(
+      context,
+      title: '合并回主检出',
+      content: '「${wt.branch}」→ ${shortHome(repoTop, store.home)}\n'
+          '合并前预检:两边都无未提交改动、目录无会话在干活;有冲突会自动回滚并提示。',
+      action: '合并',
+      destructive: false,
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final r = await c.api!.post('/api/worktrees/merge', {
+        'repo': repoTop,
+        'name': wt.name,
+      });
+      // 成功后重拉:dirty 状态与 ahead/behind 都可能变;分支保留,行不会消失
+      await store.loadWorktrees(repoTop, force: true);
+      store.reloadGate.invalidate(); // 工作区列表下次打开重拉
+      store.notify();
+      if (mounted) {
+        toast(
+          context,
+          r['upToDate'] == true
+              ? '本就同步,无需合并(分支保留)'
+              : '已合并(分支 ${wt.branch} 保留)',
+          small: true,
+        );
+      }
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _mergeErrMsg(e), error: true, small: true);
+    } catch (e) {
+      if (mounted) toast(context, '合并失败: $e', error: true, small: true);
+    }
+  }
+
   /// 新建 worktree:输入弹层(可空 = 服务端自动名)→ POST → 展开该工作区并重拉列表
   Future<void> _newWorktree(WorkspaceInfo w) async {
     final repo = w.repo;
@@ -281,6 +351,27 @@ extension _TreeActions on _TreeSheetState {
     Navigator.pop(context);
     unawaited(c.resumeSession(s));
   }
+}
+
+/// merge 结果码 → 人话;merge-conflict 附上冲突文件清单;其余回退服务端原文
+String _mergeErrMsg(ApiException e) {
+  try {
+    final m = (jsonDecode(e.body) as Map).cast<String, dynamic>();
+    switch (m['error']) {
+      case 'worktree-dirty':
+        return 'worktree 有未提交改动,先提交再合并';
+      case 'main-dirty':
+        return '主检出有未提交改动,先提交再合并';
+      case 'occupied':
+        return '有会话正在该目录干活,稍后再合';
+      case 'merge-conflict':
+        final files = ((m['files'] as List?) ?? const []).join('、');
+        return '合并冲突${files.isEmpty ? '' : ': $files'},请到终端解决冲突';
+      case 'abort-failed':
+        return '冲突回滚失败,仓库可能卡在合并态,请到终端处理';
+    }
+  } catch (_) {}
+  return _srvErrMsg(e);
 }
 
 /// 服务端错误体是 JSON 字符串,解析取 error 文案;解析失败回退 toString
